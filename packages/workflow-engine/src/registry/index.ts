@@ -15,6 +15,8 @@ export {
   type AnyPipe,
   type SourcePipe,
   type TransformPipe,
+  type TransformResult,
+  type TransformSession,
   type SinkPipe,
 } from './pipes.js';
 export { loadPipePlugin, type PipePluginManifest } from './plugins.js';

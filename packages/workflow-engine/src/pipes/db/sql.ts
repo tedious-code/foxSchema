@@ -40,6 +40,13 @@ import {
   type PipeMetadata,
 } from '../../sdk/index.js';
 import { requirePipeSecret, templateScope } from '../pipe-context.js';
+import {
+  mysqlParam,
+  mysqlTemporalTypeCast,
+  postgresParam,
+  sqlTemporal,
+  type TemporalKind,
+} from './temporal-values.js';
 import { gateForHandle, type GateSession } from './shared-handle-gate.js';
 
 /** A connection as a database credential resolves to it. */
@@ -307,12 +314,13 @@ const foxSchemaDrivers: SqlRunner = async ({ dialect, schema, option, runId }, {
     throw error;
   }
   const canRollBack = db.dialectSupportsTransactionalRollback(dialect);
+  const query = await faithfulQuery(db, adapter, handle);
   // SQLite and DuckDB adapters share one handle per file even when asked for a
   // dedicated one; the gate keeps sessions out of each other's transactions.
   const gate = gateForHandle(handle);
   const session: GateSession = Symbol('sql-session');
   return {
-    query: (sql, params) => gate.run(session, () => adapter.query<Record<string, unknown>>(handle, sql, params)),
+    query: (sql, params) => gate.run(session, () => query(sql, params)),
     async transaction(work) {
       if (!canRollBack) return work();
       await gate.begin(session, () => adapter.beginTransaction(handle));
@@ -337,6 +345,76 @@ const foxSchemaDrivers: SqlRunner = async ({ dialect, schema, option, runId }, {
     },
   };
 };
+
+type FoxSchemaDb = typeof import('@foxschema/db');
+type Query = (sql: string, params: readonly unknown[]) => Promise<Record<string, unknown>[]>;
+
+const PG_TEMPORAL: ReadonlyMap<number, TemporalKind> = new Map([
+  [1082, 'date'],
+  [1114, 'timestamp'],
+  [1184, 'timestamptz'],
+]);
+
+/** pg's own parsers, except dates and timestamps, which keep PostgreSQL's text. */
+let pgTypes: { getTypeParser(oid: number, format?: string): unknown } | undefined;
+
+async function pgTypesKeepingTemporalText() {
+  if (!pgTypes) {
+    const pg = (await import('pg')).default;
+    pgTypes = {
+      getTypeParser: (oid, format) => {
+        const kind = PG_TEMPORAL.get(oid);
+        return kind ? (text: string) => sqlTemporal(text, kind) : pg.types.getTypeParser(oid, format as never);
+      },
+    };
+  }
+  return pgTypes;
+}
+
+/**
+ * Run a statement so values keep what the database stored.
+ *
+ * A row read here is usually written straight to another database, and the
+ * drivers' defaults lose data on the way:
+ *
+ * - Dates and timestamps keep microseconds and their zone as
+ *   {@link SqlTemporal} values (see temporal-values.ts): `03:04:06.123456`
+ *   no longer arrives as `.123`, and MySQL no longer receives an instant in
+ *   the engine host's local time.
+ * - MySQL `BIGINT` past 2^53 became a rounded number (`…995` arrived as
+ *   `…996`). With `supportBigNumbers` such a value is a string; a value a
+ *   number holds exactly is still a number.
+ *
+ * Options are given per query, never set on the driver, so nothing else in
+ * the process sees a different parser.
+ */
+export async function faithfulQuery(
+  db: FoxSchemaDb,
+  adapter: ReturnType<FoxSchemaDb['getAdapter']>,
+  handle: { query(...args: unknown[]): Promise<unknown> },
+): Promise<Query> {
+  if (adapter === db.getAdapter('postgres') || adapter === db.getAdapter('redshift')) {
+    const types = await pgTypesKeepingTemporalText();
+    return async (sql, params) => {
+      const result = (await handle.query({ text: sql, values: params.map(postgresParam), types })) as {
+        rows?: Record<string, unknown>[];
+      };
+      return result.rows ?? [];
+    };
+  }
+  if (adapter === db.getAdapter('mysql')) {
+    return async (sql, params) => {
+      const [rows] = (await handle.query({
+        sql,
+        values: params.map(mysqlParam),
+        supportBigNumbers: true,
+        typeCast: mysqlTemporalTypeCast,
+      })) as [unknown];
+      return (Array.isArray(rows) ? rows : []) as Record<string, unknown>[];
+    };
+  }
+  return (sql, params) => adapter.query<Record<string, unknown>>(handle, sql, params);
+}
 
 const connectionFields = {
   /** Which database a credential entered in the engine is for. A saved FoxSchema connection already says. */

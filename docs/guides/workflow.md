@@ -108,13 +108,27 @@ Transform, Logic, Output** — and every label is unique
 |-------|--------|
 | Trigger | Manual, Schedule (run the workflow, call an HTTP endpoint, or **SQL execute**), Webhook, Parent Workflow; Trigger payload |
 | Source | SQL query (any FoxSchema dialect); HTTP API, HTTP Multi; CSV file, JSON file, Text file |
-| Transform | Map fields, Merge, Split, Script, **Deduplicate rows** (`transform.dedupe`), **Aggregate / group rows** (`transform.aggregate`), **Redact / mask fields** (`transform.redact`); HTTP lookup; Verify |
+| Transform | Map fields, Merge, Split, Script, **Deduplicate** (`transform.dedupe`), **Aggregate** (`transform.aggregate`), **Redact PII** (`transform.redact`); HTTP lookup; Verify |
 | Logic | Condition, Loop, Sub-workflow; Ask a person |
 | Output | SQL write (any dialect); Send HTTP request, Workflow response; Write CSV file; Send email, Send SMS |
 | *Advanced* (palette toggle) | PostgreSQL / MySQL: stream table (resumable keyset paging) and load table (exactly-once batch claims) |
 
 Condition takes either spelling for its comparison — `operator: 'greaterThan'`
 or the `op: 'gt'` that Verify rules and trigger conditions use.
+
+**Aggregate** and **Deduplicate** answer over the whole input, not each
+batch. A source reads in batches (SQL query: 1,000 rows), and each of these
+pipes used to answer per batch, so 2,500 rows came out of Aggregate as three
+partial rows per group. They now opt in to a `session` (`TransformSession` in
+`packages/workflow-engine/src/registry/pipes.ts`): the executor pushes every
+batch of the pipeline execution through one session and calls `end` after the
+sources finish, in pipeline order. Aggregate keeps running totals only, so its
+memory grows with the number of groups. Deduplicate `keep: first` hands records
+on as it goes; `keep: last` holds one record per key until the end. Sums are
+exact while every value is a plain decimal (a database `numeric` arrives as
+text), and min/max compare numbers numerically in whatever form they arrive
+(`pipes/utility/exact-number.ts`). **Redact PII** takes dot paths
+(`contact.email`); a key that itself contains a dot wins over the path.
 
 SQL interpolations are **bind parameters**, never text (`{{path}}` in templates;
 table/column names are quoted). Each `await`/pipe call uses the drivers the rest
@@ -261,6 +275,19 @@ them on save and re-reads them every **30 seconds**.
   sessions on that handle wait while one holds a transaction. Without it, two
   batches reaching one SQLite write pipe at once (a Merge of two sources) failed
   with `cannot start a transaction within a transaction`.
+- **Values keep their precision between databases.** The SQL query and SQL
+  write pipes read with per-query driver options (`faithfulQuery` in
+  `pipes/db/sql.ts`), never by changing a driver's global parsers. Dates and
+  timestamps from PostgreSQL and MySQL are `SqlTemporal` values
+  (`pipes/db/temporal-values.ts`): still a `Date` to every other driver and to
+  templates and scripts, and carrying the exact text the database sent.
+  Written to PostgreSQL that text is used as is; written to MySQL an instant
+  goes in UTC and a date or zoneless timestamp as its wall-clock text — never
+  the engine host's local time. MySQL `BIGINT` past 2^53 is read as a string.
+  Before this, a PostgreSQL → MySQL → PostgreSQL copy cut microseconds to
+  milliseconds, rounded `9007199254740995` to `…996`, and stored `03:04 UTC`
+  as `20:04` on a host seven hours behind. Writing to any other database
+  still gets millisecond precision.
 - **Sink batch claims are per run.** Postgres/MySQL write pipes scope the
   idempotency claim to `[workflowRunId, batch.id]` so a retry inside one run
   dedupes, but the next scheduled run is not suppressed.

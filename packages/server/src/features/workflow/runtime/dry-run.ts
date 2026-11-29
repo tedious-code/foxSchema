@@ -16,6 +16,8 @@ import {
   type RecordBatch,
   type SinkPipe,
   type SourcePipe,
+  type TransformResult,
+  type TransformSession,
   type WorkflowDef,
 } from '@foxschema/workflow-engine';
 
@@ -180,23 +182,41 @@ function dryRunRegistry(
 function wrapExecuted(pipe: AnyPipe, recorder: Recorder, pipelineId: () => string): AnyPipe {
   if (pipe.role !== 'transform') return pipe;
   const inner = pipe;
+  const produced = (result: TransformResult): Record<string, unknown>[] =>
+    result === undefined
+      ? []
+      : result instanceof Map
+        ? [...result.values()].flatMap((b) => b.records)
+        : Array.isArray(result)
+          ? result.flatMap((b) => b.records)
+          : result.records;
   return {
     type: inner.type,
     role: 'transform',
     validateConfig: inner.validateConfig?.bind(inner),
     async transform(batch: RecordBatch, context: PipeContext) {
       const result = await inner.transform(batch, context);
-      const produced =
-        result === undefined
-          ? []
-          : result instanceof Map
-            ? [...result.values()].flatMap((b) => b.records)
-            : Array.isArray(result)
-              ? result.flatMap((b) => b.records)
-              : result.records;
-      recorder.note(pipelineId(), context.pipe, 'executed', produced);
+      recorder.note(pipelineId(), context.pipe, 'executed', produced(result));
       return result;
     },
+    // A whole-input transform (Aggregate, Deduplicate) answers at the end of
+    // its input, so the dry run records what it hands on at each step.
+    ...(inner.session
+      ? {
+          session(context: PipeContext): TransformSession {
+            const session = inner.session!(context);
+            const note = (result: TransformResult, always: boolean) => {
+              const records = produced(result);
+              if (always || records.length > 0) recorder.note(pipelineId(), context.pipe, 'executed', records);
+              return result;
+            };
+            return {
+              push: async (batch) => note(await session.push(batch), false),
+              end: async () => note(await session.end(), true),
+            };
+          },
+        }
+      : {}),
   } as AnyPipe;
 }
 

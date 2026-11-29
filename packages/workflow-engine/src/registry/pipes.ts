@@ -130,16 +130,40 @@ export interface SourcePipe extends PipeBase {
   read(context: PipeContext): AsyncIterable<RecordBatch>;
 }
 
+/** What a transform hands on: one batch, several, batches per named port, or nothing. */
+export type TransformResult = RecordBatch | RecordBatch[] | Map<string, RecordBatch> | undefined;
+
+/**
+ * A transform's view of everything one pipeline execution sends it, for pipes
+ * whose answer depends on more than one batch (a total, a de-duplication).
+ *
+ * A source emits as many batches as its batch size makes, so a pipe that
+ * looks at one batch at a time answers for each batch: 2,500 rows in batches
+ * of 1,000 came out of Aggregate as three partial groups per key.
+ */
+export interface TransformSession {
+  /** One inbound batch. May hand on output now, or keep it for `end`. */
+  push(batch: RecordBatch): Promise<TransformResult>;
+  /** Every batch this execution will send has arrived; hand on the rest. */
+  end(): Promise<TransformResult>;
+}
+
 export interface TransformPipe extends PipeBase {
   role: 'transform';
   /**
    * Transform one inbound batch. Return a single batch, several batches, a
    * `Map` keyed by named output port (for branching), or `undefined` to drop.
+   * A pipe with `session` still answers here for a lone batch (a preview).
    */
-  transform(
-    batch: RecordBatch,
-    context: PipeContext,
-  ): Promise<RecordBatch | RecordBatch[] | Map<string, RecordBatch> | undefined>;
+  transform(batch: RecordBatch, context: PipeContext): Promise<TransformResult>;
+  /**
+   * Opt in to seeing the whole input. The executor opens one session per pipe
+   * per pipeline execution, pushes every inbound batch through it instead of
+   * calling `transform`, and calls `end` once the pipeline's sources have
+   * finished and everything upstream has been handed on. A pipeline that is
+   * executed again (a retry, a resume) gets a fresh session.
+   */
+  session?(context: PipeContext): TransformSession;
 }
 
 export interface SinkPipe extends PipeBase {

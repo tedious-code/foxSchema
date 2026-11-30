@@ -20,7 +20,7 @@
   "dependencies": {
     "@fastify/cors": "11.4.3",
     "@fastify/rate-limit": "11.3.0",
-    "@fastify/static": "10.1.12",
+    "@fastify/static": "11.0.0",
     "@foxschema/db": "*",
     "@foxschema/db-db2": "*",
     "@foxschema/features": "*",

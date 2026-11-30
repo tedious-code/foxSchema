@@ -92,6 +92,28 @@ replaces another kind of credential.
 - **Saved compare pairs.** Pin any `(Original → Target)` connection pair in the Compare toolbar (`Pin pair`) and switch between saved pairs in one click from the **Saved pairs** dropdown.
 - **Browse `CREATE TABLE` DDL.** Browsing a single schema in **Browse** mode now renders formatted `CREATE TABLE` DDL with a **Copy DDL** button alongside column and index blueprints.
 
+## Workflow samples: ELT warehouse, cross-dialect migration, file sources
+
+**Add samples** installs **25** workflows (was documented as 7). New in 0.3.45:
+**ELT: Raw Staging Load & In-DB SQL Warehouse Transform**, **Cross-Dialect Data
+Migration** (legacy types, composite upsert, audit), and **File Sources:
+Multi-Delimiter CSV/Text Ingest** with schema rules and rejects. Hello / DBA /
+ELT / file samples Test-run on an in-memory SQLite; API and PostgreSQL samples
+need the internet and/or `POSTGRES_*`. Filter chips remain **All**, **DBA &
+SQL**, **Samples**, **Scheduled / Webhook**.
+
+HTTP pipes refuse loopback, cloud metadata, and private LAN
+(`FOXFLOW_ALLOW_PRIVATE_HTTP=true` allows RFC1918 only). `-- @node` `fetch`
+uses the same rule (`FOX_CODE_CELL_ALLOW_PRIVATE_FETCH=true` for lab use).
+
+## Keyboard shortcuts and Applies search
+
+Press **?** or the toolbar help button for shortcuts (command palette, SQL
+Editor run / format / bookmark / Safe mode, Workflow save / box-select /
+delete). **Applies** searches by connection or script and filters by status.
+Google and GitHub stay on the sign-in page through a brief broker or network
+error once the provider list has loaded.
+
 ## Workflow DBA pipelines, new transform pipes, and SQL Editor shortcuts
 
 - **Three new data/DBA transform pipes:** **Deduplicate rows** (`transform.dedupe`), **Aggregate / group rows** (`transform.aggregate`), and **Redact / mask fields** (`transform.redact` — mask, SHA-256 hash, last-4, email domain, or drop), with visual configuration forms in the Workflow Inspector.

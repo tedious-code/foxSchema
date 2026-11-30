@@ -108,7 +108,9 @@ it is installed and which version. Opening Home checks npm for a newer
 release; **Check versions** runs that again. **Install**, **Update**, and **Remove**
 need the **Install drivers** permission (admins by default). Only SQLite
 (`better-sqlite3`, the metadata store) cannot be removed. **⌘K** / **Ctrl+K** searches the same views the left rail
-shows, plus recents. The left rail is the Fox mark (Home), the **workspace**
+shows, plus recents. Press **?** (outside an input or the editor) or the **?**
+button on the top toolbar for keyboard shortcuts (command palette, SQL Editor
+run / format / bookmark / Safe mode, Workflow save / box-select / delete). The left rail is the Fox mark (Home), the **workspace**
 button (the one workspace this account is acting in), then **Compare**,
 **Editor**, **Utils**, **Access**, **Workflow**, **Snapshots**, and **Creds** and
 **Applies** at the bottom. Home → **Services** still reports the workflow
@@ -474,7 +476,11 @@ Tips:
   Catalog checks (NOT NULL, ranges, UUID, JSON, length) run in the form.
   Engine CHECK / FK / uniqueness still fail at execute time. Subquery `FROM`,
   joins, and `UNION` result grids stay read-only.
-- **Format** — pretty-print the buffer. **Clear** removes results for the active tab.
+- **Format** (`⌘⇧F` / `Ctrl+Shift+F`) — pretty-print the buffer (SQL and JS/TS
+  cells). **⌘S** / **Ctrl+S** bookmarks the active query; **⌘⇧S** / **Ctrl+Shift+S**
+  toggles Safe mode; **⌘Enter** / **Ctrl+Enter** runs the selection or the
+  statement under the cursor. Press **?** for the full list. **Clear** removes
+  results for the active tab.
 - **Bookmarks** — save reusable snippets from the sidebar. Opening a ★ Sample
   keeps the Destinations you already had checked.
 - **Variables** — named values reused as `${{name}}` or `${{name.col}}` (table
@@ -581,13 +587,18 @@ Tips:
   headers/query/body and Bearer from `vars.apiToken`.
 
   > **`-- @node` cells run code on the FoxSchema server.** They execute in a worker
-  > thread with a scrubbed environment and a hard timeout, but the JS sandbox is a
-  > guardrail against accidents, not a security boundary — a determined cell can still
-  > reach the network from the server (`fetch`) and burn CPU. On a personal/desktop
-  > install that is exactly the point. If you host FoxSchema for **multiple users**,
-  > treat the ability to run `-- @node` cells as equivalent to giving those users a
-  > shell on the server host, and only expose it to people you trust at that level.
-  > Browser cells (`-- @js` / `-- @ts`) run in the user's own tab and carry no such risk.
+  > thread with a scrubbed environment and a hard timeout. `fetch` is allowed only
+  > to public `http:` / `https:` addresses — loopback, link-local, cloud metadata,
+  > and private LAN are refused (including after DNS lookup and across up to 5
+  > redirects; `Authorization` / `Cookie` are stripped on a cross-origin redirect).
+  > Set `FOX_CODE_CELL_ALLOW_PRIVATE_FETCH=true` on the server if a cell must call
+  > an internal API (lab / test only). The JS sandbox is still a guardrail against
+  > accidents, not a security boundary — a determined cell can still reach the
+  > public network and burn CPU. On a personal/desktop install that is exactly
+  > the point. If you host FoxSchema for **multiple users**, treat `-- @node` as
+  > equivalent to giving those users a shell on the server host, and only expose
+  > it to people you trust at that level. Browser cells (`-- @js` / `-- @ts`) run
+  > in the user's own tab and carry no such risk.
 
   **Running SQL from a Node cell.** `-- @node` / `-- @nodets` cells get a `sql`
   tagged template bound to the credential the run is using. Interpolations become
@@ -868,14 +879,16 @@ Developer / ops runbook: [workflow.md](workflow.md). Env vars:
 2. Open **Workflow** on the activity rail (or from the Home **Workflow** card).
 3. **Engine** tab: health should read `engine ready`. New installs default to
    **Enabled**. Set **Disabled** if you do not want new runs.
-4. **Add samples** (Designer toolbar or the **Workflows** list) installs 7
-   starters you can **Test run** right away: **Hello records**, **Orders
-   branch**, **Regions join**, plus 4 DBA workflows (**DBA: Schema & Catalog
-   Health Audit**, **DBA: Table Retention & Archival Maintenance**, **DBA:
-   Ledger Verify & Quarantine**, and **DBA: PII Redact, Dedupe & Rollup**).
-   Filter the Workflows list with the category chips (**All**, **DBA & SQL**,
-   **Samples**, **Scheduled / Webhook**) or run any workflow in 1 click from the
-   list. Re-clicking **Add samples** refreshes those same ids in place.
+4. **Add samples** (Designer toolbar or the **Workflows** list) installs the
+   built-in starters (25 as of 0.3.45) you can **Test run** once the engine is
+   Enabled. Hello / Orders / Regions / SQL CRUD, the four DBA audits, and the
+   ELT / file-source / cross-dialect samples need nothing extra (SQLite steps
+   with no credential share one in-memory database for the run). API and
+   PostgreSQL samples need the internet and/or a Postgres connection — see
+   [workflow.md](workflow.md#local-development). Filter the Workflows list with
+   the category chips (**All**, **DBA & SQL**, **Samples**, **Scheduled /
+   Webhook**) or run any workflow in 1 click from the list. Re-clicking **Add
+   samples** refreshes those same ids in place.
 5. **Designer**: drop a trigger (Manual, Schedule, Webhook, Parent Workflow) and
    pipes. Picking a saved connection on a **SQL query** / **SQL write** pipe
    **links** it — Fox Schema records the grant; the pipe never holds a password.
@@ -1055,9 +1068,11 @@ machine running Fox Schema.
 
 Bottom of the left rail, **Applies**. Every Schema Compare migration you apply is
 recorded — status, target, the exact script, the pre-migration snapshot, and
-per-object results. No passwords are stored. Data migrate has its own history in
-the Editor. A migration run from Git also shows the commit it applied; **Git**
-in the header opens the branch view described in
+per-object results. Search by connection or script text, filter by status
+(Success, Partial, Failed, Rolled back, Running), open a run's script in the
+SQL Editor, or delete selected runs. No passwords are stored. Data migrate has
+its own history in the Editor. A migration run from Git also shows the commit it
+applied; **Git** in the header opens the branch view described in
 [Commit the migration to Git first](#commit-the-migration-to-git-first).
 
 ## Send feedback
@@ -1151,7 +1166,15 @@ Unreachable (the key is set but the engine did not start). Check **Workflow →
 Engine** health too. New installs default to **Enabled**. A Disabled engine
 still shows Running, with “Not taking new runs”. Saved connections need an
 explicit grant (pick the connection on a SQL pipe). A 403 on save or run usually
-means the workflow names a connection from another workspace. See
-[workflow.md](workflow.md).
+means the workflow names a connection from another workspace. An HTTP pipe that
+fails with “not a public address” is the SSRF guard: it will not call loopback,
+cloud metadata, or private LAN unless you set `FOXFLOW_ALLOW_PRIVATE_HTTP=true`
+(loopback and metadata stay blocked). See [workflow.md](workflow.md).
+
+**Google / GitHub buttons vanished on sign-in.** They stay on the page once the
+providers list has loaded, including through a brief broker or network error.
+A first visit with an empty cache still waits on `GET /api/auth/sso/providers`;
+if that never succeeds, check Access control → Sign-in (or `SSO_*` /
+`FOX_SSO_BROKER`).
 
 Still stuck? Open a GitHub issue with what you did and the error you saw.

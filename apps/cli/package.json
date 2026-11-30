@@ -31,7 +31,7 @@
     "@foxschema/shared": "*",
     "@foxschema/sql": "*",
     "@foxschema/web": "*",
-    "@inquirer/prompts": "8.8.0",
+    "@inquirer/prompts": "8.8.1",
     "@napi-rs/keyring": "2.1.2",
     "chalk": "6.0.1",
     "commander": "15.1.0",
@@ -44,7 +44,7 @@
     "tsx": "4.23.15"
   },
   "devDependencies": {
-    "@types/react": "19.3.0",
+    "@types/react": "19.3.3",
     "esbuild": "0.28.2",
     "ink-testing-library": "4.0.0",
     "postject": "1.0.0-alpha.6"

@@ -247,7 +247,7 @@ flowchart TD
   L & M --> N[POST /api/sql/execute<br/>permission per category]
   N --> O[schema applied, page wrap / LIMIT OFFSET, adapter]
   O --> P[results by credential / side by side<br/>→ data compare, peek, edit]
-  G -. code cell .-> Q[POST /api/sql/code-cell<br/>worker sandbox, sql bridge, Server Beam]
+  G -. code cell .-> Q[POST /api/sql/code-cell<br/>sandbox process, sql bridge, Server Beam]
   Q --> P
 ```
 

@@ -7,6 +7,7 @@
 import type { ConnectionOptions } from '@foxschema/db';
 import type { ServerFeatureModule } from '../../platform/feature-module';
 import { createEditorRoutes } from './editor.routes';
+import { killCodeCellSandboxes } from './code-cell-sandbox.service';
 import { isRunnableStatement, MAX_STATEMENTS, MAX_STATEMENT_LENGTH } from './sql-execute.service';
 
 export { MAX_STATEMENT_LENGTH } from './sql-execute.service';
@@ -29,4 +30,12 @@ export const sqlEditorFeature: ServerFeatureModule = {
         }),
     },
   ],
+  // On close, before the server stops taking connections: a code-cell run
+  // still in progress would otherwise hold its request (and the close) open
+  // until its deadline. Its request is answered with the kill.
+  registerFastify: (app) => {
+    app.addHook('preClose', async () => {
+      killCodeCellSandboxes();
+    });
+  },
 };

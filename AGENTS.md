@@ -40,11 +40,12 @@ Standard commands live in `CONTRIBUTING.md` and `package.json` scripts (`npm run
   engines is `>=22.5`). The environment is already configured so `node` resolves to
   **v24** in every shell (a symlink in `/usr/local/cargo/bin`, which is first on `PATH`,
   points at the nvm-installed Node 24; nvm `default` is also 24).
-- Do **not** switch to the base image's `/exec-daemon/node` (v22.14): under it the
-  SQL-editor "code cell" worker tests in
-  `packages/server/src/features/sql-editor/code-cell-execute.service.test.ts`
-  fail with `Unknown file extension ".ts"` (tsx-in-`worker_threads` incompatibility
-  on that Node). On Node 24 the full suite is green.
+- Do **not** switch to the base image's `/exec-daemon/node` (v22.14): worker threads
+  that load a `.ts` entry through tsx (the file-import pool,
+  `packages/server/src/features/files/worker-pool.ts`) fail there with
+  `Unknown file extension ".ts"`. (SQL-editor code cells used to hit this too; they
+  now run in a separate `node --permission` process, not a worker thread.) On
+  Node 24 the full suite is green.
 - `better-sqlite3` ships N-API prebuilds (ABI-stable), so its native addon works across
   Node 22/24 without reinstalling — a Node switch alone does not require `npm install`.
 

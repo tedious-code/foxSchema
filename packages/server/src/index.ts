@@ -41,6 +41,12 @@ export type {
 } from './features/migration/migration-history.service';
 export { AppSettingsStore } from './platform/settings/app-settings.service';
 
+/** The Node code-cell sandbox bundle the CLI ships beside its server bundle. */
+export {
+  CODE_CELL_SANDBOX_BUNDLE_ENV,
+  CODE_CELL_SANDBOX_BUNDLE_FILE,
+} from './features/sql-editor/code-cell-sandbox.service';
+
 /** Logging, so a host process writes into the same stream as the server. */
 export { getLogger } from './platform/logger/logger';
 

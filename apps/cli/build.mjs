@@ -100,6 +100,25 @@ await build({
 });
 console.log('✔ built dist/workflow-sandbox.worker.mjs');
 
+// The SQL Editor's Node code-cell sandbox (packages/server/src/features/
+// sql-editor/code-cell-sandbox.service.ts). The server pipes this source to a
+// `node --permission` process that may read no file at all, so it must be
+// fully self-contained: no externals beyond Node built-ins, and no
+// createRequire banner (there is nothing on disk it could resolve).
+// src/runtime/sandboxWorker.ts points the server here.
+await build({
+  entryPoints: ['../../packages/server/src/features/sql-editor/code-cell-sandbox.worker.ts'],
+  bundle: true,
+  platform: 'node',
+  format: 'esm',
+  target: 'node22',
+  outfile: 'dist/code-cell-sandbox.mjs',
+  external: [...NOT_SHIPPED],
+  legalComments: 'none',
+  logLevel: 'info',
+});
+console.log('✔ built dist/code-cell-sandbox.mjs');
+
 // The tui/ sub-bundle — same source, separate output, ESM (tolerates
 // yoga-layout's top-level await), Ink/React resolved from node_modules at
 // runtime rather than bundled in.

@@ -254,10 +254,12 @@ fails only in the CLI tests. Change both.
 
 **Worker entrypoints are referenced as strings.** `files.routes.ts` spawns
 `./parse-file.worker.ts` via `new URL(...)`, and
-`editor/code-cell-execute.service.ts` spawns `code-cell-thread.ts` the same way.
-`tsc` cannot see either path. After any move, grep `new Worker(` and `new URL('`
-and check the resolved path on disk — then actually run the upload, since only a
-request over 512KB takes the worker branch at all.
+`sql-editor/code-cell-sandbox.service.ts` names `code-cell-sandbox.worker.ts`
+the same way, as the entry it bundles with esbuild (and `apps/cli/build.mjs`
+names it again for the packaged bundle). `tsc` cannot see these paths. After any
+move, grep `new Worker(` and `new URL('` and check the resolved path on disk —
+then actually run the upload, since only a request over 512KB takes the worker
+branch at all, and run a `-- @node` cell.
 
 **Typecheck and tests are not enough.** A route that passed both hung forever in
 this codebase: `idempotency` is a *factory*, was passed to `router.post` as if it
@@ -282,6 +284,88 @@ until the engine's statistics are refreshed.
 **General lesson**: verifying that a statement *executed* is not the same as
 verifying it had an *effect*. The defrag matrix checked execution across 11
 engines and still missed this.
+
+---
+
+## Code-cell sandbox
+
+`-- @node` / `-- @nodets` cells are code a user typed, run on the server, by
+anyone holding `editor.advanced` (in the default EDITOR role). Through 0.3.50
+they ran in a worker thread behind a JavaScript-only sandbox, and lodash's
+`_.template` — handed to every cell — compiled its source with the realm's own
+`Function`, so a template holding a dynamic `import()` read any file the server
+could (the metadata DB, the encryption key) and ran processes. A thread cannot
+be fenced tighter than its process: Node grants a worker its parent's
+filesystem. The boundary is now a process, and the JavaScript layers are
+defence in depth on top of it.
+
+| Layer | What it does | Where |
+|---|---|---|
+| Process per run | `node --permission` with **no** `--allow-*` flag but `--allow-net` (only on a Node whose permission model covers the network, 25+, so `fetch` keeps working; checked on 26.13: without it `fetch` and `node:net` are denied and the IPC channel still works, with it both work): no filesystem (not even the entry script — its source arrives on stdin), no child processes, no workers, no addons, no WASI, no inspector. `--no-experimental-sqlite`, because `node:sqlite` opens files from C++ outside the permission checks; on a Node where it is on and cannot be turned off, cells refuse to start. Of the server's own flags only `--use-system-ca` / `--use-openssl-ca` / `--use-bundled-ca` are carried over. | `code-cell-sandbox.service.ts` (`codeCellSandboxExecArgv`, `spawnCodeCellSandbox`) |
+| No string compiler | `--disallow-code-generation-from-strings`: `eval`, `Function` and every constructor chain throw `EvalError` at the V8 level. The cell itself is compiled with `vm.compileFunction`, which that flag does not cover. | same; `compileCodeCellInSandbox` in `code-cell-node-exec.service.ts` |
+| Environment | `TZ`, `LANG`, `LC_*`, Windows' `SystemRoot` and `NODE_EXTRA_CA_CERTS` only (`codeCellSandboxEnv`). Node reads the CA file in C++ at startup, so it needs no fs grant; `process.env` is emptied before the cell runs. No secret. | same |
+| Lifetime | The parent SIGKILLs the process on the cell's deadline (the clock pauses while an accepted bridged query runs — a refused one does not pause it), on a hard ceiling that never pauses (`codeCellHardCeilingMs`: 20 × the budget, at least 5 min), when the HTTP request closes early (tab closed, proxy timeout — the editor has no Stop button), and after every run. Every live sandbox is also on a list killed on the server's `exit`, on SIGTERM / SIGINT / SIGHUP (chained and prepended: a server with its own handler, `once()` included, keeps it; otherwise the signal is re-raised so the default still applies) and in the sql-editor feature's Fastify `preClose` hook. SIGQUIT, SIGUSR2 and other default-fatal signals sent to the server alone are not hooked. On POSIX the sandbox also starts under a kernel CPU-time limit (`/bin/sh -c 'ulimit -t N; exec node …'`, N = 2 × the ceiling in seconds), the backstop when the server is SIGKILLed and no handler runs; not on Windows. A 15 s start deadline is separate. | `code-cell-execute.service.ts` (`runInSandbox`), `code-cell-sandbox.service.ts` (`killCodeCellSandboxes`), `sql-editor/index.ts` |
+| Memory | `--max-old-space-size=128`: the **V8 heap only**. ArrayBuffers and other off-heap memory are not bounded by it, so what crosses IPC is size-checked on both sides: `sql` params ≤ 4 MB, the result ≤ 8 MB. The parent checks after Node has deserialized the message, so one oversized message is still read into the API process before it is refused and the sandbox killed. | `code-cell-bridge.service.ts` (limits), worker and `runInSandbox` |
+| Credentials | None in the child. `sql`…`` renders to `{ text, params }` there and is sent over the IPC channel; the parent runs it on its own connection, applying the write policy, the caller's permissions and the Server Beam cap. The per-run token on each query lives in the untrusted child, so it authenticates nothing there; enforcement is the parent's. Per run: 4 queries in flight (the rest queue), 1000 in total, text ≤ 100,000 characters, `params` must be an array. | `code-cell-sandbox.worker.ts`, `code-cell-bridge.service.ts`, `runInSandbox` |
+| Network | `fetch` is replaced by an SSRF guard: public addresses only, resolved **once per connection inside the connector** (undici's plain `Agent` with a `connect.lookup` that refuses blocked addresses), so DNS rebinding between a check and the connect is not possible; literal addresses are checked before connecting (they never reach a lookup); re-checked on every redirect. Node's own unguarded Agent at `globalThis[Symbol.for('undici.globalDispatcher.1')]` is replaced, before the cell runs, by a frozen dispatcher that refuses everything (not writable, not configurable). `WebSocket` / `EventSource` / `XMLHttpRequest` are removed. | `code-cell-fetch-guard.service.ts` |
+| JavaScript lockdown | Static gate (`import(`, `eval`, `Function`, `.constructor`, `Reflect`, `Proxy`, …), then at runtime `Function.prototype.constructor`, the Async/Generator constructors, `globalThis.Function` and `eval` are sealed, and `process` is deleted. Cells get lodash **without** `template` / `templateSettings`. | `@foxschema/features` `code-cell-exec.ts` |
+
+A cell's `console.log` goes nowhere: the sandbox's stdout is not connected, so
+unlike the old worker thread it no longer reaches the server's stdout.
+
+**Where the sandbox source comes from.** One self-contained ES module (the
+worker entry with `@foxschema/*`, lodash-es, date-fns and faker inlined, only
+`node:` imports left), because the child can resolve nothing from disk:
+`FOX_CODE_CELL_SANDBOX_BUNDLE` if set (the npm CLI ships
+`dist/code-cell-sandbox.mjs` and points at it — it carries no esbuild); with
+`NODE_ENV=production`, the server package's `dist/code-cell-sandbox.mjs` (built in
+the Docker image by `scripts/workflow/build-sandbox-worker.mjs`); otherwise an
+in-memory esbuild, once per server process.
+
+**What it does not cover.** The sandbox is a process of the server's own OS
+user, in the server's network namespace; the permission model is not an OS
+boundary. Concretely:
+
+- **Network.** Outbound HTTP to public addresses is allowed by design, so a
+  cell can send what it can read (its `vars`, `last` and `sql` results)
+  anywhere. The SSRF guard is a JavaScript-level control: code that defeated
+  every JavaScript layer would get raw sockets (`node:net`, `node:dgram`) and
+  reach loopback, the LAN and cloud metadata — Node 24's permission model has
+  no network switch, and on Node 25+ `--allow-net` is granted so `fetch` works.
+  Isolate the network with the container / host if that matters.
+- **Signals.** `process.kill` is not covered: escaped code can signal any
+  process of the same user, the API server itself included.
+- **Memory.** 128 MB is the V8 heap only. Off-heap allocations (ArrayBuffers)
+  are bounded by the machine, not the sandbox; only what crosses IPC is capped,
+  and the parent's check happens after deserialization. OS-level limits
+  (cgroups) are out of scope.
+- **Code generation in `vm` contexts.** `--disallow-code-generation-from-strings`
+  covers the main context only: a new `vm` context allows `eval` / `Function`
+  by default even under the flag (checked on Node 24), and
+  `vm.compileFunction` is how cells are compiled at all. Cells cannot import
+  `node:vm` through the gate; code that escaped could, though by then it can
+  run code anyway — the process permissions are what bound it.
+- **A SIGKILLed server.** Every way the server can exit that runs JavaScript
+  kills its sandboxes; SIGKILL of the server (the OOM killer, `kill -9`) runs
+  none, and a sandbox stuck in a busy loop never reads its IPC channel to
+  notice. On POSIX its own CPU-time limit ends it — after up to 2 × the hard
+  ceiling of CPU time (20 min at the 30 s budget), not at once. On Windows
+  there is no such limit: it lingers until killed.
+- **Crash text.** A crashed sandbox's stderr reaches the browser as one line;
+  lines naming a `file://` URL (which holds the server's working directory)
+  are left out.
+
+Treat `editor.advanced` as "may make requests from the server's network".
+
+Pinned by `sql-editor/code-cell-sandbox.test.ts`, which attacks it end to end
+through `runCodeCellOnServer`, runs unrestricted code in the spawned process to
+prove the runtime boundary alone (files, processes, workers, `node:sqlite`),
+stands in a hostile sandbox that speaks the IPC protocol directly to prove the
+parent's own checks, kills a stand-in server every way it can exit to prove no
+sandbox outlives it, and runs the JavaScript lockdown in a plain `node` to
+prove that layer alone. `code-cell-fetch-guard.service.test.ts` pins the
+rebinding-proof `fetch`; `apps/e2e/src/tests/sql-editor-node-cell.test.ts` runs
+a cell and the `_.template` refusal through the real app.
 
 ---
 

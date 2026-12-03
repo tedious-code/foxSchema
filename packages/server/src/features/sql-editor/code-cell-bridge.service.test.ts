@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { isCellDoneMessage, isCellQueryRequest } from './code-cell-bridge.service';
+import {
+  isCellDoneMessage,
+  isCellQueryRequest,
+  MAX_CELL_QUERY_TEXT_CHARS,
+} from './code-cell-bridge.service';
+import { MAX_STATEMENT_LENGTH } from './sql-execute.service';
 
 describe('code-cell-bridge message guards', () => {
   it('accepts a minimal cell-query and optional Server Beam fields', () => {
@@ -51,6 +56,22 @@ describe('code-cell-bridge message guards', () => {
     expect(
       isCellQueryRequest({ type: 'cell-query', id: 1, text: 'SELECT 1', params: [], token: '' })
     ).toBe(false);
+  });
+
+  it('rejects a cell-query whose params are not an array', () => {
+    // The child is untrusted: `params` reaches the driver as-is, so anything
+    // but an array (a string, an object with a getter, nothing at all) is
+    // refused before a connection is opened.
+    for (const params of [undefined, 'x', { 0: 1, length: 1 }, 7, null]) {
+      expect(
+        isCellQueryRequest({ type: 'cell-query', id: 1, text: 'SELECT 1', params, token: 'tok' }),
+        JSON.stringify(params)
+      ).toBe(false);
+    }
+  });
+
+  it('caps bridged statement text at the SQL editor\'s statement length', () => {
+    expect(MAX_CELL_QUERY_TEXT_CHARS).toBe(MAX_STATEMENT_LENGTH);
   });
 
   it('accepts cell-done and rejects non-objects', () => {

@@ -113,15 +113,97 @@ export function assertCodeCellSandboxSafe(
 }
 
 /**
- * Runtime lockdown for the Node code-cell worker. Static gates miss
- * `"constru" + "ctor"` and similar fragmentations; sealing Function /
- * AsyncFunction / GeneratorFunction `.constructor` closes those escapes.
+ * Exports of an allowlisted package that turn a string into code. Each one
+ * calls its realm's own `Function`, so the sandbox preamble that shadows
+ * `Function` never sees it: a template holding a dynamic `import()` was a
+ * working escape to the server's filesystem and `child_process`.
  *
- * Call only inside the worker thread (or an equivalent isolate) — never in the
- * browser UI process or the API parent, where replacing `Function.prototype`
- * would break the host.
+ * Cells get a copy of the package without these (see
+ * {@link withoutCodeCellCodegenExports}); the shared module is left alone.
+ * Checked by hand for lodash-es 4.18, date-fns 4 and @faker-js/faker 10 —
+ * `template` is the only source-compiling entry point among them, and
+ * `templateSettings` only configures it.
+ */
+export const CODE_CELL_CODEGEN_EXPORTS: Readonly<Record<string, readonly string[]>> = {
+  lodash: ['template', 'templateSettings'],
+  'lodash-es': ['template', 'templateSettings'],
+};
+
+/** `target` with `blocked` keys hidden from reads, `in`, and key listing. */
+function hideKeys<T extends object>(target: T, blocked: ReadonlySet<PropertyKey>): T {
+  return new Proxy(target, {
+    get: (t, key, receiver) => (blocked.has(key) ? undefined : Reflect.get(t, key, receiver)),
+    has: (t, key) => !blocked.has(key) && Reflect.has(t, key),
+    ownKeys: (t) => Reflect.ownKeys(t).filter((key) => !blocked.has(key)),
+    getOwnPropertyDescriptor: (t, key) =>
+      blocked.has(key) ? undefined : Reflect.getOwnPropertyDescriptor(t, key),
+  });
+}
+
+/**
+ * A copy of `mod` without the {@link CODE_CELL_CODEGEN_EXPORTS} for `pkg`.
+ *
+ * The namespace becomes a plain null-prototype object (a module namespace's
+ * keys are non-configurable, so a proxy could not hide them), and a `default`
+ * export that carries the same entry points — lodash's `_` — is wrapped so
+ * `_.template` reads as undefined. `_(src).template()` and `_.chain` still reach
+ * lodash's wrapper prototype; the Node sandbox closes that path at the realm
+ * level (global `Function` blocked, code generation from strings disabled).
+ */
+export function withoutCodeCellCodegenExports(pkg: string, mod: object): object {
+  const blockedNames = CODE_CELL_CODEGEN_EXPORTS[pkg];
+  if (!blockedNames || blockedNames.length === 0) return mod;
+  const blocked = new Set<PropertyKey>(blockedNames);
+  const copy = Object.create(null) as Record<string, unknown>;
+  for (const key of Object.keys(mod)) {
+    if (blocked.has(key)) continue;
+    let value = (mod as Record<string, unknown>)[key];
+    if (key === 'default' && (typeof value === 'function' || (typeof value === 'object' && value))) {
+      value = hideKeys(value as object, blocked);
+    }
+    copy[key] = value;
+  }
+  return copy;
+}
+
+/** {@link withoutCodeCellCodegenExports} applied to every package in a module map. */
+export function withoutCodeCellCodegenModules(
+  modules: Record<string, object>
+): Record<string, object> {
+  const out: Record<string, object> = {};
+  for (const [pkg, mod] of Object.entries(modules)) {
+    out[pkg] = withoutCodeCellCodegenExports(pkg, mod);
+  }
+  return out;
+}
+
+/**
+ * Runtime lockdown for the Node code-cell sandbox. Static gates miss
+ * `"constru" + "ctor"` and similar fragmentations, and libraries reach the
+ * global `Function` without ever naming it in the cell, so this seals every
+ * way back to a string compiler that the realm itself offers:
+ *
+ *  - `Function.prototype.constructor` and the AsyncFunction /
+ *    GeneratorFunction / AsyncGeneratorFunction prototypes' `.constructor`
+ *    (`({}).constructor.constructor`, `[].map.constructor`, …);
+ *  - `globalThis.Function`, which any library that compiles source at call
+ *    time resolves (lodash's `template` did);
+ *  - `globalThis.eval`.
+ *
+ * Each blocker is a proxy over the real constructor, so `.prototype` and
+ * `instanceof Function` keep working for the libraries in the realm; only a
+ * call or `new` throws. Trusted code that needs to compile the cell must have
+ * captured its compiler before this runs (`runCodeCellBody` takes a `compile`
+ * hook for that). The Node sandbox also starts with
+ * `--disallow-code-generation-from-strings`, which stops any reference
+ * captured before the lockdown at the V8 level.
+ *
+ * Call only inside the sandbox (its own process or isolate) — never in the
+ * browser UI process or the API parent, where replacing `Function` would
+ * break the host.
  */
 export function neutralizeCodeCellHostBreakouts(): void {
+  const RealFunction = Function;
   const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor as Function;
   let GeneratorFunction: Function | undefined;
   try {
@@ -136,24 +218,20 @@ export function neutralizeCodeCellHostBreakouts(): void {
     AsyncGeneratorFunction = undefined;
   }
 
-  const block = (label: string): Function => {
-    const blocked = function blockedCtor() {
-      throw new Error(`Code cell may not use ${label}`);
-    };
-    return new Proxy(blocked, {
+  const block = (ctor: Function, label: string): Function =>
+    new Proxy(ctor, {
       apply() {
         throw new Error(`Code cell may not use ${label}`);
       },
       construct() {
         throw new Error(`Code cell may not use ${label}`);
       },
-    }) as unknown as Function;
-  };
+    });
 
-  const sealCtor = (proto: object, label: string) => {
+  const seal = (owner: object, key: string, value: unknown) => {
     try {
-      Object.defineProperty(proto, 'constructor', {
-        value: block(label),
+      Object.defineProperty(owner, key, {
+        value,
         writable: false,
         configurable: false,
         enumerable: false,
@@ -163,22 +241,23 @@ export function neutralizeCodeCellHostBreakouts(): void {
     }
   };
 
-  sealCtor(Function.prototype, 'Function()');
-  sealCtor(AsyncFunction.prototype, 'AsyncFunction()');
-  if (GeneratorFunction) sealCtor(GeneratorFunction.prototype, 'GeneratorFunction()');
-  if (AsyncGeneratorFunction) sealCtor(AsyncGeneratorFunction.prototype, 'AsyncGeneratorFunction()');
-
-  try {
-    Object.defineProperty(globalThis, 'eval', {
-      value: () => {
-        throw new Error('Code cell may not use eval');
-      },
-      writable: false,
-      configurable: false,
-    });
-  } catch {
-    /* ignore */
+  const blockedFunction = block(RealFunction, 'Function()');
+  seal(RealFunction.prototype, 'constructor', blockedFunction);
+  seal(AsyncFunction.prototype, 'constructor', block(AsyncFunction, 'AsyncFunction()'));
+  if (GeneratorFunction) {
+    seal(GeneratorFunction.prototype, 'constructor', block(GeneratorFunction, 'GeneratorFunction()'));
   }
+  if (AsyncGeneratorFunction) {
+    seal(
+      AsyncGeneratorFunction.prototype,
+      'constructor',
+      block(AsyncGeneratorFunction, 'AsyncGeneratorFunction()')
+    );
+  }
+  seal(globalThis, 'Function', blockedFunction);
+  seal(globalThis, 'eval', () => {
+    throw new Error('Code cell may not use eval');
+  });
 }
 
 function parseNamedList(inner: string): NamedBinding[] | { error: string } {
@@ -480,9 +559,24 @@ export function cloneCodeCellLast(last: CodeCellLast): CodeCellLast {
   };
 }
 
-// AsyncFunction so `await` and Promise returns work inside a cell.
+// AsyncFunction so `await` and Promise returns work inside a cell. Captured at
+// load, before any sandbox lockdown seals `.constructor`.
 const AsyncFunction = Object.getPrototypeOf(async function () {})
   .constructor as FunctionConstructor;
+
+/**
+ * Turns the cell's parameter names and source into a callable async function.
+ * The default is the AsyncFunction constructor; a runtime that disables code
+ * generation from strings (the Node sandbox) supplies one built on its own
+ * compiler instead.
+ */
+export type CodeCellCompiler = (
+  paramNames: string[],
+  source: string
+) => (...args: unknown[]) => Promise<unknown>;
+
+const compileWithAsyncFunction: CodeCellCompiler = (paramNames, source) =>
+  new AsyncFunction(...paramNames, source) as (...args: unknown[]) => Promise<unknown>;
 
 export interface RunCodeCellBodyArgs {
   body: string;
@@ -502,6 +596,8 @@ export interface RunCodeCellBodyArgs {
    * Reserved like `last`/`vars`: an import may not shadow them.
    */
   extraBindings?: Record<string, unknown>;
+  /** How to compile the cell. Defaults to the AsyncFunction constructor. */
+  compile?: CodeCellCompiler;
 }
 
 /**
@@ -543,13 +639,8 @@ export async function runCodeCellBody(args: RunCodeCellBodyArgs): Promise<CodeCe
   const extraValues = extraNames.map((n) => args.extraBindings![n]);
 
   try {
-    const fn = new AsyncFunction(
-      'last',
-      'vars',
-      ...extraNames,
-      ...bindingNames,
-      `${args.preamble}${body}`
-    );
+    const compile = args.compile ?? compileWithAsyncFunction;
+    const fn = compile(['last', 'vars', ...extraNames, ...bindingNames], `${args.preamble}${body}`);
     const raw = await fn(
       cloneCodeCellLast(args.last),
       args.vars,

@@ -358,14 +358,29 @@ export function createEditorRoutes(deps: EditorRouteDeps): Router {
         // needs `editor.grant`, admin still bypasses as everywhere else.
         runQuery = makeCellQueryRunner(resolved, policy);
       }
-      const result = await runCodeCellOnServer(validated.value, {
-        dialect,
-        allowWrites: body.allowWrites === true,
-        runQuery,
-        beamDialects,
-        defaultBeamAlias,
-        enforceBeamSqlOnCap,
-      });
+      // A caller that goes away (tab closed, request cancelled) gets its
+      // sandbox killed rather than left running to its deadline. 'close' on
+      // the response also fires after a normal reply; only an unfinished one
+      // is an abort.
+      const abort = new AbortController();
+      const onClose = () => {
+        if (!res.raw.writableFinished) abort.abort();
+      };
+      res.raw.once('close', onClose);
+      let result: Awaited<ReturnType<typeof runCodeCellOnServer>>;
+      try {
+        result = await runCodeCellOnServer(validated.value, {
+          dialect,
+          allowWrites: body.allowWrites === true,
+          runQuery,
+          beamDialects,
+          defaultBeamAlias,
+          enforceBeamSqlOnCap,
+          signal: abort.signal,
+        });
+      } finally {
+        res.raw.off('close', onClose);
+      }
       res.send(result);
     } catch (error: unknown) {
       sendThrown(res, error, 'Code cell execution failed');

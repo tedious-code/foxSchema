@@ -127,6 +127,7 @@ const ALWAYS = [
       'src/tests/utilities-sql-tracer.test.ts',
       'src/tests/sql-editor-column-picker.test.ts',
       'src/tests/sql-editor-code-cell-faker.test.ts',
+      'src/tests/sql-editor-node-cell.test.ts',
       'src/tests/lazy-loading.test.ts',
       'src/tests/sql-editor-result-edit.test.ts',
       'src/tests/sql-editor-run-rail.test.ts',

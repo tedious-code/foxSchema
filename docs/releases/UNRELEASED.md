@@ -3,6 +3,26 @@
 Notes for the next release. At ship time, rename this file to that version's
 `RELEASE_<version>.md` and use it as the GitHub Release body.
 
+## Workflow: correct totals, de-duplication and values between databases
+
+Found by running a 2,500-row PostgreSQL ↔ MySQL migration through the engine;
+each of these finished `succeeded` with wrong data.
+
+- **Aggregate and Deduplicate work over the whole input.** They answered per
+  batch, so with the SQL query pipe's 1,000-row batches three regions came out
+  as nine group rows, and duplicates in different batches were kept.
+- **Aggregate sums and compares numbers exactly.** A `numeric` arrives as
+  text: `max` ranked `997.4760` above `12345678901235.8023`, and sums rounded
+  (`461188.2134999999`). Sums are now exact, and min/max compare numbers as
+  numbers.
+- **SQL pipes keep dates, timestamps and big integers intact.** Microseconds
+  were cut to milliseconds, MySQL `BIGINT` past 2^53 was rounded, and
+  timestamps were written to MySQL in the engine host's local time. A
+  PostgreSQL → MySQL → PostgreSQL copy now comes back identical.
+- **Redact PII reaches nested fields** (`contact.email`), which it skipped
+  while reporting success, and hashes an object by its content instead of as
+  `[object Object]`.
+
 ## Utilities → Drop Type
 
 Drop a user-defined type (enum, domain, alias type). Fox lists what uses it —

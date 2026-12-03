@@ -6,10 +6,12 @@
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startUiServer } from '@foxschema/server';
-import { usePackagedSandboxWorker } from '../runtime/sandboxWorker';
+import { usePackagedCodeCellSandbox, usePackagedSandboxWorker } from '../runtime/sandboxWorker';
 
-// Before the server starts: the workflow engine reads this when it boots.
+// Before the server starts: the workflow engine reads this when it boots, and
+// the first Node code cell reads the other.
 usePackagedSandboxWorker(dirname(fileURLToPath(import.meta.url)));
+usePackagedCodeCellSandbox(dirname(fileURLToPath(import.meta.url)));
 
 // So Activity Monitor / `ps` / Task Manager “window title” can identify us
 // (Image Name on Windows is still node.exe — see docs).

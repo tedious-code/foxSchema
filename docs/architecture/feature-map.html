@@ -378,7 +378,7 @@ td.no { color: var(--muted); }
   L &amp; M --&gt; N[POST /api/sql/execute&lt;br/&gt;permission per category]
   N --&gt; O[schema applied, page wrap / LIMIT OFFSET, adapter]
   O --&gt; P[results by credential / side by side&lt;br/&gt;→ data compare, peek, edit]
-  G -. code cell .-&gt; Q[POST /api/sql/code-cell&lt;br/&gt;worker sandbox, sql bridge, Server Beam]
+  G -. code cell .-&gt; Q[POST /api/sql/code-cell&lt;br/&gt;sandbox process, sql bridge, Server Beam]
   Q --&gt; P</pre><p>Which statements run, how each is classified for its destination's dialect, and where Safe mode and One transaction step in.</p></div>
       <div class="two">
         <div class="diagram"><h3>Data compare → data migrate</h3><pre class="mermaid">flowchart LR

@@ -8,7 +8,8 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
-import { SANDBOX_WORKER_FILE, usePackagedSandboxWorker } from '../sandboxWorker';
+import { CODE_CELL_SANDBOX_BUNDLE_FILE as CODE_CELL_SANDBOX_FILE } from '@foxschema/server';
+import { SANDBOX_WORKER_FILE, usePackagedCodeCellSandbox, usePackagedSandboxWorker } from '../sandboxWorker';
 
 const cliRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 
@@ -44,6 +45,37 @@ describe('usePackagedSandboxWorker', () => {
   });
 });
 
+describe('usePackagedCodeCellSandbox', () => {
+  const dirs: string[] = [];
+  const distDir = (withBundle: boolean) => {
+    const dir = mkdtempSync(join(tmpdir(), 'fox-cli-dist-'));
+    dirs.push(dir);
+    if (withBundle) writeFileSync(join(dir, CODE_CELL_SANDBOX_FILE), '// sandbox');
+    return dir;
+  };
+  afterEach(() => {
+    for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('points the server at the code-cell sandbox shipped beside it', () => {
+    const dir = distDir(true);
+    const env: NodeJS.ProcessEnv = {};
+    expect(usePackagedCodeCellSandbox(dir, env)).toBe(join(dir, CODE_CELL_SANDBOX_FILE));
+    expect(env.FOX_CODE_CELL_SANDBOX_BUNDLE).toBe(join(dir, CODE_CELL_SANDBOX_FILE));
+  });
+
+  it("keeps the operator's own choice", () => {
+    const env: NodeJS.ProcessEnv = { FOX_CODE_CELL_SANDBOX_BUNDLE: '/opt/fox/cells.mjs' };
+    expect(usePackagedCodeCellSandbox(distDir(true), env)).toBe('/opt/fox/cells.mjs');
+  });
+
+  it('changes nothing in a source checkout', () => {
+    const env: NodeJS.ProcessEnv = {};
+    expect(usePackagedCodeCellSandbox(distDir(false), env)).toBeUndefined();
+    expect(env.FOX_CODE_CELL_SANDBOX_BUNDLE).toBeUndefined();
+  });
+});
+
 // The build is what ships the worker and keeps esbuild out of the bundles; a
 // source run never notices if either goes missing, because the repo has both.
 describe('CLI build', () => {
@@ -54,10 +86,15 @@ describe('CLI build', () => {
     expect(build).toContain('packages/server/src/features/workflow/runtime/sandbox.worker.ts');
   });
 
+  it('builds the code-cell sandbox to the file the server looks for', () => {
+    expect(build).toContain(`outfile: 'dist/${CODE_CELL_SANDBOX_FILE}'`);
+    expect(build).toContain('packages/server/src/features/sql-editor/code-cell-sandbox.worker.ts');
+  });
+
   it('keeps esbuild out of every bundle', () => {
     const bundles = build.match(/await build\(\{/g) ?? [];
     const withNotShipped = build.match(/\.\.\.NOT_SHIPPED/g) ?? [];
-    expect(bundles.length).toBeGreaterThanOrEqual(4);
+    expect(bundles.length).toBeGreaterThanOrEqual(5);
     expect(withNotShipped.length).toBe(bundles.length);
     expect(build).toMatch(/const NOT_SHIPPED = \['esbuild'\]/);
   });
@@ -68,5 +105,8 @@ describe('CLI build', () => {
     const use = server.search(/^usePackagedSandboxWorker\(/m);
     expect(use).toBeGreaterThan(-1);
     expect(use).toBeLessThan(server.indexOf('startUiServer({'));
+    const cells = server.search(/^usePackagedCodeCellSandbox\(/m);
+    expect(cells).toBeGreaterThan(-1);
+    expect(cells).toBeLessThan(server.indexOf('startUiServer({'));
   });
 });

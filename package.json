@@ -2,7 +2,7 @@
   "name": "foxschema",
   "author": "Huy Phan <huyplb@gmail.com>",
   "private": true,
-  "version": "0.3.49",
+  "version": "0.3.52",
   "packageManager": "npm@11.6.2",
   "type": "module",
   "license": "Apache-2.0",
@@ -108,6 +108,8 @@
     "dompurify": "3.4.17",
     "adm-zip": "0.6.1",
     "@azure/msal-node": "7.1.1",
-    "react-dom": "19.3.1"
+    "react-dom": "19.3.1",
+    "glob": "14.0.6",
+    "minimatch": "11.0.9"
   }
 }

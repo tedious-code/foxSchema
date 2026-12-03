@@ -14,7 +14,9 @@
  */
 import Fastify, { type FastifyInstance } from 'fastify';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { request as httpRequest } from 'node:http';
 import { createEditorRoutes } from './editor.routes';
+import { liveCodeCellSandboxCount } from './code-cell-sandbox.service';
 import { bindRoutes } from '../../platform/http/fastify-bind';
 import type { AuthedRequest } from '../../platform/http/types';
 
@@ -168,3 +170,31 @@ describe('TypeScript cells compile on the server', () => {
   });
 });
 
+
+describe('a Node code cell whose request goes away', () => {
+  it('has its sandbox killed, not left running to its deadline', async () => {
+    const server = await serve();
+    await server.listen({ port: 0, host: '127.0.0.1' });
+    const { port } = server.server.address() as { port: number };
+    const before = liveCodeCellSandboxCount();
+    const req = httpRequest({
+      host: '127.0.0.1',
+      port,
+      method: 'POST',
+      path: '/sql/code-cell',
+      headers: { 'content-type': 'application/json' },
+    });
+    req.on('error', () => {});
+    req.end(JSON.stringify({ kind: 'js', body: 'while (true) {}\nreturn [];', timeoutMs: 30_000 }));
+
+    const until = async (ok: () => boolean, ms: number) => {
+      const deadline = Date.now() + ms;
+      while (!ok() && Date.now() < deadline) await new Promise((r) => setTimeout(r, 25));
+      return ok();
+    };
+    expect(await until(() => liveCodeCellSandboxCount() > before, 20_000), 'no sandbox started').toBe(true);
+    req.destroy();
+    // The cell's own deadline is 30 s away; the close must end it now.
+    expect(await until(() => liveCodeCellSandboxCount() === before, 5_000)).toBe(true);
+  }, 40_000);
+});

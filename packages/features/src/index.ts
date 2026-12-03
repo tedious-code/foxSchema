@@ -332,6 +332,9 @@ export {
   prepareCodeCellImports,
   assertCodeCellSandboxSafe,
   neutralizeCodeCellHostBreakouts,
+  CODE_CELL_CODEGEN_EXPORTS,
+  withoutCodeCellCodegenExports,
+  withoutCodeCellCodegenModules,
   normalizeCodeCellReturn,
   cloneCodeCellLast,
   runCodeCellBody,
@@ -339,6 +342,7 @@ export {
 export type {
   CodeCellAllowedPackage,
   CodeCellImportSpec,
+  CodeCellCompiler,
   RunCodeCellBodyArgs,
 } from './modules/sql-editor/code-cell-exec.js';
 export { autoAliasSelectColumns, type AliasedSelect } from './modules/sql-editor/select-alias.js';

@@ -575,7 +575,8 @@ Tips:
   local `let`/`const`/`var`, **functions**, loops (`for`, `while`, `for…of`), **`async`/`await`**,
   and **`fetch`** (headers, query string, JSON body). Allowlisted **imports** (bundled, no CDN):
   `lodash`, `lodash-es`, `date-fns`, `@faker-js/faker` (English locale; call `faker.seed(n)`
-  for reproducible values) — put `import` lines at the top of the cell. Prefer `//`
+  for reproducible values) — put `import` lines at the top of the cell. In `-- @node`
+  cells lodash comes without `template` / `templateSettings`, which compile strings into code. Prefer `//`
   comments inside cells (`--` is the JS decrement operator). Cells are **isolated**
   (imports/functions do not carry to the next cell; use `last` / `vars` to pass data).
   The cell receives `last` (previous statement’s grid) and `vars` (Variables **including
@@ -599,6 +600,33 @@ Tips:
   > equivalent to giving those users a shell on the server host, and only expose
   > it to people you trust at that level. Browser cells (`-- @js` / `-- @ts`) run
   > in the user's own tab and carry no such risk.
+  > **`-- @node` cells run code on the FoxSchema server.** Each run gets its own
+  > sandbox process, started under Node's permission model with no access to files
+  > (`node:sqlite` is switched off too), other processes or worker threads, no secrets
+  > in its environment, and no way to compile code from strings (`eval`, `Function`,
+  > lodash's `_.template` are unavailable). A cell cannot read Fox's metadata database
+  > or its encryption key; SQL goes back through the `sql` bridge to the connection the
+  > run uses.
+  >
+  > **Limits per run:** a 128 MB JavaScript heap; the cell's timeout (paused while a
+  > `sql` query is running); a hard ceiling on the whole run, database time included
+  > (20 × the timeout, at least 5 minutes — 5 min by default, 10 min at the 30 s
+  > maximum); at most 4 `sql` queries running at once (the rest wait) and 1000 in
+  > total; statement text up to 100,000 characters; `sql` parameters up to 4 MB and
+  > the returned result up to 8 MB. If the request goes away before the cell finishes
+  > — the tab is closed or reloaded, or a reverse proxy in front of FoxSchema times it
+  > out — the server stops the run. (The editor has no Stop button for a running
+  > cell.) `console.log` inside a Node cell goes nowhere — return what you want to see.
+  >
+  > What a cell **can** do is make HTTP requests from the server with `fetch` (public
+  > addresses only — loopback, private and cloud-metadata addresses are refused,
+  > checked at the moment of connecting and again on every redirect; the server's
+  > `NODE_EXTRA_CA_CERTS` is trusted) and use CPU up to its limits. These are
+  > guard rails inside the sandbox, not an operating-system boundary: the process
+  > still runs as the server's own OS user, with its network. If you host FoxSchema
+  > for **multiple users**, grant `editor.advanced` (which allows `-- @node` cells)
+  > only to people you trust to make requests from the server's network. Browser
+  > cells (`-- @js` / `-- @ts`) run in the user's own tab.
 
   **Running SQL from a Node cell.** `-- @node` / `-- @nodets` cells get a `sql`
   tagged template bound to the credential the run is using. Interpolations become

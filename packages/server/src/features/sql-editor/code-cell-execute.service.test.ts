@@ -2,32 +2,54 @@ import { describe, expect, it, vi } from 'vitest';
 import { executeCodeCellNode } from './code-cell-node-exec.service';
 import {
   clampCodeCellTimeout,
-  codeCellWorkerEnv,
+  codeCellHardCeilingMs,
   runCodeCellOnServer,
   validateCodeCellRequest,
 } from './code-cell-execute.service';
+import { codeCellSandboxEnv } from './code-cell-sandbox.service';
 import { MAX_SQL } from '@foxschema/shared';
 import { createServer } from 'node:http';
 
 /** Value planted in APP_ENCRYPTION_KEY to prove an escaped cell cannot read it. */
 const SENTINEL_SECRET = 'sentinel-must-not-leak';
 
-describe('codeCellWorkerEnv', () => {
-  it('keeps PATH but drops encryption / credential secrets', () => {
-    const env = codeCellWorkerEnv({
+describe('codeCellSandboxEnv', () => {
+  it('keeps timezone and locale only — no secrets, no paths', () => {
+    const env = codeCellSandboxEnv({
       PATH: '/usr/bin',
       HOME: '/home/u',
+      NODE_PATH: '/srv/node_modules',
       APP_ENCRYPTION_KEY: SENTINEL_SECRET,
+      APP_DB_PATH: '/data/foxschema.db',
       DATABASE_URL: 'postgres://x',
       FOX_SECRET: 'nope',
       LANG: 'C',
+      TZ: 'UTC',
     });
-    expect(env.PATH).toBe('/usr/bin');
-    expect(env.HOME).toBe('/home/u');
-    expect(env.LANG).toBe('C');
-    expect(env.APP_ENCRYPTION_KEY).toBeUndefined();
-    expect(env.DATABASE_URL).toBeUndefined();
-    expect(env.FOX_SECRET).toBeUndefined();
+    expect(env).toEqual({ LANG: 'C', TZ: 'UTC' });
+  });
+
+  it("passes OpenSSL's and Node's CA-store variables through, only when set", () => {
+    expect(
+      codeCellSandboxEnv({
+        SSL_CERT_FILE: '/etc/ssl/bundle.pem',
+        SSL_CERT_DIR: '/etc/ssl/certs',
+        NODE_USE_SYSTEM_CA: '1',
+        NODE_USE_ENV_PROXY: '1',
+        HTTPS_PROXY: 'http://proxy:3128',
+      })
+    ).toEqual({
+      SSL_CERT_FILE: '/etc/ssl/bundle.pem',
+      SSL_CERT_DIR: '/etc/ssl/certs',
+      NODE_USE_SYSTEM_CA: '1',
+    });
+    expect(codeCellSandboxEnv({ SSL_CERT_FILE: '' })).toEqual({});
+  });
+
+  it("passes the server's extra CA file through, so fetch trusts what the server trusts", () => {
+    expect(codeCellSandboxEnv({ NODE_EXTRA_CA_CERTS: '/etc/ssl/corp-ca.pem', HOME: '/h' })).toEqual({
+      NODE_EXTRA_CA_CERTS: '/etc/ssl/corp-ca.pem',
+    });
   });
 });
 
@@ -133,7 +155,7 @@ return [{ name: faker.person.fullName(), sku: faker.string.alphanumeric(6) }];
   });
 });
 
-describe('runCodeCellOnServer (worker_threads sandbox)', () => {
+describe('runCodeCellOnServer (sandbox process)', () => {
   async function run(
     body: string,
     kind: 'js' | 'ts',
@@ -154,7 +176,7 @@ describe('runCodeCellOnServer (worker_threads sandbox)', () => {
   }
 
   it('transpiles TS and returns a grid', async () => {
-    // Worker cold-start (tsx) is slower under a full parallel vitest run.
+    // Sandbox cold start is slower under a full parallel vitest run.
     const result = await run(`const n: number = 2;\nreturn [{ n: n * 3 }];`, 'ts', 20_000);
     if (!result.ok) throw new Error(result.error);
     expect(result.rows).toEqual([[6]]);
@@ -208,7 +230,7 @@ describe('runCodeCellOnServer (worker_threads sandbox)', () => {
       );
       expect(result.ok).toBe(false);
       if (!result.ok) expect(result.error).toMatch(/constructor|sandbox|may not use/i);
-      // Parent env must stay intact (worker gets its own scrubbed env copy).
+      // Parent env must stay intact (the sandbox gets its own scrubbed env).
       expect(process.env.APP_ENCRYPTION_KEY).toBe(SENTINEL_SECRET);
     } finally {
       if (prev === undefined) delete process.env.APP_ENCRYPTION_KEY;
@@ -487,6 +509,134 @@ describe('code cell SQL bridge', () => {
       vi.useRealTimers();
     }
   }, 45_000);
+
+  it('has an absolute ceiling that bridged queries do not pause', async () => {
+    // The cell clock stops while a query is in flight, so without a ceiling
+    // `await sql\`SELECT pg_sleep(86400)\`` (or a query that never returns)
+    // kept the sandbox, and the request, alive for as long as it liked.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const held = heldRunner();
+      const cell = runCell(
+        'await sql`SELECT pg_sleep(86400)`; while (true) {}\nreturn [];',
+        { dialect: 'postgres', allowWrites: false, runQuery: held.runQuery },
+        4000
+      );
+      // In flight, and never answered. Raced with the cell, so a cell that
+      // fails before it sends anything fails here rather than hanging.
+      const first = await Promise.race([held.next().then(() => 'query'), cell.then((r) => r)]);
+      expect(first, 'the cell ended before its query arrived').toBe('query');
+      expect(await hasSettled(cell)).toBe(false);
+      vi.advanceTimersByTime(24 * 60 * 60 * 1000);
+      expect(await hasSettled(cell), 'a day passed and the run was still alive').toBe(true);
+      const result = await cell;
+      expect(result.ok).toBe(false);
+      if (!result.ok) expect(result.error).toMatch(/hard limit/i);
+    } finally {
+      vi.useRealTimers();
+    }
+  }, 45_000);
+
+  it('does not hand a fresh budget to a cell whose queries are refused', async () => {
+    // A refused query never reached the database, so it is not database time:
+    // it must not pause and restart the cell clock. Otherwise a loop of
+    // refused queries kept a cell alive until the hard ceiling.
+    const runQuery = async () => [];
+    const controller = new AbortController();
+    const cell = runCell(
+      'for (let i = 0; i < 1000; i++) await sql`SELECT 1`;\n' +
+        'while (true) { try { await sql`SELECT 1`; } catch (e) { /* over the cap */ } }\n' +
+        'return [];',
+      { dialect: 'sqlite', allowWrites: false, runQuery, signal: controller.signal },
+      3000
+    );
+    try {
+      const outcome = await Promise.race([
+        cell,
+        new Promise<'still running'>((r) => setTimeout(() => r('still running'), 20_000)),
+      ]);
+      expect(outcome, 'refused queries kept restarting the cell clock').not.toBe('still running');
+      if (outcome !== 'still running') {
+        expect(outcome.ok).toBe(false);
+        if (!outcome.ok) expect(outcome.error).toMatch(/timed out/i);
+      }
+    } finally {
+      controller.abort();
+      await cell;
+    }
+  }, 45_000);
+
+  it('sets the ceiling well above the cell budget', () => {
+    expect(codeCellHardCeilingMs(10_000)).toBe(5 * 60_000);
+    expect(codeCellHardCeilingMs(30_000)).toBe(10 * 60_000);
+  });
+
+  it('runs at most 4 bridged queries at once and queues the rest', async () => {
+    // Every query is a connection to the customer's database: 10,000 of them
+    // started by one Promise.all would be 10,000 connections.
+    let inFlight = 0;
+    let maxInFlight = 0;
+    const runQuery = async () => {
+      inFlight += 1;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      await new Promise((r) => setTimeout(r, 20));
+      inFlight -= 1;
+      return [{ n: 1 }];
+    };
+    const result = await runCell(
+      'const all = await Promise.all(Array.from({ length: 24 }, () => sql`SELECT 1`));\n' +
+        'return [{ n: all.length }];',
+      { dialect: 'sqlite', allowWrites: false, runQuery }
+    );
+    if (!result.ok) throw new Error(result.error);
+    expect(result.rows).toEqual([[24]]);
+    expect(maxInFlight).toBe(4);
+  }, 30_000);
+
+  it('refuses bridged statements past 1000 in one run', async () => {
+    let calls = 0;
+    const runQuery = async () => {
+      calls += 1;
+      return [];
+    };
+    const result = await runCell(
+      'for (let i = 0; i < 1000; i++) await sql`SELECT 1`;\n' +
+        'try { await sql`SELECT 1`; return [{ refused: false }]; }\n' +
+        'catch (e) { return [{ refused: true, msg: String(e.message) }]; }',
+      { dialect: 'sqlite', allowWrites: false, runQuery },
+      30_000
+    );
+    if (!result.ok) throw new Error(result.error);
+    expect(result.rows[0]![0]).toBe(true);
+    expect(String(result.rows[0]![1])).toMatch(/at most 1000/);
+    expect(calls).toBe(1000);
+  }, 60_000);
+
+  it('refuses statement text longer than the editor allows', async () => {
+    const { calls, runQuery } = stubRunner();
+    const result = await runCell(
+      "try { await sql`SELECT ${sql.raw('1'.repeat(200000))}`; return [{ refused: false }]; }\n" +
+        'catch (e) { return [{ refused: true, msg: String(e.message) }]; }',
+      { dialect: 'sqlite', allowWrites: false, runQuery }
+    );
+    if (!result.ok) throw new Error(result.error);
+    expect(result.rows[0]![0]).toBe(true);
+    expect(String(result.rows[0]![1])).toMatch(/too long/i);
+    expect(calls).toEqual([]);
+  }, 30_000);
+
+  it('refuses oversized parameters before they cross IPC', async () => {
+    const { calls, runQuery } = stubRunner();
+    const result = await runCell(
+      "try { await sql`SELECT ${'x'.repeat(6 * 1024 * 1024)}`; return [{ refused: false }]; }\n" +
+        'catch (e) { return [{ refused: true, msg: String(e.message) }]; }',
+      { dialect: 'sqlite', allowWrites: false, runQuery }
+    );
+    if (!result.ok) throw new Error(result.error);
+    expect(result.rows[0]![0]).toBe(true);
+    expect(String(result.rows[0]![1])).toMatch(/too large/i);
+    expect(calls).toEqual([]);
+  }, 30_000);
 
   it('routes sql.on(alias) to the matching Server Beam endpoint', async () => {
     const calls: { text: string; alias?: string }[] = [];

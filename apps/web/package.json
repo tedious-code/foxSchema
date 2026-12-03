@@ -1,7 +1,7 @@
 {
   "name": "@foxschema/web",
   "private": true,
-  "version": "0.3.49",
+  "version": "0.3.52",
   "type": "module",
   "exports": {
     "./package.json": "./package.json"
@@ -24,7 +24,7 @@
     "@duckdb/node-api": "1.5.4-r.1",
     "@faker-js/faker": "10.6.0",
     "@fastify/cors": "11.4.3",
-    "@fastify/static": "10.1.12",
+    "@fastify/static": "11.0.0",
     "@foxschema/db": "*",
     "@foxschema/db-db2": "*",
     "@foxschema/server": "*",

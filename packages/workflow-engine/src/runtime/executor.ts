@@ -36,6 +36,7 @@ import {
   type SinkPipe,
   type SourcePipe,
   type TransformPipe,
+  type TransformSession,
 } from '../registry/index.js';
 import { planExecution } from '../compiler/index.js';
 import { applyContract } from './contracts.js';
@@ -296,7 +297,7 @@ export class PipelineExecutor {
     pipeline: PipelineDef,
     execution: PipelineExecutionContext,
   ): Promise<void> {
-    planExecution(pipeline);
+    const plan = planExecution(pipeline);
     const executionKey = `${execution.workflowRunId}\0${pipeline.id}\0`;
     clearTimeout(this.endedExecutions.get(executionKey));
     this.endedExecutions.delete(executionKey);
@@ -318,6 +319,9 @@ export class PipelineExecutor {
     // First sample only per (pipe, direction, port) so large streams don't
     // flood the event log. Keyed for this pipeline execution only.
     const sampledKeys = new Set<string>();
+    // Transforms that see the whole input (Aggregate, Deduplicate): one session
+    // per pipe for this execution, ended once the sources are done.
+    const sessions = new Map<string, TransformSession>();
 
     const dispatch: Dispatch = async (pipe, batch, inbound) => {
       throwIfAborted(execution.signal);
@@ -354,7 +358,16 @@ export class PipelineExecutor {
           pipeline.id,
           async (): Promise<TransformOutput | void> => {
             if (isTransform) {
-              return (connector as TransformPipe).transform(batch, context);
+              const transform = connector as TransformPipe;
+              if (transform.session) {
+                let session = sessions.get(pipe.id);
+                if (!session) {
+                  session = transform.session(context);
+                  sessions.set(pipe.id, session);
+                }
+                return session.push(batch);
+              }
+              return transform.transform(batch, context);
             }
             if (isSource) {
               const usesRecordTemplate = JSON.stringify(pipe.config).includes('{{');
@@ -422,7 +435,8 @@ export class PipelineExecutor {
               ? (result.value as RecordBatch)
               : batch;
         await this.saveCheckpoint(pipeline.id, pipe.id, execution, batch);
-        await this.markPipe(context, 'success', completedBatch);
+        // A session pipe is not done until its session ends.
+        await this.markPipe(context, sessions.has(pipe.id) ? 'running' : 'success', completedBatch);
       } catch (error) {
         const failedPipe = this.failedDownstream(context, error);
         if (failedPipe) {
@@ -452,6 +466,40 @@ export class PipelineExecutor {
           ),
         ),
       );
+      // Upstream order, so a session's output reaches any session below it
+      // before that one ends.
+      for (const pipeId of plan.order) {
+        const session = sessions.get(pipeId);
+        if (!session) continue;
+        sessions.delete(pipeId);
+        const pipe = pipes.get(pipeId)!;
+        const context = await this.connectorContext(pipeline, pipe, execution);
+        try {
+          throwIfAborted(execution.signal);
+          const output = await session.end();
+          await this.routeOutput(
+            pipes,
+            downstream.get(pipeId)!,
+            output,
+            pipe,
+            dispatch,
+            execution,
+            pipeline.id,
+            sampledKeys,
+          );
+          await this.markPipe(context, 'success', outputSummary(pipeId, output));
+        } catch (error) {
+          const failedPipe = this.failedDownstream(context, error);
+          if (failedPipe) {
+            await this.markPipe(context, 'cancelled', undefined, stoppedBy(failedPipe));
+            throw error;
+          }
+          const status = isAbort(error) ? 'cancelled' : 'failed';
+          if (status === 'failed') this.recordFailure(context, error);
+          await this.markPipe(context, status, undefined, error);
+          throw error;
+        }
+      }
     } finally {
       // Evict this execution's cached pipe records — the executor instance is
       // long-lived and must not accumulate per-run state.
@@ -1088,6 +1136,15 @@ export class PipelineExecutor {
 /** What a pipe upstream of a failure records: it stopped, it did not fail. */
 function stoppedBy(pipeId: string): Error {
   return new Error(`Stopped because pipe ${pipeId} failed.`);
+}
+
+/** Every record a session handed on, as one batch for the pipe's run record. */
+function outputSummary(pipeId: string, output: TransformOutput): RecordBatch {
+  return {
+    id: `${pipeId}:end`,
+    partitionId: '0',
+    records: normalizePortedBatches(output, 'out').flatMap((item) => item.batch.records),
+  };
 }
 
 function validateBatch(batch: RecordBatch, pipeId: string): void {

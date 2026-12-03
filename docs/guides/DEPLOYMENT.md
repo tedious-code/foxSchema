@@ -122,7 +122,7 @@ docker compose -f docker-compose.app.yml up -d
 | `APP_DB_PATH` | `/data/foxschema.db` | SQLite file location (when `APP_DB_ENGINE=sqlite`). |
 | `APP_DB_URL` | — | Connection URL for the metadata store when engine is `postgres`/`mysql`. |
 | `APP_KEY_SCHEME` | `v1` | `v1` = key used directly. `v2` = key bound to `APP_USER_EMAIL` (anti-copy); leave `v1` for stateless servers. |
-| `LOCAL_SINGLE_USER` | `true` | Whether this is a personal install (`true`) or a shared server (`false`). Sign-in is required either way; this only decides machine-level actions (installing drivers, self-update, changing the metadata DB, host cloud credentials), which a shared server refuses. |
+| `LOCAL_SINGLE_USER` | `true` | Whether this is a personal install (`true`) or a shared server (`false`). Sign-in is required either way; this only decides machine-level actions (installing drivers, self-update, changing the metadata DB, host cloud credentials), which a shared server refuses. **The Docker image sets `true`** — see the note below the table. |
 | `SIGNUP_WEBHOOK_URL` | `https://foxschema.com/wp-json/foxschema/v1/signup` | Where opt-ins go: the first-open subscriber wizard, and a new account whose owner ticks **Email me Fox news** at sign-up or when accepting an invite (unticked by default; never on a password reset). Every sign-up is also archived locally in Fox's `email_signups` table (inspectable via `GET /api/admin/signups`). Set to `cloudflare` (or `https://fox-ui.foxschema.workers.dev/signup`) to store opt-ins on the Cloudflare Worker (R2/KV/D1), or `off` to keep them strictly local on this install. A failure never blocks sign-up. |
 | `SIGNUP_WEBHOOK_SECRET` | — | Optional shared secret sent as `X-Foxschema-Signup-Secret`. |
 | `FOX_UI_UPDATES` | on | Set `off` to disable signed Cloudflare CDN UI bundle checks and always serve the packaged frontend. |
@@ -160,6 +160,43 @@ docker compose -f docker-compose.app.yml up -d
 | `FOX_ALLOWED_ORIGINS` | — | Comma-separated browser origins allowed to call the API with cookies. When set, it is the entire allowlist. See [Origin policy](#origin-policy). |
 | `FOXFLOW_ALLOW_PRIVATE_HTTP` | off | `true` lets workflow HTTP pipes call RFC1918 / private LAN hosts. Loopback and cloud metadata stay blocked. Leave off on multi-user installs. |
 | `FOX_CODE_CELL_ALLOW_PRIVATE_FETCH` | off | `true` lets `-- @node` / `-- @nodets` `fetch` skip the private-IP filter (loopback, metadata, RFC1918). Lab / test only. |
+
+> **Team or multi-user install? Set `LOCAL_SINGLE_USER=false`.** The Docker
+> image defaults to `LOCAL_SINGLE_USER=true` (a personal install) so that
+> pull-and-run works for one person. Left at `true` on a server several people
+> sign in to, it keeps the personal-install allowances on for all of them:
+> probing an arbitrary host through the metadata-DB connection test, Git remotes
+> on private addresses, the host's own cloud credentials (IAM role / ADC) for
+> secret lookups, and self-update. Pass `-e LOCAL_SINGLE_USER=false` (or set it
+> in your compose file / secret store) for every shared deployment — see
+> [Access: sign-in + SSO](#access-sign-in--sso).
+>
+> Independently of this setting, `-- @node` code cells in the SQL Editor run in
+> a separate sandbox process per run, started under Node's permission model
+> with no filesystem, child-process or worker access (and `node:sqlite` off),
+> an environment of timezone/locale (plus `NODE_EXTRA_CA_CERTS`) only, a 128 MB
+> V8 heap, the cell timeout and a hard per-run ceiling — they cannot read the
+> metadata DB or the encryption key. The sandbox is still a process of the
+> server's own OS user with the server's network: they can make outbound HTTP
+> requests (to public addresses only — a JavaScript-level guard, not a network
+> policy), so only give the `editor.advanced` permission to people you trust to
+> make requests from the server's network. For a hard boundary, run Fox in a
+> container with its own network policy. Details and limits:
+> [Code-cell sandbox](../architecture/BACKEND_ARCHITECTURE.md#code-cell-sandbox).
+>
+> The sandbox needs a Node whose `node:sqlite` can be switched off
+> (`--no-experimental-sqlite`, every Node 22.13+ / 23.4+) or is not on by
+> default (22.5–22.12); on any other, Node code cells refuse to start. A cell's
+> `console.log` does not reach the server's stdout.
+>
+> Behind a reverse proxy, the proxy's read timeout now ends a running Node cell:
+> when the proxy drops the request (nginx's `proxy_read_timeout` defaults to
+> 60 s), the server kills the cell's sandbox. Raise it if cells legitimately run
+> longer (a run can take up to 10 minutes including its `sql` queries).
+>
+> On Linux and macOS the sandbox is started through `/bin/sh` with a CPU-time
+> limit (`ulimit -t`) the kernel enforces, so one left behind by a SIGKILLed
+> server ends by itself; on Windows (or without `/bin/sh`) it has no such limit.
 
 > The app also reads `APP_USER_EMAIL` (only for the `v2` key scheme).
 > Update checks default to the npm `foxschema` registry feed (see below).

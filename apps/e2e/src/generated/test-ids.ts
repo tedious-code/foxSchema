@@ -3732,6 +3732,38 @@ export const TestIds = {
       /** Input · Webhook URL */
       workflowChatWebhookUrl: 'workflow-chat-webhook-url',
     },
+    CredentialsPanel: {
+      /** button */
+      workflowCredConfirmAction: 'workflow-cred-confirm-action',
+      /** Button */
+      workflowCredConfirmCancel: 'workflow-cred-confirm-cancel',
+      /** Button */
+      workflowCredDelete: (id: string | number) => `workflow-cred-delete-${id}`,
+      /** Button */
+      workflowCredEmptyNew: 'workflow-cred-empty-new',
+      /** Select */
+      workflowCredField: (key: string | number) => `workflow-cred-field-${key}`,
+      /** button · Advanced: manual JSON key (not recommended) */
+      workflowCredGcpAdvanced: 'workflow-cred-gcp-advanced',
+      /** Select */
+      workflowCredKind: 'workflow-cred-kind',
+      /** Input */
+      workflowCredName: 'workflow-cred-name',
+      /** Select */
+      workflowCredSource: 'workflow-cred-source',
+      /** Button */
+      workflowCredSubmit: 'workflow-cred-submit',
+      /** button */
+      workflowCredSubmode: (id: string | number) => `workflow-cred-submode-${id}`,
+      /** Button */
+      workflowCredToggleForm: 'workflow-cred-toggle-form',
+      /** Button */
+      workflowCredUnlink: (id: string | number) => `workflow-cred-unlink-${id}`,
+      /** section · Workflow credentials ( ) */
+      workflowCredentialsSection: 'workflow-credentials-section',
+      /** section · Linked saved databases ( ) */
+      workflowLinkedDatabasesSection: 'workflow-linked-databases-section',
+    },
     CronSqlEditor: {
       /** div */
       workflowCronSql: 'workflow-cron-sql',
@@ -3869,16 +3901,26 @@ export const TestIds = {
       workflowEngine: 'workflow-engine',
       /** button */
       workflowEngineForId: (id: string | number) => `workflow-engine-${id}`,
+      /** button */
+      workflowEngineConfirmApply: 'workflow-engine-confirm-apply',
+      /** button · Cancel */
+      workflowEngineConfirmCancel: 'workflow-engine-confirm-cancel',
       /** span */
       workflowEngineHealth: 'workflow-engine-health',
       /** input */
       workflowEngineMaxParallel: 'workflow-engine-max-parallel',
-      /** select · skip queue parallel */
+      /** select */
       workflowEngineOverlap: 'workflow-engine-overlap',
+      /** div */
+      workflowEngineReadonly: 'workflow-engine-readonly',
+      /** button · Retry */
+      workflowEngineRetry: 'workflow-engine-retry',
       /** button */
       workflowEngineSave: 'workflow-engine-save',
-      /** input · target */
+      /** input */
       workflowEngineTarget: (kind: string | number) => `workflow-engine-target-${kind}`,
+      /** span */
+      workflowEngineUnsaved: 'workflow-engine-unsaved',
       /** input */
       workflowSink: (kind: string | number) => `workflow-sink-${kind}`,
     },
@@ -4033,17 +4075,17 @@ export const TestIds = {
       workflowHttpVariables: 'workflow-http-variables',
     },
     Inspector: {
-      /** div · Filter by name, kind, id… */
+      /** div · Filter by name or kind… */
       pipeCredentialBackdrop: 'pipe-credential-backdrop',
-      /** button · Filter by name, kind, id… */
+      /** button · Filter by name or kind… */
       pipeCredentialClear: 'pipe-credential-clear',
-      /** input · Filter by name, kind, id… */
+      /** input · Filter by name or kind… */
       pipeCredentialFilter: 'pipe-credential-filter',
-      /** div · Filter by name, kind, id… */
+      /** div · Filter by name or kind… */
       pipeCredentialGroup: (group: string | number) => `pipe-credential-group-${group}`,
       /** data */
       pipeCredentialOption: (id: string | number) => `pipe-credential-option-${id}`,
-      /** button · Filter by name, kind, id… */
+      /** button · Filter by name or kind… */
       pipeCredentialTrigger: 'pipe-credential-trigger',
       /** Button */
       workflowAggregateAddMetric: 'workflow-aggregate-add-metric',
@@ -6541,6 +6583,20 @@ export type TestId =
   | 'workflow-condition-operator'
   | 'workflow-condition-value'
   | 'workflow-condition-value-type'
+  | 'workflow-cred-confirm-action'
+  | 'workflow-cred-confirm-cancel'
+  | `workflow-cred-delete-${string}`
+  | 'workflow-cred-empty-new'
+  | `workflow-cred-field-${string}`
+  | 'workflow-cred-gcp-advanced'
+  | 'workflow-cred-kind'
+  | 'workflow-cred-name'
+  | 'workflow-cred-source'
+  | 'workflow-cred-submit'
+  | `workflow-cred-submode-${string}`
+  | 'workflow-cred-toggle-form'
+  | `workflow-cred-unlink-${string}`
+  | 'workflow-credentials-section'
   | 'workflow-cron-sql'
   | 'workflow-cron-sql-connection-backdrop'
   | 'workflow-cron-sql-connection-clear'
@@ -6605,11 +6661,16 @@ export type TestId =
   | 'workflow-empty-add-samples'
   | 'workflow-engine'
   | `workflow-engine-${string}`
+  | 'workflow-engine-confirm-apply'
+  | 'workflow-engine-confirm-cancel'
   | 'workflow-engine-health'
   | 'workflow-engine-max-parallel'
   | 'workflow-engine-overlap'
+  | 'workflow-engine-readonly'
+  | 'workflow-engine-retry'
   | 'workflow-engine-save'
   | `workflow-engine-target-${string}`
+  | 'workflow-engine-unsaved'
   | `workflow-execution-pipe-${string}`
   | 'workflow-execution-run-test'
   | 'workflow-execution-toggle-collapse'
@@ -6709,6 +6770,7 @@ export type TestId =
   | 'workflow-json-sink-mode-hint'
   | 'workflow-json-sink-path'
   | 'workflow-json-sink-pretty'
+  | 'workflow-linked-databases-section'
   | `workflow-list-delete-${string}`
   | 'workflow-list-file'
   | `workflow-list-filter-${string}`

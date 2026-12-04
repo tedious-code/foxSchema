@@ -8,7 +8,7 @@ or `TestIds` for the same tree with autocomplete. `{name}` marks a part filled i
 time; "in FilterPicker" marks an ID a shared component draws from the prop written here.
 How to write a test with them: [WRITING_E2E.md](WRITING_E2E.md).
 
-Every control has a test ID: **1208** buttons, text boxes, selects and textareas.
+Every control has a test ID: **1214** buttons, text boxes, selects and textareas.
 
 ## access
 
@@ -1976,6 +1976,22 @@ Every control has a test ID: **1208** buttons, text boxes, selects and textareas
   - `workflow-chat-title` · Input · Alert title
   - `workflow-chat-webhook-toggle` · button
   - `workflow-chat-webhook-url` · Input · Webhook URL
+- **CredentialsPanel** · `features/workflow/components/CredentialsPanel.tsx`
+  - `workflow-cred-confirm-action` · button
+  - `workflow-cred-confirm-cancel` · Button
+  - `workflow-cred-delete-{id}` · Button
+  - `workflow-cred-empty-new` · Button
+  - `workflow-cred-field-{key}` · Select
+  - `workflow-cred-gcp-advanced` · button · Advanced: manual JSON key (not recommended)
+  - `workflow-cred-kind` · Select
+  - `workflow-cred-name` · Input
+  - `workflow-cred-source` · Select
+  - `workflow-cred-submit` · Button
+  - `workflow-cred-submode-{id}` · button
+  - `workflow-cred-toggle-form` · Button
+  - `workflow-cred-unlink-{id}` · Button
+  - `workflow-credentials-section` · section · Workflow credentials ( )
+  - `workflow-linked-databases-section` · section · Linked saved databases ( )
 - **CronSqlEditor** · `features/workflow/components/CronSqlEditor.tsx`
   - `workflow-cron-sql` · div
   - `workflow-cron-sql-connection-backdrop` · div in FilterPicker · Filter by name, dialect, host…
@@ -2045,11 +2061,16 @@ Every control has a test ID: **1208** buttons, text boxes, selects and textareas
 - **EnginePanel** · `features/workflow/components/EnginePanel.tsx`
   - `workflow-engine` · div
   - `workflow-engine-{id}` · button
+  - `workflow-engine-confirm-apply` · button
+  - `workflow-engine-confirm-cancel` · button · Cancel
   - `workflow-engine-health` · span
   - `workflow-engine-max-parallel` · input
-  - `workflow-engine-overlap` · select · skip queue parallel
+  - `workflow-engine-overlap` · select
+  - `workflow-engine-readonly` · div
+  - `workflow-engine-retry` · button · Retry
   - `workflow-engine-save` · button
-  - `workflow-engine-target-{kind}` · input · target
+  - `workflow-engine-target-{kind}` · input
+  - `workflow-engine-unsaved` · span
   - `workflow-sink-{kind}` · input
 - **EventLog** · `features/workflow/components/EventLog.tsx`
   - `{testId}` · div · passed in by the parent
@@ -2129,12 +2150,12 @@ Every control has a test ID: **1208** buttons, text boxes, selects and textareas
   - `workflow-http-url` · input · https://api.example.com/users/{{vars.userId}}
   - `workflow-http-variables` · textarea
 - **Inspector** · `features/workflow/components/Inspector.tsx`
-  - `pipe-credential-backdrop` · div in FilterPicker · Filter by name, kind, id…
-  - `pipe-credential-clear` · button in FilterPicker · Filter by name, kind, id…
-  - `pipe-credential-filter` · input in FilterPicker · Filter by name, kind, id…
-  - `pipe-credential-group-{group}` · div in FilterPicker · Filter by name, kind, id…
+  - `pipe-credential-backdrop` · div in FilterPicker · Filter by name or kind…
+  - `pipe-credential-clear` · button in FilterPicker · Filter by name or kind…
+  - `pipe-credential-filter` · input in FilterPicker · Filter by name or kind…
+  - `pipe-credential-group-{group}` · div in FilterPicker · Filter by name or kind…
   - `pipe-credential-option-{id}` · data
-  - `pipe-credential-trigger` · button in FilterPicker · Filter by name, kind, id…
+  - `pipe-credential-trigger` · button in FilterPicker · Filter by name or kind…
   - `workflow-aggregate-add-metric` · Button
   - `workflow-aggregate-as-{idx}` · Input · Output field
   - `workflow-aggregate-field-{idx}` · Input

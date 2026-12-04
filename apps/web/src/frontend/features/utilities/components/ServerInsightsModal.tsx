@@ -9,11 +9,10 @@
  * Uses remappable slate-* tokens (uiStore data-theme) so dark + light modes
  * both keep readable contrast — same pattern as Index Management / Clone Table.
  */
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   Activity,
-  AlertTriangle,
   Cpu,
   Database,
   HardDrive,
@@ -54,10 +53,32 @@ import { useSqlEditorStore } from '@/features/sql-editor/state';
 import { useAuthStore } from '@/platform/authStore';
 import { PROVIDER_SETTINGS, needsSessionPassword } from '@/shared/lib/provider-settings';
 import { IndexManagementModal } from './IndexManagementModal';
+import { LockBlockingTree } from './LockBlockingTree';
 import { sectionLabelCls } from '@/shared/components/surfaces';
 import { connectionOptionLabel } from '@/shared/lib/dialectLabel';
 
 export type ServerInsightsTab = DbaUtilityKind | 'health';
+export type SessionQuickFilter = 'all' | 'active' | 'blocking' | 'idle-tx';
+
+const AUTO_REFRESH_OPTIONS: ReadonlyArray<{ label: string; ms: number }> = [
+  { label: 'Off', ms: 0 },
+  { label: '5s', ms: 5_000 },
+  { label: '15s', ms: 15_000 },
+  { label: '30s', ms: 30_000 },
+];
+
+const IDLE_IN_TX_RE = /idle[\s_]+in[\s_]+transaction/i;
+const ACTIVE_STATES = new Set(['active', 'running', 'executing', 'runnable', 'query']);
+
+function isIdleInTransaction(state: string | null | undefined): boolean {
+  return Boolean(state && IDLE_IN_TX_RE.test(state));
+}
+
+function isActiveSession(state: string | null | undefined): boolean {
+  if (!state) return false;
+  const normalized = state.trim().toLowerCase();
+  return ACTIVE_STATES.has(normalized);
+}
 
 interface Props {
   open: boolean;
@@ -120,7 +141,12 @@ export const ServerInsightsModal: React.FC<Props> = ({
   const [passwordDraft, setPasswordDraft] = useState('');
   const [tab, setTab] = useState<ServerInsightsTab>(initialTab);
   const [filterQuery, setFilterQuery] = useState('');
+  const [sessionQuickFilter, setSessionQuickFilter] = useState<SessionQuickFilter>('all');
+  const [autoRefreshMs, setAutoRefreshMs] = useState<number>(0);
   const [loading, setLoading] = useState(false);
+  const [refreshingInBackground, setRefreshingInBackground] = useState(false);
+  const inFlightRef = useRef(false);
+  const requestSeqRef = useRef(0);
   const [error, setError] = useState<string | null>(null);
   const [data, setData] = useState<DbaUtilityResponse | null>(null);
   const [locksData, setLocksData] = useState<SessionLocksResponse | null>(null);
@@ -139,6 +165,10 @@ export const ServerInsightsModal: React.FC<Props> = ({
   const [actionNotice, setActionNotice] = useState<string | null>(null);
 
   useEffect(() => {
+    requestSeqRef.current += 1;
+    inFlightRef.current = false;
+    setLoading(false);
+    setRefreshingInBackground(false);
     if (!open) return;
     const saved = localStorage.getItem(LS_CONN) || '';
     const fallback = connections[0]?.id || '';
@@ -150,6 +180,8 @@ export const ServerInsightsModal: React.FC<Props> = ({
     setConnectionId(next);
     setTab(initialTab);
     setFilterQuery('');
+    setSessionQuickFilter('all');
+    setAutoRefreshMs(0);
     setError(null);
     setData(null);
     setLocksData(null);
@@ -158,6 +190,13 @@ export const ServerInsightsModal: React.FC<Props> = ({
     setActionNotice(null);
     setPasswordDraft('');
   }, [open, connections, initialTab, lockedConnectionId]);
+
+  useEffect(() => {
+    return () => {
+      requestSeqRef.current += 1;
+      inFlightRef.current = false;
+    };
+  }, []);
 
   const conn = connections.find((c) => c.id === connectionId) || null;
   // File dialects carry no password; asking for one blocked the utility outright.
@@ -185,7 +224,9 @@ export const ServerInsightsModal: React.FC<Props> = ({
     return dialectSupportsDbaUtility(conn?.dialect || '', tab);
   }, [conn?.dialect, tab, healthSupport]);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (opts?: { silent?: boolean }) => {
+    const silent = Boolean(opts?.silent);
+    if (silent && inFlightRef.current) return;
     if (!connectionId || !conn) {
       setError('Select a connection.');
       return;
@@ -194,15 +235,23 @@ export const ServerInsightsModal: React.FC<Props> = ({
       setError('Unlock the connection password first.');
       return;
     }
-    setLoading(true);
+    const seq = ++requestSeqRef.current;
+    inFlightRef.current = true;
+    if (silent) {
+      setRefreshingInBackground(true);
+    } else {
+      setLoading(true);
+      setActionNotice(null);
+    }
     setError(null);
-    setActionNotice(null);
     try {
       await ensureConnectionSelected(connectionId);
+      if (seq !== requestSeqRef.current) return;
       localStorage.setItem(LS_CONN, connectionId);
       const password = sessionPasswords[connectionId];
       if (tab === 'health') {
         const result = await fetchTableHealth({ connectionId, password }, { schema: conn.schema });
+        if (seq !== requestSeqRef.current) return;
         setHealthData(result);
         setData(null);
         setLocksData(null);
@@ -211,13 +260,16 @@ export const ServerInsightsModal: React.FC<Props> = ({
           { connectionId, password },
           { kind: tab, schema: conn.schema }
         );
+        if (seq !== requestSeqRef.current) return;
         setData(result);
         setHealthData(null);
         if (tab === 'sessions' && lockSupport.supported) {
           try {
             const locks = await fetchSessionLocks({ connectionId, password }, { schema: conn.schema });
+            if (seq !== requestSeqRef.current) return;
             setLocksData(locks);
           } catch {
+            if (seq !== requestSeqRef.current) return;
             setLocksData(null);
           }
         } else {
@@ -225,12 +277,22 @@ export const ServerInsightsModal: React.FC<Props> = ({
         }
       }
     } catch (err) {
-      setData(null);
-      setLocksData(null);
-      setHealthData(null);
+      if (seq !== requestSeqRef.current) return;
+      if (!silent) {
+        setData(null);
+        setLocksData(null);
+        setHealthData(null);
+      }
       setError(err instanceof Error ? err.message : 'Failed to load utility data');
     } finally {
-      setLoading(false);
+      if (seq === requestSeqRef.current) {
+        inFlightRef.current = false;
+        if (silent) {
+          setRefreshingInBackground(false);
+        } else {
+          setLoading(false);
+        }
+      }
     }
   }, [
     connectionId,
@@ -317,6 +379,66 @@ export const ServerInsightsModal: React.FC<Props> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `load` is omitted on purpose: tab/connection changes already re-trigger, and `load` is rebuilt on every render
   }, [open, connectionId, tab, needsPassword, support.query]);
 
+  const supportsAutoRefresh = tab === 'pool' || tab === 'sessions';
+  const autoRefreshPaused = Boolean(pendingAction || actionBusy);
+
+  useEffect(() => {
+    if (
+      !open ||
+      !supportsAutoRefresh ||
+      autoRefreshMs <= 0 ||
+      autoRefreshPaused ||
+      !connectionId ||
+      needsPassword ||
+      !support.query
+    ) {
+      return;
+    }
+    const timer = window.setInterval(() => {
+      if (inFlightRef.current) return;
+      void load({ silent: true });
+    }, autoRefreshMs);
+    return () => {
+      window.clearInterval(timer);
+    };
+  }, [
+    open,
+    supportsAutoRefresh,
+    autoRefreshMs,
+    autoRefreshPaused,
+    connectionId,
+    needsPassword,
+    support.query,
+    load,
+  ]);
+
+  const lockSessionIds = useMemo(() => {
+    const ids = new Set<string>();
+    if (!locksData) return ids;
+    for (const lock of locksData.locks ?? []) {
+      if (lock.blockingSessionId) ids.add(lock.blockingSessionId);
+      if (lock.blockedSessionId) ids.add(lock.blockedSessionId);
+    }
+    for (const chain of locksData.chains ?? []) {
+      if (chain.rootBlockerSessionId) ids.add(chain.rootBlockerSessionId);
+      for (const id of chain.allBlockedIds ?? []) ids.add(id);
+    }
+    return ids;
+  }, [locksData]);
+
+  const sessionCounts = useMemo(() => {
+    const list = data?.kind === 'sessions' ? (data.sessions ?? []) : [];
+    let active = 0;
+    let blocking = 0;
+    let idleTx = 0;
+    for (const s of list) {
+      if (isActiveSession(s.state)) active += 1;
+      if (lockSessionIds.has(s.sessionId)) blocking += 1;
+      if (isIdleInTransaction(s.state)) idleTx += 1;
+    }
+    return { all: list.length, active, blocking, idleTx };
+  }, [data, lockSessionIds]);
+
   const unlock = () => {
     if (!connectionId || !passwordDraft.trim()) return;
     ensureConnectionSelected(connectionId);
@@ -369,6 +491,10 @@ export const ServerInsightsModal: React.FC<Props> = ({
               value={connectionId}
               onChange={(e) => {
                 const id = e.target.value;
+                requestSeqRef.current += 1;
+                inFlightRef.current = false;
+                setLoading(false);
+                setRefreshingInBackground(false);
                 setConnectionId(id);
                 if (id) localStorage.setItem(LS_CONN, id);
               }}
@@ -424,6 +550,38 @@ export const ServerInsightsModal: React.FC<Props> = ({
               />
             </label>
           )}
+          {supportsAutoRefresh && (
+            <label className="flex flex-col gap-1">
+              <span className={sectionLabelCls}>
+                Auto-refresh
+                {autoRefreshMs > 0 && (
+                  <span
+                    className={`ml-1.5 inline-block rounded px-1 py-0.2 text-[9px] font-bold uppercase ${
+                      autoRefreshPaused
+                        ? 'bg-amber-500/20 text-amber-300'
+                        : 'bg-emerald-500/20 text-emerald-300'
+                    }`}
+                  >
+                    {autoRefreshPaused ? 'Paused' : 'Live'}
+                  </span>
+                )}
+              </span>
+              <select
+                data-testid="server-insights-auto-refresh"
+                aria-label="Auto-refresh interval"
+                value={String(autoRefreshMs)}
+                disabled={!connectionId || needsPassword || !support.query}
+                onChange={(e) => setAutoRefreshMs(Number(e.target.value) || 0)}
+                className="bg-slate-950 border border-slate-700 rounded-md px-2.5 py-1.5 text-xs font-semibold text-slate-100 outline-none accent-focus disabled:opacity-50"
+              >
+                {AUTO_REFRESH_OPTIONS.map((opt) => (
+                  <option key={opt.ms} value={String(opt.ms)}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           <button
             type="button"
             data-testid="server-insights-refresh"
@@ -431,7 +589,11 @@ export const ServerInsightsModal: React.FC<Props> = ({
             onClick={() => void load()}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-md border border-amber-500/40 bg-amber-500/15 text-amber-100 hover:bg-amber-500/25 disabled:opacity-50"
           >
-            {loading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
+            {loading || refreshingInBackground ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <RefreshCw className="h-3.5 w-3.5" />
+            )}
             Refresh
           </button>
         </div>
@@ -445,8 +607,13 @@ export const ServerInsightsModal: React.FC<Props> = ({
                 type="button"
                 data-testid={`server-insights-tab-${t.id}`}
                 onClick={() => {
+                  requestSeqRef.current += 1;
+                  inFlightRef.current = false;
+                  setLoading(false);
+                  setRefreshingInBackground(false);
                   setTab(t.id);
                   setFilterQuery('');
+                  setSessionQuickFilter('all');
                   onTabChange?.(t.id);
                 }}
                 className={`inline-flex items-center gap-1.5 rounded-t-md px-3 py-2 text-[12px] font-bold ${
@@ -560,62 +727,55 @@ export const ServerInsightsModal: React.FC<Props> = ({
           )}
           {!loading && data?.kind === 'sessions' && (
             <div className="space-y-3">
-              {locksData && locksData.chains.length > 0 && (
-                <div className="rounded-lg border border-rose-500/40 bg-rose-500/10 p-3">
-                  <div className="mb-2 flex items-center gap-2 text-[12px] font-bold text-rose-200">
-                    <AlertTriangle className="h-4 w-4 text-rose-400" />
-                    <span>Blocking Lock Chains ({locksData.chains.length})</span>
-                  </div>
-                  <div className="space-y-2">
-                    {locksData.chains.map((chain) => (
-                      <div
-                        key={chain.rootBlockerSessionId}
-                        className="flex flex-wrap items-center justify-between gap-2 rounded border border-rose-500/30 bg-slate-950/60 px-3 py-2 text-[12px]"
+              <LockBlockingTree
+                locksData={locksData}
+                sessions={data.sessions}
+                canControl={canControl}
+                canCancelQuery={lockSupport.canCancelQuery}
+                canTerminateSession={lockSupport.canTerminateSession}
+                onSessionAction={queueSessionAction}
+              />
+
+              <div
+                className="flex flex-wrap items-center gap-1.5"
+                role="group"
+                aria-label="Session quick filters"
+                data-testid="server-insights-session-filters"
+              >
+                {(
+                  [
+                    { id: 'all', label: 'All', count: sessionCounts.all, testId: 'server-insights-session-filter-all' },
+                    { id: 'active', label: 'Active', count: sessionCounts.active, testId: 'server-insights-session-filter-active' },
+                    { id: 'blocking', label: 'Blocking', count: sessionCounts.blocking, testId: 'server-insights-session-filter-blocking' },
+                    { id: 'idle-tx', label: 'Idle in transaction', count: sessionCounts.idleTx, testId: 'server-insights-session-filter-idle-tx' },
+                  ] as const
+                ).map((pill) => {
+                  const selected = sessionQuickFilter === pill.id;
+                  return (
+                    <button
+                      key={pill.id}
+                      type="button"
+                      data-testid={pill.testId}
+                      aria-pressed={selected}
+                      onClick={() => setSessionQuickFilter(pill.id)}
+                      className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition ${
+                        selected
+                          ? 'border-amber-500/50 bg-amber-500/20 text-amber-100'
+                          : 'border-slate-700 bg-slate-950/50 text-slate-300 hover:bg-slate-800 hover:text-slate-100'
+                      }`}
+                    >
+                      <span>{pill.label}</span>
+                      <span
+                        className={`rounded-full px-1.5 py-0.2 text-[10px] tabular-nums ${
+                          selected ? 'bg-amber-500/30 text-amber-100' : 'bg-slate-800 text-slate-400'
+                        }`}
                       >
-                        <div className="min-w-0">
-                          <span className="font-mono font-bold text-rose-200">
-                            Blocker #{chain.rootBlockerSessionId}
-                          </span>
-                          {chain.blockerUser && (
-                            <span className="ml-2 text-slate-300">({chain.blockerUser})</span>
-                          )}
-                          <span className="ml-2 text-amber-300">
-                            blocking {chain.blockedCount} session{chain.blockedCount === 1 ? '' : 's'}
-                            {chain.maxWaitSeconds != null ? ` · max wait ${chain.maxWaitSeconds}s` : ''}
-                          </span>
-                          {chain.blockerQuery && (
-                            <div className="mt-0.5 max-w-xl truncate font-mono text-[11px] text-slate-400">
-                              {chain.blockerQuery}
-                            </div>
-                          )}
-                        </div>
-                        <div className="flex items-center gap-1.5">
-                          {canControl && lockSupport.canCancelQuery && (
-                            <button
-                              type="button"
-                              data-testid={`server-insights-blocker-cancel-${chain.rootBlockerSessionId}`}
-                              onClick={() => queueSessionAction('cancel', chain.rootBlockerSessionId)}
-                              className="rounded border border-amber-500/40 bg-amber-500/15 px-2 py-1 text-[11px] font-bold text-amber-100 hover:bg-amber-500/25"
-                            >
-                              Cancel Query
-                            </button>
-                          )}
-                          {canControl && lockSupport.canTerminateSession && (
-                            <button
-                              type="button"
-                              data-testid={`server-insights-blocker-kill-${chain.rootBlockerSessionId}`}
-                              onClick={() => queueSessionAction('terminate', chain.rootBlockerSessionId)}
-                              className="rounded border border-rose-500/40 bg-rose-500/20 px-2 py-1 text-[11px] font-bold text-rose-100 hover:bg-rose-500/30"
-                            >
-                              Kill Session
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
+                        {pill.count}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
 
               <div className="overflow-auto rounded-lg border border-slate-700">
                 <table className="min-w-full text-left text-[12px]">
@@ -633,20 +793,24 @@ export const ServerInsightsModal: React.FC<Props> = ({
                   <tbody>
                     {(() => {
                       const q = filterQuery.trim().toLowerCase();
-                      const filteredSessions = (data.sessions ?? []).filter(
-                        (s) =>
+                      const filteredSessions = (data.sessions ?? []).filter((s) => {
+                        if (sessionQuickFilter === 'active' && !isActiveSession(s.state)) return false;
+                        if (sessionQuickFilter === 'blocking' && !lockSessionIds.has(s.sessionId)) return false;
+                        if (sessionQuickFilter === 'idle-tx' && !isIdleInTransaction(s.state)) return false;
+                        return (
                           !q ||
                           s.sessionId.toLowerCase().includes(q) ||
                           (s.userName?.toLowerCase().includes(q) ?? false) ||
                           (s.clientHost?.toLowerCase().includes(q) ?? false) ||
                           (s.databaseName?.toLowerCase().includes(q) ?? false) ||
                           (s.queryText?.toLowerCase().includes(q) ?? false)
-                      );
+                        );
+                      });
                       if (filteredSessions.length === 0) {
                         return (
                           <tr>
                             <td colSpan={showSessionControls ? 7 : 6} className="px-3 py-6 text-center text-slate-500">
-                              {q ? 'No matching sessions.' : 'No sessions returned.'}
+                              {q || sessionQuickFilter !== 'all' ? 'No matching sessions.' : 'No sessions returned.'}
                             </td>
                           </tr>
                         );

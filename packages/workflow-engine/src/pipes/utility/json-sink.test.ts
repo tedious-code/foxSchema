@@ -121,6 +121,27 @@ describe('JsonSinkPipe (sink.file.json)', () => {
     expect(text).toContain('\n  {\n');
   });
 
+  it('preserves bigint values as decimal strings in both formats', async () => {
+    const sink = new JsonSinkPipe();
+    const record = { id: 9_007_199_254_740_993n, nested: { value: -42n } };
+
+    await sink.write(
+      batch([record]),
+      contextFor({ path: 'bigint.ndjson', format: 'ndjson' }),
+    );
+    await sink.write(
+      batch([record]),
+      contextFor({ path: 'bigint.json', format: 'array' }),
+    );
+
+    expect(await readFile(join(root, 'bigint.ndjson'), 'utf8')).toBe(
+      '{"id":"9007199254740993","nested":{"value":"-42"}}\n',
+    );
+    expect(JSON.parse(await readFile(join(root, 'bigint.json'), 'utf8'))).toEqual([
+      { id: '9007199254740993', nested: { value: '-42' } },
+    ]);
+  });
+
   it('handles empty input cleanly for both array and ndjson formats', async () => {
     const sink = new JsonSinkPipe();
     await sink.write(batch([]), contextFor({ path: 'empty.json', format: 'array' }));

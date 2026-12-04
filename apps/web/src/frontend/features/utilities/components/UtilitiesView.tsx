@@ -23,6 +23,7 @@ import {
   HeartPulse,
   KeyRound,
   ScanSearch,
+  ShieldCheck,
   Users,
   Wrench,
 } from 'lucide-react';
@@ -34,6 +35,7 @@ import { BackupRestorePanel } from './BackupRestorePanel';
 import { CloneTableModal } from './CloneTableModal';
 import { ColumnChangePanel } from './ColumnChangePanel';
 import { DatabaseAccessModal } from './DatabaseAccessModal';
+import { DbaHealthScorecardModal } from './DbaHealthScorecardModal';
 import { FileQueryModal } from './FileQueryModal';
 import { IndexManagementModal } from './IndexManagementModal';
 import { ServerInsightsModal, type ServerInsightsTab } from './ServerInsightsModal';
@@ -56,6 +58,7 @@ export type UtilityTool =
   | 'system'
   | 'sizes'
   | 'health'
+  | 'scorecard'
   | 'trace';
 
 const LS_TOOL = 'foxschema-utilities-tool';
@@ -150,6 +153,15 @@ const TOOLS: {
     group: 'Insights',
     blurb: 'Dead tuples, bloat, stale statistics, and safe ANALYZE / VACUUM / OPTIMIZE.',
     icon: HeartPulse,
+  },
+  {
+    id: 'scorecard',
+    testId: 'utilities-health-scorecard',
+    label: 'Health Scorecard',
+    group: 'Insights',
+    blurb: 'One-click 0–100 DBA health audit with exportable Markdown, JSON, and HTML reports.',
+    icon: ShieldCheck,
+    permission: 'utility.access',
   },
   {
     id: 'trace',
@@ -356,6 +368,14 @@ export const UtilitiesView: React.FC = () => {
               embedded
               initialTab={insights}
               onTabChange={(next) => setTool(next)}
+              lockedConnectionId={lockedId}
+              onClose={() => undefined}
+            />
+          )}
+          {tool === 'scorecard' && (
+            <DbaHealthScorecardModal
+              open
+              embedded
               lockedConnectionId={lockedId}
               onClose={() => undefined}
             />

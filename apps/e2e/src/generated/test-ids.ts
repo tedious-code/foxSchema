@@ -3358,6 +3358,32 @@ export const TestIds = {
       /** p */
       dbAccessUnsupported: 'db-access-unsupported',
     },
+    DbaHealthScorecardModal: {
+      /** div */
+      dbaHealthScorecardModal: 'dba-health-scorecard-modal',
+      /** button */
+      dbaScorecardCheck: (id: string | number) => `dba-scorecard-check-${id}`,
+      /** button · Close */
+      dbaScorecardClose: 'dba-scorecard-close',
+      /** select */
+      dbaScorecardConnection: 'dba-scorecard-connection',
+      /** button */
+      dbaScorecardCopyMd: 'dba-scorecard-copy-md',
+      /** button · Export HTML */
+      dbaScorecardExportHtml: 'dba-scorecard-export-html',
+      /** button · Export JSON */
+      dbaScorecardExportJson: 'dba-scorecard-export-json',
+      /** button · Export Markdown */
+      dbaScorecardExportMd: 'dba-scorecard-export-md',
+      /** input · •••••••• */
+      dbaScorecardPasswordDraft: 'dba-scorecard-password-draft',
+      /** button */
+      dbaScorecardRun: 'dba-scorecard-run',
+      /** div */
+      dbaScorecardScoreRing: 'dba-scorecard-score-ring',
+      /** button · Unlock */
+      dbaScorecardUnlock: 'dba-scorecard-unlock',
+    },
     FileQueryModal: {
       /** button · Cancel */
       fileQueryCancel: 'file-query-cancel',
@@ -3500,11 +3526,25 @@ export const TestIds = {
       /** div */
       serverInsightsSizeGroups: 'server-insights-size-groups',
     },
-    ServerInsightsModal: {
+    LockBlockingTree: {
+      /** div */
+      lockBlockingTree: 'lock-blocking-tree',
+      /** button · Cancel */
+      lockTreeChildCancel: (blockedSessionId: string | number) => `lock-tree-child-cancel-${blockedSessionId}`,
+      /** button · Kill */
+      lockTreeChildKill: (blockedSessionId: string | number) => `lock-tree-child-kill-${blockedSessionId}`,
+      /** button */
+      lockTreeToggle: (rootBlockerSessionId: string | number) => `lock-tree-toggle-${rootBlockerSessionId}`,
+      /** button */
+      lockTreeToggleAll: 'lock-tree-toggle-all',
       /** button · Cancel Query */
       serverInsightsBlockerCancel: (rootBlockerSessionId: string | number) => `server-insights-blocker-cancel-${rootBlockerSessionId}`,
       /** button · Kill Session */
       serverInsightsBlockerKill: (rootBlockerSessionId: string | number) => `server-insights-blocker-kill-${rootBlockerSessionId}`,
+    },
+    ServerInsightsModal: {
+      /** select · Auto-refresh interval */
+      serverInsightsAutoRefresh: 'server-insights-auto-refresh',
       /** button · Cancel */
       serverInsightsCancelAction: 'server-insights-cancel-action',
       /** button · Close */
@@ -3529,6 +3569,16 @@ export const TestIds = {
       serverInsightsRefresh: 'server-insights-refresh',
       /** button · Cancel */
       serverInsightsSessionCancel: (sessionId: string | number) => `server-insights-session-cancel-${sessionId}`,
+      /** data · Active */
+      serverInsightsSessionFilterActive: 'server-insights-session-filter-active',
+      /** data · All */
+      serverInsightsSessionFilterAll: 'server-insights-session-filter-all',
+      /** data · Blocking */
+      serverInsightsSessionFilterBlocking: 'server-insights-session-filter-blocking',
+      /** data · Idle in transaction */
+      serverInsightsSessionFilterIdleTx: 'server-insights-session-filter-idle-tx',
+      /** div · Session quick filters */
+      serverInsightsSessionFilters: 'server-insights-session-filters',
       /** button · Kill */
       serverInsightsSessionKill: (sessionId: string | number) => `server-insights-session-kill-${sessionId}`,
       /** button */
@@ -3635,6 +3685,8 @@ export const TestIds = {
       utilitiesDatabaseAccess: 'utilities-database-access',
       /** data · Drop Type */
       utilitiesDropType: 'utilities-drop-type',
+      /** data · Health Scorecard */
+      utilitiesHealthScorecard: 'utilities-health-scorecard',
       /** data · Index Management */
       utilitiesIndexManagement: 'utilities-index-management',
       /** data · Table & Index Size */
@@ -5366,6 +5418,18 @@ export type TestId =
   | `db-poll-connection-group-${string}`
   | `db-poll-connection-option-${string}`
   | 'db-poll-connection-trigger'
+  | 'dba-health-scorecard-modal'
+  | `dba-scorecard-check-${string}`
+  | 'dba-scorecard-close'
+  | 'dba-scorecard-connection'
+  | 'dba-scorecard-copy-md'
+  | 'dba-scorecard-export-html'
+  | 'dba-scorecard-export-json'
+  | 'dba-scorecard-export-md'
+  | 'dba-scorecard-password-draft'
+  | 'dba-scorecard-run'
+  | 'dba-scorecard-score-ring'
+  | 'dba-scorecard-unlock'
   | 'demo-banner'
   | 'deploy-cancel-btn'
   | 'deploy-confirm-btn'
@@ -5645,6 +5709,11 @@ export type TestId =
   | 'inspector-warnings'
   | 'inspector-why-stack'
   | 'inspector-why-toggle'
+  | 'lock-blocking-tree'
+  | `lock-tree-child-cancel-${string}`
+  | `lock-tree-child-kill-${string}`
+  | `lock-tree-toggle-${string}`
+  | 'lock-tree-toggle-all'
   | 'lokee-briefing-added'
   | 'lokee-briefing-modified'
   | 'lokee-briefing-removed'
@@ -5868,6 +5937,7 @@ export type TestId =
   | 'schema-tree-add-connection'
   | 'schema-tree-empty'
   | 'schema-tree-switch-browse'
+  | 'server-insights-auto-refresh'
   | `server-insights-blocker-cancel-${string}`
   | `server-insights-blocker-kill-${string}`
   | 'server-insights-cancel-action'
@@ -5882,6 +5952,11 @@ export type TestId =
   | 'server-insights-password-draft'
   | 'server-insights-refresh'
   | `server-insights-session-cancel-${string}`
+  | 'server-insights-session-filter-active'
+  | 'server-insights-session-filter-all'
+  | 'server-insights-session-filter-blocking'
+  | 'server-insights-session-filter-idle-tx'
+  | 'server-insights-session-filters'
   | `server-insights-session-kill-${string}`
   | 'server-insights-size-filter'
   | 'server-insights-size-groups'
@@ -6466,6 +6541,7 @@ export type TestId =
   | 'utilities-connection-pool'
   | 'utilities-database-access'
   | 'utilities-drop-type'
+  | 'utilities-health-scorecard'
   | 'utilities-index-management'
   | 'utilities-object-sizes'
   | 'utilities-query-files'

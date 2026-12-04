@@ -61,6 +61,10 @@ vi.mock('./SqlTracerPanel', () => ({
     <div data-testid="sql-tracer-embed" data-locked={lockedConnectionId ?? ''} />
   ),
 }));
+vi.mock('./DbaHealthScorecardModal', () => ({
+  DbaHealthScorecardModal: ({ open, lockedConnectionId }: { open: boolean; lockedConnectionId?: string }) =>
+    open ? <div data-testid="dba-scorecard-embed" data-locked={lockedConnectionId ?? ''} /> : null,
+}));
 vi.mock('./DatabaseAccessModal', () => ({
   DatabaseAccessModal: ({ open }: { open: boolean }) =>
     open ? <div data-testid="db-access-embedded">grants</div> : null,
@@ -147,5 +151,17 @@ describe('UtilitiesView', () => {
     fireEvent.click(screen.getByTestId('utilities-query-files'));
     expect(screen.getByTestId('file-query-modal')).toBeTruthy();
     expect(screen.getByTestId('file-imports-panel')).toBeTruthy();
+  });
+
+  it('offers Health Scorecard under Insights to users with utility.access', () => {
+    signInAs([]);
+    const { unmount } = render(<UtilitiesView />);
+    expect(screen.queryByTestId('utilities-health-scorecard')).toBeNull();
+    unmount();
+
+    signInAs(['utility.access']);
+    render(<UtilitiesView />);
+    fireEvent.click(screen.getByTestId('utilities-health-scorecard'));
+    expect(screen.getByTestId('dba-scorecard-embed').getAttribute('data-locked')).toBe('c1');
   });
 });

@@ -8,7 +8,7 @@ or `TestIds` for the same tree with autocomplete. `{name}` marks a part filled i
 time; "in FilterPicker" marks an ID a shared component draws from the prop written here.
 How to write a test with them: [WRITING_E2E.md](WRITING_E2E.md).
 
-Every control has a test ID: **1198** buttons, text boxes, selects and textareas.
+Every control has a test ID: **1214** buttons, text boxes, selects and textareas.
 
 ## access
 
@@ -1784,6 +1784,19 @@ Every control has a test ID: **1198** buttons, text boxes, selects and textareas
   - `db-access-status` · p
   - `db-access-toggle-group-{kind}` · button
   - `db-access-unsupported` · p
+- **DbaHealthScorecardModal** · `features/utilities/components/DbaHealthScorecardModal.tsx`
+  - `dba-health-scorecard-modal` · div
+  - `dba-scorecard-check-{id}` · button
+  - `dba-scorecard-close` · button · Close
+  - `dba-scorecard-connection` · select
+  - `dba-scorecard-copy-md` · button
+  - `dba-scorecard-export-html` · button · Export HTML
+  - `dba-scorecard-export-json` · button · Export JSON
+  - `dba-scorecard-export-md` · button · Export Markdown
+  - `dba-scorecard-password-draft` · input · ••••••••
+  - `dba-scorecard-run` · button
+  - `dba-scorecard-score-ring` · div
+  - `dba-scorecard-unlock` · button · Unlock
 - **FileQueryModal** · `features/utilities/components/FileQueryModal.tsx`
   - `file-query-cancel` · button · Cancel
   - `file-query-clear` · button · Clear file imports
@@ -1855,9 +1868,17 @@ Every control has a test ID: **1198** buttons, text boxes, selects and textareas
   - `index-mgmt-toggle-selected-{key}` · button
   - `server-insights-size-filter` · label
   - `server-insights-size-groups` · div
-- **ServerInsightsModal** · `features/utilities/components/ServerInsightsModal.tsx`
+- **LockBlockingTree** · `features/utilities/components/LockBlockingTree.tsx`
+  - `lock-blocking-tree` · div
+  - `lock-tree-child-cancel-{blockedSessionId}` · button · Cancel
+  - `lock-tree-child-kill-{blockedSessionId}` · button · Kill
+  - `lock-tree-toggle-{rootBlockerSessionId}` · button
+  - `lock-tree-toggle-all` · button
   - `server-insights-blocker-cancel-{rootBlockerSessionId}` · button · Cancel Query
   - `server-insights-blocker-kill-{rootBlockerSessionId}` · button · Kill Session
+- **ServerInsightsModal** · `features/utilities/components/ServerInsightsModal.tsx`
+  - `{pill.testId}` · button · passed in by the parent
+  - `server-insights-auto-refresh` · select · Auto-refresh interval
   - `server-insights-cancel-action` · button · Cancel
   - `server-insights-close` · button · Close
   - `server-insights-confirm-action` · button
@@ -1870,6 +1891,11 @@ Every control has a test ID: **1198** buttons, text boxes, selects and textareas
   - `server-insights-password-draft` · input · ••••••••
   - `server-insights-refresh` · button · Refresh
   - `server-insights-session-cancel-{sessionId}` · button · Cancel
+  - `server-insights-session-filter-active` · data · Active
+  - `server-insights-session-filter-all` · data · All
+  - `server-insights-session-filter-blocking` · data · Blocking
+  - `server-insights-session-filter-idle-tx` · data · Idle in transaction
+  - `server-insights-session-filters` · div · Session quick filters
   - `server-insights-session-kill-{sessionId}` · button · Kill
   - `server-insights-tab-{id}` · button
   - `server-insights-unlock` · button · Unlock
@@ -1925,6 +1951,7 @@ Every control has a test ID: **1198** buttons, text boxes, selects and textareas
   - `utilities-connection-pool` · data · Connection Pool
   - `utilities-database-access` · data · DB users & grants
   - `utilities-drop-type` · data · Drop Type
+  - `utilities-health-scorecard` · data · Health Scorecard
   - `utilities-index-management` · data · Index Management
   - `utilities-object-sizes` · data · Table & Index Size
   - `utilities-query-files` · data · Query files

@@ -62,8 +62,12 @@ export {
   PostgresSinkPipe,
   PostgresSourcePipe,
   SharedHandleGate,
+  SqlLookupTransformPipe,
   SqlSinkPipe,
   SqlSourcePipe,
+  assertReadOnlyLookupSql,
+  parseLookupSqlTemplate,
+  sqlLookupConfigSchema,
   applyColumnMapping,
   gateForHandle,
   columnMappingItemSchema,
@@ -72,9 +76,12 @@ export {
   upsertSql,
   type ColumnMappingItem,
   type GateSession,
+  type LookupSqlToken,
+  type ParsedLookupSql,
   type PostgresClient,
   type PostgresClientFactory,
   type SqlConnection,
+  type SqlLookupConfig,
   type SqlRunner,
   type SqlSession,
 } from './pipes/db/index.js';
@@ -90,4 +97,15 @@ export {
   HumanGatePipe,
 } from './pipes/control/index.js';
 export * from './storage/index.js';
-export { EmailSinkPipe, SmsSinkPipe } from './pipes/notify/index.js';
+export {
+  ChatNotifySinkPipe,
+  EmailSinkPipe,
+  SmsSinkPipe,
+  buildChatPayload,
+  chatNotifyConfigSchema,
+  scrubWebhookUrl,
+  type ChatNotifyConfig,
+  type ChatPayloadInput,
+  type ChatProvider,
+  type ChatSeverity,
+} from './pipes/notify/index.js';

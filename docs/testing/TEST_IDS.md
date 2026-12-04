@@ -8,7 +8,7 @@ or `TestIds` for the same tree with autocomplete. `{name}` marks a part filled i
 time; "in FilterPicker" marks an ID a shared component draws from the prop written here.
 How to write a test with them: [WRITING_E2E.md](WRITING_E2E.md).
 
-Every control has a test ID: **1171** buttons, text boxes, selects and textareas.
+Every control has a test ID: **1182** buttons, text boxes, selects and textareas.
 
 ## access
 
@@ -1936,6 +1936,19 @@ Every control has a test ID: **1171** buttons, text boxes, selects and textareas
 
 ## workflow
 
+- **ChatNotifyEditor** · `features/workflow/components/ChatNotifyEditor.tsx`
+  - `workflow-chat-fail-on-error` · input
+  - `workflow-chat-max-messages` · Input · Max messages per batch
+  - `workflow-chat-max-sample-rows` · Input · Max sample rows
+  - `workflow-chat-mention` · Input · Chat mention
+  - `workflow-chat-message` · Textarea · Alert message
+  - `workflow-chat-mode` · Select · Chat delivery mode
+  - `workflow-chat-provider` · Select · Chat provider
+  - `workflow-chat-secret-tip` · div
+  - `workflow-chat-severity` · Select · Alert severity
+  - `workflow-chat-title` · Input · Alert title
+  - `workflow-chat-webhook-toggle` · button
+  - `workflow-chat-webhook-url` · Input · Webhook URL
 - **CronSqlEditor** · `features/workflow/components/CronSqlEditor.tsx`
   - `workflow-cron-sql` · div
   - `workflow-cron-sql-connection-backdrop` · div in FilterPicker · Filter by name, dialect, host…
@@ -1992,6 +2005,10 @@ Every control has a test ID: **1171** buttons, text boxes, selects and textareas
   - `workflow-sink-{kind}` · input
 - **EventLog** · `features/workflow/components/EventLog.tsx`
   - `{testId}` · div · passed in by the parent
+- **ExecutionPanel** · `features/workflow/components/ExecutionPanel.tsx`
+  - `workflow-execution-pipe-{value}` · button
+  - `workflow-execution-run-test` · Button
+  - `workflow-execution-toggle-collapse` · button
 - **HttpRequestEditor** · `features/workflow/components/HttpRequestEditor.tsx`
   - `workflow-http-auth-credential` · select · Select…
   - `workflow-http-auth-key` · input
@@ -2042,19 +2059,36 @@ Every control has a test ID: **1171** buttons, text boxes, selects and textareas
   - `workflow-aggregate-as-{idx}` · Input · Output field
   - `workflow-aggregate-field-{idx}` · Input
   - `workflow-aggregate-fn-{idx}` · Select
-  - `workflow-aggregate-group-by` · Input · Aggregate group by fields
-  - `workflow-aggregate-remove-{idx}` · Button
+  - `workflow-aggregate-group-by` · Input in CommaListInput · Aggregate group by fields
+  - `workflow-aggregate-remove-{idx}` · Button · Remove metric
+  - `workflow-condition-as-text` · input
+  - `workflow-condition-field` · Input · Condition field
+  - `workflow-condition-operator` · Select · Condition operator
+  - `workflow-condition-value` · Input · Condition value
+  - `workflow-condition-value-type` · span
   - `workflow-dedupe-keep` · Select · Dedupe keep occurrence
-  - `workflow-dedupe-keys` · Input · Dedupe key fields
+  - `workflow-dedupe-keys` · Input in CommaListInput · Dedupe key fields
+  - `workflow-file-sink-columns` · Input in CommaListInput · Output columns
+  - `workflow-file-sink-delimiter` · Select · Delimiter
+  - `workflow-file-sink-escape` · Input
+  - `workflow-file-sink-header` · Input
+  - `workflow-file-sink-mode` · Select · File write mode
+  - `workflow-file-sink-newline` · Select · Line ending
+  - `workflow-file-sink-path` · Input · Output file path
   - `workflow-inspector-concurrency` · input
+  - `workflow-inspector-debug-run` · Button
+  - `workflow-inspector-delete-pipe` · Button · Delete pipe
+  - `workflow-inspector-duplicate-pipe` · Button · Duplicate pipe
+  - `workflow-inspector-error-indicator` · span · Has error or custom retry settings
   - `workflow-inspector-field-{name}` · select
   - `workflow-inspector-format-raw` · button · Format JSON
-  - `workflow-inspector-http-retry-attempts` · input
   - `workflow-inspector-intent` · input
   - `workflow-inspector-json-{name}` · textarea
+  - `workflow-inspector-manage-credentials` · button · No credentials saved — add one in Credentials →
   - `workflow-inspector-multi-selection` · p
+  - `workflow-inspector-open-error-tab` · button · Error Handling →
   - `workflow-inspector-open-in-trigger` · button · Open in trigger dialog
-  - `workflow-inspector-pipe-id` · input · Unique system ID for this pipe (read-only)
+  - `workflow-inspector-pipe-id` · button
   - `workflow-inspector-pipe-name` · input · Pipe name
   - `workflow-inspector-retry-attempts` · input
   - `workflow-inspector-sample-port-{port}` · button
@@ -2064,10 +2098,29 @@ Every control has a test ID: **1171** buttons, text boxes, selects and textareas
   - `workflow-inspector-tab-{id}` · button
   - `workflow-inspector-trigger` · select
   - `workflow-inspector-type` · select
-  - `workflow-redact-fields` · Input · Redact fields
+  - `workflow-map-add` · Button
+  - `workflow-map-duplicate-warning` · div
+  - `workflow-map-include-original` · Input
+  - `workflow-map-remove-{index}` · Button · Remove field mapping
+  - `workflow-map-row-{index}` · div
+  - `workflow-map-source-{index}` · Input · Source path (e.g. user.email)
+  - `workflow-map-target-{index}` · Input · Output field
+  - `workflow-redact-fields` · Input in CommaListInput · Redact fields
   - `workflow-redact-strategy` · Select · Redact strategy
   - `workflow-script-expand` · button
   - `workflow-script-snippet-{id}` · Button
+  - `workflow-script-snippet-cancel` · Button
+  - `workflow-script-snippet-confirm` · Button
+  - `workflow-script-snippet-confirm-bar` · div
+  - `workflow-verify-add-rule` · Button
+  - `workflow-verify-min-score` · Input · Minimum score
+  - `workflow-verify-on-invalid` · Select · On invalid record
+  - `workflow-verify-output-field` · Input · Verdict output field
+  - `workflow-verify-rule-field-{index}` · Input · Field path (e.g. amount)
+  - `workflow-verify-rule-message-{index}` · Input · Failure message (optional)
+  - `workflow-verify-rule-op-{index}` · Select
+  - `workflow-verify-rule-remove-{index}` · Button · Remove rule
+  - `workflow-verify-rule-value-{index}` · Input in CommaListInput
 - **MultiHttpEditor** · `features/workflow/components/MultiHttpEditor.tsx`
   - `workflow-multi-http-add-endpoint` · Button
   - `workflow-multi-http-batch-size` · Input
@@ -2090,6 +2143,9 @@ Every control has a test ID: **1171** buttons, text boxes, selects and textareas
   - `workflow-multi-http-tag-field` · Input
   - `workflow-multi-http-toggle-{index}` · button
 - **Palette** · `features/workflow/components/Palette.tsx`
+  - `workflow-palette-clear-empty` · button · Clear search
+  - `workflow-palette-item-{type}` · button
+  - `workflow-palette-search-clear` · button · Clear pipe search
   - `workflow-palette-search-pipes` · input · Search pipes
   - `workflow-palette-show-advanced` · input
 - **PipeNode** · `features/workflow/components/PipeNode.tsx`
@@ -2108,6 +2164,27 @@ Every control has a test ID: **1171** buttons, text boxes, selects and textareas
   - `workflow-runs-filter-workflow` · Select
   - `workflow-runs-live` · input
   - `workflow-runs-problems-only` · input
+- **SqlLookupEditor** · `features/workflow/components/SqlLookupEditor.tsx`
+  - `sql-lookup-connection-backdrop` · div in FilterPicker · Filter by name, dialect, host…
+  - `sql-lookup-connection-clear` · button in FilterPicker · Filter by name, dialect, host…
+  - `sql-lookup-connection-filter` · input in FilterPicker · Filter by name, dialect, host…
+  - `sql-lookup-connection-group-{group}` · div in FilterPicker · Filter by name, dialect, host…
+  - `sql-lookup-connection-option-{id}` · data
+  - `sql-lookup-connection-trigger` · button in FilterPicker · Filter by name, dialect, host…
+  - `workflow-lookup-cache` · input
+  - `workflow-lookup-cache-max` · Input · Max cached entries
+  - `workflow-lookup-fallback-dialect` · Select · Lookup fallback dialect
+  - `workflow-lookup-max-matches` · Input · Max matched rows
+  - `workflow-lookup-mode` · Select · Lookup match mode
+  - `workflow-lookup-on-miss` · Select · When no row matches
+  - `workflow-lookup-sql-expand` · button
+  - `workflow-lookup-sql-format` · button · Format SQL
+  - `workflow-lookup-target-field` · Input · Lookup target field
+  - `workflow-lookup-template-{id}` · Button
+  - `workflow-lookup-template-cancel` · Button
+  - `workflow-lookup-template-confirm` · Button
+  - `workflow-lookup-template-confirm-bar` · div
+  - `workflow-lookup-timeout-ms` · Input · Lookup timeout ms
 - **SqlPipeEditor** · `features/workflow/components/SqlPipeEditor.tsx`
   - `sql-pipe-connection-backdrop` · div in FilterPicker · Filter by name, dialect, host…
   - `sql-pipe-connection-clear` · button in FilterPicker · Filter by name, dialect, host…
@@ -2120,8 +2197,11 @@ Every control has a test ID: **1171** buttons, text boxes, selects and textareas
   - `workflow-sql-create-table-if-missing` · input
   - `workflow-sql-default-{index}` · Input · null
   - `workflow-sql-expand` · button
+  - `workflow-sql-fallback-dialect` · Select · Fallback dialect
   - `workflow-sql-format` · button · Format SQL
+  - `workflow-sql-insert-columns` · Input in CommaListInput · Columns
   - `workflow-sql-insert-record-token` · Button · Insert bound record parameter placeholder
+  - `workflow-sql-insert-table` · Input · Target table
   - `workflow-sql-insert-upsert-key` · Input · Upsert key
   - `workflow-sql-insert-var-token` · Button · Insert bound workflow variable parameter placeholder
   - `workflow-sql-key-col-{index}` · button
@@ -2132,12 +2212,16 @@ Every control has a test ID: **1171** buttons, text boxes, selects and textareas
   - `workflow-sql-source-prop-{index}` · Input · e.g. user.id
   - `workflow-sql-table` · Input · Target table
   - `workflow-sql-target-col-{index}` · Input · e.g. user_id
+  - `workflow-sql-template-cancel` · Button
   - `workflow-sql-template-catalog` · Button · Insert DBA schema catalog inspection query
+  - `workflow-sql-template-confirm` · Button
+  - `workflow-sql-template-confirm-bar` · div
   - `workflow-sql-template-counts` · Button · Insert DBA table row-count verification query
   - `workflow-sql-transaction` · input
   - `workflow-sql-transform-{index}` · Input · value.trim()
   - `workflow-sql-upsert-condition` · Input · Update condition
-  - `workflow-sql-upsert-keys` · Input · Combination keys
+  - `workflow-sql-upsert-keys` · Input in CommaListInput · Combination keys
+  - `workflow-sql-write-mode` · Select · Write mode
 - **TriggerConfigurationDialog** · `features/workflow/components/TriggerConfigurationDialog.tsx`
   - `workflow-trigger-config` · section · Trigger configuration
   - `workflow-trigger-config-item-{id}` · button
@@ -2169,24 +2253,40 @@ Every control has a test ID: **1171** buttons, text boxes, selects and textareas
 - **WorkflowDesigner** · `features/workflow/components/WorkflowDesigner.tsx`
   - `workflow-canvas-add-samples` · Button
   - `workflow-canvas-browse-workflows` · Button
+  - `workflow-delete-stage-cancel` · Button
+  - `workflow-delete-stage-confirm` · Button
+  - `workflow-delete-stage-dialog` · div · Delete stage &ldquo; &rdquo;?
   - `workflow-designer-add-sample` · Button
+  - `workflow-designer-add-stage` · Button
   - `workflow-designer-auto-layout` · Button · Arrange this stage's pipes left to right, in the order records flow
   - `workflow-designer-breadcrumb-workflows` · button · Workflows
   - `workflow-designer-delete-stage` · Button
+  - `workflow-designer-extract-stage` · Button · Promote the active pipeline to a reusable workflow
+  - `workflow-designer-fit` · Button · Fit the pipeline to the canvas
   - `workflow-designer-id` · Input · Workflow id
   - `workflow-designer-issue-{key}` · button
   - `workflow-designer-issues` · div
   - `workflow-designer-issues-dismiss` · Button
+  - `workflow-designer-joins` · Button · Join stages (wait for upstream stages)
   - `workflow-designer-load` · Button
+  - `workflow-designer-overlap-policy` · Select · Overlap policy
   - `workflow-designer-pipe-select` · Select · Pipe
   - `workflow-designer-save` · Button
   - `workflow-designer-selection-bar` · div
   - `workflow-designer-selection-clear` · Button · Clear selection
   - `workflow-designer-selection-delete` · Button · Delete the selected pipes and their connections
+  - `workflow-designer-settings` · Button
   - `workflow-designer-stage-overview-{id}` · button · pipes
   - `workflow-designer-stage-select` · Select · Stage
+  - `workflow-designer-stage-task` · Input · Active pipeline task
+  - `workflow-designer-test-run` · Button
   - `workflow-designer-triggers` · Button
   - `workflow-designer-unsaved-badge` · span · This workflow has unsaved changes
+  - `workflow-designer-validate` · Button
+  - `workflow-extract-stage-cancel` · Button
+  - `workflow-extract-stage-confirm` · Button
+  - `workflow-extract-stage-dialog` · div · Extract &ldquo; &rdquo; to a reusable workflow
+  - `workflow-extract-stage-id` · Input · reusable-workflow-id
 - **WorkflowLogPanel** · `features/workflow/components/WorkflowLogPanel.tsx`
   - `workflow-logs` · div · Log ·
   - `workflow-logs-all-events-{id}` · input

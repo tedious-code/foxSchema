@@ -145,6 +145,22 @@ describe('pipeSummary', () => {
     expect(
       pipeSummary('logic.loop', JSON.stringify({ size: 5 })),
     ).toBe('chunk size: 5');
+    expect(
+      pipeSummary(
+        'transform.db.lookup',
+        JSON.stringify({
+          mode: 'single',
+          targetField: 'customer',
+          sql: 'SELECT name FROM customers WHERE id = :id\nLIMIT 1',
+        }),
+      ),
+    ).toBe('lookup (single → customer) · SELECT name FROM customers WHERE id = :id');
+    expect(
+      pipeSummary(
+        'sink.notify.chat',
+        JSON.stringify({ provider: 'slack', mode: 'summary', severity: 'warning' }),
+      ),
+    ).toBe('Slack · summary · warning');
   });
 });
 

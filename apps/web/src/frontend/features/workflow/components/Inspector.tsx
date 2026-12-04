@@ -10,10 +10,14 @@ import {
   AlertTriangle,
   ArrowDownToLine,
   Braces,
+  Check,
+  Copy,
+  Play,
   Settings2,
+  Trash2,
   type LucideIcon,
 } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { FilterPicker } from '@/shared/components/FilterPicker';
 import type { CredentialMeta, WorkflowSummary } from '../api/engineClient';
 import type { CatalogCategory, CatalogEntry } from '../lib/catalog';
@@ -21,6 +25,7 @@ import {
   samplesForPipe,
   type DebugSample,
 } from '../hooks/useDebugSamples';
+import { CommaListInput } from './CommaListInput';
 import { DelimitedSourceEditor } from './DelimitedSourceEditor';
 import {
   EMPTY_HTTP_REQUEST,
@@ -30,6 +35,8 @@ import {
 } from './HttpRequestEditor';
 import { MultiHttpEditor } from './MultiHttpEditor';
 import { SqlPipeEditor, type SqlPipeType } from './SqlPipeEditor';
+import { SqlLookupEditor } from './SqlLookupEditor';
+import { ChatNotifyEditor } from './ChatNotifyEditor';
 import type { PipeData } from './PipeNode';
 import { TriggerInlineSettings } from './TriggerInlineSettings';
 import { JSON_EDITOR_OPTIONS, useJsonEditorTheme } from '../lib/jsonEditorOptions';
@@ -89,6 +96,17 @@ interface Props {
   manualRunBlocked?: (triggerId: string) => string | null;
   /** Pipes selected on the canvas; above one, the inspector shows none. */
   selectionCount?: number;
+  /** Duplicate the currently selected pipe on the canvas. */
+  onDuplicatePipe?: (pipeId: string) => void;
+  /** Delete the currently selected pipe from the canvas. */
+  onDeletePipe?: (pipeId: string) => void;
+  canDesign?: boolean;
+  /** Trigger a Test run directly from empty debug tabs. */
+  onRunTest?: () => void;
+  canRun?: boolean;
+  busy?: boolean;
+  /** Jump to the Credentials view when no credentials exist. */
+  onOpenCredentials?: () => void;
 }
 
 type SchemaProperty = {
@@ -127,6 +145,9 @@ interface DebugIoPanelProps {
   debugRunId: string | null | undefined;
   debugRunStatus: string | null | undefined;
   declaredPorts: { name: string }[];
+  onRunTest?: () => void;
+  canRun?: boolean;
+  busy?: boolean;
 }
 
 function DebugIoPanel({
@@ -136,6 +157,9 @@ function DebugIoPanel({
   debugRunId,
   debugRunStatus,
   declaredPorts,
+  onRunTest,
+  canRun = true,
+  busy = false,
 }: DebugIoPanelProps) {
   const pipeSamples = useMemo(
     () => samplesForPipe(samples, data.pipelineId, data.pipeId, direction),
@@ -168,6 +192,18 @@ function DebugIoPanel({
           Run <em>Test run</em> to capture per-port samples. Multi-output pipes
           (true/false, rejects) each get their own chip.
         </p>
+        {onRunTest && (
+          <Button
+            size="sm"
+            variant="primary"
+            data-testid="workflow-inspector-debug-run"
+            disabled={busy || !canRun}
+            onClick={onRunTest}
+            title={canRun ? 'Save and run a debug test to capture samples' : 'Running requires design and run permissions'}
+          >
+            <Play /> Run Test run
+          </Button>
+        )}
       </div>
     );
   }
@@ -249,6 +285,10 @@ interface InspectorHeaderProps {
   pipeLabel: string;
   activeTab: InspectorTab;
   onTabChange: (tab: InspectorTab) => void;
+  hasErrorIndicator?: boolean;
+  onDuplicate?: () => void;
+  onDelete?: () => void;
+  canDesign?: boolean;
 }
 
 function InspectorHeader({
@@ -257,28 +297,98 @@ function InspectorHeader({
   pipeLabel,
   activeTab,
   onTabChange,
+  hasErrorIndicator = false,
+  onDuplicate,
+  onDelete,
+  canDesign = true,
 }: InspectorHeaderProps) {
   const displayName = pipeName || pipeId;
+  const [copiedId, setCopiedId] = useState(false);
+
+  const copyPipeId = () => {
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+      void navigator.clipboard.writeText(pipeId);
+    }
+    setCopiedId(true);
+    window.setTimeout(() => setCopiedId(false), 1500);
+  };
+
   return (
     <>
-      <h3>Pipe Configuration</h3>
+      <div className="inspector-title-row">
+        <h3>Pipe Configuration</h3>
+        {(onDuplicate || onDelete) && (
+          <div className="inspector-hero-actions">
+            {onDuplicate && (
+              <Button
+                size="sm"
+                variant="ghost"
+                data-testid="workflow-inspector-duplicate-pipe"
+                aria-label="Duplicate pipe"
+                title={canDesign ? 'Duplicate this pipe' : 'Duplicating pipes needs workflow design permission'}
+                disabled={!canDesign}
+                onClick={onDuplicate}
+              >
+                <Copy size={12} />
+              </Button>
+            )}
+            {onDelete && (
+              <Button
+                size="sm"
+                variant="danger"
+                data-testid="workflow-inspector-delete-pipe"
+                aria-label="Delete pipe"
+                title={canDesign ? 'Delete this pipe (Delete / Backspace)' : 'Deleting pipes needs workflow design permission'}
+                disabled={!canDesign}
+                onClick={onDelete}
+              >
+                <Trash2 size={12} />
+              </Button>
+            )}
+          </div>
+        )}
+      </div>
       <div className="inspector-hero">
-        <span className="inspector-hero-icon">
+        <span className="inspector-hero-icon" aria-hidden>
           <Braces size={16} />
         </span>
-        <div>
+        <div className="inspector-hero-meta">
           <strong>{displayName}</strong>
-          <small>{pipeLabel} · {pipeId}</small>
+          <div className="inspector-hero-sub">
+            <small>{pipeLabel}</small>
+            <button
+              type="button"
+              className="inspector-id-pill"
+              data-testid="workflow-inspector-pipe-id"
+              aria-label={`Copy pipe ID ${pipeId}`}
+              title={copiedId ? 'Copied pipe ID' : `System ID: ${pipeId} (click to copy)`}
+              onClick={copyPipeId}
+            >
+              <code>{pipeId}</code>
+              {copiedId ? <Check size={10} aria-hidden /> : <Copy size={10} aria-hidden />}
+            </button>
+          </div>
         </div>
       </div>
-      <div className="inspector-tabs">
+      <div className="inspector-tabs" role="tablist" aria-label="Pipe inspector sections">
         {INSPECTOR_TABS.map(({ id, label, icon: Icon }) => (
-          <button data-testid={`workflow-inspector-tab-${id}`}
+          <button
+            data-testid={`workflow-inspector-tab-${id}`}
             key={id}
+            type="button"
+            role="tab"
+            aria-selected={activeTab === id}
             className={activeTab === id ? 'active' : ''}
             onClick={() => onTabChange(id)}
           >
-            <Icon size={11} /> {label}
+            <Icon size={11} aria-hidden /> {label}
+            {id === 'error' && hasErrorIndicator && (
+              <span
+                className="inspector-tab-dot"
+                data-testid="workflow-inspector-error-indicator"
+                aria-label="Has error or custom retry settings"
+              />
+            )}
           </button>
         ))}
       </div>
@@ -418,25 +528,20 @@ function ConfigField({
   }
 
   if (schema.type === 'array' && schema.items?.type !== 'object') {
-    const arrayText = Array.isArray(value)
-      ? value.map((item) => String(item ?? '')).join(', ')
-      : typeof value === 'string'
-        ? value
-        : '';
+    const items = Array.isArray(value)
+      ? value.map((item) => String(item ?? ''))
+      : typeof value === 'string' && value.trim()
+        ? value.split(',').map((item) => item.trim()).filter(Boolean)
+        : [];
     return (
       <div>
         <label>{name} (comma-separated)</label>
-        <input data-testid={`workflow-inspector-field-${name}`}
-          type="text"
+        <CommaListInput
+          data-testid={`workflow-inspector-field-${name}`}
+          aria-label={name}
           placeholder="item1, item2"
-          value={arrayText}
-          onChange={(event) => {
-            const items = event.target.value
-              .split(',')
-              .map((item) => item.trim())
-              .filter(Boolean);
-            onChange(items);
-          }}
+          values={items}
+          onChange={onChange}
         />
       </div>
     );
@@ -470,6 +575,413 @@ function ConfigField({
   );
 }
 
+const CONDITION_OP_ALIASES: Record<string, string> = {
+  eq: 'equals',
+  ne: 'notEquals',
+  gt: 'greaterThan',
+  gte: 'greaterThanOrEqual',
+  lt: 'lessThan',
+  lte: 'lessThanOrEqual',
+};
+
+function parseConditionValue(raw: string, forceText: boolean): unknown {
+  if (forceText) return raw;
+  if (raw === 'true') return true;
+  if (raw === 'false') return false;
+  // Only coerce clean finite numbers without leading-zero string codes (e.g. "00123")
+  // or partial numeric drafts (e.g. "-", "1.").
+  if (
+    raw.trim() !== '' &&
+    !/^0\d+$/.test(raw.trim()) &&
+    !/^-?$/.test(raw.trim()) &&
+    !raw.trim().endsWith('.') &&
+    !Number.isNaN(Number(raw))
+  ) {
+    return Number(raw);
+  }
+  return raw;
+}
+
+function ConditionEditor({
+  config,
+  onPatchConfig,
+  onReplaceConfig,
+}: {
+  config: Record<string, unknown>;
+  onPatchConfig: (key: string, value: unknown) => void;
+  onReplaceConfig: (next: Record<string, unknown>) => void;
+}) {
+  const rawOperator =
+    typeof config.operator === 'string'
+      ? config.operator
+      : typeof config.op === 'string'
+        ? config.op
+        : 'equals';
+  const resolvedOperator = CONDITION_OP_ALIASES[rawOperator] ?? rawOperator;
+  const [draftValue, setDraftValue] = useState<string | null>(null);
+  const [keepAsText, setKeepAsText] = useState<boolean>(
+    typeof config.value === 'string' &&
+      (config.value === 'true' ||
+        config.value === 'false' ||
+        (config.value.trim() !== '' && !Number.isNaN(Number(config.value)))),
+  );
+
+  const displayValue =
+    draftValue !== null
+      ? draftValue
+      : config.value === undefined
+        ? ''
+        : String(config.value);
+  const valueKind =
+    config.value === undefined || config.value === ''
+      ? 'text'
+      : typeof config.value;
+
+  return (
+    <>
+      <h4 className="inspector-section">Condition rule</h4>
+      <label>Field path</label>
+      <Input
+        aria-label="Condition field"
+        data-testid="workflow-condition-field"
+        placeholder="e.g. status, amount, user.role"
+        value={typeof config.field === 'string' ? config.field : ''}
+        onChange={(ev) => onPatchConfig('field', ev.target.value)}
+      />
+      <label>Operator</label>
+      <Select
+        aria-label="Condition operator"
+        data-testid="workflow-condition-operator"
+        value={resolvedOperator}
+        onChange={(ev) => {
+          const { op: _drop, ...rest } = config;
+          onReplaceConfig({ ...rest, operator: ev.target.value });
+        }}
+      >
+        <option value="equals">equals (=)</option>
+        <option value="notEquals">does not equal (≠)</option>
+        <option value="greaterThan">greater than (&gt;)</option>
+        <option value="greaterThanOrEqual">greater than or equal (≥)</option>
+        <option value="lessThan">less than (&lt;)</option>
+        <option value="lessThanOrEqual">less than or equal (≤)</option>
+        <option value="contains">contains</option>
+        <option value="exists">exists (is not null)</option>
+      </Select>
+      {resolvedOperator !== 'exists' && (
+        <>
+          <div className="flex items-center justify-between gap-2">
+            <label>Compare value</label>
+            <span className="condition-type-pill" data-testid="workflow-condition-value-type">
+              {valueKind}
+            </span>
+          </div>
+          <Input
+            aria-label="Condition value"
+            data-testid="workflow-condition-value"
+            placeholder="e.g. paid, 100, true"
+            value={displayValue}
+            onChange={(ev) => {
+              const raw = ev.target.value;
+              setDraftValue(raw);
+              onPatchConfig('value', parseConditionValue(raw, keepAsText));
+            }}
+            onBlur={() => {
+              if (draftValue !== null) {
+                onPatchConfig('value', parseConditionValue(draftValue, keepAsText));
+                setDraftValue(null);
+              }
+            }}
+          />
+          <label className="checkbox-row">
+            <input
+              type="checkbox"
+              data-testid="workflow-condition-as-text"
+              checked={keepAsText}
+              onChange={(ev) => {
+                const nextForceText = ev.target.checked;
+                setKeepAsText(nextForceText);
+                const currentRaw =
+                  draftValue !== null
+                    ? draftValue
+                    : config.value === undefined
+                      ? ''
+                      : String(config.value);
+                if (currentRaw !== '') {
+                  onPatchConfig('value', parseConditionValue(currentRaw, nextForceText));
+                }
+              }}
+            />
+            Compare as text (don&apos;t convert numbers/booleans)
+          </label>
+        </>
+      )}
+      <div className="hint">
+        Matching records exit on the <strong>true</strong> port; non-matching records exit on <strong>false</strong>.
+      </div>
+    </>
+  );
+}
+
+type MapRow = { id: number; target: string; source: string };
+
+function mappingsRecordToRows(
+  mappings: unknown,
+  nextId: () => number,
+): MapRow[] {
+  if (!mappings || typeof mappings !== 'object' || Array.isArray(mappings)) {
+    return [];
+  }
+  return Object.entries(mappings as Record<string, unknown>).map(([target, source]) => ({
+    id: nextId(),
+    target,
+    source: String(source ?? ''),
+  }));
+}
+
+function rowsToMappingsRecord(rows: MapRow[]): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const row of rows) {
+    if (row.target !== '') {
+      out[row.target] = row.source;
+    }
+  }
+  return out;
+}
+
+function MapFieldsEditor({
+  mappings,
+  includeOriginal,
+  onMappingsChange,
+  onIncludeOriginalChange,
+}: {
+  mappings: unknown;
+  includeOriginal: boolean;
+  onMappingsChange: (next: Record<string, string>) => void;
+  onIncludeOriginalChange: (next: boolean) => void;
+}) {
+  const nextIdRef = useRef(1);
+  const allocId = () => nextIdRef.current++;
+
+  const [rows, setRows] = useState<MapRow[]>(() =>
+    mappingsRecordToRows(mappings, allocId),
+  );
+  const serializedExternal = JSON.stringify(
+    mappings && typeof mappings === 'object' && !Array.isArray(mappings)
+      ? mappings
+      : {},
+  );
+  const prevExternalRef = useRef(serializedExternal);
+
+  useEffect(() => {
+    if (serializedExternal === prevExternalRef.current) return;
+    prevExternalRef.current = serializedExternal;
+    if (JSON.stringify(rowsToMappingsRecord(rows)) !== serializedExternal) {
+      setRows(mappingsRecordToRows(mappings, allocId));
+    }
+  }, [serializedExternal, mappings, rows]);
+
+  const targetCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const row of rows) {
+      if (row.target) {
+        counts.set(row.target, (counts.get(row.target) ?? 0) + 1);
+      }
+    }
+    return counts;
+  }, [rows]);
+
+  const hasDuplicates = [...targetCounts.values()].some((count) => count > 1);
+
+  const commitRows = (nextRows: MapRow[]) => {
+    setRows(nextRows);
+    onMappingsChange(rowsToMappingsRecord(nextRows));
+  };
+
+  return (
+    <>
+      <h4 className="inspector-section">Field mappings</h4>
+      {rows.map((row, index) => {
+        const isDuplicate = Boolean(row.target && (targetCounts.get(row.target) ?? 0) > 1);
+        return (
+          <div
+            key={row.id}
+            data-testid={`workflow-map-row-${index}`}
+            style={{
+              display: 'grid',
+              gridTemplateColumns: '1fr 1fr auto',
+              gap: '6px',
+              marginBottom: '6px',
+            }}
+          >
+            <Input
+              aria-label={`Output field ${index + 1}`}
+              data-testid={`workflow-map-target-${index}`}
+              placeholder="Output field"
+              className={isDuplicate ? 'border-amber-500' : undefined}
+              value={row.target}
+              onChange={(ev) => {
+                const nextTarget = ev.target.value;
+                commitRows(
+                  rows.map((item) =>
+                    item.id === row.id ? { ...item, target: nextTarget } : item,
+                  ),
+                );
+              }}
+            />
+            <Input
+              aria-label={`Source path ${index + 1}`}
+              data-testid={`workflow-map-source-${index}`}
+              placeholder="Source path (e.g. user.email)"
+              value={row.source}
+              onChange={(ev) => {
+                const nextSource = ev.target.value;
+                commitRows(
+                  rows.map((item) =>
+                    item.id === row.id ? { ...item, source: nextSource } : item,
+                  ),
+                );
+              }}
+            />
+            <Button
+              size="sm"
+              variant="ghost"
+              aria-label={`Remove field mapping ${index + 1}`}
+              title="Remove field mapping"
+              data-testid={`workflow-map-remove-${index}`}
+              onClick={() => commitRows(rows.filter((item) => item.id !== row.id))}
+            >
+              ×
+            </Button>
+          </div>
+        );
+      })}
+      {hasDuplicates && (
+        <div className="field-error" role="alert" data-testid="workflow-map-duplicate-warning">
+          Duplicate output field name — each output field must be unique.
+        </div>
+      )}
+      <Button
+        size="sm"
+        data-testid="workflow-map-add"
+        onClick={() => {
+          const existing = new Set(rows.map((r) => r.target));
+          let n = rows.length + 1;
+          while (existing.has(`field_${n}`)) n++;
+          const nextKey = `field_${n}`;
+          commitRows([...rows, { id: allocId(), target: nextKey, source: nextKey }]);
+        }}
+      >
+        + Add field mapping
+      </Button>
+      <label className="checkbox-row" style={{ marginTop: '8px' }}>
+        <Input
+          type="checkbox"
+          data-testid="workflow-map-include-original"
+          style={{ width: 'auto' }}
+          checked={includeOriginal}
+          onChange={(ev) => onIncludeOriginalChange(ev.target.checked)}
+        />
+        Keep original fields on each record
+      </label>
+    </>
+  );
+}
+
+const VERIFY_NUMERIC_OPS = new Set(['gt', 'gte', 'lt', 'lte', 'minLength', 'maxLength']);
+
+function parseVerifyCompareValue(op: string, raw: string): unknown {
+  if (op === 'matches') return raw;
+  if (raw === 'true') return true;
+  if (raw === 'false') return false;
+  const trimmed = raw.trim();
+  if (
+    trimmed !== '' &&
+    !/^0\d+$/.test(trimmed) &&
+    !/^-?$/.test(trimmed) &&
+    !trimmed.endsWith('.') &&
+    !Number.isNaN(Number(trimmed))
+  ) {
+    return Number(trimmed);
+  }
+  return raw;
+}
+
+function VerifyRuleValueInput({
+  op,
+  value,
+  ariaLabel,
+  testId,
+  onChange,
+}: {
+  op: string;
+  value: unknown;
+  ariaLabel: string;
+  testId: string;
+  onChange: (next: unknown) => void;
+}) {
+  const [draft, setDraft] = useState<string | null>(null);
+
+  if (op === 'oneOf') {
+    const list = Array.isArray(value)
+      ? value.map(String)
+      : typeof value === 'string' && value.trim()
+        ? value.split(',').map((item) => item.trim()).filter(Boolean)
+        : [];
+    return (
+      <CommaListInput
+        aria-label={ariaLabel}
+        data-testid={testId}
+        placeholder="Comma-separated values (e.g. paid, pending)"
+        values={list}
+        onChange={onChange}
+      />
+    );
+  }
+
+  const externalText = Array.isArray(value)
+    ? value.map(String).join(', ')
+    : value === undefined
+      ? ''
+      : String(value);
+  const displayValue = draft !== null ? draft : externalText;
+  const isNumericOp = VERIFY_NUMERIC_OPS.has(op);
+
+  return (
+    <Input
+      aria-label={ariaLabel}
+      data-testid={testId}
+      placeholder={
+        op === 'matches'
+          ? 'Regex pattern (e.g. ^[A-Z]{2}$)'
+          : 'Compare value'
+      }
+      value={displayValue}
+      onChange={(ev) => {
+        const raw = ev.target.value;
+        setDraft(raw);
+        const trimmed = raw.trim();
+        if (isNumericOp && (trimmed === '' || trimmed === '-' || trimmed.endsWith('.'))) {
+          return;
+        }
+        onChange(parseVerifyCompareValue(op, raw));
+      }}
+      onBlur={() => {
+        if (draft === null) return;
+        const raw = draft;
+        setDraft(null);
+        const trimmed = raw.trim();
+        if (trimmed === '') {
+          onChange(undefined);
+        } else {
+          onChange(parseVerifyCompareValue(op, raw));
+        }
+      }}
+    />
+  );
+}
+
+const DEFAULT_SCRIPT_BODY = 'return records;';
+
 export function Inspector({
   pipeId,
   data,
@@ -489,16 +1001,25 @@ export function Inspector({
   onRunManual,
   manualRunBlocked,
   selectionCount = 0,
+  onDuplicatePipe,
+  onDeletePipe,
+  canDesign = true,
+  onRunTest,
+  canRun = true,
+  busy = false,
+  onOpenCredentials,
 }: Props) {
   const [configError, setConfigError] = useState<string | null>(null);
   const [showRaw, setShowRaw] = useState(false);
   const [scriptExpanded, setScriptExpanded] = useState(false);
+  const [pendingSnippet, setPendingSnippet] = useState<{ label: string; snippet: string } | null>(null);
   const [activeTab, setActiveTab] = useState<InspectorTab>('settings');
   const [draftName, setDraftName] = useState(data?.name ?? '');
   const jsonEditorTheme = useJsonEditorTheme();
 
   useEffect(() => {
     setDraftName(data?.name ?? '');
+    setPendingSnippet(null);
   }, [pipeId, data?.name]);
 
   const entry = useMemo(
@@ -530,6 +1051,8 @@ export function Inspector({
     data?.type === 'source.db.sql' ||
     data?.type === 'sink.db.sql' ||
     data?.type === 'sink.db.mapped-insert';
+  const isSqlLookupPipe = data?.type === 'transform.db.lookup';
+  const isChatNotifyPipe = data?.type === 'sink.notify.chat';
   const isScriptPipe = data?.type === 'transform.script';
   const isConditionPipe = data?.type === 'transform.condition';
   const isMapPipe = data?.type === 'transform.map';
@@ -541,6 +1064,7 @@ export function Inspector({
   const needsEngineCredential =
     data?.type === 'sink.notify.email' ||
     data?.type === 'sink.notify.sms' ||
+    data?.type === 'sink.notify.chat' ||
     data?.type === 'source.db.postgres' ||
     data?.type === 'source.db.mysql' ||
     data?.type === 'sink.postgres' ||
@@ -563,6 +1087,8 @@ export function Inspector({
     (key) =>
       !isDelimitedSource &&
       !isMultiHttpSource &&
+      !isSqlLookupPipe &&
+      !isChatNotifyPipe &&
       !isConditionPipe &&
       !isMapPipe &&
       !isDedupePipe &&
@@ -629,6 +1155,10 @@ export function Inspector({
       pipeLabel={entry?.label ?? data.type}
       activeTab={activeTab}
       onTabChange={setActiveTab}
+      hasErrorIndicator={Boolean(debugRunError) || data.retryAttempts !== 3}
+      onDuplicate={onDuplicatePipe ? () => onDuplicatePipe(pipeId) : undefined}
+      onDelete={onDeletePipe ? () => onDeletePipe(pipeId) : undefined}
+      canDesign={canDesign}
     />
   );
 
@@ -645,6 +1175,9 @@ export function Inspector({
           declaredPorts={
             activeTab === 'input' ? data.inputs : data.outputs
           }
+          onRunTest={onRunTest}
+          canRun={canRun}
+          busy={busy}
         />
       </aside>
     );
@@ -691,23 +1224,35 @@ export function Inspector({
   };
 
   const credentialPicker = (
-    <FilterPicker
-      id="pipe-credential"
-      mode="single"
-      testId="pipe-credential"
-      options={credentials.map((c) => ({
-        id: c.id,
-        label: c.name,
-        badge: c.kind,
-        detail: c.source ? `${c.id} · ${c.source}` : c.id,
-        testId: `pipe-credential-option-${c.id}`,
-      }))}
-      selectedId={data.credentialId || null}
-      onSelect={(credentialId) => onChange(pipeId, { credentialId })}
-      clearLabel="none"
-      placeholder="Filter by name, kind, id…"
-      summary={credentialSummary(credentials, data.credentialId)}
-    />
+    <>
+      <FilterPicker
+        id="pipe-credential"
+        mode="single"
+        testId="pipe-credential"
+        options={credentials.map((c) => ({
+          id: c.id,
+          label: c.name,
+          badge: c.kind,
+          detail: c.source ? `${c.id} · ${c.source}` : c.id,
+          testId: `pipe-credential-option-${c.id}`,
+        }))}
+        selectedId={data.credentialId || null}
+        onSelect={(credentialId) => onChange(pipeId, { credentialId })}
+        clearLabel="none"
+        placeholder="Filter by name, kind, id…"
+        summary={credentialSummary(credentials, data.credentialId)}
+      />
+      {credentials.length === 0 && onOpenCredentials && (
+        <button
+          type="button"
+          className="linkish"
+          data-testid="workflow-inspector-manage-credentials"
+          onClick={onOpenCredentials}
+        >
+          No credentials saved — add one in Credentials →
+        </button>
+      )}
+    </>
   );
 
   return (
@@ -738,16 +1283,6 @@ export function Inspector({
             ev.currentTarget.blur();
           }
         }}
-      />
-
-      <label htmlFor="workflow-inspector-pipe-id">Pipe id</label>
-      <input
-        id="workflow-inspector-pipe-id"
-        data-testid="workflow-inspector-pipe-id"
-        value={data.pipeId}
-        readOnly
-        className="read-only"
-        title="Unique system ID for this pipe (read-only)"
       />
 
       {entry?.triggerKind && (
@@ -863,178 +1398,41 @@ export function Inspector({
         </>
       )}
 
-      {isConditionPipe && (() => {
-        const OP_ALIASES: Record<string, string> = {
-          eq: 'equals',
-          ne: 'notEquals',
-          gt: 'greaterThan',
-          gte: 'greaterThanOrEqual',
-          lt: 'lessThan',
-          lte: 'lessThanOrEqual',
-        };
-        const rawOperator =
-          typeof config.operator === 'string'
-            ? config.operator
-            : typeof config.op === 'string'
-              ? config.op
-              : 'equals';
-        const resolvedOperator = OP_ALIASES[rawOperator] ?? rawOperator;
-        return (
-          <>
-            <h4 className="inspector-section">Condition rule</h4>
-            <label>Field path</label>
-            <Input
-              aria-label="Condition field"
-              placeholder="e.g. status, amount, user.role"
-              value={typeof config.field === 'string' ? config.field : ''}
-              onChange={(ev) => patchConfig('field', ev.target.value)}
-            />
-            <label>Operator</label>
-            <Select
-              aria-label="Condition operator"
-              value={resolvedOperator}
-              onChange={(ev) => {
-                const { op: _drop, ...rest } = parseConfig(data.config);
-                onChange(pipeId, {
-                  config: JSON.stringify(
-                    { ...rest, operator: ev.target.value },
-                    null,
-                    2,
-                  ),
-                });
-              }}
-            >
-              <option value="equals">equals (=)</option>
-              <option value="notEquals">does not equal (≠)</option>
-              <option value="greaterThan">greater than (&gt;)</option>
-              <option value="greaterThanOrEqual">greater than or equal (≥)</option>
-              <option value="lessThan">less than (&lt;)</option>
-              <option value="lessThanOrEqual">less than or equal (≤)</option>
-              <option value="contains">contains</option>
-              <option value="exists">exists (is not null)</option>
-            </Select>
-            {resolvedOperator !== 'exists' && (
-              <>
-                <label>Compare value</label>
-                <Input
-                  aria-label="Condition value"
-                  placeholder="e.g. paid, 100, true"
-                  value={config.value === undefined ? '' : String(config.value)}
-                  onChange={(ev) => {
-                    const raw = ev.target.value;
-                    if (raw === 'true') return patchConfig('value', true);
-                    if (raw === 'false') return patchConfig('value', false);
-                    if (raw.trim() !== '' && !Number.isNaN(Number(raw))) {
-                      return patchConfig('value', Number(raw));
-                    }
-                    patchConfig('value', raw);
-                  }}
-                />
-              </>
-            )}
-            <div className="hint">
-              Matching records exit on the <strong>true</strong> port; non-matching records exit on <strong>false</strong>.
-            </div>
-          </>
-        );
-      })()}
+      {isConditionPipe && (
+        <ConditionEditor
+          key={pipeId}
+          config={config}
+          onPatchConfig={patchConfig}
+          onReplaceConfig={(next) =>
+            onChange(pipeId, { config: JSON.stringify(next, null, 2) })
+          }
+        />
+      )}
 
       {isMapPipe && (
-        <>
-          <h4 className="inspector-section">Field mappings</h4>
-          {Object.entries(
-            config.mappings && typeof config.mappings === 'object' && !Array.isArray(config.mappings)
-              ? (config.mappings as Record<string, string>)
-              : {},
-          ).map(([targetField, sourcePath], index) => (
-            <div key={index} style={{ display: 'grid', gridTemplateColumns: '1fr 1fr auto', gap: '6px', marginBottom: '6px' }}>
-              <Input
-                aria-label={`Output field ${index + 1}`}
-                placeholder="Output field"
-                value={targetField}
-                onChange={(ev) => {
-                  const currentMappings =
-                    config.mappings && typeof config.mappings === 'object' && !Array.isArray(config.mappings)
-                      ? { ...(config.mappings as Record<string, string>) }
-                      : {};
-                  const entries = Object.entries(currentMappings);
-                  entries[index] = [ev.target.value, String(sourcePath ?? '')];
-                  patchConfig('mappings', Object.fromEntries(entries));
-                }}
-              />
-              <Input
-                aria-label={`Source path ${index + 1}`}
-                placeholder="Source path (e.g. user.email)"
-                value={String(sourcePath ?? '')}
-                onChange={(ev) => {
-                  const currentMappings =
-                    config.mappings && typeof config.mappings === 'object' && !Array.isArray(config.mappings)
-                      ? { ...(config.mappings as Record<string, string>) }
-                      : {};
-                  currentMappings[targetField] = ev.target.value;
-                  patchConfig('mappings', currentMappings);
-                }}
-              />
-              <Button
-                size="sm"
-                variant="ghost"
-                onClick={() => {
-                  const currentMappings =
-                    config.mappings && typeof config.mappings === 'object' && !Array.isArray(config.mappings)
-                      ? { ...(config.mappings as Record<string, string>) }
-                      : {};
-                  delete currentMappings[targetField];
-                  patchConfig('mappings', currentMappings);
-                }}
-              >
-                ×
-              </Button>
-            </div>
-          ))}
-          <Button
-            size="sm"
-            onClick={() => {
-              const currentMappings =
-                config.mappings && typeof config.mappings === 'object' && !Array.isArray(config.mappings)
-                  ? { ...(config.mappings as Record<string, string>) }
-                  : {};
-              const nextKey = `field_${Object.keys(currentMappings).length + 1}`;
-              patchConfig('mappings', { ...currentMappings, [nextKey]: nextKey });
-            }}
-          >
-            + Add field mapping
-          </Button>
-          <label className="checkbox-row" style={{ marginTop: '8px' }}>
-            <Input
-              type="checkbox"
-              style={{ width: 'auto' }}
-              checked={Boolean(config.includeOriginal ?? true)}
-              onChange={(ev) => patchConfig('includeOriginal', ev.target.checked)}
-            />
-            Keep original fields on each record
-          </label>
-        </>
+        <MapFieldsEditor
+          key={pipeId}
+          mappings={config.mappings}
+          includeOriginal={Boolean(config.includeOriginal ?? true)}
+          onMappingsChange={(nextMappings) => patchConfig('mappings', nextMappings)}
+          onIncludeOriginalChange={(checked) => patchConfig('includeOriginal', checked)}
+        />
       )}
 
       {isDedupePipe && (() => {
-        const keysText = Array.isArray(config.keys) ? config.keys.map(String).join(', ') : '';
+        const keys = Array.isArray(config.keys) ? config.keys.map(String) : [];
         const keepValue = config.keep === 'first' ? 'first' : 'last';
         return (
           <>
             <h4 className="inspector-section">Deduplicate rows</h4>
             <label>Key fields (comma-separated)</label>
-            <Input
+            <CommaListInput
+              key={pipeId}
               aria-label="Dedupe key fields"
               data-testid="workflow-dedupe-keys"
               placeholder="id, or tenant_id, user_id"
-              value={keysText}
-              onChange={(ev) => {
-                const keys = ev.target.value
-                  .split(',')
-                  .map((k) => k.trim())
-                  .filter(Boolean);
-                patchConfig('keys', keys);
-              }}
+              values={keys}
+              onChange={(nextKeys) => patchConfig('keys', nextKeys)}
             />
             <label>Keep occurrence</label>
             <Select
@@ -1055,9 +1453,9 @@ export function Inspector({
 
       {isAggregatePipe && (() => {
         type MetricItem = { fn: string; field?: string; as: string };
-        const groupByText = Array.isArray(config.groupBy)
-          ? config.groupBy.map(String).join(', ')
-          : '';
+        const groupBy = Array.isArray(config.groupBy)
+          ? config.groupBy.map(String)
+          : [];
         const metrics: MetricItem[] = Array.isArray(config.metrics)
           ? (config.metrics as MetricItem[])
           : [];
@@ -1069,18 +1467,13 @@ export function Inspector({
           <>
             <h4 className="inspector-section">Aggregate &amp; Group By</h4>
             <label>Group by fields (comma-separated, leave blank for total)</label>
-            <Input
+            <CommaListInput
+              key={pipeId}
               aria-label="Aggregate group by fields"
               data-testid="workflow-aggregate-group-by"
               placeholder="e.g. region, status"
-              value={groupByText}
-              onChange={(ev) => {
-                const cols = ev.target.value
-                  .split(',')
-                  .map((c) => c.trim())
-                  .filter(Boolean);
-                patchConfig('groupBy', cols);
-              }}
+              values={groupBy}
+              onChange={(cols) => patchConfig('groupBy', cols)}
             />
             <label>Metrics</label>
             {metrics.map((m, idx) => (
@@ -1146,6 +1539,8 @@ export function Inspector({
                 <Button
                   size="sm"
                   variant="ghost"
+                  aria-label={`Remove aggregate metric ${idx + 1}`}
+                  title="Remove metric"
                   data-testid={`workflow-aggregate-remove-${idx}`}
                   onClick={() => updateMetrics(metrics.filter((_, i) => i !== idx))}
                 >
@@ -1170,27 +1565,22 @@ export function Inspector({
       })()}
 
       {isRedactPipe && (() => {
-        const fieldsText = Array.isArray(config.fields)
-          ? config.fields.map(String).join(', ')
-          : '';
+        const fields = Array.isArray(config.fields)
+          ? config.fields.map(String)
+          : [];
         const strategy =
           typeof config.strategy === 'string' ? config.strategy : 'mask';
         return (
           <>
             <h4 className="inspector-section">PII Redaction</h4>
             <label>Fields to redact (comma-separated)</label>
-            <Input
+            <CommaListInput
+              key={pipeId}
               aria-label="Redact fields"
               data-testid="workflow-redact-fields"
               placeholder="email, phone, ssn, tax_id"
-              value={fieldsText}
-              onChange={(ev) => {
-                const fields = ev.target.value
-                  .split(',')
-                  .map((f) => f.trim())
-                  .filter(Boolean);
-                patchConfig('fields', fields);
-              }}
+              values={fields}
+              onChange={(nextFields) => patchConfig('fields', nextFields)}
             />
             <label>Redaction strategy</label>
             <Select
@@ -1220,21 +1610,6 @@ export function Inspector({
           patchConfig('rules', nextRules);
           setConfigError(null);
         };
-        const parseCompareValue = (op: string, raw: string): unknown => {
-          if (op === 'oneOf') {
-            return raw
-              .split(',')
-              .map((item) => item.trim())
-              .filter(Boolean);
-          }
-          if (op === 'matches') return raw;
-          if (raw === 'true') return true;
-          if (raw === 'false') return false;
-          if (raw.trim() !== '' && !Number.isNaN(Number(raw))) {
-            return Number(raw);
-          }
-          return raw;
-        };
         const onInvalid =
           typeof config.onInvalid === 'string' ? config.onInvalid : 'reject';
         const minScore =
@@ -1250,11 +1625,6 @@ export function Inspector({
             {rules.map((rule, index) => {
               const needsValue =
                 rule.op !== 'exists' && rule.op !== 'notEmpty';
-              const valueText = Array.isArray(rule.value)
-                ? rule.value.map(String).join(', ')
-                : rule.value === undefined
-                  ? ''
-                  : String(rule.value);
               return (
                 <div
                   key={index}
@@ -1278,6 +1648,7 @@ export function Inspector({
                   >
                     <Input
                       aria-label={`Verify rule ${index + 1} field`}
+                      data-testid={`workflow-verify-rule-field-${index}`}
                       placeholder="Field path (e.g. amount)"
                       value={rule.field ?? ''}
                       onChange={(ev) => {
@@ -1289,6 +1660,7 @@ export function Inspector({
                     />
                     <Select
                       aria-label={`Verify rule ${index + 1} operator`}
+                      data-testid={`workflow-verify-rule-op-${index}`}
                       value={rule.op || 'exists'}
                       onChange={(ev) => {
                         const nextOp = ev.target.value;
@@ -1319,7 +1691,9 @@ export function Inspector({
                     <Button
                       size="sm"
                       variant="ghost"
+                      aria-label={`Remove verify rule ${index + 1}`}
                       title="Remove rule"
+                      data-testid={`workflow-verify-rule-remove-${index}`}
                       onClick={() =>
                         updateRules(rules.filter((_, i) => i !== index))
                       }
@@ -1328,34 +1702,28 @@ export function Inspector({
                     </Button>
                   </div>
                   {needsValue && (
-                    <Input
-                      aria-label={`Verify rule ${index + 1} value`}
-                      placeholder={
-                        rule.op === 'oneOf'
-                          ? 'Comma-separated values (e.g. paid, pending)'
-                          : rule.op === 'matches'
-                            ? 'Regex pattern (e.g. ^[A-Z]{2}$)'
-                            : 'Compare value'
-                      }
-                      value={valueText}
-                      onChange={(ev) => {
-                        const next = rules.map((r, i) =>
-                          i === index
-                            ? {
-                                ...r,
-                                value: parseCompareValue(
-                                  r.op || 'equals',
-                                  ev.target.value,
-                                ),
-                              }
-                            : r,
-                        );
+                    <VerifyRuleValueInput
+                      key={`${pipeId}:verify:${index}:${rule.op || 'equals'}`}
+                      op={rule.op || 'equals'}
+                      value={rule.value}
+                      ariaLabel={`Verify rule ${index + 1} value`}
+                      testId={`workflow-verify-rule-value-${index}`}
+                      onChange={(nextVal) => {
+                        const next = rules.map((r, i) => {
+                          if (i !== index) return r;
+                          if (nextVal === undefined) {
+                            const { value: _drop, ...rest } = r;
+                            return rest;
+                          }
+                          return { ...r, value: nextVal };
+                        });
                         updateRules(next);
                       }}
                     />
                   )}
                   <Input
                     aria-label={`Verify rule ${index + 1} message`}
+                    data-testid={`workflow-verify-rule-message-${index}`}
                     placeholder="Failure message (optional)"
                     value={rule.message ?? ''}
                     onChange={(ev) => {
@@ -1376,6 +1744,7 @@ export function Inspector({
             })}
             <Button
               size="sm"
+              data-testid="workflow-verify-add-rule"
               onClick={() =>
                 updateRules([
                   ...rules,
@@ -1389,6 +1758,7 @@ export function Inspector({
             <label style={{ marginTop: '8px' }}>On invalid record</label>
             <Select
               aria-label="On invalid record"
+              data-testid="workflow-verify-on-invalid"
               value={onInvalid}
               onChange={(ev) => patchConfig('onInvalid', ev.target.value)}
             >
@@ -1400,6 +1770,7 @@ export function Inspector({
             <label>Minimum score (0–1)</label>
             <Input
               aria-label="Minimum score"
+              data-testid="workflow-verify-min-score"
               type="number"
               min={0}
               max={1}
@@ -1417,6 +1788,7 @@ export function Inspector({
             <label>Verdict output field</label>
             <Input
               aria-label="Verdict output field"
+              data-testid="workflow-verify-output-field"
               placeholder="verification"
               value={outputField}
               onChange={(ev) => patchConfig('outputField', ev.target.value)}
@@ -1431,9 +1803,9 @@ export function Inspector({
       })()}
 
       {isFileSink && (() => {
-        const columnsText = Array.isArray(config.columns)
-          ? config.columns.map(String).join(', ')
-          : '';
+        const columns = Array.isArray(config.columns)
+          ? config.columns.map(String)
+          : [];
         const modeValue =
           config.mode === 'overwrite' ? 'overwrite' : 'append';
         const delimiterValue =
@@ -1448,28 +1820,26 @@ export function Inspector({
             <label>File path (inside workflow-files/)</label>
             <Input
               aria-label="Output file path"
+              data-testid="workflow-file-sink-path"
               placeholder="exports/data.csv"
               value={typeof config.path === 'string' ? config.path : ''}
               onChange={(ev) => patchConfig('path', ev.target.value)}
             />
 
             <label>Columns to write (comma-separated)</label>
-            <Input
+            <CommaListInput
+              key={pipeId}
               aria-label="Output columns"
+              data-testid="workflow-file-sink-columns"
               placeholder="id, name, country"
-              value={columnsText}
-              onChange={(ev) => {
-                const cols = ev.target.value
-                  .split(',')
-                  .map((col) => col.trim())
-                  .filter(Boolean);
-                patchConfig('columns', cols);
-              }}
+              values={columns}
+              onChange={(cols) => patchConfig('columns', cols)}
             />
 
             <label>Write mode</label>
             <Select
               aria-label="File write mode"
+              data-testid="workflow-file-sink-mode"
               value={modeValue}
               onChange={(ev) => patchConfig('mode', ev.target.value)}
             >
@@ -1480,6 +1850,7 @@ export function Inspector({
             <label>Delimiter</label>
             <Select
               aria-label="Delimiter"
+              data-testid="workflow-file-sink-delimiter"
               value={delimiterValue}
               onChange={(ev) => patchConfig('delimiter', ev.target.value)}
             >
@@ -1492,6 +1863,7 @@ export function Inspector({
             <label>Line ending</label>
             <Select
               aria-label="Line ending"
+              data-testid="workflow-file-sink-newline"
               value={newlineValue}
               onChange={(ev) => patchConfig('newline', ev.target.value)}
             >
@@ -1502,6 +1874,7 @@ export function Inspector({
             <label className="checkbox-row" style={{ marginTop: '6px' }}>
               <Input
                 type="checkbox"
+                data-testid="workflow-file-sink-header"
                 style={{ width: 'auto' }}
                 checked={headerChecked}
                 onChange={(ev) => patchConfig('header', ev.target.checked)}
@@ -1512,6 +1885,7 @@ export function Inspector({
             <label className="checkbox-row">
               <Input
                 type="checkbox"
+                data-testid="workflow-file-sink-escape"
                 style={{ width: 'auto' }}
                 checked={escapeChecked}
                 onChange={(ev) =>
@@ -1610,6 +1984,36 @@ export function Inspector({
         </>
       )}
 
+      {isSqlLookupPipe && (
+        <>
+          <h4 className="inspector-section">SQL lookup</h4>
+          <SqlLookupEditor
+            key={pipeId}
+            config={config}
+            credentialId={data.credentialId}
+            onConfigChange={(next) => {
+              onChange(pipeId, { config: JSON.stringify(next, null, 2) });
+              setConfigError(null);
+            }}
+            onCredentialChange={(credentialId) => onChange(pipeId, { credentialId })}
+          />
+        </>
+      )}
+
+      {isChatNotifyPipe && (
+        <>
+          <h4 className="inspector-section">Chat alert</h4>
+          <ChatNotifyEditor
+            key={pipeId}
+            config={config}
+            onConfigChange={(next) => {
+              onChange(pipeId, { config: JSON.stringify(next, null, 2) });
+              setConfigError(null);
+            }}
+          />
+        </>
+      )}
+
       {isScriptPipe && (
         <>
           <div className="flex items-center justify-between gap-2 mt-2 mb-1">
@@ -1653,13 +2057,48 @@ export function Inspector({
                 size="sm"
                 variant="ghost"
                 data-testid={`workflow-script-snippet-${id}`}
-                onClick={() => patchConfig('script', snippet)}
-                title={`Replace script with ${label} starter template`}
+                onClick={() => {
+                  const currentScript =
+                    typeof config.script === 'string' ? config.script.trim() : '';
+                  if (!currentScript || currentScript === DEFAULT_SCRIPT_BODY) {
+                    patchConfig('script', snippet);
+                    setPendingSnippet(null);
+                  } else {
+                    setPendingSnippet({ label, snippet });
+                  }
+                }}
+                title={`Apply ${label} starter template`}
               >
                 + {label}
               </Button>
             ))}
           </div>
+          {pendingSnippet && (
+            <div className="inline-confirm-bar" role="alert" data-testid="workflow-script-snippet-confirm-bar">
+              <span>Replace current script with &ldquo;{pendingSnippet.label}&rdquo;?</span>
+              <div className="inline-confirm-actions">
+                <Button
+                  size="sm"
+                  variant="primary"
+                  data-testid="workflow-script-snippet-confirm"
+                  onClick={() => {
+                    patchConfig('script', pendingSnippet.snippet);
+                    setPendingSnippet(null);
+                  }}
+                >
+                  Replace
+                </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  data-testid="workflow-script-snippet-cancel"
+                  onClick={() => setPendingSnippet(null)}
+                >
+                  Cancel
+                </Button>
+              </div>
+            </div>
+          )}
           <div className="monaco-frame">
             <Editor
               height={scriptExpanded ? '400px' : '220px'}
@@ -1770,16 +2209,17 @@ export function Inspector({
               }
             />
 
-            <label>Retry attempts (0 = off)</label>
-            <input data-testid="workflow-inspector-http-retry-attempts"
-              type="number"
-              min={0}
-              max={20}
-              value={data.retryAttempts}
-              onChange={(ev) =>
-                onChange(pipeId, { retryAttempts: Math.max(0, Number(ev.target.value) || 0) })
-              }
-            />
+            <div className="hint" style={{ marginTop: '8px' }}>
+              Retries ({data.retryAttempts} attempt{data.retryAttempts === 1 ? '' : 's'}) are configured in{' '}
+              <button
+                type="button"
+                className="linkish"
+                data-testid="workflow-inspector-open-error-tab"
+                onClick={() => setActiveTab('error')}
+              >
+                Error Handling →
+              </button>
+            </div>
 
             <button data-testid="workflow-inspector-show-raw"
               type="button"

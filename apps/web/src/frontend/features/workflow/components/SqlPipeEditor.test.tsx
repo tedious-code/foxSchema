@@ -300,4 +300,51 @@ describe('SqlPipeEditor', () => {
       }),
     );
   });
+
+  it('asks for confirmation before overwriting non-empty custom SQL with a template', () => {
+    const { onConfigChange } = renderEditor('source.db.sql', '', {
+      dialect: 'sqlite',
+      sql: 'SELECT * FROM custom_orders;',
+    });
+
+    fireEvent.click(screen.getByTestId('workflow-sql-template-catalog'));
+    expect(onConfigChange).not.toHaveBeenCalled();
+    expect(screen.getByTestId('workflow-sql-template-confirm-bar')).toBeTruthy();
+
+    fireEvent.click(screen.getByTestId('workflow-sql-template-cancel'));
+    expect(screen.queryByTestId('workflow-sql-template-confirm-bar')).toBeNull();
+
+    fireEvent.click(screen.getByTestId('workflow-sql-template-catalog'));
+    fireEvent.click(screen.getByTestId('workflow-sql-template-confirm'));
+    expect(onConfigChange).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sql: expect.stringContaining('FROM sqlite_master'),
+      }),
+    );
+  });
+
+  it('preserves trailing comma when typing insert columns and uses theme-aware classes in mapped mode', () => {
+    renderEditor('sink.db.sql', '', {
+      dialect: 'sqlite',
+      mode: 'insert',
+      table: 'orders',
+      columns: ['id'],
+    });
+    const colsInput = screen.getByTestId('workflow-sql-insert-columns') as HTMLInputElement;
+    fireEvent.change(colsInput, { target: { value: 'id, ' } });
+    expect(colsInput.value).toBe('id, ');
+
+    const { container } = render(
+      <SqlPipeEditor
+        type="sink.db.mapped-insert"
+        config={{ table: 'orders', columnMapping: [] }}
+        credentialId=""
+        onConfigChange={vi.fn()}
+        onCredentialChange={vi.fn()}
+      />,
+    );
+    const mappingLabel = screen.getByText('Side-by-side Column Mapping');
+    expect(mappingLabel.className).not.toContain('text-slate-200');
+    expect(container.innerHTML).not.toContain('bg-slate-900/60');
+  });
 });

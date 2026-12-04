@@ -37,8 +37,6 @@ import {
   Split,
   Trash2,
   X,
-  ZoomIn,
-  ZoomOut,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAuthStore } from '@/platform/authStore';
@@ -168,6 +166,24 @@ const DEFAULT_PIPE_CONFIGS: Record<string, Record<string, unknown>> = {
     dialect: 'sqlite',
     mode: 'insert',
     table: 'workflow_orders',
+  },
+  'transform.db.lookup': {
+    dialect: 'sqlite',
+    sql: 'SELECT name, tier FROM customers WHERE id = :customer_id LIMIT 1',
+    mode: 'single',
+    targetField: 'customer',
+    onMiss: 'pass',
+    cache: true,
+  },
+  'sink.notify.chat': {
+    provider: 'slack',
+    webhookUrl: '{{secrets.SLACK_WEBHOOK}}',
+    mode: 'summary',
+    severity: 'info',
+    title: '{{workflow.name}} completed',
+    message: 'Processed {{count}} record(s).',
+    maxSampleRows: 5,
+    failOnError: true,
   },
   'transform.verify': {
     rules: [{ field: 'id', op: 'exists', message: 'id is required' }],
@@ -485,6 +501,10 @@ function Designer() {
   const [focusTriggerId, setFocusTriggerId] = useState<string | undefined>();
   const [workflowSettingsOpen, setWorkflowSettingsOpen] = useState(false);
   const [dependenciesOpen, setDependenciesOpen] = useState(false);
+  const [deleteStageOpen, setDeleteStageOpen] = useState(false);
+  const [extractStageOpen, setExtractStageOpen] = useState(false);
+  const [extractWorkflowId, setExtractWorkflowId] = useState('');
+  const [executionCollapsed, setExecutionCollapsed] = useState(false);
   const [workflowSettings, setWorkflowSettings] = useState<WorkflowSettings>({
     middleware: [],
   });
@@ -519,7 +539,7 @@ function Designer() {
     log: debugLog,
   } = useDebugSamples(debugRunId);
 
-  const { screenToFlowPosition, fitView, zoomIn, zoomOut, deleteElements } = useReactFlow();
+  const { screenToFlowPosition, fitView, deleteElements } = useReactFlow();
   const nodesInitialized = useNodesInitialized();
 
   // The canvas element exists only in the designer view. Re-run when the view
@@ -620,7 +640,67 @@ function Designer() {
     setActivePipelineId(remaining[0]!.id);
     setSelectedId(null);
     setSelectionCount(0);
+    setDeleteStageOpen(false);
   }, [pipelines, activePipelineId, canDesign, nodes, setNodes, setEdges]);
+
+  const duplicatePipe = useCallback(
+    (nodeId: string) => {
+      if (!canDesign) return;
+      const sourceNode = nodes.find((node) => node.id === nodeId);
+      if (!sourceNode) return;
+      let pipeId = generatePipeId(sourceNode.data.type);
+      setNodes((current) => {
+        while (
+          current.some(
+            (node) =>
+              node.data.pipelineId === sourceNode.data.pipelineId &&
+              node.data.pipeId === pipeId,
+          )
+        ) {
+          pipeId = generatePipeId(sourceNode.data.type);
+        }
+        const baseName = sourceNode.data.name || sourceNode.data.pipeId;
+        const pipeName = nextPipeName(
+          baseName,
+          current
+            .filter((node) => node.data.pipelineId === sourceNode.data.pipelineId)
+            .map((node) => node.data.name ?? ''),
+        );
+        const nextNodeId = pipeKey(sourceNode.data.pipelineId, pipeId);
+        const clone: PipeNodeType = {
+          ...sourceNode,
+          id: nextNodeId,
+          position: {
+            x: sourceNode.position.x + 40,
+            y: sourceNode.position.y + 40,
+          },
+          selected: true,
+          data: {
+            ...sourceNode.data,
+            pipeId,
+            name: pipeName,
+            runStatus: undefined,
+            issue: null,
+          },
+        };
+        setSelectedId(nextNodeId);
+        setSelectionCount(1);
+        return [
+          ...current.map((other) => (other.selected ? { ...other, selected: false } : other)),
+          clone,
+        ];
+      });
+    },
+    [canDesign, nodes, setNodes],
+  );
+
+  const deletePipe = useCallback(
+    (nodeId: string) => {
+      if (!canDesign) return;
+      void deleteElements({ nodes: [{ id: nodeId }] });
+    },
+    [canDesign, deleteElements],
+  );
 
   const updateActivePipelineTask = useCallback(
     (task: string) => {
@@ -1093,7 +1173,7 @@ function Designer() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [view, busy, nodes.length, canDesign, save]);
 
-  const extractActivePipeline = useCallback(async () => {
+  const openExtractDialog = useCallback(() => {
     const active = pipelines.find(
       (pipeline) => pipeline.id === activePipelineId,
     );
@@ -1102,17 +1182,23 @@ function Designer() {
       /[^a-zA-Z0-9._-]+/g,
       '-',
     );
-    const newWorkflowId = window.prompt(
-      `Extract pipeline "${active.name}" into a reusable workflow.\nNew workflow id:`,
-      suggested,
+    setExtractWorkflowId(suggested);
+    setExtractStageOpen(true);
+  }, [activePipelineId, pipelines, workflowId]);
+
+  const confirmExtractActivePipeline = useCallback(async () => {
+    const active = pipelines.find(
+      (pipeline) => pipeline.id === activePipelineId,
     );
-    if (!newWorkflowId?.trim()) return;
+    const trimmedId = extractWorkflowId.trim();
+    if (!active || !trimmedId) return;
+    setExtractStageOpen(false);
     if (!(await save())) return;
     setBusy(true);
     try {
       const result = await api.extractPipeline(workflowId, {
         pipelineId: active.id,
-        newWorkflowId: newWorkflowId.trim(),
+        newWorkflowId: trimmedId,
         ...(active.task ? { purpose: active.task } : {}),
         ...(workflowSettings.tags ? { tags: workflowSettings.tags } : {}),
       });
@@ -1123,7 +1209,7 @@ function Designer() {
         'id' in result.extracted &&
         typeof (result.extracted as { id: unknown }).id === 'string'
           ? (result.extracted as { id: string }).id
-          : newWorkflowId.trim();
+          : trimmedId;
       toast.success(`Extracted to "${extractedId}"`, {
         description: 'Source pipeline now calls it via workflow.sub.',
       });
@@ -1137,12 +1223,25 @@ function Designer() {
   }, [
     activePipelineId,
     applyDocument,
+    extractWorkflowId,
     pipelines,
     save,
     setBusy,
     workflowId,
     workflowSettings.tags,
   ]);
+
+  useEffect(() => {
+    if (!deleteStageOpen && !extractStageOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setDeleteStageOpen(false);
+        setExtractStageOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [deleteStageOpen, extractStageOpen]);
 
   /** Open a workflow from the management list into the designer canvas. */
   const openWorkflow = useCallback(
@@ -1419,6 +1518,108 @@ function Designer() {
           onClose={() => setDependenciesOpen(false)}
         />
       )}
+      {deleteStageOpen && (() => {
+        const activeStage = pipelines.find((p) => p.id === activePipelineId);
+        const stagePipeCount = pipelineNodeCounts.get(activePipelineId) ?? 0;
+        return (
+          <div
+            className="workflow-modal-backdrop"
+            role="presentation"
+            onClick={(ev) => {
+              if (ev.target === ev.currentTarget) setDeleteStageOpen(false);
+            }}
+          >
+            <div
+              className="workflow-modal-card"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="workflow-delete-stage-title"
+              data-testid="workflow-delete-stage-dialog"
+            >
+              <h3 id="workflow-delete-stage-title">Delete stage &ldquo;{activeStage?.name ?? activePipelineId}&rdquo;?</h3>
+              <p className="hint">
+                This will permanently remove this stage
+                {stagePipeCount > 0
+                  ? ` along with its ${stagePipeCount} pipe${stagePipeCount === 1 ? '' : 's'} and connections`
+                  : ''}
+                . You can restore the previous version by reloading without saving.
+              </p>
+              <div className="workflow-modal-actions">
+                <Button
+                  data-testid="workflow-delete-stage-cancel"
+                  onClick={() => setDeleteStageOpen(false)}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  variant="danger"
+                  data-testid="workflow-delete-stage-confirm"
+                  onClick={removeActivePipeline}
+                >
+                  <Trash2 /> Delete stage
+                </Button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+      {extractStageOpen && (() => {
+        const activeStage = pipelines.find((p) => p.id === activePipelineId);
+        return (
+          <div
+            className="workflow-modal-backdrop"
+            role="presentation"
+            onClick={(ev) => {
+              if (ev.target === ev.currentTarget) setExtractStageOpen(false);
+            }}
+          >
+            <div
+              className="workflow-modal-card"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="workflow-extract-stage-title"
+              data-testid="workflow-extract-stage-dialog"
+            >
+              <h3 id="workflow-extract-stage-title">
+                Extract &ldquo;{activeStage?.name ?? activePipelineId}&rdquo; to a reusable workflow
+              </h3>
+              <p className="hint">
+                Saves the current workflow, creates a new sub-workflow from this stage, and replaces the stage with a <code>workflow.sub</code> call.
+              </p>
+              <label htmlFor="workflow-extract-stage-id">New workflow ID</label>
+              <Input
+                id="workflow-extract-stage-id"
+                data-testid="workflow-extract-stage-id"
+                autoFocus
+                value={extractWorkflowId}
+                placeholder="reusable-workflow-id"
+                onChange={(ev) => setExtractWorkflowId(ev.target.value)}
+                onKeyDown={(ev) => {
+                  if (ev.key === 'Enter' && extractWorkflowId.trim()) {
+                    void confirmExtractActivePipeline();
+                  }
+                }}
+              />
+              <div className="workflow-modal-actions">
+                <Button
+                  data-testid="workflow-extract-stage-cancel"
+                  onClick={() => setExtractStageOpen(false)}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  variant="primary"
+                  data-testid="workflow-extract-stage-confirm"
+                  disabled={!extractWorkflowId.trim() || busy}
+                  onClick={() => void confirmExtractActivePipeline()}
+                >
+                  <Split /> Extract workflow
+                </Button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {view === 'designer' && (
         <>
@@ -1473,6 +1674,7 @@ function Designer() {
               </Button>
               <Button
                 variant="primary"
+                data-testid="workflow-designer-test-run"
                 onClick={() => void run()}
                 disabled={busy || nodes.length === 0 || !canDesign || !canRun}
                 title={canDesign && canRun ? undefined : 'A test run saves first, so it needs design and run permissions'}
@@ -1485,9 +1687,7 @@ function Designer() {
 
           <div className="canvas-toolbar">
             <div className="canvas-tools-left">
-              <Button size="icon" onClick={() => void zoomIn()} aria-label="Zoom in"><ZoomIn /></Button>
-              <Button size="icon" onClick={() => void zoomOut()} aria-label="Zoom out"><ZoomOut /></Button>
-              <Button onClick={() => void fitView()} title="Fit the pipeline to the canvas">Fit</Button>
+              <Button data-testid="workflow-designer-fit" onClick={() => void fitView()} title="Fit the pipeline to the canvas">Fit</Button>
               <Button
                 data-testid="workflow-designer-auto-layout"
                 onClick={() => layoutStage(activePipelineId, { fit: true })}
@@ -1537,7 +1737,8 @@ function Designer() {
               {pipelines.length > 1 && (
                 <>
                   <Button
-                    onClick={() => void extractActivePipeline()}
+                    data-testid="workflow-designer-extract-stage"
+                    onClick={openExtractDialog}
                     disabled={busy || !canDesign || (pipelineNodeCounts.get(activePipelineId) ?? 0) === 0}
                     title="Promote the active pipeline to a reusable workflow"
                   >
@@ -1545,7 +1746,7 @@ function Designer() {
                   </Button>
                   <Button
                     data-testid="workflow-designer-delete-stage"
-                    onClick={removeActivePipeline}
+                    onClick={() => setDeleteStageOpen(true)}
                     disabled={busy || !canDesign}
                     title={canDesign ? 'Delete the active stage' : 'Deleting a stage needs the workflow design permission'}
                   >
@@ -1553,6 +1754,7 @@ function Designer() {
                   </Button>
                   <Input
                     className="w-[160px] pipeline-task-input"
+                    data-testid="workflow-designer-stage-task"
                     aria-label="Active pipeline task"
                     placeholder="Stage task…"
                     value={pipelines.find((pipeline) => pipeline.id === activePipelineId)?.task ?? ''}
@@ -1561,6 +1763,7 @@ function Designer() {
                 </>
               )}
               <Button
+                data-testid="workflow-designer-add-stage"
                 onClick={addPipeline}
                 disabled={!canDesign}
                 title={canDesign ? 'Add a parallel or sequential stage to this workflow' : 'Adding a stage needs the workflow design permission'}
@@ -1580,6 +1783,7 @@ function Designer() {
               </Button>
               {pipelines.length > 1 && (
                 <Button
+                  data-testid="workflow-designer-joins"
                   onClick={() => setDependenciesOpen(true)}
                   title="Join stages (wait for upstream stages)"
                 >
@@ -1589,6 +1793,7 @@ function Designer() {
               )}
               <Select
                 className="w-auto overlap-select"
+                data-testid="workflow-designer-overlap-policy"
                 value={overlapPolicy}
                 onChange={(event) => setOverlapPolicy(event.target.value as typeof overlapPolicy)}
                 aria-label="Overlap policy"
@@ -1597,13 +1802,13 @@ function Designer() {
                 <option value="queue">Queue overlaps</option>
                 <option value="parallel">Run in parallel</option>
               </Select>
-              <Button onClick={() => setWorkflowSettingsOpen(true)}>
+              <Button data-testid="workflow-designer-settings" onClick={() => setWorkflowSettingsOpen(true)}>
                 <Settings2 /> Settings
                 {workflowSettings.middleware.length > 0 && (
                   <span className="toolbar-count">{workflowSettings.middleware.length}</span>
                 )}
               </Button>
-              <Button onClick={() => void validate()} disabled={busy || nodes.length === 0 || !canDesign}>
+              <Button data-testid="workflow-designer-validate" onClick={() => void validate()} disabled={busy || nodes.length === 0 || !canDesign}>
                 <Bug /> Validate
               </Button>
             </div>
@@ -1615,7 +1820,11 @@ function Designer() {
         {view === 'designer' && (
           <div
             className="designer-stack"
-            style={{ gridTemplateRows: `minmax(0, 1fr) auto ${executionPane.size}px` }}
+            style={{
+              gridTemplateRows: executionCollapsed
+                ? 'minmax(0, 1fr) auto 38px'
+                : `minmax(0, 1fr) auto ${executionPane.size}px`,
+            }}
           >
             <div
               className="designer-workspace"
@@ -1799,6 +2008,13 @@ function Designer() {
                 onRunManual={() => void run()}
                 manualRunBlocked={manualRunBlocked}
                 selectionCount={selectionCount}
+                onDuplicatePipe={duplicatePipe}
+                onDeletePipe={deletePipe}
+                canDesign={canDesign}
+                onRunTest={() => void run()}
+                canRun={canDesign && canRun}
+                busy={busy}
+                onOpenCredentials={() => setView('credentials')}
               />
             </div>
             <div className="panel-handle horizontal" aria-label="Resize execution panel" {...executionPane.separatorProps} />
@@ -1813,6 +2029,11 @@ function Designer() {
               log={debugLog}
               selectedNodeId={selected?.id ?? null}
               onSelectNode={(nodeId) => selectNode(nodeId, { focus: true })}
+              onRun={() => void run()}
+              canRun={canDesign && canRun}
+              busy={busy}
+              collapsed={executionCollapsed}
+              onToggleCollapse={() => setExecutionCollapsed((v) => !v)}
             />
           </div>
         )}

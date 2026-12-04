@@ -3654,6 +3654,32 @@ export const TestIds = {
     },
   },
   workflow: {
+    ChatNotifyEditor: {
+      /** input */
+      workflowChatFailOnError: 'workflow-chat-fail-on-error',
+      /** Input · Max messages per batch */
+      workflowChatMaxMessages: 'workflow-chat-max-messages',
+      /** Input · Max sample rows */
+      workflowChatMaxSampleRows: 'workflow-chat-max-sample-rows',
+      /** Input · Chat mention */
+      workflowChatMention: 'workflow-chat-mention',
+      /** Textarea · Alert message */
+      workflowChatMessage: 'workflow-chat-message',
+      /** Select · Chat delivery mode */
+      workflowChatMode: 'workflow-chat-mode',
+      /** Select · Chat provider */
+      workflowChatProvider: 'workflow-chat-provider',
+      /** div */
+      workflowChatSecretTip: 'workflow-chat-secret-tip',
+      /** Select · Alert severity */
+      workflowChatSeverity: 'workflow-chat-severity',
+      /** Input · Alert title */
+      workflowChatTitle: 'workflow-chat-title',
+      /** button */
+      workflowChatWebhookToggle: 'workflow-chat-webhook-toggle',
+      /** Input · Webhook URL */
+      workflowChatWebhookUrl: 'workflow-chat-webhook-url',
+    },
     CronSqlEditor: {
       /** div */
       workflowCronSql: 'workflow-cron-sql',
@@ -3762,6 +3788,14 @@ export const TestIds = {
       /** input */
       workflowSink: (kind: string | number) => `workflow-sink-${kind}`,
     },
+    ExecutionPanel: {
+      /** button */
+      workflowExecutionPipe: (value: string | number) => `workflow-execution-pipe-${value}`,
+      /** Button */
+      workflowExecutionRunTest: 'workflow-execution-run-test',
+      /** button */
+      workflowExecutionToggleCollapse: 'workflow-execution-toggle-collapse',
+    },
     HttpRequestEditor: {
       /** select · Select… */
       workflowHttpAuthCredential: 'workflow-http-auth-credential',
@@ -3863,29 +3897,63 @@ export const TestIds = {
       workflowAggregateFn: (idx: string | number) => `workflow-aggregate-fn-${idx}`,
       /** Input · Aggregate group by fields */
       workflowAggregateGroupBy: 'workflow-aggregate-group-by',
-      /** Button */
+      /** Button · Remove metric */
       workflowAggregateRemove: (idx: string | number) => `workflow-aggregate-remove-${idx}`,
+      /** input */
+      workflowConditionAsText: 'workflow-condition-as-text',
+      /** Input · Condition field */
+      workflowConditionField: 'workflow-condition-field',
+      /** Select · Condition operator */
+      workflowConditionOperator: 'workflow-condition-operator',
+      /** Input · Condition value */
+      workflowConditionValue: 'workflow-condition-value',
+      /** span */
+      workflowConditionValueType: 'workflow-condition-value-type',
       /** Select · Dedupe keep occurrence */
       workflowDedupeKeep: 'workflow-dedupe-keep',
       /** Input · Dedupe key fields */
       workflowDedupeKeys: 'workflow-dedupe-keys',
+      /** Input · Output columns */
+      workflowFileSinkColumns: 'workflow-file-sink-columns',
+      /** Select · Delimiter */
+      workflowFileSinkDelimiter: 'workflow-file-sink-delimiter',
+      /** Input */
+      workflowFileSinkEscape: 'workflow-file-sink-escape',
+      /** Input */
+      workflowFileSinkHeader: 'workflow-file-sink-header',
+      /** Select · File write mode */
+      workflowFileSinkMode: 'workflow-file-sink-mode',
+      /** Select · Line ending */
+      workflowFileSinkNewline: 'workflow-file-sink-newline',
+      /** Input · Output file path */
+      workflowFileSinkPath: 'workflow-file-sink-path',
       /** input */
       workflowInspectorConcurrency: 'workflow-inspector-concurrency',
+      /** Button */
+      workflowInspectorDebugRun: 'workflow-inspector-debug-run',
+      /** Button · Delete pipe */
+      workflowInspectorDeletePipe: 'workflow-inspector-delete-pipe',
+      /** Button · Duplicate pipe */
+      workflowInspectorDuplicatePipe: 'workflow-inspector-duplicate-pipe',
+      /** span · Has error or custom retry settings */
+      workflowInspectorErrorIndicator: 'workflow-inspector-error-indicator',
       /** select */
       workflowInspectorField: (name: string | number) => `workflow-inspector-field-${name}`,
       /** button · Format JSON */
       workflowInspectorFormatRaw: 'workflow-inspector-format-raw',
       /** input */
-      workflowInspectorHttpRetryAttempts: 'workflow-inspector-http-retry-attempts',
-      /** input */
       workflowInspectorIntent: 'workflow-inspector-intent',
       /** textarea */
       workflowInspectorJson: (name: string | number) => `workflow-inspector-json-${name}`,
+      /** button · No credentials saved — add one in Credentials → */
+      workflowInspectorManageCredentials: 'workflow-inspector-manage-credentials',
       /** p */
       workflowInspectorMultiSelection: 'workflow-inspector-multi-selection',
+      /** button · Error Handling → */
+      workflowInspectorOpenErrorTab: 'workflow-inspector-open-error-tab',
       /** button · Open in trigger dialog */
       workflowInspectorOpenInTrigger: 'workflow-inspector-open-in-trigger',
-      /** input · Unique system ID for this pipe (read-only) */
+      /** button */
       workflowInspectorPipeId: 'workflow-inspector-pipe-id',
       /** input · Pipe name */
       workflowInspectorPipeName: 'workflow-inspector-pipe-name',
@@ -3905,6 +3973,20 @@ export const TestIds = {
       workflowInspectorTrigger: 'workflow-inspector-trigger',
       /** select */
       workflowInspectorType: 'workflow-inspector-type',
+      /** Button */
+      workflowMapAdd: 'workflow-map-add',
+      /** div */
+      workflowMapDuplicateWarning: 'workflow-map-duplicate-warning',
+      /** Input */
+      workflowMapIncludeOriginal: 'workflow-map-include-original',
+      /** Button · Remove field mapping */
+      workflowMapRemove: (index: string | number) => `workflow-map-remove-${index}`,
+      /** div */
+      workflowMapRow: (index: string | number) => `workflow-map-row-${index}`,
+      /** Input · Source path (e.g. user.email) */
+      workflowMapSource: (index: string | number) => `workflow-map-source-${index}`,
+      /** Input · Output field */
+      workflowMapTarget: (index: string | number) => `workflow-map-target-${index}`,
       /** Input · Redact fields */
       workflowRedactFields: 'workflow-redact-fields',
       /** Select · Redact strategy */
@@ -3913,6 +3995,30 @@ export const TestIds = {
       workflowScriptExpand: 'workflow-script-expand',
       /** Button */
       workflowScriptSnippet: (id: string | number) => `workflow-script-snippet-${id}`,
+      /** Button */
+      workflowScriptSnippetCancel: 'workflow-script-snippet-cancel',
+      /** Button */
+      workflowScriptSnippetConfirm: 'workflow-script-snippet-confirm',
+      /** div */
+      workflowScriptSnippetConfirmBar: 'workflow-script-snippet-confirm-bar',
+      /** Button */
+      workflowVerifyAddRule: 'workflow-verify-add-rule',
+      /** Input · Minimum score */
+      workflowVerifyMinScore: 'workflow-verify-min-score',
+      /** Select · On invalid record */
+      workflowVerifyOnInvalid: 'workflow-verify-on-invalid',
+      /** Input · Verdict output field */
+      workflowVerifyOutputField: 'workflow-verify-output-field',
+      /** Input · Field path (e.g. amount) */
+      workflowVerifyRuleField: (index: string | number) => `workflow-verify-rule-field-${index}`,
+      /** Input · Failure message (optional) */
+      workflowVerifyRuleMessage: (index: string | number) => `workflow-verify-rule-message-${index}`,
+      /** Select */
+      workflowVerifyRuleOp: (index: string | number) => `workflow-verify-rule-op-${index}`,
+      /** Button · Remove rule */
+      workflowVerifyRuleRemove: (index: string | number) => `workflow-verify-rule-remove-${index}`,
+      /** Input */
+      workflowVerifyRuleValue: (index: string | number) => `workflow-verify-rule-value-${index}`,
     },
     MultiHttpEditor: {
       /** Button */
@@ -3957,6 +4063,12 @@ export const TestIds = {
       workflowMultiHttpToggle: (index: string | number) => `workflow-multi-http-toggle-${index}`,
     },
     Palette: {
+      /** button · Clear search */
+      workflowPaletteClearEmpty: 'workflow-palette-clear-empty',
+      /** button */
+      workflowPaletteItem: (type: string | number) => `workflow-palette-item-${type}`,
+      /** button · Clear pipe search */
+      workflowPaletteSearchClear: 'workflow-palette-search-clear',
       /** input · Search pipes */
       workflowPaletteSearchPipes: 'workflow-palette-search-pipes',
       /** input */
@@ -3994,6 +4106,48 @@ export const TestIds = {
       /** input */
       workflowRunsProblemsOnly: 'workflow-runs-problems-only',
     },
+    SqlLookupEditor: {
+      /** div · Filter by name, dialect, host… */
+      sqlLookupConnectionBackdrop: 'sql-lookup-connection-backdrop',
+      /** button · Filter by name, dialect, host… */
+      sqlLookupConnectionClear: 'sql-lookup-connection-clear',
+      /** input · Filter by name, dialect, host… */
+      sqlLookupConnectionFilter: 'sql-lookup-connection-filter',
+      /** div · Filter by name, dialect, host… */
+      sqlLookupConnectionGroup: (group: string | number) => `sql-lookup-connection-group-${group}`,
+      /** data */
+      sqlLookupConnectionOption: (id: string | number) => `sql-lookup-connection-option-${id}`,
+      /** button · Filter by name, dialect, host… */
+      sqlLookupConnectionTrigger: 'sql-lookup-connection-trigger',
+      /** input */
+      workflowLookupCache: 'workflow-lookup-cache',
+      /** Input · Max cached entries */
+      workflowLookupCacheMax: 'workflow-lookup-cache-max',
+      /** Select · Lookup fallback dialect */
+      workflowLookupFallbackDialect: 'workflow-lookup-fallback-dialect',
+      /** Input · Max matched rows */
+      workflowLookupMaxMatches: 'workflow-lookup-max-matches',
+      /** Select · Lookup match mode */
+      workflowLookupMode: 'workflow-lookup-mode',
+      /** Select · When no row matches */
+      workflowLookupOnMiss: 'workflow-lookup-on-miss',
+      /** button */
+      workflowLookupSqlExpand: 'workflow-lookup-sql-expand',
+      /** button · Format SQL */
+      workflowLookupSqlFormat: 'workflow-lookup-sql-format',
+      /** Input · Lookup target field */
+      workflowLookupTargetField: 'workflow-lookup-target-field',
+      /** Button */
+      workflowLookupTemplate: (id: string | number) => `workflow-lookup-template-${id}`,
+      /** Button */
+      workflowLookupTemplateCancel: 'workflow-lookup-template-cancel',
+      /** Button */
+      workflowLookupTemplateConfirm: 'workflow-lookup-template-confirm',
+      /** div */
+      workflowLookupTemplateConfirmBar: 'workflow-lookup-template-confirm-bar',
+      /** Input · Lookup timeout ms */
+      workflowLookupTimeoutMs: 'workflow-lookup-timeout-ms',
+    },
     SqlPipeEditor: {
       /** div · Filter by name, dialect, host… */
       sqlPipeConnectionBackdrop: 'sql-pipe-connection-backdrop',
@@ -4017,10 +4171,16 @@ export const TestIds = {
       workflowSqlDefault: (index: string | number) => `workflow-sql-default-${index}`,
       /** button */
       workflowSqlExpand: 'workflow-sql-expand',
+      /** Select · Fallback dialect */
+      workflowSqlFallbackDialect: 'workflow-sql-fallback-dialect',
       /** button · Format SQL */
       workflowSqlFormat: 'workflow-sql-format',
+      /** Input · Columns */
+      workflowSqlInsertColumns: 'workflow-sql-insert-columns',
       /** Button · Insert bound record parameter placeholder */
       workflowSqlInsertRecordToken: 'workflow-sql-insert-record-token',
+      /** Input · Target table */
+      workflowSqlInsertTable: 'workflow-sql-insert-table',
       /** Input · Upsert key */
       workflowSqlInsertUpsertKey: 'workflow-sql-insert-upsert-key',
       /** Button · Insert bound workflow variable parameter placeholder */
@@ -4041,8 +4201,14 @@ export const TestIds = {
       workflowSqlTable: 'workflow-sql-table',
       /** Input · e.g. user_id */
       workflowSqlTargetCol: (index: string | number) => `workflow-sql-target-col-${index}`,
+      /** Button */
+      workflowSqlTemplateCancel: 'workflow-sql-template-cancel',
       /** Button · Insert DBA schema catalog inspection query */
       workflowSqlTemplateCatalog: 'workflow-sql-template-catalog',
+      /** Button */
+      workflowSqlTemplateConfirm: 'workflow-sql-template-confirm',
+      /** div */
+      workflowSqlTemplateConfirmBar: 'workflow-sql-template-confirm-bar',
       /** Button · Insert DBA table row-count verification query */
       workflowSqlTemplateCounts: 'workflow-sql-template-counts',
       /** input */
@@ -4053,6 +4219,8 @@ export const TestIds = {
       workflowSqlUpsertCondition: 'workflow-sql-upsert-condition',
       /** Input · Combination keys */
       workflowSqlUpsertKeys: 'workflow-sql-upsert-keys',
+      /** Select · Write mode */
+      workflowSqlWriteMode: 'workflow-sql-write-mode',
     },
     TriggerConfigurationDialog: {
       /** section · Trigger configuration */
@@ -4116,13 +4284,25 @@ export const TestIds = {
       /** Button */
       workflowCanvasBrowseWorkflows: 'workflow-canvas-browse-workflows',
       /** Button */
+      workflowDeleteStageCancel: 'workflow-delete-stage-cancel',
+      /** Button */
+      workflowDeleteStageConfirm: 'workflow-delete-stage-confirm',
+      /** div · Delete stage &ldquo; &rdquo;? */
+      workflowDeleteStageDialog: 'workflow-delete-stage-dialog',
+      /** Button */
       workflowDesignerAddSample: 'workflow-designer-add-sample',
+      /** Button */
+      workflowDesignerAddStage: 'workflow-designer-add-stage',
       /** Button · Arrange this stage's pipes left to right, in the order records flow */
       workflowDesignerAutoLayout: 'workflow-designer-auto-layout',
       /** button · Workflows */
       workflowDesignerBreadcrumbWorkflows: 'workflow-designer-breadcrumb-workflows',
       /** Button */
       workflowDesignerDeleteStage: 'workflow-designer-delete-stage',
+      /** Button · Promote the active pipeline to a reusable workflow */
+      workflowDesignerExtractStage: 'workflow-designer-extract-stage',
+      /** Button · Fit the pipeline to the canvas */
+      workflowDesignerFit: 'workflow-designer-fit',
       /** Input · Workflow id */
       workflowDesignerId: 'workflow-designer-id',
       /** button */
@@ -4131,8 +4311,12 @@ export const TestIds = {
       workflowDesignerIssues: 'workflow-designer-issues',
       /** Button */
       workflowDesignerIssuesDismiss: 'workflow-designer-issues-dismiss',
+      /** Button · Join stages (wait for upstream stages) */
+      workflowDesignerJoins: 'workflow-designer-joins',
       /** Button */
       workflowDesignerLoad: 'workflow-designer-load',
+      /** Select · Overlap policy */
+      workflowDesignerOverlapPolicy: 'workflow-designer-overlap-policy',
       /** Select · Pipe */
       workflowDesignerPipeSelect: 'workflow-designer-pipe-select',
       /** Button */
@@ -4143,14 +4327,30 @@ export const TestIds = {
       workflowDesignerSelectionClear: 'workflow-designer-selection-clear',
       /** Button · Delete the selected pipes and their connections */
       workflowDesignerSelectionDelete: 'workflow-designer-selection-delete',
+      /** Button */
+      workflowDesignerSettings: 'workflow-designer-settings',
       /** button · pipes */
       workflowDesignerStageOverview: (id: string | number) => `workflow-designer-stage-overview-${id}`,
       /** Select · Stage */
       workflowDesignerStageSelect: 'workflow-designer-stage-select',
+      /** Input · Active pipeline task */
+      workflowDesignerStageTask: 'workflow-designer-stage-task',
+      /** Button */
+      workflowDesignerTestRun: 'workflow-designer-test-run',
       /** Button */
       workflowDesignerTriggers: 'workflow-designer-triggers',
       /** span · This workflow has unsaved changes */
       workflowDesignerUnsavedBadge: 'workflow-designer-unsaved-badge',
+      /** Button */
+      workflowDesignerValidate: 'workflow-designer-validate',
+      /** Button */
+      workflowExtractStageCancel: 'workflow-extract-stage-cancel',
+      /** Button */
+      workflowExtractStageConfirm: 'workflow-extract-stage-confirm',
+      /** div · Extract &ldquo; &rdquo; to a reusable workflow */
+      workflowExtractStageDialog: 'workflow-extract-stage-dialog',
+      /** Input · reusable-workflow-id */
+      workflowExtractStageId: 'workflow-extract-stage-id',
     },
     WorkflowLogPanel: {
       /** div · Log · */
@@ -5636,6 +5836,12 @@ export type TestId =
   | `sql-install-driver-${string}-banner`
   | 'sql-layout-by-credential'
   | 'sql-layout-side-by-side'
+  | 'sql-lookup-connection-backdrop'
+  | 'sql-lookup-connection-clear'
+  | 'sql-lookup-connection-filter'
+  | `sql-lookup-connection-group-${string}`
+  | `sql-lookup-connection-option-${string}`
+  | 'sql-lookup-connection-trigger'
   | 'sql-max-rows'
   | 'sql-multi-table-threshold'
   | 'sql-new-table'
@@ -6050,6 +6256,23 @@ export type TestId =
   | `workflow-aggregate-remove-${string}`
   | 'workflow-canvas-add-samples'
   | 'workflow-canvas-browse-workflows'
+  | 'workflow-chat-fail-on-error'
+  | 'workflow-chat-max-messages'
+  | 'workflow-chat-max-sample-rows'
+  | 'workflow-chat-mention'
+  | 'workflow-chat-message'
+  | 'workflow-chat-mode'
+  | 'workflow-chat-provider'
+  | 'workflow-chat-secret-tip'
+  | 'workflow-chat-severity'
+  | 'workflow-chat-title'
+  | 'workflow-chat-webhook-toggle'
+  | 'workflow-chat-webhook-url'
+  | 'workflow-condition-as-text'
+  | 'workflow-condition-field'
+  | 'workflow-condition-operator'
+  | 'workflow-condition-value'
+  | 'workflow-condition-value-type'
   | 'workflow-cron-sql'
   | 'workflow-cron-sql-connection-backdrop'
   | 'workflow-cron-sql-connection-clear'
@@ -6067,24 +6290,36 @@ export type TestId =
   | 'workflow-delete-close'
   | 'workflow-delete-confirm'
   | 'workflow-delete-modal'
+  | 'workflow-delete-stage-cancel'
+  | 'workflow-delete-stage-confirm'
+  | 'workflow-delete-stage-dialog'
   | 'workflow-designer-add-sample'
+  | 'workflow-designer-add-stage'
   | 'workflow-designer-auto-layout'
   | 'workflow-designer-breadcrumb-workflows'
   | 'workflow-designer-delete-stage'
+  | 'workflow-designer-extract-stage'
+  | 'workflow-designer-fit'
   | 'workflow-designer-id'
   | `workflow-designer-issue-${string}`
   | 'workflow-designer-issues'
   | 'workflow-designer-issues-dismiss'
+  | 'workflow-designer-joins'
   | 'workflow-designer-load'
+  | 'workflow-designer-overlap-policy'
   | 'workflow-designer-pipe-select'
   | 'workflow-designer-save'
   | 'workflow-designer-selection-bar'
   | 'workflow-designer-selection-clear'
   | 'workflow-designer-selection-delete'
+  | 'workflow-designer-settings'
   | `workflow-designer-stage-overview-${string}`
   | 'workflow-designer-stage-select'
+  | 'workflow-designer-stage-task'
+  | 'workflow-designer-test-run'
   | 'workflow-designer-triggers'
   | 'workflow-designer-unsaved-badge'
+  | 'workflow-designer-validate'
   | 'workflow-empty-add-samples'
   | 'workflow-engine'
   | `workflow-engine-${string}`
@@ -6093,6 +6328,20 @@ export type TestId =
   | 'workflow-engine-overlap'
   | 'workflow-engine-save'
   | `workflow-engine-target-${string}`
+  | `workflow-execution-pipe-${string}`
+  | 'workflow-execution-run-test'
+  | 'workflow-execution-toggle-collapse'
+  | 'workflow-extract-stage-cancel'
+  | 'workflow-extract-stage-confirm'
+  | 'workflow-extract-stage-dialog'
+  | 'workflow-extract-stage-id'
+  | 'workflow-file-sink-columns'
+  | 'workflow-file-sink-delimiter'
+  | 'workflow-file-sink-escape'
+  | 'workflow-file-sink-header'
+  | 'workflow-file-sink-mode'
+  | 'workflow-file-sink-newline'
+  | 'workflow-file-sink-path'
   | 'workflow-http-auth-credential'
   | 'workflow-http-auth-key'
   | 'workflow-http-auth-password'
@@ -6137,12 +6386,17 @@ export type TestId =
   | 'workflow-import-id'
   | 'workflow-import-modal'
   | 'workflow-inspector-concurrency'
+  | 'workflow-inspector-debug-run'
+  | 'workflow-inspector-delete-pipe'
+  | 'workflow-inspector-duplicate-pipe'
+  | 'workflow-inspector-error-indicator'
   | `workflow-inspector-field-${string}`
   | 'workflow-inspector-format-raw'
-  | 'workflow-inspector-http-retry-attempts'
   | 'workflow-inspector-intent'
   | `workflow-inspector-json-${string}`
+  | 'workflow-inspector-manage-credentials'
   | 'workflow-inspector-multi-selection'
+  | 'workflow-inspector-open-error-tab'
   | 'workflow-inspector-open-in-trigger'
   | 'workflow-inspector-pipe-id'
   | 'workflow-inspector-pipe-name'
@@ -6172,6 +6426,27 @@ export type TestId =
   | 'workflow-logs-refresh'
   | `workflow-logs-run-${string}`
   | 'workflow-logs-stats'
+  | 'workflow-lookup-cache'
+  | 'workflow-lookup-cache-max'
+  | 'workflow-lookup-fallback-dialect'
+  | 'workflow-lookup-max-matches'
+  | 'workflow-lookup-mode'
+  | 'workflow-lookup-on-miss'
+  | 'workflow-lookup-sql-expand'
+  | 'workflow-lookup-sql-format'
+  | 'workflow-lookup-target-field'
+  | `workflow-lookup-template-${string}`
+  | 'workflow-lookup-template-cancel'
+  | 'workflow-lookup-template-confirm'
+  | 'workflow-lookup-template-confirm-bar'
+  | 'workflow-lookup-timeout-ms'
+  | 'workflow-map-add'
+  | 'workflow-map-duplicate-warning'
+  | 'workflow-map-include-original'
+  | `workflow-map-remove-${string}`
+  | `workflow-map-row-${string}`
+  | `workflow-map-source-${string}`
+  | `workflow-map-target-${string}`
   | 'workflow-menu'
   | 'workflow-multi-http-add-endpoint'
   | 'workflow-multi-http-batch-size'
@@ -6194,6 +6469,9 @@ export type TestId =
   | 'workflow-multi-http-tag-field'
   | `workflow-multi-http-toggle-${string}`
   | 'workflow-no-panes'
+  | 'workflow-palette-clear-empty'
+  | `workflow-palette-item-${string}`
+  | 'workflow-palette-search-clear'
   | 'workflow-palette-search-pipes'
   | 'workflow-palette-show-advanced'
   | `workflow-pipe-node-${string}`
@@ -6214,6 +6492,9 @@ export type TestId =
   | 'workflow-runs-problems-only'
   | 'workflow-script-expand'
   | `workflow-script-snippet-${string}`
+  | 'workflow-script-snippet-cancel'
+  | 'workflow-script-snippet-confirm'
+  | 'workflow-script-snippet-confirm-bar'
   | `workflow-sink-${string}`
   | 'workflow-source-add-column'
   | 'workflow-source-add-delimiter'
@@ -6252,8 +6533,11 @@ export type TestId =
   | 'workflow-sql-create-table-if-missing'
   | `workflow-sql-default-${string}`
   | 'workflow-sql-expand'
+  | 'workflow-sql-fallback-dialect'
   | 'workflow-sql-format'
+  | 'workflow-sql-insert-columns'
   | 'workflow-sql-insert-record-token'
+  | 'workflow-sql-insert-table'
   | 'workflow-sql-insert-upsert-key'
   | 'workflow-sql-insert-var-token'
   | `workflow-sql-key-col-${string}`
@@ -6264,12 +6548,16 @@ export type TestId =
   | `workflow-sql-source-prop-${string}`
   | 'workflow-sql-table'
   | `workflow-sql-target-col-${string}`
+  | 'workflow-sql-template-cancel'
   | 'workflow-sql-template-catalog'
+  | 'workflow-sql-template-confirm'
+  | 'workflow-sql-template-confirm-bar'
   | 'workflow-sql-template-counts'
   | 'workflow-sql-transaction'
   | `workflow-sql-transform-${string}`
   | 'workflow-sql-upsert-condition'
   | 'workflow-sql-upsert-keys'
+  | 'workflow-sql-write-mode'
   | `workflow-tab-${string}`
   | 'workflow-trigger-config'
   | `workflow-trigger-config-item-${string}`
@@ -6294,6 +6582,15 @@ export type TestId =
   | 'workflow-trigger-settings-webhook-credential'
   | `workflow-trigger-settings-workflow-${string}`
   | `workflow-variables-environment-${string}`
+  | 'workflow-verify-add-rule'
+  | 'workflow-verify-min-score'
+  | 'workflow-verify-on-invalid'
+  | 'workflow-verify-output-field'
+  | `workflow-verify-rule-field-${string}`
+  | `workflow-verify-rule-message-${string}`
+  | `workflow-verify-rule-op-${string}`
+  | `workflow-verify-rule-remove-${string}`
+  | `workflow-verify-rule-value-${string}`
   | 'workflow-view'
   | `workspace-invite-${string}`
   | 'workspace-invite-ceiling'

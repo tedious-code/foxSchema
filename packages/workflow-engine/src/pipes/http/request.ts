@@ -25,7 +25,7 @@ import {
   type StoredCookie,
 } from './cookies.js';
 import { interpolate, interpolateDeep, missingTemplatePaths } from '../../sdk/index.js';
-import { assertHttpTargetAllowed } from './http-target.js';
+import { assertHttpTargetAllowed, getDefaultPinnedHttpFetch } from './http-target.js';
 
 export interface HttpExecuteOptions {
   request: unknown;
@@ -59,7 +59,7 @@ export interface HttpExecuteResult {
   headers: Record<string, string>;
   /** Parsed JSON when content-type is JSON; otherwise raw text. */
   body: unknown;
-  /** The address requested, safe to report: a query-string API key is redacted. */
+  /** The address requested, safe to report: userinfo, sensitive query params, and secrets are redacted. */
   url: string;
   /** Cookies after this response (including newly set). */
   cookies: StoredCookie[];
@@ -67,6 +67,66 @@ export interface HttpExecuteResult {
 
 /** Longest excerpt of a failed response's body carried into an error. */
 const FAILURE_BODY_CHARS = 200;
+
+/** Headers always stripped when following a redirect across origins (scheme+host+port). */
+const CROSS_ORIGIN_STRIPPED_HEADERS = new Set([
+  'authorization',
+  'cookie',
+  'proxy-authorization',
+  'x-api-key',
+  'api-key',
+  'x-auth-token',
+  'x-access-token',
+  'x-csrf-token',
+  'x-xsrf-token',
+  'x-amz-security-token',
+  'x-goog-api-key',
+  'x-functions-key',
+  'ocp-apim-subscription-key',
+]);
+
+/** Query parameter names (lowercased, punctuation stripped) always redacted in `reportableUrl`. */
+const SENSITIVE_QUERY_PARAMS = new Set([
+  'apikey',
+  'token',
+  'accesstoken',
+  'refreshtoken',
+  'idtoken',
+  'authtoken',
+  'auth',
+  'authorization',
+  'secret',
+  'clientsecret',
+  'password',
+  'passwd',
+  'pwd',
+  'sig',
+  'signature',
+  'xapikey',
+  'xauthtoken',
+  'xamzsignature',
+  'xamzsecuritytoken',
+  'xamzcredential',
+  'privatekey',
+  'sessionid',
+  'jwt',
+  'bearer',
+  'sas',
+  'accesskey',
+  'secretkey',
+  'apisecret',
+]);
+
+/** Non-secret metadata keys on credential objects that should not trigger substring redaction. */
+const NON_SECRET_CREDENTIAL_KEYS = new Set([
+  'headerName',
+  'expiresAt',
+  'cookies',
+  'dialect',
+  'schema',
+]);
+
+const SECRET_TEMPLATE_RE = /\{\{\s*secrets\.([a-zA-Z0-9_.-]+)\s*\}\}/g;
 
 /**
  * `returned 400: idempotency key is required` rather than `returned 400`.
@@ -228,7 +288,7 @@ export async function executeHttpRequest(
   }
   const resolved = resolveRequest(request, templateValues);
 
-  let result = await dispatch(resolved, secret, cookies, options);
+  let result = await dispatch(resolved, request, secret, cookies, options);
   cookies = request.session.enabled
     ? mergeCookies(cookies, result.setCookies)
     : cookies;
@@ -253,7 +313,7 @@ export async function executeHttpRequest(
       ...buildVariables(request, secret, options),
       secrets: flattenSecrets(secret),
     });
-    result = await dispatch(retried, secret, cookies, options);
+    result = await dispatch(retried, request, secret, cookies, options);
     cookies = request.session.enabled
       ? mergeCookies(cookies, result.setCookies)
       : cookies;
@@ -275,18 +335,31 @@ export async function executeHttpRequest(
 const MAX_REDIRECTS = 5;
 /** Hard cap on a single HTTP pipe response body so a hostile remote cannot OOM the worker. */
 export const MAX_HTTP_RESPONSE_BYTES = 25 * 1024 * 1024;
+/** Hard cap on a token refresh JSON response body so a hostile auth endpoint cannot OOM the worker. */
+export const MAX_TOKEN_REFRESH_RESPONSE_BYTES = 256 * 1024;
 
-async function readBoundedText(response: Response, maxBytes = MAX_HTTP_RESPONSE_BYTES): Promise<string> {
+function formatByteLimit(maxBytes: number): string {
+  if (maxBytes >= 1024 * 1024 && maxBytes % (1024 * 1024) === 0) {
+    return `${maxBytes / (1024 * 1024)} MB`;
+  }
+  if (maxBytes >= 1024 && maxBytes % 1024 === 0) {
+    return `${maxBytes / 1024} KB`;
+  }
+  return `${maxBytes} bytes`;
+}
+
+export async function readBoundedText(response: Response, maxBytes = MAX_HTTP_RESPONSE_BYTES): Promise<string> {
+  const limitLabel = formatByteLimit(maxBytes);
   const contentLength = Number(response.headers?.get('content-length'));
   if (Number.isFinite(contentLength) && contentLength > maxBytes) {
     await response.body?.cancel().catch(() => undefined);
-    throw new Error(`HTTP response exceeded ${Math.round(maxBytes / (1024 * 1024))} MB size limit`);
+    throw new Error(`HTTP response exceeded ${limitLabel} size limit`);
   }
   const reader = response.body?.getReader?.();
   if (!reader) {
     const text = await response.text();
     if (Buffer.byteLength(text, 'utf8') > maxBytes) {
-      throw new Error(`HTTP response exceeded ${Math.round(maxBytes / (1024 * 1024))} MB size limit`);
+      throw new Error(`HTTP response exceeded ${limitLabel} size limit`);
     }
     return text;
   }
@@ -300,7 +373,7 @@ async function readBoundedText(response: Response, maxBytes = MAX_HTTP_RESPONSE_
         total += value.byteLength;
         if (total > maxBytes) {
           await reader.cancel().catch(() => undefined);
-          throw new Error(`HTTP response exceeded ${Math.round(maxBytes / (1024 * 1024))} MB size limit`);
+          throw new Error(`HTTP response exceeded ${limitLabel} size limit`);
         }
         chunks.push(value);
       }
@@ -311,18 +384,120 @@ async function readBoundedText(response: Response, maxBytes = MAX_HTTP_RESPONSE_
   return Buffer.concat(chunks.map((c) => Buffer.from(c)), total).toString('utf8');
 }
 
-async function fetchWithSafeRedirects(
+function referencesSecretTemplate(row: HttpKv): boolean {
+  if (row.valueFrom && row.valueFrom.startsWith('secrets.')) return true;
+  SECRET_TEMPLATE_RE.lastIndex = 0;
+  return SECRET_TEMPLATE_RE.test(row.value);
+}
+
+function collectSecretStrings(
+  secret?: Record<string, unknown>,
+  auth?: HttpRequestDef['auth'],
+): string[] {
+  const values = new Set<string>();
+  const add = (value: unknown) => {
+    if (typeof value === 'string' && value.length > 0) values.add(value);
+  };
+  if (secret) {
+    const flat = flattenSecrets(secret);
+    for (const [key, value] of Object.entries(flat)) {
+      if (NON_SECRET_CREDENTIAL_KEYS.has(key)) continue;
+      if (typeof value === 'string') {
+        add(value);
+      } else if (key === 'headers' && value && typeof value === 'object') {
+        for (const headerVal of Object.values(value as Record<string, unknown>)) {
+          add(headerVal);
+        }
+      }
+    }
+  }
+  if (auth) {
+    if (auth.type === 'bearer') add(auth.token);
+    else if (auth.type === 'basic') add(auth.password);
+    else if (auth.type === 'apiKey') add(auth.value);
+  }
+  return [...values];
+}
+
+function collectSensitiveHeaderNames(
+  resolvedHeaders: HttpKv[],
+  rawHeaders: HttpKv[],
+  auth?: HttpRequestDef['auth'],
+  secret?: Record<string, unknown>,
+): Set<string> {
+  const names = new Set<string>();
+  if (auth?.type === 'apiKey' && auth.in === 'header' && auth.key) {
+    names.add(auth.key.toLowerCase());
+  }
+  if (secret) {
+    if (typeof secret.headerName === 'string' && secret.headerName) {
+      names.add(secret.headerName.toLowerCase());
+    }
+    if (secret.headers && typeof secret.headers === 'object') {
+      for (const name of Object.keys(secret.headers)) {
+        names.add(name.toLowerCase());
+      }
+    }
+  }
+  for (let i = 0; i < rawHeaders.length; i++) {
+    const raw = rawHeaders[i];
+    if (!raw || raw.enabled === false) continue;
+    if (referencesSecretTemplate(raw)) {
+      const resolvedKey = resolvedHeaders[i]?.key ?? raw.key;
+      if (resolvedKey) names.add(resolvedKey.toLowerCase());
+    }
+  }
+  return names;
+}
+
+function stripCrossOriginHeaders(
+  headers: Headers,
+  sensitiveHeaders?: ReadonlySet<string>,
+  secretValues?: readonly string[],
+): void {
+  for (const name of CROSS_ORIGIN_STRIPPED_HEADERS) {
+    headers.delete(name);
+  }
+  if (sensitiveHeaders) {
+    for (const name of sensitiveHeaders) {
+      headers.delete(name);
+    }
+  }
+  if (secretValues && secretValues.length > 0) {
+    const toDelete: string[] = [];
+    headers.forEach((value, name) => {
+      for (const secret of secretValues) {
+        if (value === secret || (secret.length >= 6 && value.includes(secret))) {
+          toDelete.push(name);
+          break;
+        }
+      }
+    });
+    for (const name of toDelete) headers.delete(name);
+  }
+}
+
+export async function fetchWithSafeRedirects(
   initialUrl: string,
   init: RequestInit,
-  options: { fetch?: typeof fetch; signal?: AbortSignal },
+  options: {
+    fetch?: typeof fetch;
+    signal?: AbortSignal;
+    sensitiveHeaders?: ReadonlySet<string>;
+    secretValues?: readonly string[];
+  },
 ): Promise<Response> {
-  const resolveHost = options.fetch === undefined;
-  const requestFn = options.fetch ?? globalThis.fetch.bind(globalThis);
+  const usePinnedFetch = options.fetch === undefined;
+  const requestFn = usePinnedFetch
+    ? (await getDefaultPinnedHttpFetch()).fetch
+    : options.fetch!;
   let currentUrl = initialUrl;
   let currentInit: RequestInit = { ...init, redirect: 'manual' };
 
   for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
-    await assertHttpTargetAllowed(currentUrl, { resolveHost });
+    if (!usePinnedFetch) {
+      await assertHttpTargetAllowed(currentUrl, { resolveHost: false });
+    }
     const response = await requestFn(currentUrl, {
       ...currentInit,
       signal: options.signal ?? currentInit.signal,
@@ -332,6 +507,7 @@ async function fetchWithSafeRedirects(
     }
     const location = response.headers?.get('location');
     if (!location) return response;
+    await response.body?.cancel().catch(() => undefined);
     if (hop === MAX_REDIRECTS) {
       throw new Error(`HTTP request exceeded maximum redirects (${MAX_REDIRECTS})`);
     }
@@ -339,13 +515,15 @@ async function fetchWithSafeRedirects(
     const sameOrigin = new URL(nextUrl).origin === new URL(currentUrl).origin;
     const nextHeaders = new Headers(currentInit.headers);
     if (!sameOrigin) {
-      nextHeaders.delete('authorization');
-      nextHeaders.delete('cookie');
-      nextHeaders.delete('proxy-authorization');
+      stripCrossOriginHeaders(
+        nextHeaders,
+        options.sensitiveHeaders,
+        options.secretValues,
+      );
     }
     const method = (currentInit.method ?? 'GET').toUpperCase();
     const dropBodyToGet =
-      response.status === 303 ||
+      (response.status === 303 && method !== 'GET' && method !== 'HEAD') ||
       ((response.status === 301 || response.status === 302) && method === 'POST');
     if (dropBodyToGet) {
       nextHeaders.delete('content-length');
@@ -365,11 +543,19 @@ async function fetchWithSafeRedirects(
 
 async function dispatch(
   request: HttpRequestDef,
+  rawRequest: HttpRequestDef,
   secret: Record<string, unknown>,
   cookies: StoredCookie[],
   options: HttpExecuteOptions,
 ): Promise<Omit<HttpExecuteResult, 'cookies'> & { setCookies: StoredCookie[] }> {
   const { url, init } = buildHttpRequest(request, secret, cookies);
+  const sensitiveHeaders = collectSensitiveHeaderNames(
+    request.headers,
+    rawRequest.headers,
+    request.auth,
+    secret,
+  );
+  const secretValues = collectSecretStrings(secret, request.auth);
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), request.timeoutMs);
   const onAbort = () => controller.abort();
@@ -379,6 +565,8 @@ async function dispatch(
     const response = await fetchWithSafeRedirects(url, init, {
       fetch: options.fetch,
       signal: controller.signal,
+      sensitiveHeaders,
+      secretValues,
     });
     const contentType = response.headers.get('content-type') ?? '';
     const text = await readBoundedText(response);
@@ -399,7 +587,11 @@ async function dispatch(
       ok: response.ok,
       headers,
       body,
-      url: reportableUrl(url, request.auth),
+      url: reportableUrl(url, request.auth, {
+        rawRequest,
+        resolvedRequest: request,
+        secret,
+      }),
       setCookies: collectSetCookies(response.headers),
     };
   } finally {
@@ -541,16 +733,132 @@ function flattenSecrets(
   };
 }
 
+function isSensitiveQueryParam(name: string): boolean {
+  const normalized = name.toLowerCase().replace(/[^a-z0-9]/g, '');
+  return SENSITIVE_QUERY_PARAMS.has(normalized);
+}
+
+function replaceAllLiterals(text: string, needles: readonly string[]): string {
+  let out = text;
+  for (const needle of needles) {
+    if (!needle) continue;
+    if (out.includes(needle)) out = out.split(needle).join('REDACTED');
+    const encoded = encodeURIComponent(needle);
+    if (encoded !== needle && out.includes(encoded)) {
+      out = out.split(encoded).join('REDACTED');
+    }
+  }
+  return out;
+}
+
 /**
- * The requested address as it may be shown, with an API key sent in the query
- * string replaced. A failed HTTP sink or transform reports this URL in its
- * error, and a run's errors are read by anyone who can open the run — the key
- * itself stays with whoever holds the credential.
+ * The requested address as it may be shown in logs, errors, and execution
+ * traces: userinfo, API keys, sensitive query parameters, and interpolated
+ * `{{secrets.*}}` values are replaced with `REDACTED`.
  */
-function reportableUrl(url: string, auth: HttpRequestDef['auth']): string {
-  if (auth.type !== 'apiKey' || auth.in !== 'query') return url;
-  const shown = new URL(url);
-  if (shown.searchParams.has(auth.key)) shown.searchParams.set(auth.key, 'REDACTED');
+export function reportableUrl(
+  url: string,
+  auth: HttpRequestDef['auth'],
+  options?: {
+    rawRequest?: HttpRequestDef;
+    resolvedRequest?: HttpRequestDef;
+    secret?: Record<string, unknown>;
+  },
+): string {
+  const secretValues = collectSecretStrings(options?.secret, auth);
+  const explicitSecretParams = new Set<string>();
+  const interpolatedUrlSecrets = new Set<string>();
+
+  if (auth.type === 'apiKey' && auth.in === 'query' && auth.key) {
+    explicitSecretParams.add(auth.key.toLowerCase());
+  }
+
+  const rawRequest = options?.rawRequest;
+  const resolvedRequest = options?.resolvedRequest;
+  const flatSecrets = options?.secret ? flattenSecrets(options.secret) : undefined;
+
+  if (rawRequest) {
+    // Capture any query rows whose value came from `{{secrets.*}}` or `valueFrom: secrets.*`.
+    for (let i = 0; i < rawRequest.query.length; i++) {
+      const rawRow = rawRequest.query[i];
+      if (!rawRow || rawRow.enabled === false) continue;
+      if (referencesSecretTemplate(rawRow)) {
+        const resolvedRow = resolvedRequest?.query[i] ?? rawRow;
+        if (resolvedRow.key) {
+          explicitSecretParams.add(httpKvQueryKey(resolvedRow).toLowerCase());
+          explicitSecretParams.add(resolvedRow.key.toLowerCase());
+        }
+      }
+    }
+    // Capture exact values interpolated into `rawRequest.url` via `{{secrets.<path>}}`.
+    if (flatSecrets) {
+      SECRET_TEMPLATE_RE.lastIndex = 0;
+      let match: RegExpExecArray | null;
+      while ((match = SECRET_TEMPLATE_RE.exec(rawRequest.url)) !== null) {
+        const path = match[1];
+        if (!path) continue;
+        const resolvedVal = getPath(flatSecrets, path);
+        if (typeof resolvedVal === 'string' && resolvedVal.length > 0) {
+          interpolatedUrlSecrets.add(resolvedVal);
+        }
+      }
+    }
+    // Also check raw query string inside `rawRequest.url` for `param={{secrets.*}}`.
+    const qIdx = rawRequest.url.indexOf('?');
+    if (qIdx >= 0) {
+      const rawSearch = rawRequest.url.slice(qIdx + 1).split('#')[0] ?? '';
+      for (const pair of rawSearch.split('&')) {
+        const eqIdx = pair.indexOf('=');
+        if (eqIdx <= 0) continue;
+        const k = pair.slice(0, eqIdx);
+        const v = pair.slice(eqIdx + 1);
+        SECRET_TEMPLATE_RE.lastIndex = 0;
+        if (SECRET_TEMPLATE_RE.test(v)) {
+          try {
+            explicitSecretParams.add(decodeURIComponent(k).toLowerCase());
+          } catch {
+            explicitSecretParams.add(k.toLowerCase());
+          }
+        }
+      }
+    }
+  }
+
+  const scrubNeedles = [
+    ...new Set([
+      ...interpolatedUrlSecrets,
+      ...secretValues.filter((v) => v.length >= 6),
+    ]),
+  ].sort((a, b) => b.length - a.length);
+
+  let shown: URL;
+  try {
+    shown = new URL(url);
+  } catch {
+    return replaceAllLiterals(url, scrubNeedles);
+  }
+
+  if (shown.username) shown.username = 'REDACTED';
+  if (shown.password) shown.password = 'REDACTED';
+
+  if (shown.search) {
+    const entries = [...shown.searchParams.entries()];
+    shown.search = '';
+    for (const [key, value] of entries) {
+      const isSecretParam =
+        explicitSecretParams.has(key.toLowerCase()) ||
+        isSensitiveQueryParam(key) ||
+        secretValues.some((s) => value === s || (s.length >= 6 && value.includes(s))) ||
+        [...interpolatedUrlSecrets].some((s) => value.includes(s));
+      shown.searchParams.append(key, isSecretParam ? 'REDACTED' : value);
+    }
+  }
+
+  if (scrubNeedles.length > 0) {
+    shown.pathname = replaceAllLiterals(shown.pathname, scrubNeedles);
+    if (shown.hash) shown.hash = replaceAllLiterals(shown.hash, scrubNeedles);
+  }
+
   return shown.toString();
 }
 
@@ -636,8 +944,9 @@ async function maybeRefreshToken(options: {
     secrets: flattenSecrets(secret),
   };
   const url = interpolate(refresh.url, variables);
+  const resolvedHeaders = resolveKvTemplates(refresh.headers, variables);
   const headers = new Headers();
-  for (const header of resolveKvTemplates(refresh.headers, variables)) {
+  for (const header of resolvedHeaders) {
     if (!header.enabled) continue;
     headers.set(header.key, header.value);
   }
@@ -668,6 +977,14 @@ async function maybeRefreshToken(options: {
     }
   }
 
+  const sensitiveHeaders = collectSensitiveHeaderNames(
+    resolvedHeaders,
+    refresh.headers,
+    undefined,
+    secret,
+  );
+  const secretValues = collectSecretStrings(secret);
+
   const response = await fetchWithSafeRedirects(
     url,
     {
@@ -675,12 +992,31 @@ async function maybeRefreshToken(options: {
       headers,
       body,
     },
-    { fetch: options.fetch, signal: options.signal },
+    {
+      fetch: options.fetch,
+      signal: options.signal,
+      sensitiveHeaders,
+      secretValues,
+    },
   );
   if (!response.ok) {
+    await response.body?.cancel().catch(() => undefined);
     throw new Error(`token refresh returned ${response.status}`);
   }
-  const payload = (await response.json()) as Record<string, unknown>;
+  const text = await readBoundedText(response, MAX_TOKEN_REFRESH_RESPONSE_BYTES);
+  let payload: Record<string, unknown>;
+  try {
+    const parsed = JSON.parse(text) as unknown;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      throw new Error('token refresh response must be a JSON object');
+    }
+    payload = parsed as Record<string, unknown>;
+  } catch (error) {
+    if (error instanceof Error && error.message === 'token refresh response must be a JSON object') {
+      throw error;
+    }
+    throw new Error('token refresh returned invalid JSON');
+  }
   const accessToken = getPath(payload, refresh.accessTokenPath);
   if (typeof accessToken !== 'string' || !accessToken) {
     throw new Error(

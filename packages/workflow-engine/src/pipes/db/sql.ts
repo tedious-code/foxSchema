@@ -39,7 +39,7 @@ import {
   splitTemplate,
   type PipeMetadata,
 } from '../../sdk/index.js';
-import { requirePipeSecret, templateScope } from '../pipe-context.js';
+import { revealPipeSecret, templateScope } from '../pipe-context.js';
 import {
   mysqlParam,
   mysqlTemporalTypeCast,
@@ -292,7 +292,7 @@ async function openMemorySqliteSession(runId: string | undefined): Promise<SqlSe
   return memorySqliteSession(await openHardenedMemoryDatabase(), true);
 }
 
-const foxSchemaDrivers: SqlRunner = async ({ dialect, schema, option, runId }, { dedicated }) => {
+export const foxSchemaDrivers: SqlRunner = async ({ dialect, schema, option, runId }, { dedicated }) => {
   const normalizedDialect = dialect.trim().toLowerCase();
   if (normalizedDialect === 'sqlite' || normalizedDialect === 'duckdb') {
     const target = sqliteTargetFromOption(option);
@@ -416,7 +416,7 @@ export async function faithfulQuery(
   return (sql, params) => adapter.query<Record<string, unknown>>(handle, sql, params);
 }
 
-const connectionFields = {
+export const connectionFields = {
   /** Which database a credential entered in the engine is for. A saved FoxSchema connection already says. */
   dialect: z.string().min(1).optional(),
   /** Overrides the schema the credential names. */
@@ -466,12 +466,13 @@ export function credentiallessPostgresOption(env: NodeJS.ProcessEnv): Record<str
   };
 }
 
-async function connectionFor(
+export async function connectionFor(
   context: PipeContext,
-  config: { dialect?: string; schema?: string },
+  config: { connectionId?: string; dialect?: string; schema?: string },
 ): Promise<SqlConnection> {
   const runId = context.workflowRunId;
-  if (!context.pipe.credentialId && config.dialect === 'sqlite') {
+  const effectiveCredentialId = config.connectionId ?? context.pipe.credentialId;
+  if (!effectiveCredentialId && config.dialect === 'sqlite') {
     return {
       dialect: 'sqlite',
       ...(config.schema ? { schema: config.schema } : {}),
@@ -479,7 +480,7 @@ async function connectionFor(
       runId,
     };
   }
-  if (!context.pipe.credentialId && config.dialect === 'postgres') {
+  if (!effectiveCredentialId && config.dialect === 'postgres') {
     return {
       dialect: 'postgres',
       ...(config.schema ? { schema: config.schema } : {}),
@@ -487,8 +488,14 @@ async function connectionFor(
       runId,
     };
   }
-  const secret = await requirePipeSecret(context, 'a database credential');
-  return { ...connectionFromSecret(secret, context.pipe.credentialId ?? '', config), runId };
+  if (!effectiveCredentialId) {
+    throw new Error(`${context.pipe.type} needs a database credential`);
+  }
+  const secret = await revealPipeSecret(context, effectiveCredentialId);
+  if (!secret) {
+    throw new Error(`credential ${effectiveCredentialId} not found`);
+  }
+  return { ...connectionFromSecret(secret, effectiveCredentialId, config), runId };
 }
 
 /**
@@ -576,7 +583,7 @@ function bindTemplate(
  * `END;` — Oracle needs it — while a plain statement's `;` is dropped, since
  * several drivers refuse one.
  */
-function statementsOf(script: string): string[] {
+export function statementsOf(script: string): string[] {
   return splitSqlStatements(script)
     .filter((statement) => statement.kind === 'sql')
     .map((statement) => statement.text.trim())
@@ -584,7 +591,7 @@ function statementsOf(script: string): string[] {
     .filter((text) => text.length > 0);
 }
 
-async function withSession<T>(
+export async function withSession<T>(
   open: SqlRunner,
   connection: SqlConnection,
   transactional: boolean,
@@ -1044,15 +1051,15 @@ export async function applyColumnMapping(
     expr: (m.transform || m.expression || '').trim(),
   }));
 
+  const compiledEntries = transformDefs.map(
+    (d) => `(function (value) { return (\n${d.expr}\n); })`,
+  );
+
   const body = `
     const defs = ${JSON.stringify(transformDefs)};
-    const compiled = defs.map((d) => {
-      try {
-        return new Function('value', 'return (' + d.expr + ');');
-      } catch (err) {
-        throw new Error('Failed to compile transform expression "' + d.expr + '" for column "' + d.targetColumn + '": ' + (err && err.message ? err.message : String(err)));
-      }
-    });
+    const compiled = [
+      ${compiledEntries.join(',\n      ')}
+    ];
 
     return records.map((inputRow, rowIndex) => {
       const out = {};
@@ -1080,12 +1087,20 @@ export async function applyColumnMapping(
     maxOldGenerationSizeMb: memoryMb,
   });
 
-  const transformedOutputs = result as Record<string, unknown>[];
+  if (!Array.isArray(result) || result.length !== inProcessRows.length) {
+    throw new Error(
+      `Column transform sandbox returned unexpected result shape (expected array of length ${inProcessRows.length})`,
+    );
+  }
   for (let i = 0; i < inProcessRows.length; i++) {
-    const transformedRow = transformedOutputs[i];
-    if (transformedRow) {
-      for (const d of transformDefs) {
-        inProcessRows[i][d.targetColumn] = transformedRow[d.targetColumn];
+    const transformedRow: unknown = result[i];
+    if (transformedRow === null || typeof transformedRow !== 'object' || Array.isArray(transformedRow)) {
+      throw new Error(`Column transform sandbox returned invalid row at index ${i}`);
+    }
+    const rowRecord = transformedRow as Record<string, unknown>;
+    for (const d of transformDefs) {
+      if (Object.hasOwn(rowRecord, d.targetColumn)) {
+        inProcessRows[i]![d.targetColumn] = rowRecord[d.targetColumn];
       }
     }
   }

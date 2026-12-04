@@ -15,15 +15,33 @@
  * module-load snapshot silently ignores them.
  */
 
+function hasEnvSsoConfigured(): boolean {
+  return Boolean(
+    process.env.SSO_GOOGLE_CLIENT_ID?.trim() ||
+      process.env.SSO_MICROSOFT_CLIENT_ID?.trim() ||
+      process.env.SSO_GITHUB_CLIENT_ID?.trim() ||
+      process.env.SSO_BROKER_URL?.trim()
+  );
+}
+
 /**
  * A personal install (desktop app, `fox open`) rather than a shared server.
  * `LOCAL_SINGLE_USER=false` declares a shared server.
+ *
+ * In production (`NODE_ENV=production`) or when SSO env vars are configured,
+ * this fails closed (`false`) unless `LOCAL_SINGLE_USER=true` is explicitly
+ * set, so an ops-managed deployment never silently opens machine-level routes.
  *
  * This no longer decides whether anyone signs in: every install does. It
  * decides only which machine-level actions a signed-in user may take.
  */
 export function isLocalSingleUser(): boolean {
-  return process.env.LOCAL_SINGLE_USER !== 'false';
+  if (process.env.LOCAL_SINGLE_USER === 'false') return false;
+  if (process.env.LOCAL_SINGLE_USER === 'true') return true;
+  if (process.env.NODE_ENV === 'production' || hasEnvSsoConfigured()) {
+    return false;
+  }
+  return true;
 }
 
 const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '::1', '[::1]']);

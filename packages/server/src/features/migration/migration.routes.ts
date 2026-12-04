@@ -113,7 +113,11 @@ export function createMigrationRoutes(deps: MigrationRouteDeps): Router {
     // longer exists, and the database will not arbitrate that for us.
     const lock = targetLocks.acquire(
       targetKey({ dialect, host: option.host, database: option.database, schema }),
-      { userId: (req as AuthedRequest).userId!, operation: 'migrate' }
+      {
+        userId: (req as AuthedRequest).userId!,
+        workspaceId: (req as AuthedRequest).workspaceId,
+        operation: 'migrate',
+      }
     );
     if (!lock.ok) {
       sendError(res, 'conflict', lock.message, { extra: { heldBy: lock.heldBy.operation } });

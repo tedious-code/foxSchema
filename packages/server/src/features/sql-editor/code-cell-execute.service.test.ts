@@ -873,4 +873,128 @@ describe('code cell SQL bridge', () => {
     expect(result.rows[0]![0]).toBe(false);
     expect(String(result.rows[0]![1])).toMatch(/non-empty alias/i);
   }, 30_000);
+
+  it('aborts in-flight bridged queries and prevents queued ones when the caller aborts', async () => {
+    const signals: Array<AbortSignal | undefined> = [];
+    let arrivedResolve!: () => void;
+    let arrivedCount = 0;
+    const allInFlightArrived = new Promise<void>((resolve) => {
+      arrivedResolve = resolve;
+    });
+
+    const runQuery = (
+      _text: string,
+      _params: unknown[],
+      _alias?: string,
+      signal?: AbortSignal
+    ) => {
+      signals.push(signal);
+      arrivedCount += 1;
+      if (arrivedCount === 4) arrivedResolve();
+      return new Promise<Record<string, unknown>[]>((_resolve, reject) => {
+        signal?.addEventListener('abort', () => reject(new Error('query aborted')), { once: true });
+      });
+    };
+
+    const controller = new AbortController();
+    // 6 concurrent queries: 4 fill MAX_CELL_QUERIES_IN_FLIGHT, 2 wait in queue.
+    const cell = runCell(
+      'await Promise.all(Array.from({ length: 6 }, (_, i) => sql`SELECT ${i}`)); return [];',
+      { dialect: 'postgres', allowWrites: false, runQuery, signal: controller.signal },
+      10_000
+    );
+
+    await Promise.race([allInFlightArrived, cell]);
+    expect(signals).toHaveLength(4);
+    for (const sig of signals) {
+      expect(sig).toBeDefined();
+      expect(sig?.aborted).toBe(false);
+    }
+
+    controller.abort();
+    const result = await cell;
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.error).toMatch(/cancelled/i);
+
+    // Every in-flight query received an AbortSignal that is now aborted.
+    for (const sig of signals) {
+      expect(sig?.aborted).toBe(true);
+    }
+    // Queued queries must NOT start after settlement.
+    await new Promise((r) => setImmediate(r));
+    expect(signals).toHaveLength(4);
+  }, 30_000);
+
+  it('aborts an in-flight bridged query when the hard ceiling fires', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const signals: Array<AbortSignal | undefined> = [];
+      let startedResolve!: () => void;
+      const started = new Promise<void>((resolve) => {
+        startedResolve = resolve;
+      });
+      const runQuery = (
+        _text: string,
+        _params: unknown[],
+        _alias?: string,
+        signal?: AbortSignal
+      ) => {
+        signals.push(signal);
+        startedResolve();
+        return new Promise<Record<string, unknown>[]>((_resolve, reject) => {
+          signal?.addEventListener('abort', () => reject(new Error('aborted by ceiling')), { once: true });
+        });
+      };
+
+      const cell = runCell(
+        'await sql`SELECT pg_sleep(86400)`; return [];',
+        { dialect: 'postgres', allowWrites: false, runQuery },
+        4000
+      );
+
+      await Promise.race([started, cell]);
+      expect(signals).toHaveLength(1);
+      expect(signals[0]?.aborted).toBe(false);
+
+      vi.advanceTimersByTime(codeCellHardCeilingMs(4000));
+      const result = await cell;
+      expect(result.ok).toBe(false);
+      if (!result.ok) expect(result.error).toMatch(/hard limit/i);
+      expect(signals[0]?.aborted).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  }, 45_000);
+
+  it('aborts fire-and-forget bridged queries still in flight when the cell finishes', async () => {
+    const signals: Array<AbortSignal | undefined> = [];
+    let startedResolve!: () => void;
+    const started = new Promise<void>((resolve) => {
+      startedResolve = resolve;
+    });
+    const runQuery = (
+      _text: string,
+      _params: unknown[],
+      _alias?: string,
+      signal?: AbortSignal
+    ) => {
+      signals.push(signal);
+      startedResolve();
+      return new Promise<Record<string, unknown>[]>(() => {});
+    };
+
+    const cell = runCell(
+      'void sql`SELECT pg_sleep(60)`;\n' +
+        'await new Promise((r) => setTimeout(r, 50));\n' +
+        'return [{ done: true }];',
+      { dialect: 'postgres', allowWrites: false, runQuery },
+      10_000
+    );
+
+    await Promise.race([started, cell]);
+    const result = await cell;
+    expect(result.ok).toBe(true);
+    expect(signals).toHaveLength(1);
+    expect(signals[0]?.aborted).toBe(true);
+  }, 30_000);
 });

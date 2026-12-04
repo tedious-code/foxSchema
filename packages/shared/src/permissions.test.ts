@@ -155,15 +155,50 @@ describe('access and workflow permissions', () => {
   });
 });
 
-describe('effectivePermissions — install keys from the account, workspace keys from the workspace', () => {
-  it('never lends an install key through a workspace role', () => {
-    // Owning a workspace must not grant code cells (server-side code), Git or user management.
-    const got = effectivePermissions(DEFAULT_ROLE_PERMISSIONS.viewer, DEFAULT_ROLE_PERMISSIONS.owner);
-    expect(got).not.toContain('editor.advanced');
-    expect(got).not.toContain('workflow.admin');
-    expect(got).not.toContain('admin.users');
+describe('effectivePermissions — install keys from the account, workspace keys intersected with account ceiling', () => {
+  it('never escalates a viewer account above viewer permissions even with workspace owner or admin permissions', () => {
+    for (const wsPerms of [DEFAULT_ROLE_PERMISSIONS.editor, DEFAULT_ROLE_PERMISSIONS.owner, DEFAULT_ROLE_PERMISSIONS.admin]) {
+      const got = effectivePermissions(DEFAULT_ROLE_PERMISSIONS.viewer, wsPerms);
+      expect(got).not.toContain('editor.advanced');
+      expect(got).not.toContain('workflow.admin');
+      expect(got).not.toContain('admin.users');
+      expect(got).not.toContain('editor.dml');
+      expect(got).not.toContain('editor.ddl');
+      expect(got).not.toContain('editor.grant');
+      expect(got).not.toContain('schema.migrate');
+      expect(got).not.toContain('secrets.view');
+      expect(got).not.toContain('workspace.members');
+      expect(got).not.toContain('workspace.settings');
+      expect(new Set(got)).toEqual(new Set(DEFAULT_ROLE_PERMISSIONS.viewer));
+    }
+  });
+
+  it('caps an editor account at editor permissions even with workspace owner role', () => {
+    const got = effectivePermissions(DEFAULT_ROLE_PERMISSIONS.editor, DEFAULT_ROLE_PERMISSIONS.owner);
     expect(got).toContain('editor.ddl');
-    expect(got).toContain('workspace.members');
+    expect(got).toContain('editor.dml');
+    expect(got).not.toContain('editor.grant');
+    expect(got).not.toContain('schema.migrate');
+    expect(got).not.toContain('secrets.delete');
+    expect(got).not.toContain('workspace.members');
+    expect(got).not.toContain('utility.trace');
+    expect(got).not.toContain('utility.dba.control');
+    expect(new Set(got)).toEqual(new Set(DEFAULT_ROLE_PERMISSIONS.editor));
+  });
+
+  it('scopes an account admin down to viewer workspace permissions when workspace role is viewer', () => {
+    const got = effectivePermissions(DEFAULT_ROLE_PERMISSIONS.admin, DEFAULT_ROLE_PERMISSIONS.viewer);
+    expect(got).not.toContain('editor.ddl');
+    expect(got).not.toContain('editor.dml');
+    expect(got).not.toContain('editor.grant');
+    expect(got).not.toContain('schema.migrate');
+    expect(got).not.toContain('workspace.members');
+    expect(got).toContain('schema.browse');
+    expect(got).toContain('editor.run');
+    // Install permissions still come from the admin account role.
+    expect(got).toContain('admin.users');
+    expect(got).toContain('admin.roles');
+    expect(got).toContain('admin.drivers');
   });
 
   it('never lends a workspace key through the account role', () => {
@@ -171,6 +206,22 @@ describe('effectivePermissions — install keys from the account, workspace keys
     expect(got).not.toContain('editor.ddl');
     expect(got).not.toContain('workspace.members');
     expect(got).toContain('editor.advanced');
+  });
+
+  it('intersects legacy editor.write on a workspace role against finer account dml/ddl grants without escalating', () => {
+    const dmlOnly = effectivePermissions(['editor.run', 'editor.dml'], ['editor.run', 'editor.write']);
+    expect(dmlOnly).toContain('editor.dml');
+    expect(dmlOnly).not.toContain('editor.ddl');
+    expect(dmlOnly).not.toContain('editor.write');
+
+    const ddlOnly = effectivePermissions(['editor.run', 'editor.ddl'], ['editor.run', 'editor.write']);
+    expect(ddlOnly).toContain('editor.ddl');
+    expect(ddlOnly).not.toContain('editor.dml');
+
+    const viewer = effectivePermissions(DEFAULT_ROLE_PERMISSIONS.viewer, ['editor.run', 'editor.write']);
+    expect(viewer).not.toContain('editor.dml');
+    expect(viewer).not.toContain('editor.ddl');
+    expect(viewer).not.toContain('editor.write');
   });
 
   it('gives each role its own permissions back when both sides are that role', () => {

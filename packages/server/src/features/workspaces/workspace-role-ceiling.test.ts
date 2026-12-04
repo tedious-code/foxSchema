@@ -33,7 +33,8 @@ const invites = new WorkspaceInvites();
 let admin: AuthUser;
 let viewerAcct: AuthUser; // a viewer account, sharing its own workspace
 let editorAcct: AuthUser; // an editor account, sharing its own workspace
-let colleague: AuthUser; // invited into both
+let colleague: AuthUser; // owner account, invited into workspaces (tests workspace ceiling)
+let viewerColleague: AuthUser; // viewer account, capped by its own account role everywhere
 let teamOwner: AuthUser; // owner of a shared workspace
 
 const actor = (u: AuthUser): WorkspaceActor => ({ userId: u.id, appRole: u.role, permissions: new Set(u.permissions) });
@@ -49,8 +50,9 @@ beforeAll(async () => {
   admin = { ...admin, role: 'admin' };
   viewerAcct = await auth.createUser('ceil-viewer@example.com', 'correct-horse-9', 'viewer');
   editorAcct = await auth.createUser('ceil-editor@example.com', 'correct-horse-9', 'editor');
-  colleague = await auth.createUser('ceil-colleague@example.com', 'correct-horse-9', 'viewer');
-  teamOwner = await auth.createUser('ceil-owner@example.com', 'correct-horse-9', 'editor');
+  colleague = await auth.createUser('ceil-colleague@example.com', 'correct-horse-9', 'owner');
+  viewerColleague = await auth.createUser('ceil-viewer-colleague@example.com', 'correct-horse-9', 'viewer');
+  teamOwner = await auth.createUser('ceil-owner@example.com', 'correct-horse-9', 'owner');
 });
 
 describe('a personal workspace lends no more than its account holds', () => {
@@ -138,13 +140,22 @@ describe('a shared workspace', () => {
     await dir.addMember(actor(admin), teamId, teamOwner.id, 'owner');
   });
 
-  it('its owners still give any role, owner included', async () => {
+  it('its owners still give any role up to the member account ceiling, and a viewer never escalates', async () => {
     const { invite } = await invites.invite(actor(teamOwner), teamId, colleague.email, 'owner');
     await invites.accept(colleague.id, invite.id);
     expect(await roleOf(colleague, teamId)).toBe('owner');
     expect((await permsIn(colleague, teamId)).has('editor.grant')).toBe(true);
     await dir.setMemberRole(actor(teamOwner), teamId, colleague.id, 'viewer');
     expect(await roleOf(colleague, teamId)).toBe('viewer');
+
+    // A viewer account invited as owner stays capped at viewer and never gains elevated permissions.
+    const { invite: viewerInvite } = await invites.invite(actor(teamOwner), teamId, viewerColleague.email, 'owner');
+    await invites.accept(viewerColleague.id, viewerInvite.id);
+    expect(await roleOf(viewerColleague, teamId)).toBe('viewer');
+    const viewerPerms = await permsIn(viewerColleague, teamId);
+    for (const p of ['editor.ddl', 'editor.dml', 'editor.grant', 'schema.migrate', 'workspace.members'] as const) {
+      expect(viewerPerms.has(p), p).toBe(false);
+    }
   });
 
   it('an admin gives any role anywhere, a personal workspace included', async () => {

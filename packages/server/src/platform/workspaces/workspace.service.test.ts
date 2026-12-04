@@ -125,8 +125,53 @@ describe('the request workspace', () => {
     }
     const a = await auth.createUser('perm-admin@example.com', 'correct-horse-9', 'editor');
     await rbac.setUserRole(a.id, 'admin');
-    const { permissions } = await auth.inWorkspace({ ...a, role: 'admin', permissions: [...PERMISSIONS] }, undefined);
+    const adminUser: AuthUser = { ...a, role: 'admin', permissions: [...PERMISSIONS] };
+    const { permissions } = await auth.inWorkspace(adminUser, undefined);
     expect(new Set(permissions)).toEqual(new Set(PERMISSIONS));
+
+    // An admin placed in a shared workspace as a viewer is scoped down to viewer
+    // workspace permissions there while keeping install-level admin permissions.
+    const store = await getStore();
+    const viewerWsId = randomUUID();
+    const now = new Date().toISOString();
+    await store.run('INSERT INTO workspaces (id, name, created_by, created_at) VALUES (?, ?, ?, ?)', [
+      viewerWsId,
+      'Admin viewer team',
+      adminUser.id,
+      now,
+    ]);
+    await store.run('INSERT INTO workspace_members (workspace_id, user_id, role, created_at) VALUES (?, ?, ?, ?)', [
+      viewerWsId,
+      adminUser.id,
+      'viewer',
+      now,
+    ]);
+    const adminAsViewer = await auth.inWorkspace(adminUser, viewerWsId);
+    expect(adminAsViewer.workspace.role).toBe('viewer');
+    expect(adminAsViewer.permissions).not.toContain('editor.ddl');
+    expect(adminAsViewer.permissions).not.toContain('editor.dml');
+    expect(adminAsViewer.permissions).not.toContain('editor.grant');
+    expect(adminAsViewer.permissions).not.toContain('schema.migrate');
+    expect(adminAsViewer.permissions).not.toContain('workspace.members');
+    expect(adminAsViewer.permissions).toContain('schema.browse');
+    expect(adminAsViewer.permissions).toContain('admin.users');
+
+    // A viewer account stored as owner of a shared workspace cannot escalate above viewer.
+    const viewerUser = await auth.createUser('perm-viewer-esc@example.com', 'correct-horse-9', 'viewer');
+    await store.run('INSERT INTO workspace_members (workspace_id, user_id, role, created_at) VALUES (?, ?, ?, ?)', [
+      viewerWsId,
+      viewerUser.id,
+      'owner',
+      now,
+    ]);
+    const viewerInShared = await auth.inWorkspace(viewerUser, viewerWsId);
+    expect(viewerInShared.workspace.role).toBe('viewer');
+    expect(viewerInShared.permissions).not.toContain('editor.ddl');
+    expect(viewerInShared.permissions).not.toContain('editor.dml');
+    expect(viewerInShared.permissions).not.toContain('editor.grant');
+    expect(viewerInShared.permissions).not.toContain('schema.migrate');
+    expect(viewerInShared.permissions).not.toContain('workspace.members');
+    expect(new Set(viewerInShared.permissions)).toEqual(new Set(DEFAULT_ROLE_PERMISSIONS.viewer));
   });
 });
 

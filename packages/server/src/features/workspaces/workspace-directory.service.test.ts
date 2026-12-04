@@ -15,7 +15,7 @@ const rbac = new RbacModule();
 const dir = new WorkspaceDirectory();
 
 let admin: AuthUser;
-let ana: AuthUser; // editor account
+let ana: AuthUser; // owner account
 let ben: AuthUser; // viewer account
 
 const actor = (u: AuthUser): WorkspaceActor => ({ userId: u.id, appRole: u.role, permissions: new Set(u.permissions) });
@@ -30,7 +30,7 @@ beforeAll(async () => {
   admin = await auth.createUser('dir-admin@example.com', 'correct-horse-9', 'editor');
   await rbac.setUserRole(admin.id, 'admin');
   admin = { ...admin, role: 'admin' };
-  ana = await auth.createUser('dir-ana@example.com', 'correct-horse-9', 'editor');
+  ana = await auth.createUser('dir-ana@example.com', 'correct-horse-9', 'owner');
   ben = await auth.createUser('dir-ben@example.com', 'correct-horse-9', 'viewer');
 });
 
@@ -41,10 +41,17 @@ describe('creating workspaces', () => {
     await expect(dir.create(actor(ana), 'Mine')).rejects.toMatchObject({ code: 'forbidden' });
   });
 
-  it('is for everyone once the admin turns it on', async () => {
+  it('is for owner accounts once the admin turns it on, and refuses viewer/editor accounts', async () => {
     await setMembersCreate(true);
     try {
+      expect(await dir.canCreate(actor(ana))).toBe(true);
       expect((await dir.create(actor(ana), 'Ana team')).role).toBe('owner');
+      // Viewers and editors cannot own a shared workspace, so creating one is refused (no orphaned 0-owner workspace).
+      expect(await dir.canCreate(actor(ben))).toBe(false);
+      await expect(dir.create(actor(ben), 'Ben team')).rejects.toMatchObject({ code: 'forbidden' });
+      const editorUser = await auth.createUser('dir-create-editor@example.com', 'correct-horse-9', 'editor');
+      expect(await dir.canCreate(actor(editorUser))).toBe(false);
+      await expect(dir.create(actor(editorUser), 'Editor team')).rejects.toMatchObject({ code: 'forbidden' });
     } finally {
       await setMembersCreate(false);
     }
@@ -83,17 +90,19 @@ describe('a shared workspace', () => {
     expect(await store.resolve({ userId: ben.id, workspaceId: benOwn }, shared.id)).toBeNull();
   });
 
-  it('gives a viewer member viewer permissions there, whatever it is elsewhere', async () => {
+  it('caps workspace permissions at the account role and narrows when workspace role is lower', async () => {
     const { permissions, workspace } = await auth.inWorkspace(ana, teamId);
     expect(workspace.role).toBe('owner');
     expect(permissions).toContain('editor.grant');
     const benThere = await auth.inWorkspace(ben, teamId);
     expect(benThere.permissions).not.toContain('editor.ddl');
-    // Install keys stay with the account: a viewer account owning a workspace gets no code cells.
+    // A viewer account given owner in a shared workspace cannot escalate above viewer permissions.
     const cara = await auth.createUser('dir-cara@example.com', 'correct-horse-9', 'viewer');
     await dir.addMember(actor(admin), teamId, cara.id, 'owner');
     const caraThere = await auth.inWorkspace(cara, teamId);
-    expect(caraThere.permissions).toContain('editor.ddl');
+    expect(caraThere.workspace.role).toBe('viewer');
+    expect(caraThere.permissions).not.toContain('editor.ddl');
+    expect(caraThere.permissions).not.toContain('editor.grant');
     expect(caraThere.permissions).not.toContain('editor.advanced');
     await dir.removeMember(actor(admin), teamId, cara.id);
   });
@@ -109,8 +118,11 @@ describe('a shared workspace', () => {
   it('lets owners — not viewers — change roles and rename it', async () => {
     await expect(dir.setMemberRole(actor(ben), teamId, ana.id, 'viewer')).rejects.toMatchObject({ code: 'forbidden' });
     await expect(dir.rename(actor(ben), teamId, 'Hijacked')).rejects.toMatchObject({ code: 'forbidden' });
-    await dir.setMemberRole(actor(ana), teamId, ben.id, 'editor');
-    expect((await dir.members(actor(ana), teamId)).find((m) => m.userId === ben.id)?.role).toBe('editor');
+    const ed = await auth.createUser('dir-ed@example.com', 'correct-horse-9', 'editor');
+    await dir.addMember(actor(admin), teamId, ed.id, 'viewer');
+    await dir.setMemberRole(actor(ana), teamId, ed.id, 'editor');
+    expect((await dir.members(actor(ana), teamId)).find((m) => m.userId === ed.id)?.role).toBe('editor');
+    await dir.removeMember(actor(admin), teamId, ed.id);
     await dir.rename(actor(ana), teamId, 'Shared data');
     expect((await dir.listMine(ana.id)).find((w) => w.id === teamId)?.name).toBe('Shared data');
   });
@@ -178,7 +190,7 @@ describe('admins and private workspaces (D6)', () => {
 
   beforeAll(async () => {
     await setMembersCreate(true);
-    owner = await auth.createUser('d6-owner@example.com', 'correct-horse-9', 'editor');
+    owner = await auth.createUser('d6-owner@example.com', 'correct-horse-9', 'owner');
     privateId = (await dir.create(actor(owner), 'Private books')).id;
     await setMembersCreate(false);
     const conn = new ConnectionStore();
@@ -248,6 +260,11 @@ describe('public and private workspaces (D2)', () => {
     // Joined: no longer offered, and joining again changes nothing.
     expect((await dir.discover(walker.id)).some((w) => w.id === pubId)).toBe(false);
     expect(await dir.join(walker.id, pubId)).toBe('editor');
+
+    // A viewer joining a public workspace with joinRole='editor' is capped at 'viewer'.
+    const viewerWalker = await auth.createUser('d2-viewer@example.com', 'correct-horse-9', 'viewer');
+    expect(await dir.join(viewerWalker.id, pubId)).toBe('viewer');
+    expect((await dir.listMine(viewerWalker.id)).find((w) => w.id === pubId)?.role).toBe('viewer');
   });
 
   it('going private again keeps members and hides it from everyone else', async () => {

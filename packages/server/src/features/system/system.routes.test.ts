@@ -11,38 +11,170 @@ import type { Permission } from '@foxschema/shared';
 import type { AppRequest, AuthedRequest, Middleware } from '../../platform/http/types';
 import { fakeReply, routeHandler } from '../../platform/http/route-doubles';
 import type { AppSettingsStore } from '../../platform/settings/app-settings.service';
+import { targetLocks } from '../../platform/guards/target-lock';
+import * as metadataRegistry from '../../database/stores/registry';
 import { createSystemRoutes } from './system.routes';
 
-function appInfo(settings: Pick<AppSettingsStore, 'set'>) {
+vi.mock('../../database/stores/registry', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../database/stores/registry')>();
+  return {
+    ...actual,
+    createMetadataStore: vi.fn(actual.createMetadataStore),
+  };
+});
+
+function appInfo(settings: Pick<AppSettingsStore, 'set'>, req: Partial<AuthedRequest> = {}) {
   const handler = routeHandler(createSystemRoutes(settings as AppSettingsStore), 'GET', '/app-info');
   const { reply, sent } = fakeReply();
-  return { run: () => handler({} as AppRequest, reply), body: () => sent.body as { db: { engine: string } } };
+  return {
+    run: () => handler(req as AppRequest, reply),
+    body: () =>
+      sent.body as {
+        db: { engine: string; location?: string };
+        security: { keyScheme: string; emailBound: boolean; boundEmail?: string };
+      },
+  };
 }
 
 const env = { ...process.env };
 afterEach(() => {
   process.env = { ...env };
+  targetLocks.releaseAll();
 });
 
 describe('GET /app-info', () => {
-  it('records the metadata engine, its path and the key scheme', async () => {
+  it('is strictly read-only and never mutates app_settings', async () => {
     process.env.APP_DB_ENGINE = 'sqlite';
     process.env.APP_DB_PATH = '/tmp/fox-meta.db';
     const set = vi.fn(async (_key: string, _value: string) => undefined);
-    const call = appInfo({ set });
+    const call = appInfo({ set }, { userId: 'a1', appRole: 'admin' });
     await call.run();
-    expect(Object.fromEntries(set.mock.calls.map(([k, v]) => [k, v]))).toMatchObject({
-      'db.engine': 'sqlite',
-      'db.path': '/tmp/fox-meta.db',
-    });
-    expect(set.mock.calls.map(([k]) => k)).toContain('key.scheme');
+    expect(set).not.toHaveBeenCalled();
     expect(call.body().db.engine).toBe('sqlite');
+    expect(call.body().db.location).toBe('/tmp/fox-meta.db');
   });
 
-  it('still answers when recording fails', async () => {
-    const call = appInfo({ set: async () => Promise.reject(new Error('read-only database')) });
-    await call.run();
-    expect(call.body().db).toBeTruthy();
+  it('omits filesystem path and boundEmail for non-admin users while keeping them for admins', async () => {
+    process.env.APP_DB_ENGINE = 'sqlite';
+    process.env.APP_DB_PATH = '/var/lib/foxschema/secret-meta.db';
+    process.env.APP_USER_EMAIL = 'admin-owner@example.com';
+
+    for (const role of ['viewer', 'editor', 'owner'] as const) {
+      const call = appInfo({ set: vi.fn() }, { userId: `${role}-1`, appRole: role });
+      await call.run();
+      expect(call.body().db.engine).toBe('sqlite');
+      expect(call.body().db.location).toBeUndefined();
+      expect(call.body().security.boundEmail).toBeUndefined();
+      expect(JSON.stringify(call.body())).not.toContain('/var/lib/foxschema');
+      expect(JSON.stringify(call.body())).not.toContain('admin-owner@example.com');
+    }
+
+    const adminCall = appInfo({ set: vi.fn() }, { userId: 'admin-1', appRole: 'admin' });
+    await adminCall.run();
+    expect(adminCall.body().db.location).toBe('/var/lib/foxschema/secret-meta.db');
+    expect(adminCall.body().security.boundEmail).toBe('admin-owner@example.com');
+  });
+});
+
+describe('POST /db/test', () => {
+  it('requires admin.drivers permission and refuses non-admin roles', async () => {
+    const route = systemRoute('POST', '/db/test');
+    for (const role of ['viewer', 'editor', 'owner'] as const) {
+      const sent = await guardsAnswer(route.middlewares, caller(role, ['editor.run', 'editor.ddl', 'schema.migrate']));
+      expect(sent, role).not.toBe('passed');
+      if (sent === 'passed') continue;
+      expect(sent.status, role).toBe(403);
+      expect(sent.body.missing, role).toEqual(['admin.drivers']);
+    }
+    expect(await guardsAnswer(route.middlewares, caller('admin'))).toBe('passed');
+  });
+
+  it('redacts credentials in error messages when the metadata store probe fails', async () => {
+    process.env.LOCAL_SINGLE_USER = 'true';
+    vi.mocked(metadataRegistry.createMetadataStore).mockImplementationOnce(() => ({
+      init: async () => {
+        throw new Error(
+          'connect failed for postgres://dbadmin:SuperSecretPass99@127.0.0.1:5432/meta (password=TopSecret88)'
+        );
+      },
+      close: async () => undefined,
+    }) as never);
+    const handler = routeHandler(createSystemRoutes(), 'POST', '/db/test');
+    const { reply, sent } = fakeReply();
+    await handler(
+      {
+        userId: 'admin-1',
+        appRole: 'admin',
+        body: {
+          engine: 'postgres',
+          url: 'postgres://dbadmin:SuperSecretPass99@127.0.0.1:5432/meta',
+        },
+      } as unknown as AppRequest,
+      reply
+    );
+    expect(sent.body.ok).toBe(false);
+    expect(String(sent.body.error)).not.toContain('SuperSecretPass99');
+    expect(String(sent.body.error)).not.toContain('TopSecret88');
+    expect(String(sent.body.error)).toContain('postgres://dbadmin:***@127.0.0.1:5432/meta');
+    expect(String(sent.body.error)).toContain('password=***');
+  });
+
+  it('returns 400 invalid_input when request body is undefined', async () => {
+    process.env.LOCAL_SINGLE_USER = 'true';
+    const handler = routeHandler(createSystemRoutes(), 'POST', '/db/test');
+    const { reply, sent } = fakeReply();
+    await handler(
+      { userId: 'admin-1', appRole: 'admin', body: undefined } as unknown as AppRequest,
+      reply
+    );
+    expect(sent.status).toBe(400);
+    expect(sent.body.code).toBe('invalid_input');
+  });
+});
+
+describe('GET /activity', () => {
+  it('scopes active tasks to the requester workspace for non-admins and shows all for admins', async () => {
+    targetLocks.acquire('postgres://db-a/app/public', {
+      userId: 'u-a',
+      workspaceId: 'ws-a',
+      operation: 'migrate',
+    });
+    targetLocks.acquire('postgres://db-b/secret/private', {
+      userId: 'u-b',
+      workspaceId: 'ws-b',
+      operation: 'migrate',
+    });
+    targetLocks.acquire('postgres://db-legacy/app/public', {
+      userId: 'u-a',
+      operation: 'clone',
+    });
+
+    const handler = routeHandler(createSystemRoutes(), 'GET', '/activity');
+
+    const ask = async (req: Partial<AuthedRequest>) => {
+      const { reply, sent } = fakeReply();
+      await handler(req as AppRequest, reply);
+      return sent.body as { count: number; tasks: Array<{ target: string }> };
+    };
+
+    // Member of ws-a sees ws-a tasks and their own legacy lock, NOT ws-b.
+    const asA = await ask({ userId: 'u-a', appRole: 'viewer', workspaceId: 'ws-a' });
+    expect(asA.tasks.map((t) => t.target).sort()).toEqual([
+      'postgres://db-a/app/public',
+      'postgres://db-legacy/app/public',
+    ]);
+
+    // Another member of ws-a sees ws-a tasks, NOT ws-b and NOT u-a's un-scoped lock.
+    const asA2 = await ask({ userId: 'u-a2', appRole: 'viewer', workspaceId: 'ws-a' });
+    expect(asA2.tasks.map((t) => t.target)).toEqual(['postgres://db-a/app/public']);
+
+    // Member of ws-b sees only ws-b tasks.
+    const asB = await ask({ userId: 'u-b', appRole: 'editor', workspaceId: 'ws-b' });
+    expect(asB.tasks.map((t) => t.target)).toEqual(['postgres://db-b/secret/private']);
+
+    // Admin sees all active tasks across workspaces.
+    const asAdmin = await ask({ userId: 'admin-1', appRole: 'admin', workspaceId: 'ws-a' });
+    expect(asAdmin.count).toBe(3);
   });
 });
 

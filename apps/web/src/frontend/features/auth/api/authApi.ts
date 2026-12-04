@@ -9,8 +9,8 @@ import { getApiBase, parseJsonResponse, parseJsonResponseOrNull } from '@/shared
 
 /** Non-secret DB/security info for the settings screen. */
 export interface AppInfo {
-  db: { engine: string; location: string };
-  security: { keyScheme: string; emailBound: boolean; boundEmail: string };
+  db: { engine: string; location?: string };
+  security: { keyScheme: string; emailBound: boolean; boundEmail?: string };
 }
 
 export async function fetchAppInfo(): Promise<AppInfo> {

@@ -67,3 +67,43 @@ describe('driver routes', () => {
     expect(await guardsAnswer(check.middlewares, caller('viewer'))).toBe('passed');
   });
 });
+
+describe('POST /connection/test', () => {
+  it('refuses callers without any database-access permission', async () => {
+    const testRoute = route('POST', '/connection/test');
+    const sent = await guardsAnswer(testRoute.middlewares, caller('viewer', ['workflow.access', 'git.view']));
+    expect(sent).not.toBe('passed');
+    if (sent === 'passed') return;
+    expect(sent.status).toBe(403);
+    expect(sent.body.missing).toEqual(['schema.browse', 'schema.compare', 'editor.run', 'utility.access']);
+  });
+
+  it('allows callers with schema.browse, schema.compare, editor.run, utility.access, or admin', async () => {
+    const testRoute = route('POST', '/connection/test');
+    expect(await guardsAnswer(testRoute.middlewares, caller('admin'))).toBe('passed');
+    for (const perm of ['schema.browse', 'schema.compare', 'editor.run', 'utility.access'] as const) {
+      expect(await guardsAnswer(testRoute.middlewares, caller('viewer', [perm])), perm).toBe('passed');
+    }
+  });
+
+  it('redacts credentials from connection error messages', async () => {
+    const toolRoutes = createConnectionToolRoutes({
+      connectionModule: {
+        testConnection: async () => {
+          throw new Error('connect ECONNREFUSED postgres://admin:TopSecret42@10.0.0.5:5432/prod password=OtherSecret99');
+        },
+      } as unknown as ConnectionModule,
+      resolveRef: (async () => ({ dialect: 'postgres', option: {}, schema: '' })) as unknown as ConnectionResolver['resolveRef'],
+    }).flatten();
+    const testRoute = toolRoutes.find((r) => r.method === 'POST' && r.path === '/connection/test')!;
+    const { reply, sent } = fakeReply();
+    await testRoute.handler(
+      { userId: 'u1', appRole: 'editor', workspaceId: 'w1', body: {} } as unknown as AuthedRequest,
+      reply
+    );
+    expect(sent.body.success).toBe(false);
+    expect(String(sent.body.error)).not.toContain('TopSecret42');
+    expect(String(sent.body.error)).not.toContain('OtherSecret99');
+    expect(String(sent.body.error)).toContain('***');
+  });
+});

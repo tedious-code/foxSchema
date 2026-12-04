@@ -11,10 +11,18 @@ export const EmailSettings: React.FC<{ info: AppInfo; onUpdated: (info: AppInfo)
   return (
     <p className="text-slate-300">
       {info.security.emailBound ? (
-        <>
-          Encryption key bound to <span className="font-mono text-slate-200">{info.security.boundEmail}</span>{' '}
-          and held in the OS keychain — a copied database can't be decrypted elsewhere.
-        </>
+        info.security.boundEmail ? (
+          <>
+            Encryption key bound to{' '}
+            <span className="font-mono text-slate-200">{info.security.boundEmail}</span> and held
+            in the OS keychain — a copied database can&apos;t be decrypted elsewhere.
+          </>
+        ) : (
+          <>
+            Encryption key is bound to the install owner&apos;s email and held in the OS keychain —
+            a copied database can&apos;t be decrypted elsewhere.
+          </>
+        )
       ) : (
         <>Encryption key stored on this install (legacy key scheme).</>
       )}

@@ -12,7 +12,7 @@ import type { AppRequest, AuthedRequest } from '../../platform/http/types';
 import { Router } from '../../platform/http/router';
 import { scopeOf } from '../../platform/http/scope';
 import { sendError, sendThrown } from '../../platform/http/respond';
-import { requirePermissions } from '../../platform/authorization/rbac.guard';
+import { requireAnyPermission, requirePermissions } from '../../platform/authorization/rbac.guard';
 import type { ConnectionRef, ConnectionResolver } from '../../platform/connections/resolve';
 
 export function createConnectionToolRoutes(deps: {
@@ -116,15 +116,19 @@ export function createConnectionToolRoutes(deps: {
     }
   });
 
-  router.post('/connection/test', async (req: AppRequest, res: FastifyReply) => {
-    try {
-      const { dialect, option } = await resolveRef(scopeOf(req as AuthedRequest), req.body as ConnectionRef);
-      const { success, version } = await connectionModule.testConnection(dialect, option);
-      res.send({ success, version, error: success ? undefined : 'Connection test returned false' });
-    } catch (error: unknown) {
-      sendThrown(res, error, 'Connection failed', { extra: { success: false } });
+  router.post(
+    '/connection/test',
+    requireAnyPermission('schema.browse', 'schema.compare', 'editor.run', 'utility.access'),
+    async (req: AppRequest, res: FastifyReply) => {
+      try {
+        const { dialect, option } = await resolveRef(scopeOf(req as AuthedRequest), req.body as ConnectionRef);
+        const { success, version } = await connectionModule.testConnection(dialect, option);
+        res.send({ success, version, error: success ? undefined : 'Connection test returned false' });
+      } catch (error: unknown) {
+        sendThrown(res, error, 'Connection failed', { extra: { success: false } });
+      }
     }
-  });
+  );
 
   return router;
 }

@@ -184,6 +184,195 @@ describe('code cell bridge permission policy', () => {
     expect(ConnectionFactory.create).toHaveBeenCalled();
     expect(ConnectionFactory.close).toHaveBeenCalled();
   });
+
+  it('rejects immediately without opening a connection when signal is already aborted', async () => {
+    const controller = new AbortController();
+    controller.abort(new Error('already cancelled'));
+    const run = runnerFor(new Set(), false) as (
+      text: string,
+      params: unknown[],
+      alias?: string,
+      signal?: AbortSignal
+    ) => Promise<Record<string, unknown>[]>;
+    await expect(run('SELECT 1', [], undefined, controller.signal)).rejects.toThrow(
+      /already cancelled/
+    );
+    expect(ConnectionFactory.create).not.toHaveBeenCalled();
+  });
+
+  it('closes a late-arriving connection if aborted while ConnectionFactory.create is pending', async () => {
+    let resolveConn!: (conn: object) => void;
+    const fakeConn = { id: 'late-conn' };
+    vi.mocked(ConnectionFactory.create).mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveConn = resolve;
+      }) as never
+    );
+    const controller = new AbortController();
+    const run = runnerFor(new Set(), false) as (
+      text: string,
+      params: unknown[],
+      alias?: string,
+      signal?: AbortSignal
+    ) => Promise<Record<string, unknown>[]>;
+    const pending = run('SELECT 1', [], undefined, controller.signal);
+    controller.abort(new Error('client closed'));
+    await expect(pending).rejects.toThrow(/client closed/);
+
+    // Connection finishes opening after abort: must be closed immediately, not leaked.
+    resolveConn(fakeConn);
+    await new Promise((r) => setImmediate(r));
+    expect(ConnectionFactory.close).toHaveBeenCalledWith('postgres', fakeConn);
+  });
+
+  it('destroys a pg client stream and discards it from the pool on abort without double-releasing', async () => {
+    const streamDestroy = vi.fn();
+    const clientRelease = vi.fn();
+    const pgClient = {
+      connection: { stream: { destroy: streamDestroy } },
+      release: clientRelease,
+    };
+    vi.mocked(ConnectionFactory.create).mockResolvedValueOnce(pgClient as never);
+    let rejectQuery!: (err: Error) => void;
+    vi.mocked(ConnectionFactory.executeOnConnection).mockReturnValueOnce(
+      new Promise((_resolve, reject) => {
+        rejectQuery = reject;
+      }) as never
+    );
+
+    const controller = new AbortController();
+    const run = runnerFor(new Set(), false) as (
+      text: string,
+      params: unknown[],
+      alias?: string,
+      signal?: AbortSignal
+    ) => Promise<Record<string, unknown>[]>;
+    const pending = run('SELECT pg_sleep(60)', [], undefined, controller.signal);
+    await new Promise((r) => setImmediate(r));
+
+    controller.abort(new Error('timeout'));
+    await expect(pending).rejects.toThrow(/timeout/);
+    expect(streamDestroy).toHaveBeenCalledTimes(1);
+    expect(clientRelease).toHaveBeenCalledWith(true);
+    // Must not call ConnectionFactory.close again (which would double-release in pg-pool).
+    expect(ConnectionFactory.close).not.toHaveBeenCalled();
+
+    // Late socket teardown rejection from the driver must not surface as unhandledRejection.
+    rejectQuery(new Error('Connection terminated'));
+    await new Promise((r) => setImmediate(r));
+  });
+
+  it('destroys a mysql2 connection on abort without double-releasing', async () => {
+    const destroy = vi.fn();
+    const mysqlConn = { destroy };
+    vi.mocked(ConnectionFactory.create).mockResolvedValueOnce(mysqlConn as never);
+    vi.mocked(ConnectionFactory.executeOnConnection).mockReturnValueOnce(
+      new Promise(() => {}) as never
+    );
+
+    const controller = new AbortController();
+    const run = makeCellQueryRunner(
+      { dialect: 'mysql', option: {} as never },
+      { allowWrites: false, can: () => false }
+    );
+    const pending = run('SELECT SLEEP(60)', [], undefined, controller.signal);
+    await new Promise((r) => setImmediate(r));
+
+    controller.abort(new Error('cancelled'));
+    await expect(pending).rejects.toThrow(/cancelled/);
+    expect(destroy).toHaveBeenCalledTimes(1);
+    expect(ConnectionFactory.close).not.toHaveBeenCalled();
+  });
+
+  it('does not call destroy() on a non-MySQL cached client (e.g. redis) on abort', async () => {
+    const destroy = vi.fn();
+    const redisClient = { destroy };
+    vi.mocked(ConnectionFactory.create).mockResolvedValueOnce(redisClient as never);
+    vi.mocked(ConnectionFactory.executeOnConnection).mockReturnValueOnce(
+      new Promise(() => {}) as never
+    );
+
+    const controller = new AbortController();
+    const run = makeCellQueryRunner(
+      { dialect: 'redis', option: {} as never },
+      { allowWrites: false, can: () => false }
+    );
+    const pending = run('SELECT * FROM keys', [], undefined, controller.signal);
+    await new Promise((r) => setImmediate(r));
+
+    controller.abort(new Error('cancelled'));
+    await expect(pending).rejects.toThrow(/cancelled/);
+    // Shared cached clients like node-redis must never be destroyed on query abort.
+    expect(destroy).not.toHaveBeenCalled();
+    expect(ConnectionFactory.close).toHaveBeenCalledTimes(1);
+    expect(ConnectionFactory.close).toHaveBeenCalledWith('redis', redisClient);
+  });
+
+  it('defers Oracle ConnectionFactory.close() until breakExecution() and the query settle', async () => {
+    let resolveBreak!: () => void;
+    const breakExecution = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveBreak = resolve;
+        })
+    );
+    const oracleHandle = { _type: 'pool', conn: { breakExecution } };
+    vi.mocked(ConnectionFactory.create).mockResolvedValueOnce(oracleHandle as never);
+
+    let rejectQuery!: (err: Error) => void;
+    vi.mocked(ConnectionFactory.executeOnConnection).mockReturnValueOnce(
+      new Promise((_resolve, reject) => {
+        rejectQuery = reject;
+      }) as never
+    );
+
+    const controller = new AbortController();
+    const run = makeCellQueryRunner(
+      { dialect: 'oracle', option: {} as never },
+      { allowWrites: false, can: () => false }
+    );
+    const pending = run('SELECT 1 FROM DUAL', [], undefined, controller.signal);
+    await new Promise((r) => setImmediate(r));
+
+    controller.abort(new Error('cancelled'));
+    await expect(pending).rejects.toThrow(/cancelled/);
+    expect(breakExecution).toHaveBeenCalledTimes(1);
+    // Must not race close() while breakExecution() and execute() are still active.
+    expect(ConnectionFactory.close).not.toHaveBeenCalled();
+
+    resolveBreak();
+    await new Promise((r) => setImmediate(r));
+    // Still waiting for the in-flight query promise to settle.
+    expect(ConnectionFactory.close).not.toHaveBeenCalled();
+
+    rejectQuery(new Error('ORA-01013: user requested cancel of current operation'));
+    await new Promise((r) => setImmediate(r));
+    expect(ConnectionFactory.close).toHaveBeenCalledTimes(1);
+    expect(ConnectionFactory.close).toHaveBeenCalledWith('oracle', oracleHandle);
+  });
+
+  it('closes a generic connection on abort when query is still pending', async () => {
+    const genericConn = { id: 'sqlite-like' };
+    vi.mocked(ConnectionFactory.create).mockResolvedValueOnce(genericConn as never);
+    vi.mocked(ConnectionFactory.executeOnConnection).mockReturnValueOnce(
+      new Promise(() => {}) as never
+    );
+
+    const controller = new AbortController();
+    const run = runnerFor(new Set(), false) as (
+      text: string,
+      params: unknown[],
+      alias?: string,
+      signal?: AbortSignal
+    ) => Promise<Record<string, unknown>[]>;
+    const pending = run('SELECT 1', [], undefined, controller.signal);
+    await new Promise((r) => setImmediate(r));
+
+    controller.abort(new Error('cancelled'));
+    await expect(pending).rejects.toThrow(/cancelled/);
+    expect(ConnectionFactory.close).toHaveBeenCalledTimes(1);
+    expect(ConnectionFactory.close).toHaveBeenCalledWith('postgres', genericConn);
+  });
 });
 
 describe('makeBeamCellQueryRunner', () => {
@@ -202,6 +391,28 @@ describe('makeBeamCellQueryRunner', () => {
     await expect(run('SELECT 2', [9])).resolves.toEqual([
       { label: 'src', text: 'SELECT 2', params: [9], alias: 'source' },
     ]);
+  });
+
+  it('forwards AbortSignal to the target alias runner', async () => {
+    let seenSignal: AbortSignal | undefined;
+    const byAlias = new Map<string, CellQueryRunner>([
+      [
+        'source',
+        (async (_text: string, _params: unknown[], _alias?: string, signal?: AbortSignal) => {
+          seenSignal = signal;
+          return [{ ok: 1 }];
+        }) as CellQueryRunner,
+      ],
+    ]);
+    const run = makeBeamCellQueryRunner(byAlias, 'source') as (
+      text: string,
+      params: unknown[],
+      alias?: string,
+      signal?: AbortSignal
+    ) => Promise<Record<string, unknown>[]>;
+    const controller = new AbortController();
+    await run('SELECT 1', [], 'source', controller.signal);
+    expect(seenSignal).toBe(controller.signal);
   });
 
   it('fails closed on missing or unknown aliases', async () => {

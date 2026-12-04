@@ -18,11 +18,13 @@ import { permissionSatisfied, type Permission } from '@foxschema/shared';
 
 export function actorOf(req: AppRequest): ActorContext {
   const authed = req as AuthedRequest;
+  const unscopedAdmin =
+    authed.appRole === 'admin' && (!authed.workspaceRole || authed.workspaceRole === 'owner');
   return {
     userId: authed.userId,
     scope: scopeOf(authed),
     can: (permission) =>
-      authed.appRole === 'admin' ||
+      unscopedAdmin ||
       permissionSatisfied(authed.permissions ?? new Set<Permission>(), permission),
   };
 }

@@ -26,6 +26,8 @@ export type TargetOperation = 'migrate' | 'index-maintenance' | 'clone';
 
 export interface TargetLockHolder {
   userId: string;
+  /** Workspace in which the operation was started, for scoping `/api/activity`. */
+  workspaceId?: string;
   operation: TargetOperation;
   startedAt: number;
   /** Human label for the message the second caller sees. */

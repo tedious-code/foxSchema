@@ -527,4 +527,134 @@ describe('Inspector pipe editors', () => {
     fireEvent.change(numInput, { target: { value: '-12.5' } });
     expect(JSON.parse(onChange.mock.calls[0]![1].config).rules[1].value).toBe(-12.5);
   });
+
+  it('wires dedicated editors for sink.file.json, logic.switch, and transform.sort without duplicate generic fields', () => {
+    const batch2Catalog: CatalogEntry[] = [
+      ...CATALOG,
+      {
+        type: 'sink.file.json',
+        role: 'sink',
+        label: 'Write JSON file',
+        category: 'Output/File',
+        version: '0.1.0',
+        configSchema: {
+          type: 'object',
+          properties: {
+            path: { type: 'string' },
+            format: { type: 'string' },
+            mode: { type: 'string' },
+            pretty: { type: 'boolean' },
+            fields: { type: 'array' },
+            maxBytes: { type: 'integer' },
+          },
+        },
+        inputs: [{ name: 'in', type: 'records' }],
+        outputs: [{ name: 'out', type: 'records' }],
+      },
+      {
+        type: 'logic.switch',
+        role: 'transform',
+        label: 'Switch router',
+        category: 'Logic',
+        version: '0.1.0',
+        configSchema: {
+          type: 'object',
+          properties: {
+            cases: { type: 'array' },
+            firstMatchOnly: { type: 'boolean' },
+          },
+        },
+        inputs: [{ name: 'in', type: 'records' }],
+        outputs: [
+          { name: 'case1', type: 'records' },
+          { name: 'case2', type: 'records' },
+          { name: 'case3', type: 'records' },
+          { name: 'case4', type: 'records' },
+          { name: 'default', type: 'records' },
+        ],
+      },
+      {
+        type: 'transform.sort',
+        role: 'transform',
+        label: 'Sort & Top-N',
+        category: 'Transform',
+        version: '0.1.0',
+        configSchema: {
+          type: 'object',
+          properties: {
+            keys: { type: 'array' },
+            limit: { type: 'integer' },
+            offset: { type: 'integer' },
+            maxRecords: { type: 'integer' },
+            caseInsensitive: { type: 'boolean' },
+          },
+        },
+        inputs: [{ name: 'in', type: 'records' }],
+        outputs: [{ name: 'out', type: 'records' }],
+      },
+    ];
+
+    const { rerender } = render(
+      <Inspector
+        pipeId="json_1"
+        data={makeData('sink.file.json', { path: 'out.ndjson', format: 'ndjson', mode: 'overwrite' })}
+        credentials={[]}
+        categories={[]}
+        catalog={batch2Catalog}
+        triggers={[]}
+        workflowId="wf-1"
+        workflows={[]}
+        onChange={vi.fn()}
+        onTriggersChange={vi.fn()}
+        onEditTrigger={vi.fn()}
+      />,
+    );
+    expect(screen.getByTestId('workflow-json-sink-path')).toBeTruthy();
+    expect(screen.queryByTestId('workflow-config-field-path')).toBeNull();
+    expect(screen.queryByTestId('workflow-config-field-maxBytes')).toBeNull();
+
+    rerender(
+      <Inspector
+        pipeId="switch_1"
+        data={makeData('logic.switch', {
+          cases: [{ port: 'case1', field: 'status', op: 'equals', value: 'paid' }],
+          firstMatchOnly: true,
+        })}
+        credentials={[]}
+        categories={[]}
+        catalog={batch2Catalog}
+        triggers={[]}
+        workflowId="wf-1"
+        workflows={[]}
+        onChange={vi.fn()}
+        onTriggersChange={vi.fn()}
+        onEditTrigger={vi.fn()}
+      />,
+    );
+    expect(screen.getByTestId('workflow-switch-add-case')).toBeTruthy();
+    expect(screen.queryByTestId('workflow-config-field-cases')).toBeNull();
+    expect(screen.queryByTestId('workflow-config-field-firstMatchOnly')).toBeNull();
+
+    rerender(
+      <Inspector
+        pipeId="sort_1"
+        data={makeData('transform.sort', {
+          keys: [{ field: 'amount', direction: 'desc', nulls: 'last' }],
+          limit: 10,
+        })}
+        credentials={[]}
+        categories={[]}
+        catalog={batch2Catalog}
+        triggers={[]}
+        workflowId="wf-1"
+        workflows={[]}
+        onChange={vi.fn()}
+        onTriggersChange={vi.fn()}
+        onEditTrigger={vi.fn()}
+      />,
+    );
+    expect(screen.getByTestId('workflow-sort-add-key')).toBeTruthy();
+    expect(screen.queryByTestId('workflow-config-field-keys')).toBeNull();
+    expect(screen.queryByTestId('workflow-config-field-limit')).toBeNull();
+  });
 });

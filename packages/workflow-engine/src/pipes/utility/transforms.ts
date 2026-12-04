@@ -16,7 +16,12 @@ import type {
 } from '../../registry/index.js';
 import { REJECTS_PORT, definePipeMetadata, type PipeMetadata } from '../../sdk/index.js';
 import { splitBatch } from '../control/index.js';
-import { getPath } from '../../common/index.js';
+import {
+  conditionOperatorSchema,
+  evaluateCondition,
+  getPath,
+  normalizeConditionOperator,
+} from '../../common/index.js';
 import {
   addDecimal,
   compareValues,
@@ -75,19 +80,6 @@ export class MapPipe implements TransformPipe {
   }
 }
 
-/**
- * Verify rules and trigger conditions spell comparisons `op: 'gt'`; this pipe
- * has always spelled them `operator: 'greaterThan'`. Both spellings are
- * accepted here so a rule copied from one to the other just works — the
- * saved form keeps whichever the author wrote.
- */
-const CONDITION_OPERATOR_ALIASES: Record<string, string> = {
-  gt: 'greaterThan',
-  gte: 'greaterThanOrEqual',
-  lt: 'lessThan',
-  lte: 'lessThanOrEqual',
-};
-
 function normalizeConditionConfig(config: unknown): unknown {
   if (!config || typeof config !== 'object' || Array.isArray(config)) return config;
   const { op, ...rest } = config as Record<string, unknown>;
@@ -97,26 +89,14 @@ function normalizeConditionConfig(config: unknown): unknown {
     ...(operator === undefined
       ? {}
       : {
-          operator:
-            typeof operator === 'string'
-              ? (CONDITION_OPERATOR_ALIASES[operator] ?? operator)
-              : operator,
+          operator: normalizeConditionOperator(operator),
         }),
   };
 }
 
 const conditionFieldsSchema = z.object({
   field: z.string().min(1),
-  operator: z.enum([
-    'equals',
-    'notEquals',
-    'greaterThan',
-    'greaterThanOrEqual',
-    'lessThan',
-    'lessThanOrEqual',
-    'contains',
-    'exists',
-  ]),
+  operator: conditionOperatorSchema,
   value: z.unknown().optional(),
 });
 
@@ -158,43 +138,11 @@ export class ConditionPipe implements TransformPipe {
   ): Promise<Map<string, RecordBatch>> {
     const config = conditionConfigSchema.parse(context.pipe.config);
     return splitBatch(batch, (record) =>
-      compare(getPath(record, config.field), config.operator, config.value)
+      evaluateCondition(getPath(record, config.field), config.operator, config.value)
         ? 'true'
         : 'false',
     );
   }
-}
-
-function compare(
-  actual: unknown,
-  operator: z.infer<typeof conditionConfigSchema>['operator'],
-  expected: unknown,
-): boolean {
-  switch (operator) {
-    case 'equals':
-      return actual === expected;
-    case 'notEquals':
-      return actual !== expected;
-    case 'greaterThan':
-      return comparable(actual) > comparable(expected);
-    case 'greaterThanOrEqual':
-      return comparable(actual) >= comparable(expected);
-    case 'lessThan':
-      return comparable(actual) < comparable(expected);
-    case 'lessThanOrEqual':
-      return comparable(actual) <= comparable(expected);
-    case 'contains':
-      return typeof actual === 'string'
-        ? actual.includes(String(expected))
-        : Array.isArray(actual) && actual.includes(expected);
-    case 'exists':
-      return actual !== undefined && actual !== null;
-  }
-}
-
-function comparable(value: unknown): number | string {
-  if (typeof value === 'number' || typeof value === 'string') return value;
-  return String(value);
 }
 
 const dedupeConfigSchema = z.object({

@@ -39,6 +39,8 @@ export interface WorkflowFile {
   append(text: string): Promise<void>;
   /** True when the file does not exist yet or has no bytes. */
   isEmpty(): Promise<boolean>;
+  /** Current file size in bytes, or 0 when the file does not exist yet. */
+  size(): Promise<number>;
 }
 
 /** Resolve `configuredPath` inside the files root (or `root`) and hand back its file. */
@@ -80,6 +82,13 @@ export async function openWorkflowFile(configuredPath: string, root?: string): P
         return (await stat(path)).size === 0;
       } catch {
         return true; // does not exist yet
+      }
+    },
+    async size() {
+      try {
+        return (await stat(path)).size;
+      } catch {
+        return 0; // does not exist yet
       }
     },
   };

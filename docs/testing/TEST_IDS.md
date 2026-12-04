@@ -8,7 +8,7 @@ or `TestIds` for the same tree with autocomplete. `{name}` marks a part filled i
 time; "in FilterPicker" marks an ID a shared component draws from the prop written here.
 How to write a test with them: [WRITING_E2E.md](WRITING_E2E.md).
 
-Every control has a test ID: **1182** buttons, text boxes, selects and textareas.
+Every control has a test ID: **1185** buttons, text boxes, selects and textareas.
 
 ## access
 
@@ -2121,6 +2121,14 @@ Every control has a test ID: **1182** buttons, text boxes, selects and textareas
   - `workflow-verify-rule-op-{index}` · Select
   - `workflow-verify-rule-remove-{index}` · Button · Remove rule
   - `workflow-verify-rule-value-{index}` · Input in CommaListInput
+- **JsonFileSinkEditor** · `features/workflow/components/JsonFileSinkEditor.tsx`
+  - `workflow-json-sink-fields` · Input in CommaListInput · JSON output fields allowlist
+  - `workflow-json-sink-format` · Select · JSON output format
+  - `workflow-json-sink-max-bytes` · Input · Max output bytes
+  - `workflow-json-sink-mode` · Select · JSON write mode
+  - `workflow-json-sink-mode-hint` · div
+  - `workflow-json-sink-path` · Input · JSON output file path
+  - `workflow-json-sink-pretty` · input
 - **MultiHttpEditor** · `features/workflow/components/MultiHttpEditor.tsx`
   - `workflow-multi-http-add-endpoint` · Button
   - `workflow-multi-http-batch-size` · Input
@@ -2164,6 +2172,18 @@ Every control has a test ID: **1182** buttons, text boxes, selects and textareas
   - `workflow-runs-filter-workflow` · Select
   - `workflow-runs-live` · input
   - `workflow-runs-problems-only` · input
+- **SortPipeEditor** · `features/workflow/components/SortPipeEditor.tsx`
+  - `workflow-sort-add-key` · Button
+  - `workflow-sort-case-insensitive` · input
+  - `workflow-sort-key-direction-{index}` · Select
+  - `workflow-sort-key-down-{index}` · Button · Move sort key down
+  - `workflow-sort-key-field-{index}` · Input · Field (e.g. amount, user.created_at)
+  - `workflow-sort-key-nulls-{index}` · Select
+  - `workflow-sort-key-remove-{index}` · Button
+  - `workflow-sort-key-up-{index}` · Button · Move sort key up
+  - `workflow-sort-limit` · Input in ClampedIntInput · All rows
+  - `workflow-sort-max-records` · Input in ClampedIntInput
+  - `workflow-sort-offset` · Input in ClampedIntInput · 0
 - **SqlLookupEditor** · `features/workflow/components/SqlLookupEditor.tsx`
   - `sql-lookup-connection-backdrop` · div in FilterPicker · Filter by name, dialect, host…
   - `sql-lookup-connection-clear` · button in FilterPicker · Filter by name, dialect, host…
@@ -2222,6 +2242,17 @@ Every control has a test ID: **1182** buttons, text boxes, selects and textareas
   - `workflow-sql-upsert-condition` · Input · Update condition
   - `workflow-sql-upsert-keys` · Input in CommaListInput · Combination keys
   - `workflow-sql-write-mode` · Select · Write mode
+- **SwitchRouterEditor** · `features/workflow/components/SwitchRouterEditor.tsx`
+  - `workflow-switch-add-case` · Button
+  - `workflow-switch-case-down-{index}` · Button · Move case down
+  - `workflow-switch-case-field-{index}` · Input · Field (e.g. status, user.tier)
+  - `workflow-switch-case-label-{index}` · Input · Label (optional)
+  - `workflow-switch-case-op-{index}` · Select
+  - `workflow-switch-case-port-{index}` · Select
+  - `workflow-switch-case-remove-{index}` · Button
+  - `workflow-switch-case-up-{index}` · Button · Move case up
+  - `workflow-switch-case-value-{index}` · Input in SwitchCaseValueInput
+  - `workflow-switch-first-match-only` · input
 - **TriggerConfigurationDialog** · `features/workflow/components/TriggerConfigurationDialog.tsx`
   - `workflow-trigger-config` · section · Trigger configuration
   - `workflow-trigger-config-item-{id}` · button

@@ -30,6 +30,11 @@ const PORT_LABEL: Record<string, string> = {
   true: 'Yes',
   false: 'No',
   rejects: 'Rejects',
+  case1: 'Case 1',
+  case2: 'Case 2',
+  case3: 'Case 3',
+  case4: 'Case 4',
+  default: 'Default',
   out: 'Out',
   in: 'In',
 };

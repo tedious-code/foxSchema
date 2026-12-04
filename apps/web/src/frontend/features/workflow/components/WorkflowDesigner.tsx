@@ -239,6 +239,25 @@ const DEFAULT_PIPE_CONFIGS: Record<string, Record<string, unknown>> = {
     delimiter: ',',
     header: true,
   },
+  'sink.file.json': {
+    path: 'export.ndjson',
+    format: 'ndjson',
+    mode: 'overwrite',
+    pretty: false,
+  },
+  'logic.switch': {
+    cases: [
+      { port: 'case1', label: 'Paid', field: 'status', op: 'equals', value: 'paid' },
+      { port: 'case2', label: 'Pending', field: 'status', op: 'equals', value: 'pending' },
+    ],
+    firstMatchOnly: true,
+  },
+  'transform.sort': {
+    keys: [{ field: 'amount', direction: 'desc', nulls: 'last' }],
+    limit: 100,
+    offset: 0,
+    caseInsensitive: false,
+  },
   'source.file.csv': {
     path: 'export.csv',
     delimiter: ',',

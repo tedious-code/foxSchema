@@ -162,6 +162,72 @@ describe('pipeSummary', () => {
       ),
     ).toBe('Slack · summary · warning');
   });
+
+  it('summarizes json sink, switch router, and sort pipes', () => {
+    expect(
+      pipeSummary(
+        'sink.file.json',
+        JSON.stringify({ path: 'out.ndjson', format: 'ndjson', mode: 'overwrite' }),
+      ),
+    ).toBe('NDJSON → out.ndjson');
+    expect(
+      pipeSummary(
+        'sink.file.json',
+        JSON.stringify({ path: 'events.ndjson', format: 'ndjson', mode: 'append' }),
+      ),
+    ).toBe('NDJSON → events.ndjson (append)');
+    expect(
+      pipeSummary(
+        'sink.file.json',
+        JSON.stringify({ path: 'report.json', format: 'array', mode: 'overwrite' }),
+      ),
+    ).toBe('JSON[] → report.json');
+    expect(
+      pipeSummary(
+        'logic.switch',
+        JSON.stringify({
+          cases: [
+            { port: 'case1', field: 'tier', op: 'equals', value: 'vip' },
+            { port: 'case2', field: 'tier', op: 'equals', value: 'pro' },
+            { port: 'case3', field: 'tier', op: 'equals', value: 'free' },
+          ],
+          firstMatchOnly: true,
+        }),
+      ),
+    ).toBe('3 cases + default');
+    expect(
+      pipeSummary(
+        'logic.switch',
+        JSON.stringify({
+          cases: [{ port: 'case1', field: 'flag', op: 'exists' }],
+          firstMatchOnly: false,
+        }),
+      ),
+    ).toBe('1 case + default · all');
+    expect(
+      pipeSummary(
+        'transform.sort',
+        JSON.stringify({
+          keys: [{ field: 'amount', direction: 'desc' }],
+          limit: 10,
+        }),
+      ),
+    ).toBe('amount desc · top 10');
+    expect(
+      pipeSummary(
+        'transform.sort',
+        JSON.stringify({
+          keys: [
+            { field: 'region', direction: 'asc' },
+            { field: 'amount', direction: 'desc' },
+            { field: 'id', direction: 'asc' },
+          ],
+          limit: 25,
+          offset: 50,
+        }),
+      ),
+    ).toBe('region asc, amount desc (+1) · top 25 · skip 50');
+  });
 });
 
 describe('PipeNode', () => {
@@ -199,6 +265,40 @@ describe('PipeNode', () => {
 
     expect(screen.getByText('Fetch Weather Data')).toBeTruthy();
     expect(screen.getByText('api.http')).toBeTruthy();
+  });
+
+  it('renders all five multi-port handles and labels for logic.switch', () => {
+    renderNode({
+      pipeId: 'route_tier',
+      role: 'transform',
+      type: 'logic.switch',
+      config: JSON.stringify({
+        cases: [
+          { port: 'case1', field: 'tier', op: 'equals', value: 'vip' },
+          { port: 'case2', field: 'tier', op: 'equals', value: 'pro' },
+        ],
+        firstMatchOnly: true,
+      }),
+      outputs: [
+        { name: 'case1', type: 'records' },
+        { name: 'case2', type: 'records' },
+        { name: 'case3', type: 'records' },
+        { name: 'case4', type: 'records' },
+        { name: 'default', type: 'records' },
+      ],
+    });
+
+    expect(screen.getByText('2 cases + default')).toBeTruthy();
+    for (const [portId, label] of [
+      ['case1', 'Case 1'],
+      ['case2', 'Case 2'],
+      ['case3', 'Case 3'],
+      ['case4', 'Case 4'],
+      ['default', 'Default'],
+    ]) {
+      expect(screen.getByTestId(`handle-${portId}`)).toBeTruthy();
+      expect(screen.getByText(label)).toBeTruthy();
+    }
   });
 });
 

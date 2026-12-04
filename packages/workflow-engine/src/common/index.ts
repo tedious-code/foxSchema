@@ -147,6 +147,16 @@ export {
   type PredicateOperator,
 } from './definitions/predicate.js';
 export {
+  CONDITION_OPERATORS,
+  CONDITION_OPERATOR_ALIASES,
+  conditionOperatorSchema,
+  evaluateCondition,
+  isForbiddenKey,
+  normalizeConditionOperator,
+  safeGetPath,
+  type ConditionOperator,
+} from './definitions/condition-eval.js';
+export {
   conditionSchema,
   conditionsSchema,
   type TriggerCondition,

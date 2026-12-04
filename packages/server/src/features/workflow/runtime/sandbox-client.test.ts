@@ -946,4 +946,112 @@ export class ProbePipe {
     },
     30_000,
   );
+
+  it('refreshes allowed FoxSchema connections from persisted workflow store after restart for cron/recovered runs while still blocking foreign IDs', async () => {
+    const persistedDbPath = join(tempDir, 'persisted-workflows.sqlite');
+    const db = new DatabaseSync(persistedDbPath);
+    db.exec(`
+      CREATE TABLE workflows (
+        id TEXT PRIMARY KEY,
+        version INTEGER NOT NULL,
+        definition_json TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+    `);
+    const persistedWorkflow = {
+      id: 'wf-nightly-drift',
+      name: 'Nightly drift',
+      version: 1,
+      pipelines: [
+        {
+          id: 'p1',
+          name: 'Drift check',
+          pipes: [
+            {
+              id: 'cmp',
+              role: 'source',
+              type: 'source.foxschema.compare',
+              config: {
+                sourceConnectionId: 'conn-src-persisted',
+                targetConnectionId: 'foxschema-conn-tgt-persisted',
+              },
+            },
+            {
+              id: 'snap',
+              role: 'sink',
+              type: 'sink.foxschema.snapshot',
+              config: { connectionId: 'conn-snap-persisted' },
+            },
+          ],
+          edges: [{ from: 'cmp', to: 'snap' }],
+        },
+      ],
+    };
+    db.prepare(
+      'INSERT INTO workflows (id, version, definition_json, updated_at) VALUES (?, ?, ?, ?)',
+    ).run('wf-nightly-drift', 1, JSON.stringify(persistedWorkflow), new Date().toISOString());
+    db.close();
+
+    const compareSchemas = vi.fn(async () => ({
+      hasDrift: true,
+      totalChanges: 1,
+      addedCount: 1,
+      modifiedCount: 0,
+      removedCount: 0,
+      destructiveCount: 0,
+      summary: '1 change',
+      changes: [],
+    }));
+    const captureSnapshot = vi.fn(async (input: { connectionId: string }) => ({
+      snapshotId: 'ver-99',
+      connectionId: input.connectionId,
+      capturedAt: new Date().toISOString(),
+    }));
+
+    // Fresh client simulating a server restart (no getWorkflow / injectHttp / enqueueWorkflow called).
+    const restartedClient = new WorkflowSandboxClient({
+      databasePath: persistedDbPath,
+      encryptionKey: process.env.FOXFLOW_ENCRYPTION_KEY!,
+      resolveFoxSchemaConnection: async () => undefined,
+      foxschema: { compareSchemas, captureSnapshot },
+      loadRuntimeConfig: async () => runtimeSettings('enabled').runtimeConfig,
+    });
+
+    const sent: unknown[] = [];
+    (restartedClient as unknown as { sendToChild: (msg: unknown) => void }).sendToChild = (msg) =>
+      sent.push(msg);
+
+    const handleReverseRpc = (
+      restartedClient as unknown as {
+        handleReverseRpc: (id: string, method: string, params: unknown) => Promise<void>;
+      }
+    ).handleReverseRpc.bind(restartedClient);
+
+    // Legitimate persisted connections succeed on cache miss by refreshing from parent SQLite.
+    await handleReverseRpc('rev-compare', 'foxschemaCompare', {
+      sourceConnectionId: 'conn-src-persisted',
+      targetConnectionId: 'conn-tgt-persisted',
+    });
+    expect(compareSchemas).toHaveBeenCalledTimes(1);
+    expect(sent[0]).toMatchObject({ type: 'rev.res', id: 'rev-compare', ok: true });
+
+    await handleReverseRpc('rev-snap', 'foxschemaSnapshot', {
+      connectionId: 'conn-snap-persisted',
+      label: 'nightly',
+    });
+    expect(captureSnapshot).toHaveBeenCalledTimes(1);
+    expect(sent[1]).toMatchObject({ type: 'rev.res', id: 'rev-snap', ok: true });
+
+    // Unreferenced foreign connection ID is still rejected.
+    await handleReverseRpc('rev-foreign', 'foxschemaSnapshot', {
+      connectionId: 'conn-foreign-unreferenced',
+    });
+    expect(captureSnapshot).toHaveBeenCalledTimes(1);
+    expect(sent[2]).toMatchObject({
+      type: 'rev.res',
+      id: 'rev-foreign',
+      ok: false,
+      error: { message: expect.stringMatching(/not authorized/i) },
+    });
+  });
 });

@@ -8,18 +8,24 @@
  */
 import { spawn, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import { DatabaseSync } from 'node:sqlite';
+import * as z from 'zod';
 import { assertSafeSqliteSql } from '@foxschema/sql';
-import type { EngineRuntimeConfig } from '@foxschema/shared';
+import { linkedConnectionId, type EngineRuntimeConfig } from '@foxschema/shared';
 import {
   NATIVE_ADDON_SQL_DIALECTS,
+  SandboxError,
+  SandboxTimeoutError,
   decodeKey,
   gateForHandle,
   runSandboxedWithLogs,
   type CreateCredentialInput,
   type CredentialMeta,
+  type FoxSchemaBridge,
   type WorkflowDef,
 } from '@foxschema/workflow-engine';
 import { assertSafeUserDatabasePath } from '../../../platform/connections/resolve.js';
+import { redactCredentials } from '../../../platform/http/redact.js';
 import { getLogger } from '../../../platform/logger/logger.js';
 import { linkedConnectionsIn } from '../engine-routes.js';
 import { loadConfiguredPlugins, type AppContext } from './context.js';
@@ -61,6 +67,27 @@ const SCRIPT_TIMEOUT_MAX_MS = 60_000;
 const SCRIPT_HEAP_MAX_MB = 512;
 const SQL_SESSION_IDLE_MS = 10 * 60_000;
 const MAX_SQL_SESSIONS = 64;
+const MAX_FOXSCHEMA_BRIDGE_CALLS = 8;
+const FOXSCHEMA_BRIDGE_TIMEOUT_MS = 120_000;
+
+export const foxschemaCompareParamsSchema = z
+  .object({
+    sourceConnectionId: z.string().min(1).max(256),
+    targetConnectionId: z.string().min(1).max(256),
+    sourceSchema: z.string().min(1).max(256).optional(),
+    targetSchema: z.string().min(1).max(256).optional(),
+    includeStatements: z.boolean().optional(),
+  })
+  .strict();
+
+export const foxschemaSnapshotParamsSchema = z
+  .object({
+    connectionId: z.string().min(1).max(256),
+    schema: z.string().min(1).max(256).optional(),
+    label: z.string().max(120).optional(),
+    note: z.string().max(4000).optional(),
+  })
+  .strict();
 
 export interface WorkflowSandboxClientOptions {
   databasePath?: string;
@@ -68,6 +95,13 @@ export interface WorkflowSandboxClientOptions {
   resolveFoxSchemaConnection: (
     connectionId: string,
   ) => Promise<Record<string, unknown> | undefined>;
+  foxschema?: FoxSchemaBridge;
+  /**
+   * Optional override for reading persisted workflow definitions from the
+   * parent's authoritative workflow store on allowlist cache miss (defaults to
+   * reading `SELECT definition_json FROM workflows` from `databasePath`).
+   */
+  readPersistedWorkflowDefinitions?: () => Promise<readonly unknown[]>;
   loadRuntimeConfig: () => Promise<EngineRuntimeConfig>;
   onReadyChange?: (ready: boolean) => void;
 }
@@ -116,6 +150,10 @@ export class WorkflowSandboxClient implements WorkflowEngineBackend {
   private readonly pendingHttp = new Map<string, PendingPromise<SandboxHttpResponse>>();
   private readonly activeStreams = new Map<string, ActiveStream>();
   private readonly sqlSessions = new Map<string, ActiveSqlSession>();
+  /** Parent-verified FoxSchema connection IDs referenced by workflows saved/inspected/enqueued through this client. */
+  private readonly allowedFoxSchemaConnections = new Set<string>();
+  private resolvedDatabasePath: string | undefined;
+  private inFlightFoxSchemaCalls = 0;
 
   constructor(private readonly options: WorkflowSandboxClientOptions) {}
 
@@ -150,6 +188,7 @@ export class WorkflowSandboxClient implements WorkflowEngineBackend {
     const paths = resolveSandboxPaths(process.env, {
       ...(this.options.databasePath !== undefined ? { databasePath: this.options.databasePath } : {}),
     });
+    this.resolvedDatabasePath = paths.databasePath;
     prepareSandboxDirectories(paths);
 
     const workerBundlePath = await ensureSandboxBundle(paths.repoRoot);
@@ -378,17 +417,107 @@ export class WorkflowSandboxClient implements WorkflowEngineBackend {
         const { sessionId } = params as SqlCloseParams;
         await this.closeSqlSession(sessionId);
         result = { ok: true };
+      } else if (method === 'foxschemaCompare') {
+        if (!this.options.foxschema) {
+          throw new Error('FoxSchema host bridge is not configured on this server');
+        }
+        const parsed = foxschemaCompareParamsSchema.parse(params);
+        await this.assertFoxSchemaConnectionAllowed(parsed.sourceConnectionId);
+        await this.assertFoxSchemaConnectionAllowed(parsed.targetConnectionId);
+        result = await this.runBoundedFoxSchemaCall((signal) =>
+          this.options.foxschema!.compareSchemas({ ...parsed, signal }),
+        );
+      } else if (method === 'foxschemaSnapshot') {
+        if (!this.options.foxschema) {
+          throw new Error('FoxSchema host bridge is not configured on this server');
+        }
+        const parsed = foxschemaSnapshotParamsSchema.parse(params);
+        await this.assertFoxSchemaConnectionAllowed(parsed.connectionId);
+        result = await this.runBoundedFoxSchemaCall((signal) =>
+          this.options.foxschema!.captureSnapshot({ ...parsed, signal }),
+        );
       } else {
         throw new Error(`Unsupported reverse RPC method: ${String(method)}`);
       }
       this.sendToChild({ type: 'rev.res', id, ok: true, result });
     } catch (error) {
+      const sanitized =
+        error instanceof Error && error.name === 'AbortError'
+          ? error
+          : error instanceof SandboxError || error instanceof SandboxTimeoutError
+            ? error
+            : new Error(redactCredentials(error instanceof Error ? error.message : String(error)));
       this.sendToChild({
         type: 'rev.res',
         id,
         ok: false,
-        error: serializeError(error),
+        error: serializeError(sanitized),
       });
+    }
+  }
+
+  private registerAllowedConnections(document: unknown): void {
+    for (const id of linkedConnectionsIn(document)) {
+      this.allowedFoxSchemaConnections.add(id);
+    }
+  }
+
+  private async assertFoxSchemaConnectionAllowed(connectionId: string): Promise<void> {
+    const normalized = linkedConnectionId(connectionId) ?? connectionId;
+    if (this.allowedFoxSchemaConnections.has(normalized)) return;
+
+    // Cache miss (e.g. scheduled/webhook/recovered run after server restart
+    // before any UI call): refresh from the parent's own authoritative
+    // workflow SQLite store without trusting the child process.
+    await this.refreshAllowedConnectionsFromStore();
+
+    if (!this.allowedFoxSchemaConnections.has(normalized)) {
+      throw new Error(
+        `Connection "${connectionId}" is not authorized for active workflow runs`,
+      );
+    }
+  }
+
+  private async refreshAllowedConnectionsFromStore(): Promise<void> {
+    if (this.options.readPersistedWorkflowDefinitions) {
+      const defs = await this.options.readPersistedWorkflowDefinitions();
+      for (const def of defs) this.registerAllowedConnections(def);
+      return;
+    }
+    const dbPath = this.resolvedDatabasePath ?? this.options.databasePath;
+    if (!dbPath || dbPath === ':memory:') return;
+    let db: DatabaseSync | undefined;
+    try {
+      db = new DatabaseSync(dbPath, { readOnly: true });
+      const rows = db.prepare('SELECT definition_json FROM workflows').all() as Array<{
+        definition_json?: unknown;
+      }>;
+      for (const row of rows) {
+        if (typeof row.definition_json !== 'string') continue;
+        try {
+          this.registerAllowedConnections(JSON.parse(row.definition_json));
+        } catch {
+          // Ignore malformed persisted workflow JSON.
+        }
+      }
+    } catch {
+      // Store does not exist yet or has not migrated its workflows table.
+    } finally {
+      db?.close();
+    }
+  }
+
+  private async runBoundedFoxSchemaCall<T>(
+    work: (signal: AbortSignal) => Promise<T>,
+  ): Promise<T> {
+    if (this.inFlightFoxSchemaCalls >= MAX_FOXSCHEMA_BRIDGE_CALLS) {
+      throw new Error('Too many concurrent FoxSchema bridge requests');
+    }
+    this.inFlightFoxSchemaCalls += 1;
+    try {
+      return await work(AbortSignal.timeout(FOXSCHEMA_BRIDGE_TIMEOUT_MS));
+    } finally {
+      this.inFlightFoxSchemaCalls -= 1;
     }
   }
 
@@ -622,7 +751,9 @@ export class WorkflowSandboxClient implements WorkflowEngineBackend {
   }
 
   async getWorkflow(id: string): Promise<WorkflowDef | undefined> {
-    return this.callRpc<WorkflowDef | undefined>('getWorkflow', { workflowId: id });
+    const wf = await this.callRpc<WorkflowDef | undefined>('getWorkflow', { workflowId: id });
+    if (wf) this.registerAllowedConnections(wf);
+    return wf;
   }
 
   async getRunSnapshot(id: string): Promise<WorkflowDef | undefined> {
@@ -654,10 +785,23 @@ export class WorkflowSandboxClient implements WorkflowEngineBackend {
   async enqueueWorkflow(
     workflow: WorkflowDef,
   ): Promise<{ accepted: boolean; reason?: string; runId?: string }> {
+    this.registerAllowedConnections(workflow);
     return this.callRpc('enqueueWorkflow', { workflow });
   }
 
   async injectHttp(req: SandboxHttpRequest): Promise<SandboxHttpResponse> {
+    if (
+      req.bodyBase64 &&
+      (req.method === 'PUT' || req.method === 'POST') &&
+      req.url.startsWith('/engine/workflows')
+    ) {
+      try {
+        const parsed: unknown = JSON.parse(Buffer.from(req.bodyBase64, 'base64').toString('utf8'));
+        this.registerAllowedConnections(parsed);
+      } catch {
+        // Non-JSON or malformed body; the worker will reject it cleanly.
+      }
+    }
     await this.waitForReadyIfRestarting();
     const child = this.child;
     if (!child?.connected) {

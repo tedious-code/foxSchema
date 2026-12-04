@@ -161,3 +161,11 @@ export {
   conditionsSchema,
   type TriggerCondition,
 } from './definitions/conditions.js';
+export type {
+  FoxSchemaBridge,
+  FoxSchemaCompareChange,
+  FoxSchemaCompareInput,
+  FoxSchemaCompareResult,
+  FoxSchemaSnapshotInput,
+  FoxSchemaSnapshotResult,
+} from './foxschema-bridge.js';

@@ -3704,6 +3704,48 @@ export const TestIds = {
       /** input */
       workflowCronSqlTransaction: 'workflow-cron-sql-transaction',
     },
+    DbPollEditor: {
+      /** div · Filter by name, dialect, host… */
+      dbPollConnectionBackdrop: 'db-poll-connection-backdrop',
+      /** button · Filter by name, dialect, host… */
+      dbPollConnectionClear: 'db-poll-connection-clear',
+      /** input · Filter by name, dialect, host… */
+      dbPollConnectionFilter: 'db-poll-connection-filter',
+      /** div · Filter by name, dialect, host… */
+      dbPollConnectionGroup: (group: string | number) => `db-poll-connection-group-${group}`,
+      /** data */
+      dbPollConnectionOption: (id: string | number) => `db-poll-connection-option-${id}`,
+      /** button · Filter by name, dialect, host… */
+      dbPollConnectionTrigger: 'db-poll-connection-trigger',
+      /** Select · Poll fallback dialect */
+      workflowDbPollFallbackDialect: 'workflow-db-poll-fallback-dialect',
+      /** Input · Initial cursor */
+      workflowDbPollInitialCursor: 'workflow-db-poll-initial-cursor',
+      /** input */
+      workflowDbPollInitialCursorAsText: 'workflow-db-poll-initial-cursor-as-text',
+      /** span */
+      workflowDbPollInitialCursorType: 'workflow-db-poll-initial-cursor-type',
+      /** Input · Max rows per poll */
+      workflowDbPollMaxRows: 'workflow-db-poll-max-rows',
+      /** Input · Poll schema override */
+      workflowDbPollSchema: 'workflow-db-poll-schema',
+      /** button */
+      workflowDbPollSqlExpand: 'workflow-db-poll-sql-expand',
+      /** button · Format SQL */
+      workflowDbPollSqlFormat: 'workflow-db-poll-sql-format',
+      /** Button */
+      workflowDbPollTemplate: (id: string | number) => `workflow-db-poll-template-${id}`,
+      /** Button */
+      workflowDbPollTemplateCancel: 'workflow-db-poll-template-cancel',
+      /** Button */
+      workflowDbPollTemplateConfirm: 'workflow-db-poll-template-confirm',
+      /** div */
+      workflowDbPollTemplateConfirmBar: 'workflow-db-poll-template-confirm-bar',
+      /** Input · Poll query timeout ms */
+      workflowDbPollTimeoutMs: 'workflow-db-poll-timeout-ms',
+      /** Input · Watermark column */
+      workflowDbPollWatermarkColumn: 'workflow-db-poll-watermark-column',
+    },
     DelimitedSourceEditor: {
       /** button · Add column */
       workflowSourceAddColumn: 'workflow-source-add-column',
@@ -3795,6 +3837,70 @@ export const TestIds = {
       workflowExecutionRunTest: 'workflow-execution-run-test',
       /** button */
       workflowExecutionToggleCollapse: 'workflow-execution-toggle-collapse',
+    },
+    FoxSchemaCompareEditor: {
+      /** div · Filter by name, dialect, host… */
+      foxschemaCompareSourceConnectionBackdrop: 'foxschema-compare-source-connection-backdrop',
+      /** button · Filter by name, dialect, host… */
+      foxschemaCompareSourceConnectionClear: 'foxschema-compare-source-connection-clear',
+      /** input · Filter by name, dialect, host… */
+      foxschemaCompareSourceConnectionFilter: 'foxschema-compare-source-connection-filter',
+      /** div · Filter by name, dialect, host… */
+      foxschemaCompareSourceConnectionGroup: (group: string | number) => `foxschema-compare-source-connection-group-${group}`,
+      /** data */
+      foxschemaCompareSourceConnectionOption: (id: string | number) => `foxschema-compare-source-connection-option-${id}`,
+      /** button · Filter by name, dialect, host… */
+      foxschemaCompareSourceConnectionTrigger: 'foxschema-compare-source-connection-trigger',
+      /** div · Filter by name, dialect, host… */
+      foxschemaCompareTargetConnectionBackdrop: 'foxschema-compare-target-connection-backdrop',
+      /** button · Filter by name, dialect, host… */
+      foxschemaCompareTargetConnectionClear: 'foxschema-compare-target-connection-clear',
+      /** input · Filter by name, dialect, host… */
+      foxschemaCompareTargetConnectionFilter: 'foxschema-compare-target-connection-filter',
+      /** div · Filter by name, dialect, host… */
+      foxschemaCompareTargetConnectionGroup: (group: string | number) => `foxschema-compare-target-connection-group-${group}`,
+      /** data */
+      foxschemaCompareTargetConnectionOption: (id: string | number) => `foxschema-compare-target-connection-option-${id}`,
+      /** button · Filter by name, dialect, host… */
+      foxschemaCompareTargetConnectionTrigger: 'foxschema-compare-target-connection-trigger',
+      /** input */
+      workflowFoxschemaCompareIncludeStatements: 'workflow-foxschema-compare-include-statements',
+      /** Select · Schema compare output mode */
+      workflowFoxschemaCompareMode: 'workflow-foxschema-compare-mode',
+      /** input */
+      workflowFoxschemaCompareOnlyOnDrift: 'workflow-foxschema-compare-only-on-drift',
+      /** Input · Source schema override */
+      workflowFoxschemaCompareSourceSchema: 'workflow-foxschema-compare-source-schema',
+      /** Button · Swap source and target connections */
+      workflowFoxschemaCompareSwap: 'workflow-foxschema-compare-swap',
+      /** Input · Target schema override */
+      workflowFoxschemaCompareTargetSchema: 'workflow-foxschema-compare-target-schema',
+    },
+    FoxSchemaSnapshotEditor: {
+      /** div · Filter by name, dialect, host… */
+      foxschemaSnapshotConnectionBackdrop: 'foxschema-snapshot-connection-backdrop',
+      /** button · Filter by name, dialect, host… */
+      foxschemaSnapshotConnectionClear: 'foxschema-snapshot-connection-clear',
+      /** input · Filter by name, dialect, host… */
+      foxschemaSnapshotConnectionFilter: 'foxschema-snapshot-connection-filter',
+      /** div · Filter by name, dialect, host… */
+      foxschemaSnapshotConnectionGroup: (group: string | number) => `foxschema-snapshot-connection-group-${group}`,
+      /** data */
+      foxschemaSnapshotConnectionOption: (id: string | number) => `foxschema-snapshot-connection-option-${id}`,
+      /** button · Filter by name, dialect, host… */
+      foxschemaSnapshotConnectionTrigger: 'foxschema-snapshot-connection-trigger',
+      /** Input · Snapshot label */
+      workflowFoxschemaSnapshotLabel: 'workflow-foxschema-snapshot-label',
+      /** div */
+      workflowFoxschemaSnapshotLabelSecretError: 'workflow-foxschema-snapshot-label-secret-error',
+      /** textarea · Snapshot note */
+      workflowFoxschemaSnapshotNote: 'workflow-foxschema-snapshot-note',
+      /** div */
+      workflowFoxschemaSnapshotNoteSecretError: 'workflow-foxschema-snapshot-note-secret-error',
+      /** input */
+      workflowFoxschemaSnapshotOnlyNonEmpty: 'workflow-foxschema-snapshot-only-non-empty',
+      /** Input · Snapshot schema override */
+      workflowFoxschemaSnapshotSchema: 'workflow-foxschema-snapshot-schema',
     },
     HttpRequestEditor: {
       /** select · Select… */
@@ -5212,6 +5318,12 @@ export type TestId =
   | 'db-access-status'
   | `db-access-toggle-group-${string}`
   | 'db-access-unsupported'
+  | 'db-poll-connection-backdrop'
+  | 'db-poll-connection-clear'
+  | 'db-poll-connection-filter'
+  | `db-poll-connection-group-${string}`
+  | `db-poll-connection-option-${string}`
+  | 'db-poll-connection-trigger'
   | 'demo-banner'
   | 'deploy-cancel-btn'
   | 'deploy-confirm-btn'
@@ -5334,6 +5446,24 @@ export type TestId =
   | 'force-migrate-risk'
   | 'force-migrate-target'
   | 'force-migrate-version'
+  | 'foxschema-compare-source-connection-backdrop'
+  | 'foxschema-compare-source-connection-clear'
+  | 'foxschema-compare-source-connection-filter'
+  | `foxschema-compare-source-connection-group-${string}`
+  | `foxschema-compare-source-connection-option-${string}`
+  | 'foxschema-compare-source-connection-trigger'
+  | 'foxschema-compare-target-connection-backdrop'
+  | 'foxschema-compare-target-connection-clear'
+  | 'foxschema-compare-target-connection-filter'
+  | `foxschema-compare-target-connection-group-${string}`
+  | `foxschema-compare-target-connection-option-${string}`
+  | 'foxschema-compare-target-connection-trigger'
+  | 'foxschema-snapshot-connection-backdrop'
+  | 'foxschema-snapshot-connection-clear'
+  | 'foxschema-snapshot-connection-filter'
+  | `foxschema-snapshot-connection-group-${string}`
+  | `foxschema-snapshot-connection-option-${string}`
+  | 'foxschema-snapshot-connection-trigger'
   | 'git-ahead-behind'
   | 'git-branch-view'
   | 'git-branch-view-branch'
@@ -6346,6 +6476,20 @@ export type TestId =
   | 'workflow-cron-sql-only-when-rows'
   | 'workflow-cron-sql-script'
   | 'workflow-cron-sql-transaction'
+  | 'workflow-db-poll-fallback-dialect'
+  | 'workflow-db-poll-initial-cursor'
+  | 'workflow-db-poll-initial-cursor-as-text'
+  | 'workflow-db-poll-initial-cursor-type'
+  | 'workflow-db-poll-max-rows'
+  | 'workflow-db-poll-schema'
+  | 'workflow-db-poll-sql-expand'
+  | 'workflow-db-poll-sql-format'
+  | `workflow-db-poll-template-${string}`
+  | 'workflow-db-poll-template-cancel'
+  | 'workflow-db-poll-template-confirm'
+  | 'workflow-db-poll-template-confirm-bar'
+  | 'workflow-db-poll-timeout-ms'
+  | 'workflow-db-poll-watermark-column'
   | 'workflow-dedupe-keep'
   | 'workflow-dedupe-keys'
   | 'workflow-delete-cancel'
@@ -6404,6 +6548,18 @@ export type TestId =
   | 'workflow-file-sink-mode'
   | 'workflow-file-sink-newline'
   | 'workflow-file-sink-path'
+  | 'workflow-foxschema-compare-include-statements'
+  | 'workflow-foxschema-compare-mode'
+  | 'workflow-foxschema-compare-only-on-drift'
+  | 'workflow-foxschema-compare-source-schema'
+  | 'workflow-foxschema-compare-swap'
+  | 'workflow-foxschema-compare-target-schema'
+  | 'workflow-foxschema-snapshot-label'
+  | 'workflow-foxschema-snapshot-label-secret-error'
+  | 'workflow-foxschema-snapshot-note'
+  | 'workflow-foxschema-snapshot-note-secret-error'
+  | 'workflow-foxschema-snapshot-only-non-empty'
+  | 'workflow-foxschema-snapshot-schema'
   | 'workflow-http-auth-credential'
   | 'workflow-http-auth-key'
   | 'workflow-http-auth-password'

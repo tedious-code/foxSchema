@@ -36,6 +36,9 @@ import {
 import { MultiHttpEditor } from './MultiHttpEditor';
 import { SqlPipeEditor, type SqlPipeType } from './SqlPipeEditor';
 import { SqlLookupEditor } from './SqlLookupEditor';
+import { DbPollEditor } from './DbPollEditor';
+import { FoxSchemaCompareEditor } from './FoxSchemaCompareEditor';
+import { FoxSchemaSnapshotEditor } from './FoxSchemaSnapshotEditor';
 import { ChatNotifyEditor } from './ChatNotifyEditor';
 import { JsonFileSinkEditor } from './JsonFileSinkEditor';
 import { SwitchRouterEditor } from './SwitchRouterEditor';
@@ -1055,6 +1058,9 @@ export function Inspector({
     data?.type === 'sink.db.sql' ||
     data?.type === 'sink.db.mapped-insert';
   const isSqlLookupPipe = data?.type === 'transform.db.lookup';
+  const isDbPollPipe = data?.type === 'source.trigger.db-poll';
+  const isFoxSchemaComparePipe = data?.type === 'source.foxschema.compare';
+  const isFoxSchemaSnapshotPipe = data?.type === 'sink.foxschema.snapshot';
   const isChatNotifyPipe = data?.type === 'sink.notify.chat';
   const isScriptPipe = data?.type === 'transform.script';
   const isConditionPipe = data?.type === 'transform.condition';
@@ -1094,6 +1100,9 @@ export function Inspector({
       !isDelimitedSource &&
       !isMultiHttpSource &&
       !isSqlLookupPipe &&
+      !isDbPollPipe &&
+      !isFoxSchemaComparePipe &&
+      !isFoxSchemaSnapshotPipe &&
       !isChatNotifyPipe &&
       !isConditionPipe &&
       !isMapPipe &&
@@ -2005,6 +2014,50 @@ export function Inspector({
               setConfigError(null);
             }}
             onCredentialChange={(credentialId) => onChange(pipeId, { credentialId })}
+          />
+        </>
+      )}
+
+      {isDbPollPipe && (
+        <>
+          <h4 className="inspector-section">DB watermark poll</h4>
+          <DbPollEditor
+            key={pipeId}
+            config={config}
+            credentialId={data.credentialId}
+            onConfigChange={(next) => {
+              onChange(pipeId, { config: JSON.stringify(next, null, 2) });
+              setConfigError(null);
+            }}
+            onCredentialChange={(credentialId) => onChange(pipeId, { credentialId })}
+          />
+        </>
+      )}
+
+      {isFoxSchemaComparePipe && (
+        <>
+          <h4 className="inspector-section">Schema compare</h4>
+          <FoxSchemaCompareEditor
+            key={pipeId}
+            config={config}
+            onConfigChange={(next) => {
+              onChange(pipeId, { config: JSON.stringify(next, null, 2) });
+              setConfigError(null);
+            }}
+          />
+        </>
+      )}
+
+      {isFoxSchemaSnapshotPipe && (
+        <>
+          <h4 className="inspector-section">Capture snapshot</h4>
+          <FoxSchemaSnapshotEditor
+            key={pipeId}
+            config={config}
+            onConfigChange={(next) => {
+              onChange(pipeId, { config: JSON.stringify(next, null, 2) });
+              setConfigError(null);
+            }}
           />
         </>
       )}

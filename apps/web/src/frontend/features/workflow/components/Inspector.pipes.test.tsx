@@ -19,6 +19,9 @@ vi.mock('@monaco-editor/react', () => ({
 vi.mock('../lib/jsonEditorOptions', () => ({ JSON_EDITOR_OPTIONS: {}, useJsonEditorTheme: () => 'vs' }));
 vi.mock('./SqlPipeEditor', () => ({ SqlPipeEditor: () => <div data-testid="sql-editor" /> }));
 vi.mock('./SqlLookupEditor', () => ({ SqlLookupEditor: () => <div data-testid="sql-lookup-editor" /> }));
+vi.mock('./DbPollEditor', () => ({ DbPollEditor: () => <div data-testid="db-poll-editor" /> }));
+vi.mock('./FoxSchemaCompareEditor', () => ({ FoxSchemaCompareEditor: () => <div data-testid="foxschema-compare-editor" /> }));
+vi.mock('./FoxSchemaSnapshotEditor', () => ({ FoxSchemaSnapshotEditor: () => <div data-testid="foxschema-snapshot-editor" /> }));
 vi.mock('./CronSqlEditor', () => ({ CronSqlEditor: () => <div data-testid="cron-sql-editor" /> }));
 vi.mock('./HttpRequestEditor', () => ({
   EMPTY_HTTP_REQUEST: { method: 'GET', url: '', query: [], headers: [], body: { mode: 'none' }, auth: { type: 'none' } },
@@ -656,5 +659,130 @@ describe('Inspector pipe editors', () => {
     expect(screen.getByTestId('workflow-sort-add-key')).toBeTruthy();
     expect(screen.queryByTestId('workflow-config-field-keys')).toBeNull();
     expect(screen.queryByTestId('workflow-config-field-limit')).toBeNull();
+  });
+
+  it('mounts dedicated Batch 3 FoxSchema-native editors and hides generic schema fields', () => {
+    const batch3Catalog: CatalogEntry[] = [
+      {
+        type: 'source.trigger.db-poll',
+        role: 'source',
+        label: 'DB watermark poll',
+        category: 'Source/Database',
+        version: '0.1.0',
+        configSchema: {
+          type: 'object',
+          properties: {
+            connectionId: { type: 'string' },
+            sql: { type: 'string' },
+            watermarkColumn: { type: 'string' },
+            maxRows: { type: 'integer' },
+          },
+        },
+        inputs: [],
+        outputs: [{ name: 'out', type: 'records' }],
+      },
+      {
+        type: 'source.foxschema.compare',
+        role: 'source',
+        label: 'Schema compare',
+        category: 'Source/FoxSchema',
+        version: '0.1.0',
+        configSchema: {
+          type: 'object',
+          properties: {
+            sourceConnectionId: { type: 'string' },
+            targetConnectionId: { type: 'string' },
+            mode: { type: 'string', enum: ['summary', 'changes'] },
+            onlyOnDrift: { type: 'boolean' },
+          },
+        },
+        inputs: [],
+        outputs: [{ name: 'out', type: 'records' }],
+      },
+      {
+        type: 'sink.foxschema.snapshot',
+        role: 'sink',
+        label: 'Capture snapshot',
+        category: 'Output/FoxSchema',
+        version: '0.1.0',
+        configSchema: {
+          type: 'object',
+          properties: {
+            connectionId: { type: 'string' },
+            label: { type: 'string' },
+            note: { type: 'string' },
+            onlyWhenInputNonEmpty: { type: 'boolean' },
+          },
+        },
+        inputs: [{ name: 'in', type: 'records' }],
+        outputs: [{ name: 'out', type: 'records' }],
+      },
+    ];
+
+    const { rerender } = render(
+      <Inspector
+        pipeId="poll_1"
+        data={makeData('source.trigger.db-poll', {
+          sql: 'SELECT id FROM events WHERE id > :cursor',
+          watermarkColumn: 'id',
+        })}
+        credentials={[]}
+        categories={[]}
+        catalog={batch3Catalog}
+        triggers={[]}
+        workflowId="wf-1"
+        workflows={[]}
+        onChange={vi.fn()}
+        onTriggersChange={vi.fn()}
+        onEditTrigger={vi.fn()}
+      />,
+    );
+    expect(screen.getByTestId('db-poll-editor')).toBeTruthy();
+    expect(screen.queryByTestId('workflow-inspector-field-watermarkColumn')).toBeNull();
+    expect(screen.queryByTestId('workflow-inspector-field-maxRows')).toBeNull();
+
+    rerender(
+      <Inspector
+        pipeId="compare_1"
+        data={makeData('source.foxschema.compare', {
+          sourceConnectionId: 'conn-1',
+          targetConnectionId: 'conn-2',
+        })}
+        credentials={[]}
+        categories={[]}
+        catalog={batch3Catalog}
+        triggers={[]}
+        workflowId="wf-1"
+        workflows={[]}
+        onChange={vi.fn()}
+        onTriggersChange={vi.fn()}
+        onEditTrigger={vi.fn()}
+      />,
+    );
+    expect(screen.getByTestId('foxschema-compare-editor')).toBeTruthy();
+    expect(screen.queryByTestId('workflow-inspector-field-sourceConnectionId')).toBeNull();
+    expect(screen.queryByTestId('workflow-inspector-field-onlyOnDrift')).toBeNull();
+
+    rerender(
+      <Inspector
+        pipeId="snap_1"
+        data={makeData('sink.foxschema.snapshot', {
+          connectionId: 'conn-1',
+          onlyWhenInputNonEmpty: true,
+        })}
+        credentials={[]}
+        categories={[]}
+        catalog={batch3Catalog}
+        triggers={[]}
+        workflowId="wf-1"
+        workflows={[]}
+        onChange={vi.fn()}
+        onTriggersChange={vi.fn()}
+        onEditTrigger={vi.fn()}
+      />,
+    );
+    expect(screen.getByTestId('foxschema-snapshot-editor')).toBeTruthy();
+    expect(screen.queryByTestId('workflow-inspector-field-connectionId')).toBeNull();
+    expect(screen.queryByTestId('workflow-inspector-field-onlyWhenInputNonEmpty')).toBeNull();
   });
 });

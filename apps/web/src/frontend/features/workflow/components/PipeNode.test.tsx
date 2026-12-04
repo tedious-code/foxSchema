@@ -228,6 +228,42 @@ describe('pipeSummary', () => {
       ),
     ).toBe('region asc, amount desc (+1) · top 25 · skip 50');
   });
+
+  it('summarizes Batch 3 FoxSchema-native pipes (db-poll, compare, snapshot)', () => {
+    expect(
+      pipeSummary(
+        'source.trigger.db-poll',
+        JSON.stringify({
+          watermarkColumn: 'updated_at',
+          sql: 'SELECT id, updated_at FROM events WHERE updated_at > :cursor\nORDER BY updated_at ASC',
+        }),
+      ),
+    ).toBe('watermark: updated_at · SELECT id, updated_at FROM events WHERE updated_at > :cursor');
+    expect(
+      pipeSummary(
+        'source.foxschema.compare',
+        JSON.stringify({ mode: 'summary', onlyOnDrift: true, includeStatements: false }),
+      ),
+    ).toBe('summary · drift only');
+    expect(
+      pipeSummary(
+        'source.foxschema.compare',
+        JSON.stringify({ mode: 'changes', includeStatements: true }),
+      ),
+    ).toBe('changes · + SQL');
+    expect(
+      pipeSummary(
+        'sink.foxschema.snapshot',
+        JSON.stringify({ onlyWhenInputNonEmpty: true }),
+      ),
+    ).toBe('snapshot · on drift');
+    expect(
+      pipeSummary(
+        'sink.foxschema.snapshot',
+        JSON.stringify({ label: 'Nightly backup', onlyWhenInputNonEmpty: true }),
+      ),
+    ).toBe('Nightly backup · on drift');
+  });
 });
 
 describe('PipeNode', () => {
@@ -299,6 +335,25 @@ describe('PipeNode', () => {
       expect(screen.getByTestId(`handle-${portId}`)).toBeTruthy();
       expect(screen.getByText(label)).toBeTruthy();
     }
+  });
+
+  it('renders source.trigger.db-poll as a Source node with watermark summary', () => {
+    renderNode({
+      pipeId: 'poll_orders',
+      role: 'source',
+      type: 'source.trigger.db-poll',
+      config: JSON.stringify({
+        watermarkColumn: 'updated_at',
+        sql: 'SELECT id, updated_at FROM orders WHERE updated_at > :cursor',
+      }),
+      inputs: [],
+      outputs: [{ name: 'out', type: 'records' }],
+    });
+
+    expect(screen.getByText('Source')).toBeTruthy();
+    expect(
+      screen.getByText('watermark: updated_at · SELECT id, updated_at FROM orders WHERE updated_at > :cursor'),
+    ).toBeTruthy();
   });
 });
 

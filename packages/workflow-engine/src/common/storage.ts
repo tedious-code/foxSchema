@@ -131,6 +131,17 @@ export interface CheckpointStore {
     pipeId: string,
     partitionId: string,
   ): Promise<Checkpoint | undefined>;
+  /**
+   * Most recent checkpoint recorded for `(workflowId, pipelineId, pipeId, partitionId)`
+   * across prior runs of the same workflow. Used by stateful incremental sources
+   * like `source.trigger.db-poll` to resume from the previous run's watermark.
+   */
+  getLatestForWorkflow?(
+    workflowId: string,
+    pipelineId: string,
+    pipeId: string,
+    partitionId: string,
+  ): Promise<Checkpoint | undefined>;
   list(workflowRunId: string): Promise<Checkpoint[]>;
 }
 

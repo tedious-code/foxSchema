@@ -967,6 +967,24 @@ class SqliteCheckpointStore implements CheckpointStore {
     return row ? checkpoint(row) : undefined;
   }
 
+  async getLatestForWorkflow(
+    workflowId: string,
+    pipelineId: string,
+    pipeId: string,
+    partitionId: string,
+  ): Promise<Checkpoint | undefined> {
+    const row = this.db
+      .prepare(
+        `SELECT c.* FROM checkpoints c
+         JOIN workflow_runs r ON r.id = c.workflow_run_id
+         WHERE r.workflow_id = ? AND c.pipeline_id = ? AND c.pipe_id = ? AND c.partition_id = ?
+         ORDER BY c.updated_at DESC, r.started_at DESC
+         LIMIT 1`,
+      )
+      .get(workflowId, pipelineId, pipeId, partitionId) as Row | undefined;
+    return row ? checkpoint(row) : undefined;
+  }
+
   async list(workflowRunId: string): Promise<Checkpoint[]> {
     return (
       this.db

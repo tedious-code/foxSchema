@@ -104,6 +104,7 @@ function portTone(name: string): string {
 }
 
 function isTriggerType(type: string, role: PipeData['role']): boolean {
+  if (type === 'source.trigger.db-poll') return false;
   return (
     role === 'trigger' ||
     type.startsWith('source.trigger') ||
@@ -133,6 +134,37 @@ export function pipeSummary(
   intent?: string,
 ): string | null {
   const cfg = parsePipeConfig(configRaw);
+  if (type === 'source.trigger.db-poll') {
+    const col =
+      typeof cfg.watermarkColumn === 'string' && cfg.watermarkColumn.trim()
+        ? cfg.watermarkColumn.trim()
+        : '';
+    const firstLine =
+      typeof cfg.sql === 'string'
+        ? cfg.sql.trim().split('\n')[0]?.trim() ?? ''
+        : '';
+    if (col && firstLine) return `watermark: ${col} · ${firstLine}`;
+    if (col) return `watermark: ${col}`;
+    if (firstLine) return firstLine;
+    return null;
+  }
+  if (type === 'source.foxschema.compare') {
+    const mode = cfg.mode === 'changes' ? 'changes' : 'summary';
+    const parts = [mode];
+    if (mode === 'summary' && cfg.onlyOnDrift !== false) {
+      parts.push('drift only');
+    }
+    if (cfg.includeStatements === true) {
+      parts.push('+ SQL');
+    }
+    return parts.join(' · ');
+  }
+  if (type === 'sink.foxschema.snapshot') {
+    const label = typeof cfg.label === 'string' && cfg.label.trim() ? cfg.label.trim() : '';
+    const onDrift = cfg.onlyWhenInputNonEmpty === true;
+    if (label) return onDrift ? `${label} · on drift` : label;
+    return onDrift ? 'snapshot · on drift' : 'capture snapshot';
+  }
   if (type.startsWith('source.trigger') || type === 'source.triggerPayload') {
     return typeof cfg.triggerId === 'string' && cfg.triggerId
       ? `trigger: ${cfg.triggerId}`

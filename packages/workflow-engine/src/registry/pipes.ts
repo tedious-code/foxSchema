@@ -15,6 +15,7 @@ import type {
 } from '../sdk/index.js';
 import type {
   Checkpoint,
+  FoxSchemaBridge,
   TriggerInvocation,
   WorkflowService,
 } from '../common/index.js';
@@ -80,6 +81,11 @@ export interface PipeContext {
    * there is no one on the other end.
    */
   humanInput?: HumanInputGateway;
+  /**
+   * Optional FoxSchema host bridge for FoxSchema-native pipes (schema compare
+   * and Lokee snapshot capture). Absent when the engine runs standalone.
+   */
+  foxschema?: FoxSchemaBridge;
 }
 
 /**

@@ -12,6 +12,7 @@ import { LokeeWeaveStore } from './lokee-weave.service';
 import { makeCaptureLiveSchema, type CaptureLiveSchema } from './live-capture.service';
 
 export type { CaptureLiveSchema } from './live-capture.service';
+export { LokeeWeaveStore } from './lokee-weave.service';
 
 /**
  * Captures a database's live schema as a history version. Migrate captures

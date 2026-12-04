@@ -26,7 +26,7 @@ export const workflowFeature: ServerFeatureModule = {
       return;
     }
     try {
-      const { backend, ctx, settings, grants } = await startProductionWorkflowEngine();
+      const { backend, ctx, settings, grants } = await startProductionWorkflowEngine(context);
       await registerWorkflowEngine(app, {
         backend,
         ...(ctx ? { ctx } : {}),

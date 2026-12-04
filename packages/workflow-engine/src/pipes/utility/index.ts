@@ -115,6 +115,7 @@ import {
   HttpTransformPipe,
 } from '../http/index.js';
 import {
+  DbPollSourcePipe,
   MappedDbSinkPipe,
   MysqlSinkPipe,
   MysqlSourcePipe,
@@ -124,6 +125,10 @@ import {
   SqlSinkPipe,
   SqlSourcePipe,
 } from '../db/index.js';
+import {
+  FoxSchemaCompareSourcePipe,
+  FoxSchemaSnapshotSinkPipe,
+} from '../foxschema/index.js';
 import { ChatNotifySinkPipe, EmailSinkPipe, SmsSinkPipe } from '../notify/index.js';
 import {
   CronTriggerSourcePipe,
@@ -150,8 +155,10 @@ export function createDefaultPipeRegistry(): PipeRegistry {
     new TextSourcePipe(),
     new JsonSourcePipe(),
     new SqlSourcePipe(),
+    new DbPollSourcePipe(),
     new PostgresSourcePipe(),
     new MysqlSourcePipe(),
+    new FoxSchemaCompareSourcePipe(),
     new HttpSourcePipe(),
     new MultiHttpSourcePipe(),
     new HttpTransformPipe(),
@@ -176,6 +183,7 @@ export function createDefaultPipeRegistry(): PipeRegistry {
     new MappedDbSinkPipe(),
     new PostgresSinkPipe(),
     new MysqlSinkPipe(),
+    new FoxSchemaSnapshotSinkPipe(),
     new HttpSinkPipe(),
     new EmailSinkPipe(),
     new SmsSinkPipe(),

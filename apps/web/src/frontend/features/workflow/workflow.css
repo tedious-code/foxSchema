@@ -47,7 +47,7 @@
   font-size: 13px;
   cursor: pointer;
 }
-.fox-workflow button:hover { border-color: var(--muted); background: var(--source); }
+.fox-workflow button:hover { border-color: var(--muted); background: var(--panel); }
 .fox-workflow button:disabled { opacity: 0.45; cursor: default; }
 .fox-workflow button.primary {
   background: var(--accent);

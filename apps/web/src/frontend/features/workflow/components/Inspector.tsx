@@ -1241,26 +1241,36 @@ export function Inspector({
     onChange(pipeId, { config: JSON.stringify(next, null, 2) });
   };
 
+  const isDatabasePipe =
+    data.type.includes('.db.') ||
+    data.type.includes('.sql') ||
+    data.type.includes('.foxschema.') ||
+    data.type === 'sink.postgres' ||
+    data.type === 'sink.mysql';
+  const pickerCredentials = isDatabasePipe
+    ? credentials
+    : credentials.filter((c) => c.source !== 'foxschema' || c.id === data.credentialId);
+
   const credentialPicker = (
     <>
       <FilterPicker
         id="pipe-credential"
         mode="single"
         testId="pipe-credential"
-        options={credentials.map((c) => ({
+        options={pickerCredentials.map((c) => ({
           id: c.id,
           label: c.name,
           badge: c.kind,
-          detail: c.source ? `${c.id} · ${c.source}` : c.id,
+          detail: c.source === 'foxschema' ? 'Saved database connection' : (c.source ?? 'local'),
           testId: `pipe-credential-option-${c.id}`,
         }))}
         selectedId={data.credentialId || null}
         onSelect={(credentialId) => onChange(pipeId, { credentialId })}
         clearLabel="none"
-        placeholder="Filter by name, kind, id…"
+        placeholder="Filter by name or kind…"
         summary={credentialSummary(credentials, data.credentialId)}
       />
-      {credentials.length === 0 && onOpenCredentials && (
+      {pickerCredentials.length === 0 && onOpenCredentials && (
         <button
           type="button"
           className="linkish"

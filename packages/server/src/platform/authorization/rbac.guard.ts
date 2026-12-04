@@ -32,6 +32,17 @@ export function requireAnyPermission(...accepted: Permission[]) {
   };
 }
 
+/**
+ * Admins bypass per-permission checks only when acting without a narrower
+ * workspace role (`owner` or unscoped). When an admin joins a workspace as a
+ * `viewer` or `editor`, `auth.inWorkspace()` scopes `req.permissions` down to
+ * that workspace role plus install-wide admin keys — honoring that here keeps
+ * route guards aligned with `req.permissions`.
+ */
+function hasUnscopedAdminBypass(req: AuthedRequest): boolean {
+  return req.appRole === 'admin' && (!req.workspaceRole || req.workspaceRole === 'owner');
+}
+
 /** Returns true when the response was already sent (denied). */
 export function denyUnless(
   req: AuthedRequest,
@@ -42,7 +53,7 @@ export function denyUnless(
     sendError(res, 'unauthenticated', 'Authentication required');
     return true;
   }
-  if (req.appRole === 'admin') return false;
+  if (hasUnscopedAdminBypass(req)) return false;
   const have = req.permissions ?? new Set<Permission>();
   // permissionSatisfied, not have.has: the legacy `editor.write` umbrella still
   // covers the finer dml/ddl keys for grants saved before the split.
@@ -64,7 +75,7 @@ export function denyUnlessAny(
     sendError(res, 'unauthenticated', 'Authentication required');
     return true;
   }
-  if (req.appRole === 'admin') return false;
+  if (hasUnscopedAdminBypass(req)) return false;
   const have = req.permissions ?? new Set<Permission>();
   if (accepted.some((p) => permissionSatisfied(have, p))) return false;
   sendError(res, 'forbidden', 'Permission denied', { extra: { missing: accepted } });

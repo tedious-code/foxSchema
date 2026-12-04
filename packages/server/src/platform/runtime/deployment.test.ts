@@ -9,15 +9,24 @@ import { assertListenPosture, defaultListenHost, isLocalSingleUser, isLoopbackHo
 const saved = { ...process.env };
 
 afterEach(() => {
-  for (const name of ['LOCAL_SINGLE_USER', 'NODE_ENV', 'FOX_INSECURE_DEV']) {
+  for (const name of [
+    'LOCAL_SINGLE_USER',
+    'NODE_ENV',
+    'FOX_INSECURE_DEV',
+    'SSO_GOOGLE_CLIENT_ID',
+    'SSO_MICROSOFT_CLIENT_ID',
+    'SSO_GITHUB_CLIENT_ID',
+    'SSO_BROKER_URL',
+  ]) {
     if (saved[name] === undefined) delete process.env[name];
     else process.env[name] = saved[name];
   }
 });
 
 describe('isLocalSingleUser', () => {
-  it('defaults to true and is read per call, not captured at import', () => {
+  it('defaults to true outside production and is read per call, not captured at import', () => {
     delete process.env.LOCAL_SINGLE_USER;
+    process.env.NODE_ENV = 'development';
     expect(isLocalSingleUser()).toBe(true);
     // A module-load snapshot would keep returning true here, and the routes
     // that gate on it would stay open on a multi-user deployment.
@@ -27,8 +36,35 @@ describe('isLocalSingleUser', () => {
     expect(isLocalSingleUser()).toBe(true);
   });
 
-  it('only the exact string "false" opts out', () => {
+  it('only the exact string "false" opts out outside production', () => {
+    process.env.NODE_ENV = 'development';
     process.env.LOCAL_SINGLE_USER = '0';
+    expect(isLocalSingleUser()).toBe(true);
+  });
+
+  it('defaults to false in production unless LOCAL_SINGLE_USER=true is explicitly set', () => {
+    process.env.NODE_ENV = 'production';
+    delete process.env.LOCAL_SINGLE_USER;
+    expect(isLocalSingleUser()).toBe(false);
+    process.env.LOCAL_SINGLE_USER = '0';
+    expect(isLocalSingleUser()).toBe(false);
+    process.env.LOCAL_SINGLE_USER = 'false';
+    expect(isLocalSingleUser()).toBe(false);
+    process.env.LOCAL_SINGLE_USER = 'true';
+    expect(isLocalSingleUser()).toBe(true);
+  });
+
+  it.each([
+    'SSO_GOOGLE_CLIENT_ID',
+    'SSO_MICROSOFT_CLIENT_ID',
+    'SSO_GITHUB_CLIENT_ID',
+    'SSO_BROKER_URL',
+  ] as const)('defaults to false when %s is configured unless LOCAL_SINGLE_USER=true', (envKey) => {
+    process.env.NODE_ENV = 'development';
+    delete process.env.LOCAL_SINGLE_USER;
+    process.env[envKey] = 'configured-value';
+    expect(isLocalSingleUser()).toBe(false);
+    process.env.LOCAL_SINGLE_USER = 'true';
     expect(isLocalSingleUser()).toBe(true);
   });
 });

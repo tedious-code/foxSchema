@@ -9,9 +9,9 @@
  */
 import type { FastifyReply } from 'fastify';
 import { API_CONTRACT } from '@foxschema/shared';
-import type { AppRequest } from '../../platform/http/types';
+import type { AppRequest, AuthedRequest } from '../../platform/http/types';
 import { Router } from '../../platform/http/router';
-import { AppSettingsStore } from '../../platform/settings/app-settings.service';
+import type { AppSettingsStore } from '../../platform/settings/app-settings.service';
 import { targetLocks } from '../../platform/guards/target-lock';
 import { isLocalSingleUser } from '../../platform/runtime/deployment';
 import { sendError } from '../../platform/http/respond';
@@ -61,7 +61,7 @@ export function createSystemPublicRoutes(): Router {
 
 /** Signed in: updates, app info, the metadata-database probe, activity. */
 export function createSystemRoutes(
-  appSettings = new AppSettingsStore(),
+  _appSettings?: AppSettingsStore,
   serviceStatusDeps: ServiceStatusDeps = defaultServiceStatusDeps()
 ): Router {
   const router = Router();
@@ -119,47 +119,42 @@ export function createSystemRoutes(
 
   // Non-secret info about where the app's metadata DB lives and how the
   // credential-encryption key is bound — for the "Database & Security" settings
-  // section. Never exposes the key itself.
-  router.get('/app-info', async (_req: AppRequest, res: FastifyReply) => {
+  // section. Strictly read-only, never exposes the key itself, and omits
+  // host filesystem paths / bound admin email for non-admin callers.
+  router.get('/app-info', (req: AppRequest, res: FastifyReply) => {
+    const isAdmin = (req as AuthedRequest).appRole === 'admin';
     const cfg = getMetadataDbConfig();
     const key = keySchemeInfo();
-    // Persist a durable record of the active config (useful for later tooling).
-    try {
-      await Promise.all([
-        appSettings.set('db.engine', cfg.engine),
-        cfg.path ? appSettings.set('db.path', cfg.path) : undefined,
-        key.boundEmail ? appSettings.set('key.boundEmail', key.boundEmail) : undefined,
-        appSettings.set('key.scheme', key.scheme),
-      ]);
-    } catch {
-      /* best-effort; never block the response */
-    }
     res.send({
       version: resolveAppVersion(),
       features: { fileQuery: true },
       db: {
         engine: cfg.engine,
-        location: cfg.engine === 'sqlite' ? (cfg.path ?? '(default)') : redactCredentials(cfg.url ?? ''),
+        ...(isAdmin
+          ? {
+              location:
+                cfg.engine === 'sqlite' ? (cfg.path ?? '(default)') : redactCredentials(cfg.url ?? ''),
+            }
+          : {}),
       },
-      security: { keyScheme: key.scheme, emailBound: key.emailBound, boundEmail: key.boundEmail },
+      security: {
+        keyScheme: key.scheme,
+        emailBound: key.emailBound,
+        ...(isAdmin ? { boundEmail: key.boundEmail } : {}),
+      },
     });
   });
 
   // Validate a candidate metadata-DB engine/URL before the user switches to it.
   // Opens a throwaway connection (no migrations, no effect on the live store).
-  // Restricted to the local/community edition — on multi-user web the metadata
-  // DB is ops-managed, and a connection probe would be an SSRF vector.
-  router.post('/db/test', async (req: AppRequest, res: FastifyReply) => {
-    // The restriction above was documented but never implemented. On a
-    // multi-user deployment this handler dials any host:port the caller names
-    // and reports, through the error text, whether something answered — an
-    // SSRF and internal port-scan primitive, on a route that carries no
-    // permission check. Local single-user is the only place it belongs.
+  // Restricted to admins on local/community single-user installs — on multi-user
+  // web the metadata DB is ops-managed, and a connection probe would be an SSRF vector.
+  router.post('/db/test', requirePermissions('admin.drivers'), async (req: AppRequest, res: FastifyReply) => {
     if (!isLocalSingleUser()) {
       sendError(res, 'forbidden', 'Changing the metadata database is not available on this deployment.');
       return;
     }
-    const { engine, url, path } = req.body as { engine?: string; url?: string; path?: string };
+    const { engine, url, path } = (req.body ?? {}) as { engine?: string; url?: string; path?: string };
     if (!engine || !SUPPORTED_ENGINES.includes(engine as DbEngine)) {
       sendError(res, 'invalid_input', `Unsupported engine. Supported: ${SUPPORTED_ENGINES.join(', ')}.`);
       return;
@@ -174,7 +169,10 @@ export function createSystemRoutes(
       await store.init();
       res.send({ ok: true });
     } catch (error: unknown) {
-      res.send({ ok: false, error: error instanceof Error ? error.message : 'Connection failed' });
+      res.send({
+        ok: false,
+        error: redactCredentials(error instanceof Error ? error.message : 'Connection failed'),
+      });
     } finally {
       try {
         await store?.close();
@@ -186,10 +184,17 @@ export function createSystemRoutes(
 
   /**
    * What long-running work is in flight, for the UI's activity indicator.
-   * Cheap and read-only — safe to poll.
+   * Cheap and read-only — safe to poll. Scoped to the caller's current
+   * workspace for non-admins so active targets from other workspaces are hidden.
    */
-  router.get('/activity', (_req: AppRequest, res: FastifyReply) => {
-    const running = targetLocks.active();
+  router.get('/activity', (req: AppRequest, res: FastifyReply) => {
+    const authed = req as AuthedRequest;
+    const isAdmin = authed.appRole === 'admin';
+    const running = targetLocks.active().filter((t) => {
+      if (isAdmin) return true;
+      if (t.workspaceId) return Boolean(authed.workspaceId && t.workspaceId === authed.workspaceId);
+      return Boolean(authed.userId && t.userId === authed.userId);
+    });
     res.send({
       count: running.length,
       tasks: running.map((t) => ({

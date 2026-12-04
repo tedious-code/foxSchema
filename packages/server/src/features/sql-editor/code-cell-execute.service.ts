@@ -26,16 +26,52 @@ import {
   spawnCodeCellSandbox,
 } from './code-cell-sandbox.service';
 import { getLogger } from '../../platform/logger/logger';
+import { clampMaxRows } from './sql-execute.service';
+import { createBeamSqlCap } from '@foxschema/shared';
+import { errorMessage } from '@foxschema/sql';
 
 /** Runs one bridged statement for a cell and returns rows as objects. */
 export type CellQueryRunner = (
   text: string,
   params: unknown[],
-  alias?: string
+  alias?: string,
+  signal?: AbortSignal
 ) => Promise<Record<string, unknown>[]>;
-import { clampMaxRows } from './sql-execute.service';
-import { createBeamSqlCap } from '@foxschema/shared';
-import { errorMessage } from '@foxschema/sql';
+
+function abortErrorFor(signal: AbortSignal): Error {
+  const reason = signal.reason;
+  if (reason instanceof Error) return reason;
+  if (typeof reason === 'string' && reason) return new Error(reason);
+  return new Error('Code cell query cancelled');
+}
+
+/**
+ * Race `promise` against `signal`. When aborted, swallows any late rejection
+ * from `promise` so socket/driver teardown cannot surface as unhandledRejection.
+ */
+function raceWithAbort<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
+  if (signal.aborted) {
+    promise.catch(() => undefined);
+    return Promise.reject(abortErrorFor(signal));
+  }
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => {
+      promise.catch(() => undefined);
+      reject(abortErrorFor(signal));
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+    promise.then(
+      (value) => {
+        signal.removeEventListener('abort', onAbort);
+        resolve(value);
+      },
+      (error) => {
+        signal.removeEventListener('abort', onAbort);
+        reject(error);
+      }
+    );
+  });
+}
 
 export const MAX_CODE_CELL_LENGTH = 100_000;
 export const DEFAULT_CODE_CELL_TIMEOUT_MS = 10_000;
@@ -198,7 +234,9 @@ function runInSandbox(args: {
     let queriesSent = 0;
     /** Bridged queries running now, and the ones waiting for a slot. */
     let queriesRunning = 0;
-    const waitingForSlot: Array<() => void> = [];
+    const waitingForSlot: Array<{ resolve: () => void; reject: (error: Error) => void }> = [];
+    /** Shared abort handle for every parent-side bridged DB query in this run. */
+    const queryAbort = new AbortController();
     /** Set once the sandbox reports ready; the cell clock runs only after. */
     let running = false;
     /** Bridged queries in flight; the cell clock is paused while > 0. */
@@ -253,6 +291,12 @@ function runInSandbox(args: {
       if (startTimer !== undefined) clearTimeout(startTimer);
       if (ceilingTimer !== undefined) clearTimeout(ceilingTimer);
       args.signal?.removeEventListener('abort', onAbort);
+      // Cancel every in-flight bridged DB query so pool connections are not
+      // held after the sandbox is killed on client abort, timeout, or ceiling.
+      queryAbort.abort(new Error(result.ok ? 'Code cell finished' : result.error));
+      for (const waiter of waitingForSlot.splice(0)) {
+        waiter.reject(new Error('Code cell already finished'));
+      }
       kill();
       resolve(result);
     };
@@ -271,16 +315,19 @@ function runInSandbox(args: {
 
     /** A slot among MAX_CELL_QUERIES_IN_FLIGHT; released slots go to the next waiter. */
     const acquireSlot = (): Promise<void> => {
+      if (settled || queryAbort.signal.aborted) {
+        return Promise.reject(new Error('Code cell already finished'));
+      }
       if (queriesRunning < MAX_CELL_QUERIES_IN_FLIGHT) {
         queriesRunning += 1;
         return Promise.resolve();
       }
-      return new Promise<void>((r) => waitingForSlot.push(r));
+      return new Promise<void>((res, rej) => waitingForSlot.push({ resolve: res, reject: rej }));
     };
     const releaseSlot = () => {
       const next = waitingForSlot.shift();
-      if (next) next();
-      else queriesRunning -= 1;
+      if (next) next.resolve();
+      else queriesRunning = Math.max(0, queriesRunning - 1);
     };
 
     const send = (message: unknown) => {
@@ -293,6 +340,7 @@ function runInSandbox(args: {
     };
 
     const answerQuery = async (req: CellQueryRequest) => {
+      if (settled || queryAbort.signal.aborted) return;
       const reply = (res: CellQueryResponse) => send(res);
 
       // Validated before the clock pauses: a refused query never reaches the
@@ -326,6 +374,9 @@ function runInSandbox(args: {
 
       pauseClock();
       const run = async () => {
+        if (settled || queryAbort.signal.aborted) {
+          throw new Error('Code cell already finished');
+        }
         if (!args.runQuery) {
           throw new Error('This cell has no connection — select a credential first');
         }
@@ -335,8 +386,12 @@ function runInSandbox(args: {
         // thousands must not become thousands of connections at once.
         await acquireSlot();
         try {
-          if (settled) throw new Error('Code cell already finished');
-          const rows = await args.runQuery(req.text, req.params, req.alias);
+          if (settled || queryAbort.signal.aborted) throw new Error('Code cell already finished');
+          const rows = await raceWithAbort(
+            args.runQuery(req.text, req.params, req.alias, queryAbort.signal),
+            queryAbort.signal
+          );
+          if (settled || queryAbort.signal.aborted) return;
           reply({ type: 'cell-query-result', id: req.id, ok: true, rows, rowCount: rows.length });
         } finally {
           releaseSlot();
@@ -354,6 +409,7 @@ function runInSandbox(args: {
           });
           try {
             await prev;
+            if (settled || queryAbort.signal.aborted) return;
             await run();
           } finally {
             release();
@@ -362,7 +418,9 @@ function runInSandbox(args: {
           await run();
         }
       } catch (error: unknown) {
-        reply({ type: 'cell-query-result', id: req.id, ok: false, error: errorMessage(error) });
+        if (!settled) {
+          reply({ type: 'cell-query-result', id: req.id, ok: false, error: errorMessage(error) });
+        }
       } finally {
         resumeClock();
       }

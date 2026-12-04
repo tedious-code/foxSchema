@@ -34,9 +34,9 @@ beforeAll(async () => {
   admin = await auth.createUser('inv-admin@example.com', 'correct-horse-9', 'editor');
   await new RbacModule().setUserRole(admin.id, 'admin');
   admin = { ...admin, role: 'admin' };
-  owner = await auth.createUser('inv-owner@example.com', 'correct-horse-9', 'editor');
+  owner = await auth.createUser('inv-owner@example.com', 'correct-horse-9', 'owner');
   viewer = await auth.createUser('inv-viewer@example.com', 'correct-horse-9', 'viewer');
-  guest = await auth.createUser('inv-guest@example.com', 'correct-horse-9', 'viewer');
+  guest = await auth.createUser('inv-guest@example.com', 'correct-horse-9', 'editor');
   teamId = (await dir.create(actor(admin), 'Invites team')).id;
   await dir.addMember(actor(admin), teamId, owner.id, 'owner');
   await dir.addMember(actor(admin), teamId, viewer.id, 'viewer');

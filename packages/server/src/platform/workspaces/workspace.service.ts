@@ -60,13 +60,13 @@ export function workspaceRoleCeiling(
 }
 
 /**
- * The most a member can do in any workspace, from its own account. A demo
- * login is shared by every visitor, so it is a viewer wherever it is, whatever
- * role a workspace gave it. Anyone else is not capped by account role: a viewer
- * account may own a shared workspace.
+ * The most a member can do in any workspace, from its own account: a workspace
+ * role can narrow what an account holds, never escalate above the account role.
+ * Demo and viewer accounts stay viewers; editors stay at most editors; owners
+ * and admins may hold up to owner.
  */
 export function memberRoleCeiling(memberAccountRole: string | null | undefined): WorkspaceRole {
-  return isDemoRole(memberAccountRole) ? 'viewer' : 'owner';
+  return personalRoleFor(memberAccountRole);
 }
 
 /**

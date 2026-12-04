@@ -16,7 +16,15 @@
  * personal workspace always keeps the account it belongs to.
  */
 import { randomUUID } from 'node:crypto';
-import { isDemoRole, isWorkspaceRole, WORKSPACE_ROLES, type AppRole, type Permission, type WorkspaceRole } from '@foxschema/shared';
+import {
+  isDemoRole,
+  isWorkspaceRole,
+  lowerWorkspaceRole,
+  WORKSPACE_ROLES,
+  type AppRole,
+  type Permission,
+  type WorkspaceRole,
+} from '@foxschema/shared';
 import { getStore } from '../../database/store';
 import type { MetadataStore } from '../../database/stores/types';
 import { RbacModule } from '../../platform/authorization/rbac.service';
@@ -27,6 +35,7 @@ import {
   cappedRole,
   effectiveMemberRole,
   CAPPED_ROLE_JOINS,
+  memberRoleCeiling,
   requireWorkspacePermission,
   type StoredRoleRow,
 } from '../../platform/workspaces/workspace.service';
@@ -115,6 +124,7 @@ export class WorkspaceDirectory {
   }
 
   async canCreate(actor: WorkspaceActor): Promise<boolean> {
+    if (memberRoleCeiling(actor.appRole) !== 'owner') return false;
     if (actor.appRole === 'admin' || actor.permissions.has('workspace.create')) return true;
     return membersCanCreate(await getStore());
   }
@@ -150,6 +160,9 @@ export class WorkspaceDirectory {
   }
 
   async create(actor: WorkspaceActor, rawName: unknown): Promise<WorkspaceListItem> {
+    if (memberRoleCeiling(actor.appRole) !== 'owner') {
+      throw new ServiceError('forbidden', 'Only workspace owners or admins can create shared workspaces.');
+    }
     if (!(await this.canCreate(actor))) {
       throw new ServiceError('forbidden', 'Only an admin can create workspaces on this install.');
     }
@@ -262,7 +275,9 @@ export class WorkspaceDirectory {
     }
     const existing = await effectiveMemberRole(store, workspaceId, userId);
     if (existing) return existing;
-    const role: WorkspaceRole = isWorkspaceRole(ws.join_role) ? ws.join_role : 'viewer';
+    const userRow = await store.get<{ app_role: string | null }>('SELECT app_role FROM users WHERE id = ?', [userId]);
+    const requested: WorkspaceRole = isWorkspaceRole(ws.join_role) ? ws.join_role : 'viewer';
+    const role = lowerWorkspaceRole(requested, memberRoleCeiling(userRow?.app_role));
     await store.run(
       'INSERT INTO workspace_members (workspace_id, user_id, role, added_by, created_at) VALUES (?, ?, ?, ?, ?)',
       [workspaceId, userId, role, userId, new Date().toISOString()]

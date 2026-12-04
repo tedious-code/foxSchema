@@ -231,7 +231,7 @@ export function createHistoryRoutes(deps: HistoryRouteDeps): Router {
       // *after* the snapshot has been taken.
       const lock = targetLocks.acquire(
         targetKey({ dialect, host: option.host, database: option.database, schema }),
-        { userId, operation: 'migrate' }
+        { userId, workspaceId: (req as AuthedRequest).workspaceId, operation: 'migrate' }
       );
       if (!lock.ok) {
         sendError(res, 'conflict', lock.message, { extra: { heldBy: lock.heldBy.operation } });
@@ -442,7 +442,7 @@ export function createHistoryRoutes(deps: HistoryRouteDeps): Router {
       // derived from a shape that no longer exists.
       const lock = targetLocks.acquire(
         targetKey({ dialect, host: option.host, database: option.database, schema }),
-        { userId, operation: 'migrate' }
+        { userId, workspaceId: (req as AuthedRequest).workspaceId, operation: 'migrate' }
       );
       if (!lock.ok) {
         sendError(res, 'conflict', lock.message, { extra: { heldBy: lock.heldBy.operation } });

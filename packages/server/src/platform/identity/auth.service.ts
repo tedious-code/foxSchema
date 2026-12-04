@@ -185,10 +185,12 @@ export class AuthModule {
   /**
    * The workspace `requestedId` names (or the default one) and what `user`
    * may do in it: install permissions from the account role, workspace
-   * permissions from the role there. An admin keeps every permission. A demo
-   * account never has more than the Demo role, whatever role a workspace
-   * gave it: inviting the shared demo login as an owner must not hand every
-   * visitor an owner's keys.
+   * permissions intersected with the account role's ceiling. An admin keeps
+   * every permission in workspaces they own, and is scoped down to the
+   * workspace role's permissions (plus install-wide admin keys) when acting as
+   * a viewer or editor. A demo account never has more than the Demo role,
+   * whatever role a workspace gave it: inviting the shared demo login as an
+   * owner must not hand every visitor an owner's keys.
    */
   async inWorkspace(
     user: AuthUser,
@@ -197,7 +199,7 @@ export class AuthModule {
     const store = await getStore();
     const workspace = await resolveWorkspace(store, user, requestedId);
     const permissions =
-      user.role === 'admin'
+      user.role === 'admin' && workspace.role === 'owner'
         ? user.permissions
         : effectivePermissions(user.permissions, await this.rbac.permissionsForRole(workspace.role));
     if (isDemoRole(user.role)) {

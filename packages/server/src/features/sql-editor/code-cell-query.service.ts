@@ -70,6 +70,143 @@ export function objectRowsFromPositional(
   });
 }
 
+function abortErrorFor(signal: AbortSignal): Error {
+  const reason = signal.reason;
+  if (reason instanceof Error) return reason;
+  if (typeof reason === 'string' && reason) return new Error(reason);
+  return new Error('Code cell query cancelled');
+}
+
+/**
+ * Race `promise` against `signal`. When aborted, swallows any late rejection
+ * from `promise` so driver teardown errors cannot surface as unhandledRejection.
+ */
+function raceWithAbort<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) return promise;
+  if (signal.aborted) {
+    promise.catch(() => undefined);
+    return Promise.reject(abortErrorFor(signal));
+  }
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => {
+      promise.catch(() => undefined);
+      reject(abortErrorFor(signal));
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+    promise.then(
+      (value) => {
+        signal.removeEventListener('abort', onAbort);
+        resolve(value);
+      },
+      (error) => {
+        signal.removeEventListener('abort', onAbort);
+        reject(error);
+      }
+    );
+  });
+}
+
+const MYSQL_FAMILY_DIALECTS = new Set(['mysql', 'mariadb', 'tidb']);
+const POSTGRES_FAMILY_DIALECTS = new Set([
+  'postgres',
+  'postgresql',
+  'cockroachdb',
+  'yugabyte',
+  'yugabytedb',
+  'redshift',
+]);
+
+/**
+ * Best-effort cancellation/teardown of an in-flight DB connection when a code
+ * cell is aborted or times out. Returns `true` when teardown owns closing or
+ * discarding the connection so the `finally` block does not double-release
+ * (which throws in pg-pool) or race `close()` against an active Oracle call.
+ */
+function abortInFlightConnection(
+  dialect: string,
+  connection: unknown,
+  inFlightQuery?: Promise<unknown>
+): boolean {
+  if (!connection || typeof connection !== 'object') return false;
+  const conn = connection as Record<string, unknown>;
+  const normalizedDialect = dialect.toLowerCase();
+
+  // Oracle handle: { _type: 'pool' | 'tx', conn }. Break execution and defer
+  // ConnectionFactory.close() until both breakExecution() and the in-flight
+  // execute() promise settle so oracledb does not fail with NJS-030.
+  if (normalizedDialect === 'oracle') {
+    if (!inFlightQuery) return false;
+    const oracleConn = conn.conn as { breakExecution?: () => Promise<void> | void } | undefined;
+    if (typeof oracleConn?.breakExecution === 'function') {
+      let breakPromise: Promise<unknown> = Promise.resolve();
+      try {
+        breakPromise = Promise.resolve(oracleConn.breakExecution()).catch(() => undefined);
+      } catch {
+        /* already closed */
+      }
+      const settleQuery = inFlightQuery.then(
+        () => undefined,
+        () => undefined
+      );
+      void Promise.allSettled([breakPromise, settleQuery]).then(() =>
+        ConnectionFactory.close(dialect, connection).catch(() => undefined)
+      );
+      return true;
+    }
+    return false;
+  }
+
+  // mysql2 PoolConnection / dedicated PromiseConnection: strictly gated to
+  // MySQL-family dialects so we never call .destroy() on shared cached clients
+  // such as node-redis.
+  if (MYSQL_FAMILY_DIALECTS.has(normalizedDialect)) {
+    if (typeof conn.destroy === 'function') {
+      try {
+        (conn.destroy as () => void)();
+      } catch {
+        /* already closed */
+      }
+      return true;
+    }
+    const innerDestroy = (conn.connection as { destroy?: unknown } | undefined)?.destroy;
+    if (typeof innerDestroy === 'function') {
+      try {
+        (innerDestroy as () => void).call(conn.connection);
+      } catch {
+        /* already closed */
+      }
+      return true;
+    }
+    return false;
+  }
+
+  // pg / redshift PoolClient: destroy the socket so an in-flight query fails
+  // immediately instead of holding a backend slot, then release(true) so
+  // pg-pool discards the dead client instead of returning it to the idle pool.
+  if (POSTGRES_FAMILY_DIALECTS.has(normalizedDialect)) {
+    const stream = (conn.connection as { stream?: { destroy?: () => void } } | undefined)?.stream;
+    if (typeof stream?.destroy === 'function') {
+      try {
+        stream.destroy();
+      } catch {
+        /* already destroyed */
+      }
+    }
+    if (typeof conn.release === 'function') {
+      try {
+        (conn.release as (destroy?: boolean) => void)(true);
+      } catch {
+        /* already released */
+      }
+      return true;
+    }
+    return false;
+  }
+
+  // Generic/other driver: let `finally` close via ConnectionFactory.close().
+  return false;
+}
+
 /**
  * Build the bridge runner for one resolved connection.
  *
@@ -83,7 +220,7 @@ export function makeCellQueryRunner(
   resolved: { dialect: string; option: ConnectionOptions },
   policy: CellQueryPolicy
 ): CellQueryRunner {
-  return async (text: string, params: unknown[]) => {
+  return async (text: string, params: unknown[], _alias?: string, signal?: AbortSignal) => {
     const sql = text.trim();
     if (!sql) throw new Error('Empty statement');
 
@@ -108,12 +245,52 @@ export function makeCellQueryRunner(
       }
     }
 
+    if (signal?.aborted) {
+      throw abortErrorFor(signal);
+    }
+
     // Prefer positional when the driver offers it: that is the only path that
     // can see a join's duplicate column names before they collapse into an
     // object. Drivers without it (SQLite, Oracle, Db2, …) keep the name-keyed
     // path — same residual as the SQL Editor grid on those engines.
-    const connection = await ConnectionFactory.create(resolved.dialect, resolved.option);
+    const connectionPromise = ConnectionFactory.create(resolved.dialect, resolved.option);
+    let connection: unknown;
     try {
+      connection = await raceWithAbort(connectionPromise, signal);
+    } catch (error) {
+      // If aborted while ConnectionFactory.create was still pending, close the
+      // late-arriving connection immediately so it cannot leak from the pool.
+      if (signal?.aborted) {
+        void connectionPromise.then(
+          (lateConnection) =>
+            ConnectionFactory.close(resolved.dialect, lateConnection).catch(() => undefined),
+          () => undefined
+        );
+      }
+      throw error;
+    }
+
+    let closed = false;
+    let inFlightQuery: Promise<unknown> | undefined;
+    const closeOnce = async () => {
+      if (closed) return;
+      closed = true;
+      await ConnectionFactory.close(resolved.dialect, connection);
+    };
+
+    const onAbort = () => {
+      if (closed) return;
+      if (abortInFlightConnection(resolved.dialect, connection, inFlightQuery)) {
+        closed = true;
+      }
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
+
+    try {
+      if (signal?.aborted) {
+        onAbort();
+        throw abortErrorFor(signal);
+      }
       const positional = ConnectionFactory.executePositional(
         resolved.dialect,
         connection,
@@ -122,7 +299,8 @@ export function makeCellQueryRunner(
       );
       let rows: Record<string, unknown>[];
       if (positional) {
-        const shaped = await positional;
+        inFlightQuery = positional;
+        const shaped = await raceWithAbort(positional, signal);
         const rawRows = Array.isArray(shaped.rows) ? shaped.rows : [];
         if (rawRows.length > MAX_CELL_QUERY_ROWS) {
           throw new Error(
@@ -135,12 +313,14 @@ export function makeCellQueryRunner(
           rawRows
         );
       } else {
-        const raw = await ConnectionFactory.executeOnConnection<Record<string, unknown>>(
+        const queryPromise = ConnectionFactory.executeOnConnection<Record<string, unknown>>(
           resolved.dialect,
           connection,
           sql,
           params
         );
+        inFlightQuery = queryPromise;
+        const raw = await raceWithAbort(queryPromise, signal);
         rows = Array.isArray(raw) ? raw : [];
         // Fail closed: silently returning a prefix lets a cell treat a partial
         // SELECT as complete (e.g. DELETE … WHERE id IN (…ids…)) and corrupt data.
@@ -154,7 +334,8 @@ export function makeCellQueryRunner(
       }
       return rows;
     } finally {
-      await ConnectionFactory.close(resolved.dialect, connection);
+      signal?.removeEventListener('abort', onAbort);
+      await closeOnce();
     }
   };
 }
@@ -166,7 +347,7 @@ export function makeBeamCellQueryRunner(
   byAlias: Map<string, CellQueryRunner>,
   defaultAlias?: string
 ): CellQueryRunner {
-  return async (text, params, alias) => {
+  return async (text, params, alias, signal) => {
     const key = alias ?? defaultAlias;
     if (!key) {
       throw new Error('Server Beam query missing alias — use sql.on("source") or sql.on("target")');
@@ -176,6 +357,6 @@ export function makeBeamCellQueryRunner(
       const known = [...byAlias.keys()].join(', ') || '(none)';
       throw new Error(`Unknown Server Beam alias "${key}". Known: ${known}`);
     }
-    return runner(text, params, key);
+    return runner(text, params, key, signal);
   };
 }

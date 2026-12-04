@@ -354,15 +354,36 @@ export const INSTALL_PERMISSIONS: ReadonlySet<Permission> = new Set<Permission>(
 
 /**
  * What a request may do: the install permissions of the account role plus
- * the workspace permissions of the member's role in the current workspace.
- * Neither side can lend the other its keys.
+ * the workspace permissions granted by BOTH the account role and the member's
+ * role in the current workspace (intersection). A workspace role can narrow
+ * what an account may do in that workspace, never escalate above the account's
+ * own permission ceiling.
  */
 export function effectivePermissions(
   accountRolePermissions: Iterable<Permission>,
   workspaceRolePermissions: Iterable<Permission>
 ): Permission[] {
+  const accountSet =
+    accountRolePermissions instanceof Set ? accountRolePermissions : new Set(accountRolePermissions);
   const out = new Set<Permission>();
-  for (const p of accountRolePermissions) if (INSTALL_PERMISSIONS.has(p)) out.add(p);
-  for (const p of workspaceRolePermissions) if (!INSTALL_PERMISSIONS.has(p)) out.add(p);
+  for (const p of accountSet) {
+    if (INSTALL_PERMISSIONS.has(p)) out.add(p);
+  }
+  for (const p of workspaceRolePermissions) {
+    if (INSTALL_PERMISSIONS.has(p)) continue;
+    if (permissionSatisfied(accountSet, p)) {
+      out.add(p);
+    } else if (p === 'editor.write') {
+      // Legacy `editor.write` umbrella on a workspace role implies dml and ddl:
+      // intersect each finer permission with the account ceiling so an account
+      // holding only one (e.g. `editor.dml`) keeps it without escalating.
+      if (permissionSatisfied(accountSet, 'editor.dml')) out.add('editor.dml');
+      if (permissionSatisfied(accountSet, 'editor.ddl')) out.add('editor.ddl');
+    } else if (p === 'editor.grant') {
+      // Legacy `editor.grant` satisfies `access.builder` and `access.diff`.
+      if (permissionSatisfied(accountSet, 'access.builder')) out.add('access.builder');
+      if (permissionSatisfied(accountSet, 'access.diff')) out.add('access.diff');
+    }
+  }
   return [...out];
 }

@@ -284,6 +284,112 @@ export async function prepareSandboxFetch(options: GuardedFetchOptions = {}): Pr
 
 const MAX_CODE_CELL_REDIRECTS = 5;
 
+/** Credential and API-key headers stripped whenever a redirect crosses origins. */
+const CROSS_ORIGIN_STRIPPED_HEADERS = [
+  'authorization',
+  'cookie',
+  'proxy-authorization',
+  'x-api-key',
+  'api-key',
+  'x-auth-token',
+  'x-access-token',
+  'x-csrf-token',
+  'x-xsrf-token',
+  'x-amz-security-token',
+  'x-goog-api-key',
+  'x-functions-key',
+  'ocp-apim-subscription-key',
+  'host',
+] as const;
+
+type GuardedRequestInit = RequestInit & { duplex?: 'half' };
+
+function isStreamingBody(body: unknown): boolean {
+  if (body === null || body === undefined || typeof body !== 'object') return false;
+  if (body instanceof ReadableStream) return true;
+  if (
+    body instanceof ArrayBuffer ||
+    ArrayBuffer.isView(body) ||
+    body instanceof URLSearchParams ||
+    body instanceof FormData ||
+    body instanceof Blob
+  ) {
+    return false;
+  }
+  return Symbol.asyncIterator in body || Symbol.iterator in body;
+}
+
+/**
+ * Resolve `fetch(input, init)` into a concrete URL, normalized `RequestInit`,
+ * and caller-requested redirect mode matching Fetch `Request` + `init` precedence.
+ */
+function buildGuardedRequestState(
+  input: string | URL | Request,
+  init?: GuardedRequestInit
+): { url: string; init: GuardedRequestInit; redirectMode: RequestRedirect } {
+  const isReq = input instanceof Request;
+  const url =
+    typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+  const redirectMode: RequestRedirect =
+    init?.redirect ?? (isReq ? input.redirect : 'follow');
+
+  const method = init?.method !== undefined ? init.method : isReq ? input.method : undefined;
+  const headers =
+    init?.headers !== undefined
+      ? new Headers(init.headers)
+      : isReq
+        ? new Headers(input.headers)
+        : undefined;
+
+  const hasInitBody = init !== undefined && 'body' in init && init.body !== undefined;
+  const normalizedMethod = (method ?? 'GET').toUpperCase();
+  const body = hasInitBody
+    ? init.body
+    : isReq && input.body !== null && normalizedMethod !== 'GET' && normalizedMethod !== 'HEAD'
+      ? input.body
+      : undefined;
+
+  const hasInitSignal = init !== undefined && 'signal' in init && init.signal !== undefined;
+  const signal = hasInitSignal ? init.signal : isReq ? input.signal : undefined;
+
+  const reqDuplex = isReq ? (input as Request & { duplex?: 'half' }).duplex : undefined;
+  const explicitDuplex = init?.duplex;
+  const duplex =
+    explicitDuplex !== undefined
+      ? explicitDuplex
+      : body !== undefined && body !== null && (isStreamingBody(body) || (isReq && !hasInitBody))
+        ? (reqDuplex ?? 'half')
+        : undefined;
+
+  const nextInit: GuardedRequestInit = {
+    ...(isReq
+      ? {
+          cache: input.cache,
+          credentials: input.credentials,
+          integrity: input.integrity,
+          keepalive: input.keepalive,
+          mode: input.mode,
+          referrer: input.referrer,
+          referrerPolicy: input.referrerPolicy,
+        }
+      : {}),
+    ...init,
+    ...(method !== undefined ? { method } : {}),
+    ...(headers !== undefined ? { headers } : {}),
+    ...(body !== undefined ? { body } : {}),
+    ...(signal !== undefined ? { signal } : {}),
+    ...(duplex !== undefined ? { duplex } : {}),
+    redirect: 'manual',
+  };
+  // Never allow caller init to smuggle its own undici dispatcher, even in the unpinned fallback.
+  delete (nextInit as Record<string, unknown>).dispatcher;
+  if (body === undefined) delete nextInit.body;
+  if (duplex === undefined) delete nextInit.duplex;
+  if (signal === undefined) delete nextInit.signal;
+
+  return { url, init: nextInit, redirectMode };
+}
+
 /** The cause a refusal surfaces as; fetch wraps connector errors in "fetch failed". */
 function unwrapRefusal(error: unknown): unknown {
   const cause = (error as { cause?: { code?: unknown } } | null)?.cause;
@@ -305,12 +411,11 @@ export async function createGuardedFetch(
   const dispatcher = Agent ? new Agent({ connect: { lookup: pinnedLookup(resolve, isBlocked) } }) : undefined;
 
   const guarded = (async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
-    let currentUrl = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
-    let currentInit: RequestInit = {
-      ...(input instanceof Request ? { method: input.method, headers: input.headers } : {}),
-      ...init,
-      redirect: 'manual',
-    };
+    const initial = buildGuardedRequestState(input, init as GuardedRequestInit | undefined);
+    let currentUrl = initial.url;
+    let currentInit: GuardedRequestInit = initial.init;
+    const redirectMode = initial.redirectMode;
+
     for (let hop = 0; hop <= MAX_CODE_CELL_REDIRECTS; hop++) {
       const host = assertSafeUrlShape(currentUrl, isBlocked);
       // Unpinned fallback only: check now, and fetch resolves again (racy).
@@ -328,6 +433,15 @@ export async function createGuardedFetch(
       if (response.status < 300 || response.status >= 400) return response;
       const location = response.headers.get('location');
       if (!location) return response;
+      if (redirectMode === 'manual') return response;
+
+      // Cancel the intermediate redirect body before throwing or following the
+      // next hop so undici releases the socket/connection back to its pool.
+      await response.body?.cancel().catch(() => {});
+
+      if (redirectMode === 'error') {
+        throw new TypeError('Code cell fetch failed: redirect mode is error');
+      }
       if (hop === MAX_CODE_CELL_REDIRECTS) {
         throw new Error(`Code cell fetch exceeded maximum redirects (${MAX_CODE_CELL_REDIRECTS})`);
       }
@@ -335,25 +449,31 @@ export async function createGuardedFetch(
       const sameOrigin = new URL(nextUrl).origin === new URL(currentUrl).origin;
       const nextHeaders = new Headers(currentInit.headers);
       if (!sameOrigin) {
-        nextHeaders.delete('authorization');
-        nextHeaders.delete('cookie');
-        nextHeaders.delete('proxy-authorization');
+        for (const header of CROSS_ORIGIN_STRIPPED_HEADERS) {
+          nextHeaders.delete(header);
+        }
       }
       const method = (currentInit.method ?? 'GET').toUpperCase();
       const dropBodyToGet =
-        response.status === 303 ||
+        (response.status === 303 && method !== 'GET' && method !== 'HEAD') ||
         ((response.status === 301 || response.status === 302) && method === 'POST');
       if (dropBodyToGet) {
         nextHeaders.delete('content-length');
         nextHeaders.delete('content-type');
+        nextHeaders.delete('content-encoding');
+        nextHeaders.delete('content-language');
+        nextHeaders.delete('content-location');
       }
       currentInit = {
         ...currentInit,
         method: dropBodyToGet ? 'GET' : method,
-        ...(dropBodyToGet ? { body: undefined } : {}),
         headers: nextHeaders,
         redirect: 'manual',
       };
+      if (dropBodyToGet) {
+        delete currentInit.body;
+        delete currentInit.duplex;
+      }
       currentUrl = nextUrl;
     }
     throw new Error('Code cell fetch redirect loop aborted');

@@ -4,7 +4,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 import { describe, expect, it, vi, beforeEach } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fetchAppInfo } from '@/features/auth';
 import { SettingsPanel } from './SettingsPanel';
 
 vi.mock('@/features/auth', () => ({
@@ -30,6 +31,10 @@ vi.mock('@/shared/api/updatesApi', () => ({
 describe('SettingsPanel', () => {
   beforeEach(() => {
     localStorage.clear();
+    vi.mocked(fetchAppInfo).mockResolvedValue({
+      db: { engine: 'sqlite', location: '/tmp/foxschema.db' },
+      security: { keyScheme: 'os', emailBound: false, boundEmail: '' },
+    });
   });
 
   it('opens as a Preferences workspace with tabs', () => {
@@ -45,5 +50,30 @@ describe('SettingsPanel', () => {
     expect(screen.getByTestId('settings-tab-updates').getAttribute('aria-current')).toBe('page');
     fireEvent.click(screen.getByTestId('settings-tab-security'));
     expect(screen.getByTestId('settings-tab-security').getAttribute('aria-current')).toBe('page');
+  });
+
+  it('renders clean non-admin copy when emailBound is true and boundEmail is omitted', async () => {
+    vi.mocked(fetchAppInfo).mockResolvedValueOnce({
+      db: { engine: 'sqlite' },
+      security: { keyScheme: 'os', emailBound: true },
+    });
+    render(<SettingsPanel embedded />);
+    fireEvent.click(screen.getByTestId('settings-tab-security'));
+    await waitFor(() => {
+      expect(screen.getByText(/bound to the install owner's email/i)).toBeTruthy();
+    });
+    expect(screen.queryByText(/bound to\s+and held/i)).toBeNull();
+  });
+
+  it('renders the bound email for admins when boundEmail is provided', async () => {
+    vi.mocked(fetchAppInfo).mockResolvedValueOnce({
+      db: { engine: 'sqlite', location: '/tmp/foxschema.db' },
+      security: { keyScheme: 'os', emailBound: true, boundEmail: 'owner@example.com' },
+    });
+    render(<SettingsPanel embedded />);
+    fireEvent.click(screen.getByTestId('settings-tab-security'));
+    await waitFor(() => {
+      expect(screen.getByText('owner@example.com')).toBeTruthy();
+    });
   });
 });

@@ -8,7 +8,7 @@ or `TestIds` for the same tree with autocomplete. `{name}` marks a part filled i
 time; "in FilterPicker" marks an ID a shared component draws from the prop written here.
 How to write a test with them: [WRITING_E2E.md](WRITING_E2E.md).
 
-Every control has a test ID: **1185** buttons, text boxes, selects and textareas.
+Every control has a test ID: **1192** buttons, text boxes, selects and textareas.
 
 ## access
 
@@ -1961,6 +1961,27 @@ Every control has a test ID: **1185** buttons, text boxes, selects and textareas
   - `workflow-cron-sql-only-when-rows` · input
   - `workflow-cron-sql-script` · div
   - `workflow-cron-sql-transaction` · input
+- **DbPollEditor** · `features/workflow/components/DbPollEditor.tsx`
+  - `db-poll-connection-backdrop` · div in FilterPicker · Filter by name, dialect, host…
+  - `db-poll-connection-clear` · button in FilterPicker · Filter by name, dialect, host…
+  - `db-poll-connection-filter` · input in FilterPicker · Filter by name, dialect, host…
+  - `db-poll-connection-group-{group}` · div in FilterPicker · Filter by name, dialect, host…
+  - `db-poll-connection-option-{id}` · data
+  - `db-poll-connection-trigger` · button in FilterPicker · Filter by name, dialect, host…
+  - `workflow-db-poll-fallback-dialect` · Select · Poll fallback dialect
+  - `workflow-db-poll-initial-cursor` · Input · Initial cursor
+  - `workflow-db-poll-initial-cursor-as-text` · input
+  - `workflow-db-poll-initial-cursor-type` · span
+  - `workflow-db-poll-max-rows` · Input · Max rows per poll
+  - `workflow-db-poll-schema` · Input · Poll schema override
+  - `workflow-db-poll-sql-expand` · button
+  - `workflow-db-poll-sql-format` · button · Format SQL
+  - `workflow-db-poll-template-{id}` · Button
+  - `workflow-db-poll-template-cancel` · Button
+  - `workflow-db-poll-template-confirm` · Button
+  - `workflow-db-poll-template-confirm-bar` · div
+  - `workflow-db-poll-timeout-ms` · Input · Poll query timeout ms
+  - `workflow-db-poll-watermark-column` · Input · Watermark column
 - **DelimitedSourceEditor** · `features/workflow/components/DelimitedSourceEditor.tsx`
   - `workflow-source-add-column` · button · Add column
   - `workflow-source-add-delimiter` · button · Add delimiter
@@ -2009,6 +2030,38 @@ Every control has a test ID: **1185** buttons, text boxes, selects and textareas
   - `workflow-execution-pipe-{value}` · button
   - `workflow-execution-run-test` · Button
   - `workflow-execution-toggle-collapse` · button
+- **FoxSchemaCompareEditor** · `features/workflow/components/FoxSchemaCompareEditor.tsx`
+  - `foxschema-compare-source-connection-backdrop` · div in FilterPicker · Filter by name, dialect, host…
+  - `foxschema-compare-source-connection-clear` · button in FilterPicker · Filter by name, dialect, host…
+  - `foxschema-compare-source-connection-filter` · input in FilterPicker · Filter by name, dialect, host…
+  - `foxschema-compare-source-connection-group-{group}` · div in FilterPicker · Filter by name, dialect, host…
+  - `foxschema-compare-source-connection-option-{id}` · data
+  - `foxschema-compare-source-connection-trigger` · button in FilterPicker · Filter by name, dialect, host…
+  - `foxschema-compare-target-connection-backdrop` · div in FilterPicker · Filter by name, dialect, host…
+  - `foxschema-compare-target-connection-clear` · button in FilterPicker · Filter by name, dialect, host…
+  - `foxschema-compare-target-connection-filter` · input in FilterPicker · Filter by name, dialect, host…
+  - `foxschema-compare-target-connection-group-{group}` · div in FilterPicker · Filter by name, dialect, host…
+  - `foxschema-compare-target-connection-option-{id}` · data
+  - `foxschema-compare-target-connection-trigger` · button in FilterPicker · Filter by name, dialect, host…
+  - `workflow-foxschema-compare-include-statements` · input
+  - `workflow-foxschema-compare-mode` · Select · Schema compare output mode
+  - `workflow-foxschema-compare-only-on-drift` · input
+  - `workflow-foxschema-compare-source-schema` · Input · Source schema override
+  - `workflow-foxschema-compare-swap` · Button · Swap source and target connections
+  - `workflow-foxschema-compare-target-schema` · Input · Target schema override
+- **FoxSchemaSnapshotEditor** · `features/workflow/components/FoxSchemaSnapshotEditor.tsx`
+  - `foxschema-snapshot-connection-backdrop` · div in FilterPicker · Filter by name, dialect, host…
+  - `foxschema-snapshot-connection-clear` · button in FilterPicker · Filter by name, dialect, host…
+  - `foxschema-snapshot-connection-filter` · input in FilterPicker · Filter by name, dialect, host…
+  - `foxschema-snapshot-connection-group-{group}` · div in FilterPicker · Filter by name, dialect, host…
+  - `foxschema-snapshot-connection-option-{id}` · data
+  - `foxschema-snapshot-connection-trigger` · button in FilterPicker · Filter by name, dialect, host…
+  - `workflow-foxschema-snapshot-label` · Input · Snapshot label
+  - `workflow-foxschema-snapshot-label-secret-error` · div
+  - `workflow-foxschema-snapshot-note` · textarea · Snapshot note
+  - `workflow-foxschema-snapshot-note-secret-error` · div
+  - `workflow-foxschema-snapshot-only-non-empty` · input
+  - `workflow-foxschema-snapshot-schema` · Input · Snapshot schema override
 - **HttpRequestEditor** · `features/workflow/components/HttpRequestEditor.tsx`
   - `workflow-http-auth-credential` · select · Select…
   - `workflow-http-auth-key` · input

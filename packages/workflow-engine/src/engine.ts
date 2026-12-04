@@ -6,7 +6,13 @@
  * Workflow engine — moved from FoxAgent (packages/engine/src/engine.ts).
  */
 import { randomUUID } from 'node:crypto';
-import { keyFromEnv, type EventStore, type NewRunEvent, type RunEvent } from './common/index.js';
+import {
+  keyFromEnv,
+  type EventStore,
+  type FoxSchemaBridge,
+  type NewRunEvent,
+  type RunEvent,
+} from './common/index.js';
 import { createDefaultPipeRegistry } from './pipes/utility/index.js';
 import type { PipeRegistry } from './registry/index.js';
 import {
@@ -52,6 +58,11 @@ export interface EngineOptions {
   resolveFoxSchemaConnection?: (
     connectionId: string,
   ) => Promise<Record<string, unknown> | undefined>;
+  /**
+   * Host bridge for FoxSchema-native pipes (`source.foxschema.compare`,
+   * `sink.foxschema.snapshot`). Supplied by the FoxSchema server.
+   */
+  foxschema?: FoxSchemaBridge;
   subWorkflowMaxDepth?: number;
   subWorkflowPollIntervalMs?: number;
 }
@@ -91,6 +102,7 @@ export class Engine {
       credentials: this.stores.credentials,
       humanInputs: this.stores.humanInputs,
       infrastructure: createInfrastructureContext({ credentials: this.stores.credentials }),
+      ...(options.foxschema ? { foxschema: options.foxschema } : {}),
     });
     // The sub-workflow service needs the scheduler, which needs the runner —
     // break the construction cycle with a late-bound reference.

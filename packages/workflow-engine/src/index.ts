@@ -68,6 +68,7 @@ export {
 } from './pipes/trigger/index.js';
 export {
   NATIVE_ADDON_SQL_DIALECTS,
+  DbPollSourcePipe,
   MappedDbSinkPipe,
   PostgresSinkPipe,
   PostgresSourcePipe,
@@ -76,6 +77,7 @@ export {
   SqlSinkPipe,
   SqlSourcePipe,
   assertReadOnlyLookupSql,
+  dbPollConfigSchema,
   parseLookupSqlTemplate,
   sqlLookupConfigSchema,
   applyColumnMapping,
@@ -85,6 +87,7 @@ export {
   setSqlRunnerDelegate,
   upsertSql,
   type ColumnMappingItem,
+  type DbPollConfig,
   type GateSession,
   type LookupSqlToken,
   type ParsedLookupSql,
@@ -95,6 +98,14 @@ export {
   type SqlRunner,
   type SqlSession,
 } from './pipes/db/index.js';
+export {
+  FoxSchemaCompareSourcePipe,
+  FoxSchemaSnapshotSinkPipe,
+  foxSchemaCompareConfigSchema,
+  foxSchemaSnapshotConfigSchema,
+  type FoxSchemaCompareConfig,
+  type FoxSchemaSnapshotConfig,
+} from './pipes/foxschema/index.js';
 export {
   mergeBatches,
   splitBatch,

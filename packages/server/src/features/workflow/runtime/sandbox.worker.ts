@@ -20,6 +20,8 @@ import {
   setScriptSandboxDelegate,
   setSqlRunnerDelegate,
   type CreateCredentialInput,
+  type FoxSchemaCompareResult,
+  type FoxSchemaSnapshotResult,
   type WorkflowDef,
 } from '@foxschema/workflow-engine';
 import { linkedConnectionsIn } from '../engine-routes.js';
@@ -80,20 +82,56 @@ function sendToParent(msg: ChildToParentMessage): void {
   }
 }
 
-function callParent<T>(method: ChildReverseRpcMethod, params: unknown): Promise<T> {
+function makeAbortError(message: string): Error {
+  const error = new Error(message);
+  error.name = 'AbortError';
+  return error;
+}
+
+function callParent<T>(
+  method: ChildReverseRpcMethod,
+  params: unknown,
+  signal?: AbortSignal,
+): Promise<T> {
+  if (signal?.aborted) {
+    return Promise.reject(makeAbortError(`Reverse RPC "${method}" aborted`));
+  }
   if (!process.connected) {
     return Promise.reject(new Error('Parent FoxSchema IPC channel is disconnected'));
   }
   const id = randomUUID();
   return new Promise<T>((resolve, reject) => {
+    let onAbort: (() => void) | undefined;
+    const cleanup = (): void => {
+      if (signal && onAbort) {
+        signal.removeEventListener('abort', onAbort);
+        onAbort = undefined;
+      }
+    };
     const timer = setTimeout(() => {
       pendingReverse.delete(id);
+      cleanup();
       reject(new Error(`Reverse RPC "${method}" timed out`));
     }, REVERSE_RPC_TIMEOUT_MS);
     timer.unref?.();
+    if (signal) {
+      onAbort = () => {
+        pendingReverse.delete(id);
+        clearTimeout(timer);
+        cleanup();
+        reject(makeAbortError(`Reverse RPC "${method}" aborted`));
+      };
+      signal.addEventListener('abort', onAbort, { once: true });
+    }
     pendingReverse.set(id, {
-      resolve: (value) => resolve(value as T),
-      reject,
+      resolve: (value) => {
+        cleanup();
+        resolve(value as T);
+      },
+      reject: (reason) => {
+        cleanup();
+        reject(reason);
+      },
       timer,
     });
     sendToParent({ type: 'rev.req', id, method, params });
@@ -210,6 +248,12 @@ async function initializeWorker(config: SandboxInitConfig): Promise<void> {
     encryptionKey: decodeKey(config.encryptionKey),
     resolveFoxSchemaConnection: async (connectionId) =>
       callParent<Record<string, unknown> | undefined>('resolveConnection', { connectionId }),
+    foxschema: {
+      compareSchemas: async ({ signal, ...payload }) =>
+        callParent<FoxSchemaCompareResult>('foxschemaCompare', payload, signal),
+      captureSnapshot: async ({ signal, ...payload }) =>
+        callParent<FoxSchemaSnapshotResult>('foxschemaSnapshot', payload, signal),
+    },
   });
 
   sinks = new RunEventSinks(config.logDir);

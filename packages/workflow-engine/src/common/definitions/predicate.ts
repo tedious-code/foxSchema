@@ -34,17 +34,20 @@ export const PREDICATE_OPERATORS = [
 export const predicateOperatorSchema = z.enum(PREDICATE_OPERATORS);
 export type PredicateOperator = z.infer<typeof predicateOperatorSchema>;
 
-/** Read a dot path, tolerating anything missing on the way down. */
+const UNSAFE_PATH_KEYS: ReadonlySet<string> = new Set([
+  '__proto__',
+  'constructor',
+  'prototype',
+]);
+
+/** Read a dot path, tolerating anything missing on the way down and blocking prototype traversal. */
 export function getPath(source: unknown, path: string): unknown {
-  return path
-    .split('.')
-    .reduce<unknown>(
-      (acc, key) =>
-        acc && typeof acc === 'object'
-          ? (acc as Record<string, unknown>)[key]
-          : undefined,
-      source,
-    );
+  return path.split('.').reduce<unknown>((acc, key) => {
+    if (!acc || typeof acc !== 'object') return undefined;
+    if (UNSAFE_PATH_KEYS.has(key)) return undefined;
+    if (!Object.hasOwn(acc, key)) return undefined;
+    return (acc as Record<string, unknown>)[key];
+  }, source);
 }
 
 function size(value: unknown): number {

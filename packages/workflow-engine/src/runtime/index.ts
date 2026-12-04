@@ -26,6 +26,7 @@ export { applyContract, ContractViolationError } from './contracts.js';
 export {
   credentialIdsFor,
   scopeCredentialsToPipe,
+  scopeFoxSchemaBridgeToPipe,
   CredentialAccessError,
 } from './credential-scope.js';
 export {

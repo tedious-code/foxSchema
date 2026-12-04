@@ -85,7 +85,13 @@ export const ENGINE_ROUTES: readonly EngineRoute[] = [
 export const ENGINE_NOT_ACCEPTING_MESSAGE =
   'The workflow engine is not accepting new runs. A workflow admin can enable it in the control panel.';
 
-/** The saved connections a workflow document reaches: each linked credential it names. */
+const CONNECTION_ID_KEYS = new Set([
+  'connectionId',
+  'sourceConnectionId',
+  'targetConnectionId',
+]);
+
+/** The saved connections a workflow document reaches: each linked credential or connectionId it names. */
 export function linkedConnectionsIn(document: unknown): string[] {
   const found = new Set<string>();
   const visit = (value: unknown): void => {
@@ -95,7 +101,14 @@ export function linkedConnectionsIn(document: unknown): string[] {
     } else if (Array.isArray(value)) {
       for (const item of value) visit(item);
     } else if (value && typeof value === 'object') {
-      for (const item of Object.values(value)) visit(item);
+      for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
+        if (CONNECTION_ID_KEYS.has(key) && typeof item === 'string' && item.trim()) {
+          const trimmed = item.trim();
+          found.add(linkedConnectionId(trimmed) ?? trimmed);
+        } else {
+          visit(item);
+        }
+      }
     }
   };
   visit(document);

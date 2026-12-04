@@ -83,7 +83,10 @@ export function createTriggerCoordinators(engine: Engine): { cron: CronCoordinat
 }
 
 export function createContext(
-  options: Pick<EngineOptions, 'databasePath' | 'encryptionKey' | 'resolveFoxSchemaConnection'> = {},
+  options: Pick<
+    EngineOptions,
+    'databasePath' | 'encryptionKey' | 'resolveFoxSchemaConnection' | 'foxschema'
+  > = {},
 ): AppContext {
   // Unset options are intentional: Engine applies the database-path and key
   // defaults, so every process lands on the same file.

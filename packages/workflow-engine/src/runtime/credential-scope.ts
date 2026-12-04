@@ -5,7 +5,7 @@
  *
  * Workflow engine — moved from FoxAgent (packages/runtime/src/credential-scope.ts).
  */
-import type { CredentialStore, PipeDef } from '../common/index.js';
+import type { CredentialStore, FoxSchemaBridge, PipeDef } from '../common/index.js';
 
 /**
  * Credential access scoped to one pipe.
@@ -45,7 +45,14 @@ function collectCredentialIds(value: unknown, into: Set<string>): void {
   }
   if (value === null || typeof value !== 'object') return;
   for (const [key, nested] of Object.entries(value as Record<string, unknown>)) {
-    if ((key === 'credentialId' || key === 'connectionId') && typeof nested === 'string' && nested) {
+    if (
+      (key === 'credentialId' ||
+        key === 'connectionId' ||
+        key === 'sourceConnectionId' ||
+        key === 'targetConnectionId') &&
+      typeof nested === 'string' &&
+      nested
+    ) {
       into.add(nested);
     } else {
       collectCredentialIds(nested, into);
@@ -111,4 +118,43 @@ export function scopeCredentialsToPipe(
   }
 
   return scoped;
+}
+
+const LINKED_CONNECTION_PREFIX = 'foxschema-';
+
+function isConnectionAllowed(allowed: ReadonlySet<string>, connectionId: string): boolean {
+  if (allowed.has(connectionId)) return true;
+  if (connectionId.startsWith(LINKED_CONNECTION_PREFIX)) {
+    return allowed.has(connectionId.slice(LINKED_CONNECTION_PREFIX.length));
+  }
+  return allowed.has(`${LINKED_CONNECTION_PREFIX}${connectionId}`);
+}
+
+/**
+ * A `FoxSchemaBridge` view scoped to one pipe: `compareSchemas` and
+ * `captureSnapshot` may only touch connection IDs referenced in that pipe's
+ * own definition (`credentialIdsFor(pipe)`).
+ */
+export function scopeFoxSchemaBridgeToPipe(
+  bridge: FoxSchemaBridge,
+  pipe: PipeDef,
+  allowed: Set<string> = credentialIdsFor(pipe),
+): FoxSchemaBridge {
+  const assertConnectionAllowed = (id: string): void => {
+    if (!isConnectionAllowed(allowed, id)) {
+      throw new CredentialAccessError(pipe.id, id);
+    }
+  };
+
+  return {
+    async compareSchemas(input) {
+      assertConnectionAllowed(input.sourceConnectionId);
+      assertConnectionAllowed(input.targetConnectionId);
+      return bridge.compareSchemas(input);
+    },
+    async captureSnapshot(input) {
+      assertConnectionAllowed(input.connectionId);
+      return bridge.captureSnapshot(input);
+    },
+  };
 }

@@ -41,7 +41,7 @@ import {
   type SqlRunner,
 } from './sql.js';
 
-const UNSAFE_OBJECT_KEYS: ReadonlySet<string> = new Set([
+export const UNSAFE_OBJECT_KEYS: ReadonlySet<string> = new Set([
   '__proto__',
   'constructor',
   'prototype',
@@ -417,7 +417,7 @@ class BoundedLruCache<K, V> {
 }
 
 /** Shallow copy of a row, dropping any prototype-polluting keys. */
-function sanitizeRow(row: Record<string, unknown>): Record<string, unknown> {
+export function sanitizeRow(row: Record<string, unknown>): Record<string, unknown> {
   const clean: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(row)) {
     if (UNSAFE_OBJECT_KEYS.has(key)) continue;
@@ -474,13 +474,14 @@ function abortError(message = 'SQL lookup aborted'): Error {
   return error;
 }
 
-async function runQueryWithLimits(
+export async function runQueryWithLimits(
   execute: () => Promise<Record<string, unknown>[]>,
   timeoutMs: number | undefined,
   signal: AbortSignal | undefined,
+  label = 'SQL lookup',
 ): Promise<Record<string, unknown>[]> {
   if (signal?.aborted) {
-    throw abortError();
+    throw abortError(`${label} aborted`);
   }
   if (timeoutMs === undefined && !signal) {
     return execute();
@@ -497,12 +498,12 @@ async function runQueryWithLimits(
   const limitPromise = new Promise<never>((_resolve, reject) => {
     if (timeoutMs !== undefined) {
       timer = setTimeout(() => {
-        reject(new Error(`SQL lookup query timed out after ${timeoutMs}ms`));
+        reject(new Error(`${label} query timed out after ${timeoutMs}ms`));
       }, timeoutMs);
       timer.unref?.();
     }
     if (signal) {
-      onAbort = () => reject(abortError());
+      onAbort = () => reject(abortError(`${label} aborted`));
       signal.addEventListener('abort', onAbort, { once: true });
     }
   });

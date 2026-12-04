@@ -10,6 +10,7 @@ import { HumanInputRequired, humanInputRequestSchema } from '../common/index.js'
 import type {
   CheckpointStore,
   EdgeDef,
+  FoxSchemaBridge,
   HumanInputRequest,
   HumanInputStore,
   EventStore,
@@ -40,7 +41,7 @@ import {
 } from '../registry/index.js';
 import { planExecution } from '../compiler/index.js';
 import { applyContract } from './contracts.js';
-import { scopeCredentialsToPipe } from './credential-scope.js';
+import { scopeCredentialsToPipe, scopeFoxSchemaBridgeToPipe } from './credential-scope.js';
 import { errorMessage, isAbort, throwIfAborted } from './errors.js';
 import {
   assertKnownFromPorts,
@@ -70,6 +71,8 @@ export class TransientExecutionError extends ExecutionError {
 
 export interface PipelineExecutionContext {
   workflowRunId: string;
+  /** Parent workflow id, used by stateful incremental sources for cross-run checkpoints. */
+  workflowId?: string;
   invocation?: TriggerInvocation;
   signal?: AbortSignal;
   /** Engine-injected sub-workflow dispatch for workflow.sub pipes. */
@@ -151,6 +154,8 @@ export interface PipelineExecutorOptions {
   runs?: RunStore;
   credentials?: CredentialStore;
   infrastructure?: InfrastructureContext;
+  /** Optional FoxSchema host bridge for FoxSchema-native pipes. */
+  foxschema?: FoxSchemaBridge;
   logger?: PipeLogger;
   now?: () => string;
   sleep?: (milliseconds: number) => Promise<void>;
@@ -330,9 +335,10 @@ export class PipelineExecutor {
       await this.markPipe(context, 'running');
       try {
         const isTrigger =
-          pipe.role === 'trigger' ||
-          pipe.type.startsWith('source.trigger') ||
-          Boolean(connector.metadata?.().triggerKind);
+          pipe.type !== 'source.trigger.db-poll' &&
+          (pipe.role === 'trigger' ||
+            pipe.type.startsWith('source.trigger') ||
+            Boolean(connector.metadata?.().triggerKind));
         const isTransform = connector.role === 'transform';
         const isSource = connector.role === 'source' && !isTrigger;
         if (isTrigger || (!isTransform && !isSource && connector.role !== 'sink')) {
@@ -434,7 +440,13 @@ export class PipelineExecutor {
             : result.value && !Array.isArray(result.value) && !(result.value instanceof Map)
               ? (result.value as RecordBatch)
               : batch;
-        await this.saveCheckpoint(pipeline.id, pipe.id, execution, batch);
+        const checkpointBatch =
+          isSource && Array.isArray(result.value)
+            ? [...result.value].reverse().find((item) => item.cursor !== undefined)
+            : batch;
+        if (checkpointBatch) {
+          await this.saveCheckpoint(pipeline.id, pipe.id, execution, checkpointBatch);
+        }
         // A session pipe is not done until its session ends.
         await this.markPipe(context, sessions.has(pipe.id) ? 'running' : 'success', completedBatch);
       } catch (error) {
@@ -603,9 +615,10 @@ export class PipelineExecutor {
         }
         while (inFlight.length > 0) await drainHead();
         const isTrigger =
-          pipe.role === 'trigger' ||
-          pipe.type.startsWith('source.trigger') ||
-          Boolean(connector.metadata?.().triggerKind);
+          pipe.type !== 'source.trigger.db-poll' &&
+          (pipe.role === 'trigger' ||
+            pipe.type.startsWith('source.trigger') ||
+            Boolean(connector.metadata?.().triggerKind));
         await this.markPipe(context, batchCount === 0 && isTrigger ? 'skipped' : 'success');
         return;
       } catch (error) {
@@ -798,12 +811,24 @@ export class PipelineExecutor {
     pipe: PipeDef,
     execution: PipelineExecutionContext,
   ): Promise<PipeContext> {
-    const checkpoint = await this.options.checkpoints?.get(
+    let checkpoint = await this.options.checkpoints?.get(
       execution.workflowRunId,
       pipeline.id,
       pipe.id,
       '0',
     );
+    if (
+      !checkpoint &&
+      execution.workflowId &&
+      this.options.checkpoints?.getLatestForWorkflow
+    ) {
+      checkpoint = await this.options.checkpoints.getLatestForWorkflow(
+        execution.workflowId,
+        pipeline.id,
+        pipe.id,
+        '0',
+      );
+    }
     // Per-pipe logger. What a pipe logs lands in its run's timeline with
     // pipeline/pipe identity, where the Runs panel, the failure summary and a
     // log sink can all read it. AI failover keeps the event it always had.
@@ -875,6 +900,13 @@ export class PipelineExecutor {
       ? cacheRevealedSecrets(this.options.credentials, secrets)
       : undefined;
 
+    const scopedCredentials = credentials
+      ? scopeCredentialsToPipe(credentials, pipe)
+      : undefined;
+    const scopedFoxSchema = this.options.foxschema
+      ? scopeFoxSchemaBridgeToPipe(this.options.foxschema, pipe)
+      : undefined;
+
     return {
       workflowRunId: execution.workflowRunId,
       pipelineId: pipeline.id,
@@ -884,16 +916,19 @@ export class PipelineExecutor {
       signal: execution.signal,
       // Scoped, not the shared store: a pipe may only reveal credentials its
       // own definition names. See credential-scope.ts.
-      credentials: credentials ? scopeCredentialsToPipe(credentials, pipe) : undefined,
+      credentials: scopedCredentials,
       infrastructure: {
         ...this.infrastructure,
         logger,
-        ...(credentials ? { secrets: { get: (id: string) => credentials.revealSecret(id) } } : {}),
+        ...(scopedCredentials
+          ? { secrets: { get: (id: string) => scopedCredentials.revealSecret(id) } }
+          : {}),
       },
       workflows: execution.workflows,
       variables: execution.variables,
       output: execution.output,
       humanInput: this.humanInputGateway(pipeline, pipe, execution),
+      foxschema: scopedFoxSchema,
     };
   }
 

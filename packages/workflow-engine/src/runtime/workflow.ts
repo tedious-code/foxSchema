@@ -49,6 +49,7 @@ export interface PipelineExecutionPort {
     pipeline: PipelineDef,
     context: {
       workflowRunId: string;
+      workflowId?: string;
       invocation?: TriggerInvocation;
       signal?: AbortSignal;
       workflows?: WorkflowService;
@@ -442,6 +443,7 @@ export class WorkflowRunner {
         () =>
           this.options.pipelineExecutor.execute(pipeline, {
             workflowRunId: run.id,
+            workflowId: workflow.id,
             invocation,
             signal,
             workflows: this.options.workflows?.(run),

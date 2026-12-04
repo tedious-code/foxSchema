@@ -15,6 +15,11 @@ export { SharedHandleGate, gateForHandle, type GateSession } from './shared-hand
 export { MysqlSourcePipe, type MysqlClient, type MysqlClientFactory } from './mysql-source.js';
 export { MysqlSinkPipe, fallbackMysqlType } from './mysql.js';
 export {
+  DbPollSourcePipe,
+  dbPollConfigSchema,
+  type DbPollConfig,
+} from './db-poll.js';
+export {
   SqlLookupTransformPipe,
   assertReadOnlyLookupSql,
   parseLookupSqlTemplate,

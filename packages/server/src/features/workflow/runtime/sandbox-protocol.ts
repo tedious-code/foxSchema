@@ -20,7 +20,7 @@ import type { EngineRuntimeConfig } from '@foxschema/shared';
 
 export interface SerializedError {
   message: string;
-  kind?: 'sandbox' | 'sandbox_timeout';
+  kind?: 'sandbox' | 'sandbox_timeout' | 'abort';
   timeoutMs?: number;
   logs?: SandboxLog[];
 }
@@ -65,7 +65,9 @@ export type ChildReverseRpcMethod =
   | 'sqlOpen'
   | 'sqlQuery'
   | 'sqlTx'
-  | 'sqlClose';
+  | 'sqlClose'
+  | 'foxschemaCompare'
+  | 'foxschemaSnapshot';
 
 export interface RunScriptSandboxParams {
   body: string;
@@ -180,6 +182,12 @@ export function serializeError(error: unknown): SerializedError {
       logs: error.logs,
     };
   }
+  if (error instanceof Error && error.name === 'AbortError') {
+    return {
+      message: error.message,
+      kind: 'abort',
+    };
+  }
   return {
     message: error instanceof Error ? error.message : String(error),
   };
@@ -191,6 +199,11 @@ export function deserializeError(err: SerializedError): Error {
   }
   if (err.kind === 'sandbox') {
     return new SandboxError(err.message, err.logs ?? []);
+  }
+  if (err.kind === 'abort') {
+    const error = new Error(err.message);
+    error.name = 'AbortError';
+    return error;
   }
   return new Error(err.message);
 }

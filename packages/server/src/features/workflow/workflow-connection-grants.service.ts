@@ -10,9 +10,10 @@
  * connection explicitly. The engine can then resolve that connection — as its
  * owner, per run — and no other. Revoking the grant stops the next run.
  */
-import type {
-  ResolvedWorkflowConnection,
-  WorkflowConnectionSummary,
+import {
+  linkedConnectionId,
+  type ResolvedWorkflowConnection,
+  type WorkflowConnectionSummary,
 } from '@foxschema/shared';
 import { getStore } from '../../database/store';
 import { ConnectionStore } from '../../platform/connections/connection-store.service';
@@ -100,10 +101,13 @@ export class WorkflowConnectionGrants {
   }
 
   /**
-   * The decrypted connection, when it is granted and its owner still has it.
-   * Only the engine's token-guarded route calls this.
+   * The decrypted connection together with its workspace scope, when granted
+   * and its owner is still a member of that workspace.
    */
-  async resolveForEngine(connectionId: string): Promise<ResolvedWorkflowConnection | undefined> {
+  async resolveForEngineWithScope(
+    connectionId: string,
+  ): Promise<(ResolvedWorkflowConnection & { scope: WorkspaceScope }) | undefined> {
+    const rawId = linkedConnectionId(connectionId) ?? connectionId;
     const store = await getStore();
     // The granter must still be a member of the connection's workspace: one
     // who left (or was removed) no longer lends it to workflows.
@@ -113,15 +117,31 @@ export class WorkflowConnectionGrants {
        JOIN connections c ON c.id = g.connection_id
        JOIN workspace_members m ON m.workspace_id = c.workspace_id AND m.user_id = g.user_id
        WHERE g.connection_id = ?`,
-      [connectionId],
+      [rawId],
     );
     if (!grant) return undefined;
-    const resolved = await this.connections.resolve({ userId: grant.user_id, workspaceId: grant.workspace_id }, connectionId);
+    const scope: WorkspaceScope = { userId: grant.user_id, workspaceId: grant.workspace_id };
+    const resolved = await this.connections.resolve(scope, rawId);
+    if (!resolved) return undefined;
+    return {
+      scope,
+      dialect: resolved.dialect,
+      ...(resolved.schema ? { schema: resolved.schema } : {}),
+      option: { ...resolved.option } as Record<string, unknown>,
+    };
+  }
+
+  /**
+   * The decrypted connection, when it is granted and its owner still has it.
+   * Only the engine's token-guarded route calls this.
+   */
+  async resolveForEngine(connectionId: string): Promise<ResolvedWorkflowConnection | undefined> {
+    const resolved = await this.resolveForEngineWithScope(connectionId);
     if (!resolved) return undefined;
     return {
       dialect: resolved.dialect,
       ...(resolved.schema ? { schema: resolved.schema } : {}),
-      option: { ...resolved.option } as Record<string, unknown>,
+      option: resolved.option,
     };
   }
 }

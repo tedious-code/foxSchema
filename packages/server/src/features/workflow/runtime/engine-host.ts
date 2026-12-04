@@ -8,7 +8,9 @@
  * explicit `FOXFLOW_SANDBOX_MODE=in-process` fallback for debugging/tests.
  */
 import type { EngineRuntimeConfig, WorkflowEngineConfig } from '@foxschema/shared';
+import type { FeatureContext } from '../../../platform/feature-module';
 import { AppSettingsStore } from '../../../platform/settings/app-settings.service';
+import { createProductionFoxSchemaBridge } from '../foxschema-bridge.service';
 import { WorkflowConnectionGrants } from '../workflow-connection-grants.service';
 import { WorkflowSettingsService } from '../workflow-settings.service';
 import { createContext, type AppContext } from './context.js';
@@ -59,7 +61,9 @@ export function getProductionWorkflowEngine(): WorkflowEngineHost | undefined {
  * last consumer closes. Admission is applied before this resolves, so
  * recovered cron/webhooks cannot run while a saved config is `disabled`.
  */
-export async function startProductionWorkflowEngine(): Promise<WorkflowEngineHost> {
+export async function startProductionWorkflowEngine(
+  featureContext?: FeatureContext,
+): Promise<WorkflowEngineHost> {
   if (production) {
     refs += 1;
     return production;
@@ -69,7 +73,7 @@ export async function startProductionWorkflowEngine(): Promise<WorkflowEngineHos
     refs += 1;
     return host;
   }
-  starting = openProductionHost();
+  starting = openProductionHost(featureContext);
   try {
     return await starting;
   } finally {
@@ -85,8 +89,11 @@ function toRuntimeConfig(config: WorkflowEngineConfig): EngineRuntimeConfig {
   };
 }
 
-async function openProductionHost(): Promise<WorkflowEngineHost> {
+async function openProductionHost(featureContext?: FeatureContext): Promise<WorkflowEngineHost> {
   const grants = new WorkflowConnectionGrants();
+  const foxschema = featureContext
+    ? createProductionFoxSchemaBridge(featureContext, grants)
+    : undefined;
   const resolveFoxSchemaConnection = async (connectionId: string) => {
     const resolved = await grants.resolveForEngine(connectionId);
     if (!resolved) return undefined;
@@ -101,6 +108,7 @@ async function openProductionHost(): Promise<WorkflowEngineHost> {
     const ctx = createContext({
       databasePath: process.env.FOXFLOW_DB_PATH ?? (process.env.VITEST ? ':memory:' : undefined),
       resolveFoxSchemaConnection,
+      ...(foxschema ? { foxschema } : {}),
     });
 
     function applyAdmissionFrom(config: WorkflowEngineConfig): void {
@@ -161,6 +169,7 @@ async function openProductionHost(): Promise<WorkflowEngineHost> {
     databasePath: process.env.FOXFLOW_DB_PATH ?? (process.env.VITEST ? ':memory:' : undefined),
     encryptionKey: resolveWorkflowEncryptionKey(),
     resolveFoxSchemaConnection,
+    ...(foxschema ? { foxschema } : {}),
     loadRuntimeConfig: async () => toRuntimeConfig(await settings.getConfig()),
     onReadyChange: (ready) => markWorkflowEngineReady(ready),
   });

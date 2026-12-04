@@ -175,6 +175,26 @@ const DEFAULT_PIPE_CONFIGS: Record<string, Record<string, unknown>> = {
     onMiss: 'pass',
     cache: true,
   },
+  'source.trigger.db-poll': {
+    dialect: 'sqlite',
+    sql: 'SELECT id, updated_at, status FROM events WHERE updated_at > :cursor ORDER BY updated_at ASC;',
+    watermarkColumn: 'updated_at',
+    initialCursor: '1970-01-01T00:00:00Z',
+    maxRows: 1000,
+    timeoutMs: 30000,
+  },
+  'source.foxschema.compare': {
+    sourceConnectionId: '',
+    targetConnectionId: '',
+    mode: 'summary',
+    onlyOnDrift: true,
+    includeStatements: false,
+  },
+  'sink.foxschema.snapshot': {
+    connectionId: '',
+    label: '{{workflow.name}} ({{run.id}})',
+    onlyWhenInputNonEmpty: false,
+  },
   'sink.notify.chat': {
     provider: 'slack',
     webhookUrl: '{{secrets.SLACK_WEBHOOK}}',

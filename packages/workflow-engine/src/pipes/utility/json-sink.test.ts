@@ -208,4 +208,59 @@ describe('JsonSinkPipe (sink.file.json)', () => {
     expect(lines).toHaveLength(2);
     expect(lines).toEqual(expect.arrayContaining([{ id: 1 }, { id: 2 }]));
   });
+
+  it('refuses a second run that would truncate an active overwrite target', async () => {
+    const sink = new JsonSinkPipe();
+    const config = { path: 'shared.ndjson', mode: 'overwrite' as const };
+
+    await sink.write(batch([{ run: 1, batch: 1 }]), contextFor(config, 'run-1'));
+    await expect(
+      sink.write(batch([{ run: 2 }]), contextFor(config, 'run-2')),
+    ).rejects.toThrow(/another active workflow run/i);
+    await sink.write(batch([{ run: 1, batch: 2 }]), contextFor(config, 'run-1'));
+
+    expect(await readFile(join(root, 'shared.ndjson'), 'utf8')).toBe(
+      '{"run":1,"batch":1}\n{"run":1,"batch":2}\n',
+    );
+
+    sink.finishRun('run-1');
+    await sink.write(batch([{ run: 2 }]), contextFor(config, 'run-2'));
+    expect(await readFile(join(root, 'shared.ndjson'), 'utf8')).toBe(
+      '{"run":2}\n',
+    );
+  });
+
+  it('does not let overwrite truncate an active append run', async () => {
+    const sink = new JsonSinkPipe();
+    const append = { path: 'mixed.ndjson', mode: 'append' as const };
+    const overwrite = { path: 'mixed.ndjson', mode: 'overwrite' as const };
+
+    await sink.write(batch([{ run: 1 }]), contextFor(append, 'run-1'));
+    await expect(
+      sink.write(batch([{ run: 2 }]), contextFor(overwrite, 'run-2')),
+    ).rejects.toThrow(/another active workflow run/i);
+
+    expect(await readFile(join(root, 'mixed.ndjson'), 'utf8')).toBe(
+      '{"run":1}\n',
+    );
+  });
+
+  it('counts bytes appended by other active runs against maxBytes', async () => {
+    const sink = new JsonSinkPipe();
+    const config = {
+      path: 'bounded.ndjson',
+      mode: 'append' as const,
+      maxBytes: 25,
+    };
+
+    await sink.write(batch([{ run: 1 }]), contextFor(config, 'run-1'));
+    await sink.write(batch([{ run: 2 }]), contextFor(config, 'run-2'));
+    await expect(
+      sink.write(batch([{ run: 1 }]), contextFor(config, 'run-1')),
+    ).rejects.toThrow(/exceeds maxBytes limit/i);
+
+    expect(await readFile(join(root, 'bounded.ndjson'), 'utf8')).toBe(
+      '{"run":1}\n{"run":2}\n',
+    );
+  });
 });

@@ -80,6 +80,18 @@ describe('credentialIdsFor', () => {
     expect(ids).toEqual(new Set(['mine-db', 'mine-api', 'nested-in-array']));
   });
 
+  it('also recognizes connectionId in pipe configs', () => {
+    const ids = credentialIdsFor(
+      pipe({
+        type: 'transform.db.lookup',
+        role: 'transform',
+        config: { connectionId: 'lookup-db', sql: 'SELECT * FROM users WHERE id = :id' },
+      }),
+    );
+
+    expect(ids).toEqual(new Set(['lookup-db']));
+  });
+
   it('ignores empty and non-string values', () => {
     const ids = credentialIdsFor(
       pipe({ config: { credentialId: '', other: { credentialId: 42 } } }),

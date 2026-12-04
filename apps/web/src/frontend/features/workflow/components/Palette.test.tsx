@@ -112,7 +112,26 @@ describe('Palette', () => {
     fireEvent.change(search, { target: { value: 'does-not-exist-xyz' } });
     expect(screen.getByText('No matches.')).toBeTruthy();
 
+    // Clear search from the empty state CTA restores results.
+    fireEvent.click(screen.getByTestId('workflow-palette-clear-empty'));
+    expect(screen.getByText('HTTP API')).toBeTruthy();
+
     rerender(<Palette categories={[]} onAdd={vi.fn()} />);
     expect(screen.getByText('Loading connectors…')).toBeTruthy();
+  });
+
+  it('renders palette items as keyboard-accessible buttons and supports clearing search', () => {
+    const onAdd = vi.fn();
+    render(<Palette categories={CATEGORIES} onAdd={onAdd} />);
+
+    const item = screen.getByTestId('workflow-palette-item-source.api.http');
+    expect(item.tagName).toBe('BUTTON');
+    fireEvent.click(item);
+    expect(onAdd).toHaveBeenCalledWith(expect.objectContaining({ type: 'source.api.http' }));
+
+    const search = screen.getByTestId('workflow-palette-search-pipes') as HTMLInputElement;
+    fireEvent.change(search, { target: { value: 'multi' } });
+    fireEvent.click(screen.getByTestId('workflow-palette-search-clear'));
+    expect(search.value).toBe('');
   });
 });

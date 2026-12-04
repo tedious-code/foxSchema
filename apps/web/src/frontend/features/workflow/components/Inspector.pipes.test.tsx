@@ -18,6 +18,7 @@ vi.mock('@monaco-editor/react', () => ({
 }));
 vi.mock('../lib/jsonEditorOptions', () => ({ JSON_EDITOR_OPTIONS: {}, useJsonEditorTheme: () => 'vs' }));
 vi.mock('./SqlPipeEditor', () => ({ SqlPipeEditor: () => <div data-testid="sql-editor" /> }));
+vi.mock('./SqlLookupEditor', () => ({ SqlLookupEditor: () => <div data-testid="sql-lookup-editor" /> }));
 vi.mock('./CronSqlEditor', () => ({ CronSqlEditor: () => <div data-testid="cron-sql-editor" /> }));
 vi.mock('./HttpRequestEditor', () => ({
   EMPTY_HTTP_REQUEST: { method: 'GET', url: '', query: [], headers: [], body: { mode: 'none' }, auth: { type: 'none' } },
@@ -179,9 +180,8 @@ describe('Inspector pipe editors', () => {
     data.name = 'Initial Pipe Name';
     renderInspector(data, onChange);
 
-    const idInput = screen.getByLabelText('Pipe id') as HTMLInputElement;
-    expect(idInput.value).toBe('node_1');
-    expect(idInput.readOnly).toBe(true);
+    const idButton = screen.getByTestId('workflow-inspector-pipe-id');
+    expect(idButton.textContent).toContain('node_1');
 
     const nameInput = screen.getByLabelText('Pipe name') as HTMLInputElement;
     expect(nameInput.value).toBe('Initial Pipe Name');
@@ -347,5 +347,184 @@ describe('Inspector pipe editors', () => {
     );
     fireEvent.change(screen.getByTestId('workflow-redact-strategy'), { target: { value: 'hash' } });
     expect(JSON.parse(onRedactChange.mock.calls[0]![1].config).strategy).toBe('hash');
+  });
+
+  it('preserves both rows and warns when transform.map keys collide mid-typing', () => {
+    const onChange = vi.fn();
+    renderInspector(
+      makeData('transform.map', { mappings: { email: 'user.email', name: 'user.name' } }),
+      onChange,
+    );
+
+    const row1Target = screen.getByTestId('workflow-map-target-1') as HTMLInputElement;
+    expect(row1Target.value).toBe('name');
+
+    // Rename second row to collide with first row ("email").
+    fireEvent.change(row1Target, { target: { value: 'email' } });
+
+    // Both rows must remain mounted (no silent deletion) and a warning appears.
+    expect(screen.getByTestId('workflow-map-row-0')).toBeTruthy();
+    expect(screen.getByTestId('workflow-map-row-1')).toBeTruthy();
+    expect(screen.getByTestId('workflow-map-duplicate-warning')).toBeTruthy();
+  });
+
+  it('supports Compare as text and preserves leading-zero codes on Condition value', () => {
+    const onChange = vi.fn();
+    renderInspector(
+      makeData('transform.condition', { field: 'zip', operator: 'equals', value: '00123' }),
+      onChange,
+    );
+
+    const valueInput = screen.getByTestId('workflow-condition-value') as HTMLInputElement;
+    fireEvent.change(valueInput, { target: { value: '00987' } });
+    expect(JSON.parse(onChange.mock.calls[0]![1].config).value).toBe('00987');
+
+    // Toggle "Compare as text" off -> "42" coerces to number; toggle on -> stays string.
+    const asText = screen.getByTestId('workflow-condition-as-text') as HTMLInputElement;
+    if (asText.checked) fireEvent.click(asText);
+    fireEvent.change(valueInput, { target: { value: '42' } });
+    expect(JSON.parse(onChange.mock.calls.at(-1)![1].config).value).toBe(42);
+
+    fireEvent.click(asText);
+    expect(JSON.parse(onChange.mock.calls.at(-1)![1].config).value).toBe('42');
+  });
+
+  it('asks for confirmation before overwriting custom transform.script code with a starter template', () => {
+    const scriptCatalog: CatalogEntry = {
+      type: 'transform.script',
+      role: 'transform',
+      label: 'Script',
+      category: 'Transform',
+      version: '0.1.0',
+      configSchema: { type: 'object', properties: { script: { type: 'string' } } },
+      inputs: [{ name: 'in', type: 'records' }],
+      outputs: [{ name: 'out', type: 'records' }],
+    };
+    const onChange = vi.fn();
+    render(
+      <Inspector
+        pipeId="script_custom"
+        data={makeData('transform.script', { script: 'return records.slice(0, 5);' })}
+        credentials={[]}
+        categories={[]}
+        catalog={[...CATALOG, scriptCatalog]}
+        triggers={[]}
+        workflowId="wf-1"
+        workflows={[]}
+        onChange={onChange}
+        onTriggersChange={vi.fn()}
+        onEditTrigger={vi.fn()}
+      />,
+    );
+
+    fireEvent.click(screen.getByTestId('workflow-script-snippet-filter'));
+    expect(onChange).not.toHaveBeenCalled();
+    expect(screen.getByTestId('workflow-script-snippet-confirm-bar')).toBeTruthy();
+
+    fireEvent.click(screen.getByTestId('workflow-script-snippet-cancel'));
+    expect(screen.queryByTestId('workflow-script-snippet-confirm-bar')).toBeNull();
+    expect(onChange).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByTestId('workflow-script-snippet-filter'));
+    fireEvent.click(screen.getByTestId('workflow-script-snippet-confirm'));
+    expect(JSON.parse(onChange.mock.calls[0]![1].config).script).toContain('records.filter');
+  });
+
+  it('exposes ARIA tablist, error indicator badge, duplicate/delete actions, and debug run CTA', () => {
+    const onDuplicatePipe = vi.fn();
+    const onDeletePipe = vi.fn();
+    const onRunTest = vi.fn();
+    const data = makeData('transform.map', { mappings: {} });
+    data.retryAttempts = 5;
+
+    render(
+      <Inspector
+        pipeId={data.pipeId}
+        data={data}
+        credentials={[]}
+        categories={[]}
+        catalog={CATALOG}
+        triggers={[]}
+        workflowId="wf-1"
+        workflows={[]}
+        onChange={vi.fn()}
+        onTriggersChange={vi.fn()}
+        onEditTrigger={vi.fn()}
+        onDuplicatePipe={onDuplicatePipe}
+        onDeletePipe={onDeletePipe}
+        onRunTest={onRunTest}
+      />,
+    );
+
+    expect(screen.getByRole('tablist', { name: 'Pipe inspector sections' })).toBeTruthy();
+    expect(screen.getByTestId('workflow-inspector-tab-settings').getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByTestId('workflow-inspector-error-indicator')).toBeTruthy();
+
+    fireEvent.click(screen.getByTestId('workflow-inspector-duplicate-pipe'));
+    expect(onDuplicatePipe).toHaveBeenCalledWith('node_1');
+
+    fireEvent.click(screen.getByTestId('workflow-inspector-delete-pipe'));
+    expect(onDeletePipe).toHaveBeenCalledWith('node_1');
+
+    // Empty debug tab offers a direct Run Test run CTA.
+    fireEvent.click(screen.getByTestId('workflow-inspector-tab-output'));
+    fireEvent.click(screen.getByTestId('workflow-inspector-debug-run'));
+    expect(onRunTest).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows Credential picker immediately for sink.notify.chat', () => {
+    const chatCatalog: CatalogEntry = {
+      type: 'sink.notify.chat',
+      role: 'sink',
+      label: 'Send chat alert',
+      category: 'Output/Notification',
+      version: '0.1.0',
+      configSchema: { type: 'object', properties: {} },
+      inputs: [{ name: 'in', type: 'records' }],
+      outputs: [{ name: 'out', type: 'records' }],
+    };
+    render(
+      <Inspector
+        pipeId="chat_1"
+        data={makeData('sink.notify.chat', { provider: 'slack', webhookUrl: '{{secrets.SLACK_WEBHOOK}}' })}
+        credentials={[]}
+        categories={[]}
+        catalog={[...CATALOG, chatCatalog]}
+        triggers={[]}
+        workflowId="wf-1"
+        workflows={[]}
+        onChange={vi.fn()}
+        onTriggersChange={vi.fn()}
+        onEditTrigger={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByLabelText('Credential')).toBeTruthy();
+  });
+
+  it('preserves trailing comma in transform.verify oneOf and intermediate numeric drafts', () => {
+    const onChange = vi.fn();
+    renderInspector(
+      makeData('transform.verify', {
+        rules: [
+          { field: 'status', op: 'oneOf', value: ['paid'] },
+          { field: 'amount', op: 'gte', value: 10 },
+        ],
+      }),
+      onChange,
+    );
+
+    const oneOfInput = screen.getByTestId('workflow-verify-rule-value-0') as HTMLInputElement;
+    fireEvent.change(oneOfInput, { target: { value: 'paid, ' } });
+    expect(oneOfInput.value).toBe('paid, ');
+
+    const numInput = screen.getByTestId('workflow-verify-rule-value-1') as HTMLInputElement;
+    onChange.mockClear();
+    fireEvent.change(numInput, { target: { value: '-' } });
+    expect(numInput.value).toBe('-');
+    expect(onChange).not.toHaveBeenCalled();
+
+    fireEvent.change(numInput, { target: { value: '-12.5' } });
+    expect(JSON.parse(onChange.mock.calls[0]![1].config).rules[1].value).toBe(-12.5);
   });
 });

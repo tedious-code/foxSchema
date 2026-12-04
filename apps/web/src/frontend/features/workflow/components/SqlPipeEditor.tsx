@@ -31,8 +31,12 @@ import { invalidateEngineQueries } from '../api/engineQueries';
 import { JSON_EDITOR_OPTIONS, useJsonEditorTheme } from '../lib/jsonEditorOptions';
 import { toast } from '../lib/notify';
 import { Button, Input, Select } from './controls';
+import { CommaListInput } from './CommaListInput';
 
 export type SqlPipeType = 'source.db.sql' | 'sink.db.sql' | 'sink.db.mapped-insert';
+
+const DEFAULT_SAMPLE_SQL =
+  'SELECT id, customer, plan, amount, status FROM workflow_orders ORDER BY id;';
 
 interface Props {
   type: SqlPipeType;
@@ -57,6 +61,7 @@ export function SqlPipeEditor({ type, config, credentialId, onConfigChange, onCr
   const [loaded, setLoaded] = useState<{ key: string; tables: TableSchema[] } | null>(null);
   const [loadingTables, setLoadingTables] = useState(false);
   const [sqlExpanded, setSqlExpanded] = useState(false);
+  const [pendingTemplate, setPendingTemplate] = useState<{ label: string; sql: string } | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -333,6 +338,11 @@ export function SqlPipeEditor({ type, config, credentialId, onConfigChange, onCr
             connection in FoxSchema first.
           </div>
         )}
+      {connections !== null && connections.length === 0 && !credentialId && (
+        <div className="hint">
+          No saved database connections yet — add one from FoxSchema&apos;s Connections sidebar to query or write to your own databases, or use the built-in dialect below to test.
+        </div>
+      )}
       <div className="hint">
         Linking lets workflows use the connection. Only members of its workspace can save, run or inspect a
         workflow that uses it. FoxSchema keeps the password and hands it to the engine for each run.
@@ -342,6 +352,7 @@ export function SqlPipeEditor({ type, config, credentialId, onConfigChange, onCr
           <label>Built-in database dialect</label>
           <Select
             aria-label="Fallback dialect"
+            data-testid="workflow-sql-fallback-dialect"
             value={config.dialect === 'postgres' ? 'postgres' : 'sqlite'}
             onChange={(event) =>
               onConfigChange({
@@ -397,6 +408,7 @@ export function SqlPipeEditor({ type, config, credentialId, onConfigChange, onCr
           <label>Write mode</label>
           <Select
             aria-label="Write mode"
+            data-testid="workflow-sql-write-mode"
             value={mode ?? 'insert'}
             onChange={(event) => {
               const nextMode = event.target.value as 'insert' | 'statement' | 'mapped';
@@ -415,6 +427,7 @@ export function SqlPipeEditor({ type, config, credentialId, onConfigChange, onCr
           <label>Target table</label>
           <Input
             aria-label="Target table"
+            data-testid="workflow-sql-insert-table"
             placeholder={schema ? `${schema}.orders` : 'orders'}
             value={typeof config.table === 'string' ? config.table : ''}
             onChange={(event) =>
@@ -426,25 +439,18 @@ export function SqlPipeEditor({ type, config, credentialId, onConfigChange, onCr
             }
           />
           <label>Columns (comma-separated, optional)</label>
-          <Input
+          <CommaListInput
             aria-label="Columns"
+            data-testid="workflow-sql-insert-columns"
             placeholder="Leave blank to insert all record fields"
-            value={
-              Array.isArray(config.columns)
-                ? config.columns.map(String).join(', ')
-                : ''
-            }
-            onChange={(event) => {
-              const cols = event.target.value
-                .split(',')
-                .map((col) => col.trim())
-                .filter(Boolean);
+            values={Array.isArray(config.columns) ? config.columns.map(String) : []}
+            onChange={(cols) =>
               onConfigChange({
                 ...config,
                 mode: 'insert',
                 columns: cols,
-              });
-            }}
+              })
+            }
           />
           <label>Upsert key (optional)</label>
           <Input
@@ -542,16 +548,12 @@ export function SqlPipeEditor({ type, config, credentialId, onConfigChange, onCr
           />
 
           <label>Combination keys (composite upsert, comma-separated)</label>
-          <Input
+          <CommaListInput
             aria-label="Combination keys"
             data-testid="workflow-sql-upsert-keys"
             placeholder="e.g. tenant_id, user_id"
-            value={currentKeys.join(', ')}
-            onChange={(event) => {
-              const keys = event.target.value
-                .split(',')
-                .map((k) => k.trim())
-                .filter(Boolean);
+            values={currentKeys}
+            onChange={(keys) => {
               const updatedMappings = columnMapping.map((col) => ({
                 ...col,
                 isKey: keys.includes(col.targetColumn),
@@ -587,7 +589,7 @@ export function SqlPipeEditor({ type, config, credentialId, onConfigChange, onCr
           </div>
 
           <div className="flex items-center justify-between mt-2 mb-1">
-            <label className="m-0 font-medium text-slate-200">Side-by-side Column Mapping</label>
+            <label className="m-0 font-medium text-[var(--text)]">Side-by-side Column Mapping</label>
             {tables && tables.length > 0 && (
               <Button
                 variant="ghost"
@@ -596,12 +598,12 @@ export function SqlPipeEditor({ type, config, credentialId, onConfigChange, onCr
                 onClick={autoMapFromLoadedTable}
                 title="Populate columns from selected table"
               >
-                <Sparkles size={12} className="mr-1 text-amber-400" /> Auto-map
+                <Sparkles size={12} className="mr-1 text-amber-500" /> Auto-map
               </Button>
             )}
           </div>
 
-          <div className="overflow-x-auto rounded border border-slate-700 bg-slate-900/60 p-1">
+          <div className="overflow-x-auto rounded border border-[var(--border)] bg-[var(--panel-2)] p-1">
             <table className="mapped-columns-table">
               <thead>
                 <tr>
@@ -616,7 +618,7 @@ export function SqlPipeEditor({ type, config, credentialId, onConfigChange, onCr
               <tbody>
                 {columnMapping.length === 0 && (
                   <tr>
-                    <td colSpan={6} className="text-center py-3 text-slate-400 text-xs">
+                    <td colSpan={6} className="text-center py-3 text-[var(--muted)] text-xs">
                       No column mappings yet. Click &quot;Add column mapping&quot; or pick a table above.
                     </td>
                   </tr>
@@ -680,7 +682,7 @@ export function SqlPipeEditor({ type, config, credentialId, onConfigChange, onCr
                         type="button"
                         aria-label={`Remove mapping ${index + 1}`}
                         data-testid={`workflow-sql-remove-col-${index}`}
-                        className="text-slate-400 hover:text-rose-400 p-1"
+                        className="text-[var(--muted)] hover:text-[var(--danger)] p-1"
                         onClick={() => removeMappingItem(index)}
                       >
                         <Trash2 size={13} />
@@ -709,7 +711,7 @@ export function SqlPipeEditor({ type, config, credentialId, onConfigChange, onCr
 
           {previewSql && (
             <>
-              <label className="text-xs text-slate-400 mt-2">Generated SQL Preview</label>
+              <label className="text-xs text-[var(--muted)] mt-2">Generated SQL Preview</label>
               <pre className="mapped-sql-preview">{previewSql}</pre>
             </>
           )}
@@ -767,15 +769,18 @@ export function SqlPipeEditor({ type, config, credentialId, onConfigChange, onCr
                   size="sm"
                   variant="ghost"
                   data-testid="workflow-sql-template-catalog"
-                  onClick={() =>
-                    onConfigChange({
-                      ...config,
-                      sql:
-                        dialect === 'postgres'
-                          ? `SELECT table_schema, table_name\nFROM information_schema.tables\nWHERE table_schema NOT IN ('pg_catalog', 'information_schema')\nORDER BY table_schema, table_name;`
-                          : `SELECT type, name, tbl_name, sql\nFROM sqlite_master\nWHERE type IN ('table', 'index') AND name NOT LIKE 'sqlite_%'\nORDER BY type, name;`,
-                    })
-                  }
+                  onClick={() => {
+                    const nextSql =
+                      dialect === 'postgres'
+                        ? `SELECT table_schema, table_name\nFROM information_schema.tables\nWHERE table_schema NOT IN ('pg_catalog', 'information_schema')\nORDER BY table_schema, table_name;`
+                        : `SELECT type, name, tbl_name, sql\nFROM sqlite_master\nWHERE type IN ('table', 'index') AND name NOT LIKE 'sqlite_%'\nORDER BY type, name;`;
+                    if (!sql.trim() || sql.trim() === DEFAULT_SAMPLE_SQL) {
+                      onConfigChange({ ...config, sql: nextSql });
+                      setPendingTemplate(null);
+                    } else {
+                      setPendingTemplate({ label: 'Catalog Audit', sql: nextSql });
+                    }
+                  }}
                   title="Insert DBA schema catalog inspection query"
                 >
                   + Catalog Audit
@@ -784,12 +789,15 @@ export function SqlPipeEditor({ type, config, credentialId, onConfigChange, onCr
                   size="sm"
                   variant="ghost"
                   data-testid="workflow-sql-template-counts"
-                  onClick={() =>
-                    onConfigChange({
-                      ...config,
-                      sql: `SELECT COUNT(*) AS total_rows,\n       CURRENT_TIMESTAMP AS checked_at\nFROM ${typeof config.table === 'string' && config.table ? config.table : 'your_table'};`,
-                    })
-                  }
+                  onClick={() => {
+                    const nextSql = `SELECT COUNT(*) AS total_rows,\n       CURRENT_TIMESTAMP AS checked_at\nFROM ${typeof config.table === 'string' && config.table ? config.table : 'your_table'};`;
+                    if (!sql.trim() || sql.trim() === DEFAULT_SAMPLE_SQL) {
+                      onConfigChange({ ...config, sql: nextSql });
+                      setPendingTemplate(null);
+                    } else {
+                      setPendingTemplate({ label: 'Row Count Check', sql: nextSql });
+                    }
+                  }}
                   title="Insert DBA table row-count verification query"
                 >
                   + Row Count Check
@@ -811,6 +819,32 @@ export function SqlPipeEditor({ type, config, credentialId, onConfigChange, onCr
               + {'{{vars.env}}'}
             </Button>
           </div>
+          {pendingTemplate && (
+            <div className="inline-confirm-bar" role="alert" data-testid="workflow-sql-template-confirm-bar">
+              <span>Replace current SQL with &ldquo;{pendingTemplate.label}&rdquo;?</span>
+              <div className="inline-confirm-actions">
+                <Button
+                  size="sm"
+                  variant="primary"
+                  data-testid="workflow-sql-template-confirm"
+                  onClick={() => {
+                    onConfigChange({ ...config, sql: pendingTemplate.sql });
+                    setPendingTemplate(null);
+                  }}
+                >
+                  Replace
+                </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  data-testid="workflow-sql-template-cancel"
+                  onClick={() => setPendingTemplate(null)}
+                >
+                  Cancel
+                </Button>
+              </div>
+            </div>
+          )}
           <div className="monaco-frame">
             <Editor
               height={sqlExpanded ? '340px' : '180px'}

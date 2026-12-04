@@ -2450,3 +2450,215 @@ button.run-status {
   white-space: pre-wrap;
   overflow-x: auto;
 }
+
+/* ---------- Phase 2 workflow pipe polish ---------- */
+.fox-workflow button.palette-item {
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  border: 1px solid transparent;
+  font: inherit;
+  color: var(--text);
+}
+.fox-workflow button.palette-item:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
+.fox-workflow .palette-item-add {
+  margin-left: auto;
+  opacity: 0;
+  color: var(--muted);
+  display: inline-flex;
+  align-items: center;
+  transition: opacity 0.12s ease;
+}
+.fox-workflow .palette-item:hover .palette-item-add,
+.fox-workflow .palette-item:focus-visible .palette-item-add {
+  opacity: 1;
+  color: var(--accent);
+}
+.fox-workflow .palette-search-clear {
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+.fox-workflow .palette-search-clear:hover {
+  color: var(--text);
+  background: var(--panel);
+}
+.fox-workflow .palette-empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 4px 2px;
+}
+.fox-workflow .inspector-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.fox-workflow .inspector-title-row h3 {
+  margin: 0;
+}
+.fox-workflow .inspector-hero-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+.fox-workflow .inspector-hero-meta {
+  min-width: 0;
+  flex: 1;
+}
+.fox-workflow .inspector-hero-sub {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 2px;
+}
+.fox-workflow .inspector-id-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--panel-2);
+  color: var(--muted);
+  font-size: 10px;
+  font-family: var(--mono);
+  cursor: pointer;
+  max-width: 100%;
+}
+.fox-workflow .inspector-id-pill:hover {
+  border-color: var(--accent);
+  color: var(--text);
+}
+.fox-workflow .inspector-id-pill code {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fox-workflow .inspector-tab-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--danger);
+  margin-left: 4px;
+  flex-shrink: 0;
+}
+.fox-workflow .condition-type-pill {
+  font-size: 10px;
+  font-family: var(--mono);
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--panel-2);
+  color: var(--muted);
+  margin-top: 8px;
+}
+.fox-workflow .inline-confirm-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  margin: 6px 0 8px;
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--warn, #f59e0b) 45%, var(--border));
+  background: color-mix(in srgb, var(--warn, #f59e0b) 10%, var(--panel-2));
+  color: var(--text);
+  font-size: 12px;
+}
+.fox-workflow .inline-confirm-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.fox-workflow button.execution-row {
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  border: 1px solid transparent;
+  font: inherit;
+  color: var(--text);
+  cursor: pointer;
+}
+.fox-workflow button.execution-row:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
+.fox-workflow .execution-row-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fox-workflow .execution-collapse-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+.fox-workflow .execution-collapse-btn:hover {
+  border-color: var(--border);
+  color: var(--text);
+}
+.fox-workflow .workflow-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(2, 6, 23, 0.58);
+  padding: 16px;
+}
+.fox-workflow .workflow-modal-card {
+  width: min(440px, 100%);
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 18px 20px;
+  box-shadow: var(--shadow);
+  color: var(--text);
+}
+.fox-workflow .workflow-modal-card h3 {
+  margin: 0 0 8px;
+  font-size: 15px;
+  font-weight: 600;
+}
+.fox-workflow .workflow-modal-card label {
+  display: block;
+  font-size: 11px;
+  color: var(--muted);
+  margin: 12px 0 4px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.fox-workflow .workflow-modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 16px;
+}

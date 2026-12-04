@@ -45,7 +45,7 @@ function collectCredentialIds(value: unknown, into: Set<string>): void {
   }
   if (value === null || typeof value !== 'object') return;
   for (const [key, nested] of Object.entries(value as Record<string, unknown>)) {
-    if (key === 'credentialId' && typeof nested === 'string' && nested) {
+    if ((key === 'credentialId' || key === 'connectionId') && typeof nested === 'string' && nested) {
       into.add(nested);
     } else {
       collectCredentialIds(nested, into);

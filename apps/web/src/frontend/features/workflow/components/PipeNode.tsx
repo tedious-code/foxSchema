@@ -164,6 +164,33 @@ export function pipeSummary(
     const cols = Array.isArray(cfg.columnMapping) ? cfg.columnMapping.length : 0;
     return `${dialect} · MAPPED → ${table}${cols > 0 ? ` (${cols} cols)` : ''}`;
   }
+  if (type === 'transform.db.lookup') {
+    const mode = cfg.mode === 'multi' ? 'multi' : 'single';
+    const target =
+      typeof cfg.targetField === 'string' && cfg.targetField.trim()
+        ? cfg.targetField.trim()
+        : mode === 'multi'
+          ? 'matches'
+          : 'merge';
+    const firstLine =
+      typeof cfg.sql === 'string'
+        ? cfg.sql.trim().split('\n')[0]?.trim() ?? ''
+        : '';
+    return `lookup (${mode} → ${target})${firstLine ? ` · ${firstLine}` : ''}`;
+  }
+  if (type === 'sink.notify.chat') {
+    const providerLabels: Record<string, string> = {
+      slack: 'Slack',
+      discord: 'Discord',
+      teams: 'Teams',
+      generic: 'Webhook',
+    };
+    const providerKey = typeof cfg.provider === 'string' ? cfg.provider : 'slack';
+    const provider = providerLabels[providerKey] ?? providerKey;
+    const mode = cfg.mode === 'per-record' ? 'per-record' : 'summary';
+    const severity = typeof cfg.severity === 'string' ? cfg.severity : 'info';
+    return `${provider} · ${mode} · ${severity}`;
+  }
   if (type === 'workflow.sub') {
     const wf = typeof cfg.workflowId === 'string' && cfg.workflowId ? cfg.workflowId : '…';
     const ver = typeof cfg.workflowVersion === 'number' ? ` (v${cfg.workflowVersion})` : '';

@@ -8,10 +8,13 @@
 import type { Edge } from '@xyflow/react';
 import {
   Activity,
+  ChevronDown,
+  ChevronUp,
   CircleCheck,
   CircleX,
   Clock3,
   Loader2,
+  Play,
   Terminal,
 } from 'lucide-react';
 import {
@@ -22,6 +25,7 @@ import {
 } from '../hooks/useDebugSamples';
 import { pipeKey } from '../lib/ports';
 import type { PipeNodeType } from './PipeNode';
+import { Button } from './controls';
 
 interface Props {
   nodes: PipeNodeType[];
@@ -42,6 +46,12 @@ interface Props {
    */
   selectedNodeId: string | null;
   onSelectNode?: (nodeId: string) => void;
+  /** Trigger a Test run directly from the idle execution panel. */
+  onRun?: () => void;
+  canRun?: boolean;
+  busy?: boolean;
+  collapsed?: boolean;
+  onToggleCollapse?: () => void;
 }
 
 const RUNNING = new Set(['queued', 'running']);
@@ -82,6 +92,11 @@ export function ExecutionPanel({
   log,
   selectedNodeId,
   onSelectNode,
+  onRun,
+  canRun = true,
+  busy = false,
+  collapsed = false,
+  onToggleCollapse,
 }: Props) {
   const focused = nodes.find((node) => node.id === selectedNodeId) ?? nodes[0];
   const focusedKey = focused
@@ -105,7 +120,7 @@ export function ExecutionPanel({
   );
 
   return (
-    <section className="execution-panel" aria-label="Execution preview">
+    <section className={`execution-panel${collapsed ? ' collapsed' : ''}`} aria-label="Execution preview">
       <header className="execution-header">
         <div className="execution-title">
           <strong>EXECUTION</strong>
@@ -116,18 +131,33 @@ export function ExecutionPanel({
             {statusIcon(runStatus)} {idle ? 'Ready' : (runStatus ?? 'starting…')}
           </span>
         </div>
+        {onToggleCollapse && (
+          <button
+            type="button"
+            className="execution-collapse-btn"
+            data-testid="workflow-execution-toggle-collapse"
+            aria-label={collapsed ? 'Expand execution panel' : 'Collapse execution panel'}
+            aria-expanded={!collapsed}
+            title={collapsed ? 'Expand execution panel' : 'Collapse execution panel'}
+            onClick={onToggleCollapse}
+          >
+            {collapsed ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+          </button>
+        )}
       </header>
 
-      <div className="execution-body">
+      {!collapsed && <div className="execution-body">
         <aside className="execution-list">
           <h4>PIPE EXECUTIONS</h4>
           {nodes.length === 0 ? (
-            <p className="execution-empty">Add pipes to preview execution order.</p>
+            <p className="execution-empty">Add pipes from the left palette to preview execution order.</p>
           ) : (
             nodes.map((node) => {
               const state = pipeStates[pipeKey(node.data.pipelineId, node.data.pipeId)];
               return (
-                <div
+                <button
+                  type="button"
+                  data-testid={`workflow-execution-pipe-${node.data.pipeId || node.id}`}
                   className={
                     node.id === focused?.id
                       ? 'execution-row active'
@@ -136,10 +166,9 @@ export function ExecutionPanel({
                   key={node.id}
                   title={state?.error ?? 'Click to inspect pipe Input / Output'}
                   onClick={() => onSelectNode?.(node.id)}
-                  style={{ cursor: 'pointer' }}
                 >
-                  <span className={`execution-dot ${node.data.role}`} />
-                  <span>
+                  <span className={`execution-dot ${node.data.role}`} aria-hidden />
+                  <span className="execution-row-name">
                     {nodes.some((n) => n.data.pipelineId !== node.data.pipelineId)
                       ? `${node.data.pipelineId} / ${pipeLabel(node)}`
                       : pipeLabel(node)}
@@ -155,7 +184,7 @@ export function ExecutionPanel({
                           }`
                         : 'waiting'}
                   </span>
-                </div>
+                </button>
               );
             })
           )}
@@ -220,6 +249,20 @@ export function ExecutionPanel({
               <div className="execution-log-line success">
                 <span>▸ Ready to test workflow</span>
               </div>
+              {nodes.length > 0 && onRun && (
+                <div className="mt-2">
+                  <Button
+                    size="sm"
+                    variant="primary"
+                    data-testid="workflow-execution-run-test"
+                    disabled={busy || !canRun}
+                    onClick={onRun}
+                    title={canRun ? 'Save and run a debug test to inspect per-pipe samples' : 'Running requires design and run permissions'}
+                  >
+                    <Play /> Run Test run
+                  </Button>
+                </div>
+              )}
             </>
           ) : log.length === 0 ? (
             <div className="execution-log-line">
@@ -282,7 +325,7 @@ export function ExecutionPanel({
             <span>{idle ? 'Idle' : (runStatus ?? 'starting…')}</span>
           </div>
         </aside>
-      </div>
+      </div>}
     </section>
   );
 }

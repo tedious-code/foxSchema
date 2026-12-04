@@ -98,10 +98,11 @@ import {
   MysqlSourcePipe,
   PostgresSinkPipe,
   PostgresSourcePipe,
+  SqlLookupTransformPipe,
   SqlSinkPipe,
   SqlSourcePipe,
 } from '../db/index.js';
-import { EmailSinkPipe, SmsSinkPipe } from '../notify/index.js';
+import { ChatNotifySinkPipe, EmailSinkPipe, SmsSinkPipe } from '../notify/index.js';
 import {
   CronTriggerSourcePipe,
   ManualTriggerSourcePipe,
@@ -130,6 +131,7 @@ export function createDefaultPipeRegistry(): PipeRegistry {
     new HttpSourcePipe(),
     new MultiHttpSourcePipe(),
     new HttpTransformPipe(),
+    new SqlLookupTransformPipe(),
     new TriggerPayloadSourcePipe(),
     new ManualTriggerSourcePipe(),
     new CronTriggerSourcePipe(),
@@ -151,6 +153,7 @@ export function createDefaultPipeRegistry(): PipeRegistry {
     new HttpSinkPipe(),
     new EmailSinkPipe(),
     new SmsSinkPipe(),
+    new ChatNotifySinkPipe(),
     new HttpResponsePipe(),
     new SubWorkflowPipe(),
     new HumanGatePipe(),

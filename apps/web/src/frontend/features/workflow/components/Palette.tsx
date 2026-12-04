@@ -5,7 +5,7 @@
  *
  * Workflow designer — ported from FoxAgent (components/Palette.tsx).
  */
-import { ArrowDownToLine, ArrowUpFromLine, Search, Shuffle, Zap } from 'lucide-react';
+import { ArrowDownToLine, ArrowUpFromLine, Plus, Search, Shuffle, X, Zap } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import type { CatalogEntry, CatalogCategory, PipeRole } from '../lib/catalog';
 
@@ -46,9 +46,11 @@ function PaletteItem({
 }) {
   const Icon = ROLE_ICON[entry.role] ?? Zap;
   return (
-    <div
+    <button
+      type="button"
       className="palette-item"
-      title={`${entry.type} v${entry.version}`}
+      data-testid={`workflow-palette-item-${entry.type}`}
+      title={`Add ${entry.label} (${entry.type} v${entry.version}) — click or drag onto canvas`}
       draggable
       onClick={() => onAdd(entry)}
       onDragStart={(ev) => {
@@ -56,14 +58,17 @@ function PaletteItem({
         ev.dataTransfer.effectAllowed = 'move';
       }}
     >
-      <span className={`role-icon ${entry.role}`}>
+      <span className={`role-icon ${entry.role}`} aria-hidden>
         <Icon size={14} strokeWidth={1.75} />
       </span>
       <span className="palette-item-text">
         <span className="palette-item-label">{entry.label}</span>
         <span className="palette-item-type">{entry.type}</span>
       </span>
-    </div>
+      <span className="palette-item-add" aria-hidden>
+        <Plus size={13} strokeWidth={2} />
+      </span>
+    </button>
   );
 }
 
@@ -118,7 +123,7 @@ export function Palette({
       <div className="palette-header">
         <h3>Nodes</h3>
         <div className="palette-search-wrap">
-          <Search size={14} className="palette-search-icon" />
+          <Search size={14} className="palette-search-icon" aria-hidden />
           <input data-testid="workflow-palette-search-pipes"
             className="palette-search"
             value={query}
@@ -126,6 +131,18 @@ export function Palette({
             placeholder="Search pipes…"
             aria-label="Search pipes"
           />
+          {query && (
+            <button
+              type="button"
+              className="palette-search-clear"
+              data-testid="workflow-palette-search-clear"
+              aria-label="Clear pipe search"
+              title="Clear search"
+              onClick={() => setQuery('')}
+            >
+              <X size={13} />
+            </button>
+          )}
         </div>
         {advancedCount > 0 && (
           <label className="palette-advanced-toggle">
@@ -139,9 +156,21 @@ export function Palette({
         )}
       </div>
       {filtered.length === 0 ? (
-        <p className="empty">
-          {categories.length === 0 ? 'Loading connectors…' : 'No matches.'}
-        </p>
+        <div className="palette-empty-state">
+          <p className="empty">
+            {categories.length === 0 ? 'Loading connectors…' : 'No matches.'}
+          </p>
+          {categories.length > 0 && query.trim() !== '' && (
+            <button
+              type="button"
+              className="linkish"
+              data-testid="workflow-palette-clear-empty"
+              onClick={() => setQuery('')}
+            >
+              Clear search
+            </button>
+          )}
+        </div>
       ) : (
         filtered.map((category) => (
           <details key={category.id} open>

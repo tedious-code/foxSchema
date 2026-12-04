@@ -8,7 +8,12 @@
 import { describe, expect, it, vi } from 'vitest';
 import { randomBytes } from 'node:crypto';
 import { InMemoryCredentialStore, parseHttpRequest } from '../../common/index.js';
-import { buildHttpRequest, describeHttpFailure, executeHttpRequest } from './request.js';
+import {
+  buildHttpRequest,
+  describeHttpFailure,
+  executeHttpRequest,
+  reportableUrl,
+} from './request.js';
 import { interpolate } from '../../sdk/index.js';
 
 describe('shared HTTP request', () => {
@@ -485,5 +490,293 @@ describe('SSRF redirect protection', () => {
     expect(result.ok).toBe(true);
     expect(seenHeaders[0]?.get('authorization')).toBe('Bearer top-secret');
     expect(seenHeaders[1]?.get('authorization')).toBeNull();
+  });
+
+  it('strips sensitive custom and secret-backed headers on cross-origin redirects while keeping safe headers', async () => {
+    const seenHeaders: Array<Headers> = [];
+    let callCount = 0;
+    const fetchMock = vi.fn(async (_url: string, init?: RequestInit) => {
+      seenHeaders.push(new Headers(init?.headers));
+      callCount += 1;
+      if (callCount === 1) {
+        return new Response(null, { status: 302, headers: { location: 'https://cdn.other-domain.com/file' } });
+      }
+      return new Response(JSON.stringify({ ok: true }), { status: 200, headers: { 'content-type': 'application/json' } });
+    }) as unknown as typeof fetch;
+
+    const result = await executeHttpRequest({
+      request: parseHttpRequest({
+        method: 'GET',
+        url: 'https://api.example.com/start',
+        auth: { type: 'apiKey', in: 'header', key: 'X-Vendor-Key', value: 'vendor-secret-99' },
+        headers: [
+          { key: 'X-API-Key', value: 'static-api-key', enabled: true },
+          { key: 'Api-Key', value: 'alt-api-key', enabled: true },
+          { key: 'X-Auth-Token', value: 'auth-tok', enabled: true },
+          { key: 'X-Custom-Secret', value: 'Bearer {{secrets.customTok}}', enabled: true },
+          { key: 'X-Trace', value: 'trace-123', enabled: true },
+        ],
+      }),
+      secret: { customTok: 'secret-token-xyz' },
+      fetch: fetchMock,
+    });
+    expect(result.ok).toBe(true);
+    expect(seenHeaders[0]?.get('x-vendor-key')).toBe('vendor-secret-99');
+    expect(seenHeaders[0]?.get('x-api-key')).toBe('static-api-key');
+    expect(seenHeaders[0]?.get('api-key')).toBe('alt-api-key');
+    expect(seenHeaders[0]?.get('x-auth-token')).toBe('auth-tok');
+    expect(seenHeaders[0]?.get('x-custom-secret')).toBe('Bearer secret-token-xyz');
+    expect(seenHeaders[0]?.get('x-trace')).toBe('trace-123');
+
+    expect(seenHeaders[1]?.get('x-vendor-key')).toBeNull();
+    expect(seenHeaders[1]?.get('x-api-key')).toBeNull();
+    expect(seenHeaders[1]?.get('api-key')).toBeNull();
+    expect(seenHeaders[1]?.get('x-auth-token')).toBeNull();
+    expect(seenHeaders[1]?.get('x-custom-secret')).toBeNull();
+    expect(seenHeaders[1]?.get('x-trace')).toBe('trace-123');
+  });
+
+  it('rejects oversized token refresh response bodies', async () => {
+    const store = new InMemoryCredentialStore(randomBytes(32));
+    const credential = await store.create({
+      name: 'oauth-big',
+      kind: 'http',
+      data: {
+        accessToken: 'expired',
+        refreshToken: 'refresh-me',
+        expiresAt: new Date(Date.now() - 1000).toISOString(),
+      },
+    });
+
+    const hugePayload = JSON.stringify({ access_token: 'ok', pad: 'a'.repeat(300 * 1024) });
+    const fetchMock = vi.fn(async () =>
+      new Response(hugePayload, {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      }),
+    ) as unknown as typeof fetch;
+
+    await expect(
+      executeHttpRequest({
+        request: {
+          url: 'https://api.example.com/data',
+          method: 'GET',
+          auth: { type: 'credential', credentialId: credential.id },
+          tokenRefresh: {
+            enabled: true,
+            url: 'https://auth.example.com/token',
+            method: 'POST',
+            headers: [],
+            body: { mode: 'json', json: { refresh_token: '{{secrets.refreshToken}}' } },
+            accessTokenPath: 'access_token',
+            onStatus: [401],
+            skewSeconds: 60,
+          },
+        },
+        secret: await store.revealSecret(credential.id),
+        credentialId: credential.id,
+        credentials: store,
+        fetch: fetchMock,
+      }),
+    ).rejects.toThrow(/size limit/i);
+  });
+
+  it('scrubs userinfo, sensitive query params, and interpolated {{secrets.*}} from reportableUrl', async () => {
+    const result = await executeHttpRequest({
+      request: {
+        url: 'https://alice:hunter2@api.example.com/hooks/{{secrets.hookId}}/events?token=tok-123&page=2',
+        method: 'GET',
+        query: [
+          { key: 'page', value: '2', enabled: true },
+          { key: 'token', value: 'tok-123', enabled: true },
+          { key: 'password', value: 'pw-456', enabled: true },
+          { key: 'custom', value: '{{secrets.customKey}}', enabled: true },
+        ],
+      },
+      secret: { hookId: 'sec-hook-999', customKey: 'sec-custom-888' },
+      fetch: async () =>
+        new Response(JSON.stringify({ ok: true }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        }),
+    });
+
+    expect(result.url).not.toContain('alice');
+    expect(result.url).not.toContain('hunter2');
+    expect(result.url).not.toContain('tok-123');
+    expect(result.url).not.toContain('pw-456');
+    expect(result.url).not.toContain('sec-hook-999');
+    expect(result.url).not.toContain('sec-custom-888');
+    expect(result.url).toContain('page=2');
+    expect(result.url).toContain('REDACTED');
+  });
+
+  it('preserves headers on same-origin redirects and strips credential secret headers on scheme/port cross-origin redirects', async () => {
+    const seen: Array<Headers> = [];
+    let hop = 0;
+    const fetchMock = vi.fn(async (_url: string, init?: RequestInit) => {
+      seen.push(new Headers(init?.headers));
+      hop += 1;
+      if (hop === 1) {
+        return new Response(null, { status: 302, headers: { location: '/same-origin-hop' } });
+      }
+      if (hop === 2) {
+        return new Response(null, { status: 302, headers: { location: 'https://api.example.com:8443/diff-port' } });
+      }
+      return new Response(JSON.stringify({ ok: true }), { status: 200, headers: { 'content-type': 'application/json' } });
+    }) as unknown as typeof fetch;
+
+    const result = await executeHttpRequest({
+      request: parseHttpRequest({
+        method: 'GET',
+        url: 'https://api.example.com/start',
+        auth: { type: 'credential', credentialId: 'c1' },
+      }),
+      secret: {
+        bearerToken: 'tok-same-origin',
+        headerName: 'X-Tenant-Secret',
+        apiKey: 'tenant-secret-val',
+        headers: { 'X-Extra-Key': 'extra-secret-val' },
+      },
+      fetch: fetchMock,
+    });
+
+    expect(result.ok).toBe(true);
+    // Hop 1 -> Hop 2 (same origin): headers preserved
+    expect(seen[1]?.get('authorization')).toBe('Bearer tok-same-origin');
+    expect(seen[1]?.get('x-tenant-secret')).toBe('tenant-secret-val');
+    expect(seen[1]?.get('x-extra-key')).toBe('extra-secret-val');
+    // Hop 2 -> Hop 3 (different port = cross origin): all credential headers stripped
+    expect(seen[2]?.get('authorization')).toBeNull();
+    expect(seen[2]?.get('x-tenant-secret')).toBeNull();
+    expect(seen[2]?.get('x-extra-key')).toBeNull();
+  });
+
+  it('rejects streaming oversized token refresh bodies even without Content-Length', async () => {
+    const store = new InMemoryCredentialStore(randomBytes(32));
+    const credential = await store.create({
+      name: 'oauth-stream',
+      kind: 'http',
+      data: {
+        accessToken: 'expired',
+        refreshToken: 'refresh-me',
+        expiresAt: new Date(Date.now() - 1000).toISOString(),
+      },
+    });
+
+    const chunk = new Uint8Array(64 * 1024).fill(65); // 64 KB of 'A'
+    const fetchMock = vi.fn(async () => {
+      let emitted = 0;
+      const stream = new ReadableStream<Uint8Array>({
+        pull(controller) {
+          if (emitted >= 6) {
+            controller.close();
+            return;
+          }
+          emitted += 1;
+          controller.enqueue(chunk);
+        },
+      });
+      return new Response(stream, {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    }) as unknown as typeof fetch;
+
+    await expect(
+      executeHttpRequest({
+        request: {
+          url: 'https://api.example.com/data',
+          method: 'GET',
+          auth: { type: 'credential', credentialId: credential.id },
+          tokenRefresh: {
+            enabled: true,
+            url: 'https://auth.example.com/token',
+            method: 'POST',
+            headers: [],
+            body: { mode: 'json', json: { refresh_token: '{{secrets.refreshToken}}' } },
+            accessTokenPath: 'access_token',
+            onStatus: [401],
+            skewSeconds: 60,
+          },
+        },
+        secret: await store.revealSecret(credential.id),
+        credentialId: credential.id,
+        credentials: store,
+        fetch: fetchMock,
+      }),
+    ).rejects.toThrow(/256 KB size limit/);
+  });
+
+  it('scrubs URL-encoded secret values and valueFrom secrets in reportableUrl', () => {
+    const rawRequest = parseHttpRequest({
+      url: 'https://api.example.com/v1/{{secrets.slug}}?access_token=abc&sig=xyz&normal=ok',
+      query: [
+        { key: 'normal', value: 'ok', enabled: true },
+        { key: 'opaque', value: '', valueFrom: 'secrets.shortKey', enabled: true },
+      ],
+    });
+    const scrubbed = reportableUrl(
+      'https://api.example.com/v1/my%2Fsecret%2Bslug?normal=ok&opaque=k1&access_token=abc',
+      rawRequest.auth,
+      {
+        rawRequest,
+        secret: { slug: 'my/secret+slug', shortKey: 'k1' },
+      },
+    );
+    expect(scrubbed).not.toContain('my%2Fsecret%2Bslug');
+    expect(scrubbed).not.toContain('k1');
+    expect(scrubbed).not.toContain('abc');
+    expect(scrubbed).toContain('normal=ok');
+    expect(scrubbed).toContain('opaque=REDACTED');
+    expect(scrubbed).toContain('access_token=REDACTED');
+  });
+
+  it('preserves HEAD on 303 redirects while switching POST to GET without body', async () => {
+    const methods: string[] = [];
+    let hop = 0;
+    const fetchMock = vi.fn(async (_url: string, init?: RequestInit) => {
+      methods.push(init?.method ?? 'GET');
+      hop += 1;
+      if (hop === 1) {
+        return new Response(null, { status: 303, headers: { location: 'https://api.example.com/final' } });
+      }
+      return new Response(null, { status: 200 });
+    }) as unknown as typeof fetch;
+
+    const headResult = await executeHttpRequest({
+      request: parseHttpRequest({ method: 'HEAD', url: 'https://api.example.com/start' }),
+      fetch: fetchMock,
+    });
+    expect(headResult.ok).toBe(true);
+    expect(methods).toEqual(['HEAD', 'HEAD']);
+
+    const postSeen: Array<{ method: string; body: unknown }> = [];
+    let postHop = 0;
+    const postFetch = vi.fn(async (_url: string, init?: RequestInit) => {
+      postSeen.push({ method: init?.method ?? 'GET', body: init?.body });
+      postHop += 1;
+      if (postHop === 1) {
+        return new Response(null, { status: 303, headers: { location: 'https://api.example.com/after-post' } });
+      }
+      return new Response(JSON.stringify({ ok: true }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    }) as unknown as typeof fetch;
+
+    const postResult = await executeHttpRequest({
+      request: parseHttpRequest({
+        method: 'POST',
+        url: 'https://api.example.com/submit',
+        body: { mode: 'json', json: { a: 1 } },
+      }),
+      fetch: postFetch,
+    });
+    expect(postResult.ok).toBe(true);
+    expect(postSeen).toEqual([
+      { method: 'POST', body: '{"a":1}' },
+      { method: 'GET', body: undefined },
+    ]);
   });
 });

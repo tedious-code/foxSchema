@@ -687,6 +687,23 @@ describe('upsertKey on an insert step', () => {
     ).rejects.toThrow(/Failed to evaluate transform expression/);
   });
 
+  it('fails cleanly with a descriptive error when a malformed transform expression returns a non-array', async () => {
+    await expect(
+      applyColumnMapping(
+        [{ raw: 'abc' }],
+        [
+          {
+            targetColumn: 'out',
+            sourcePath: 'raw',
+            // Breaks out of the inline function wrapper and returns a non-array from the sandbox body.
+            transform: 'value); })]; return "not-an-array"; [(function () { return (value',
+          },
+        ],
+        { timeoutMs: 2_000 },
+      ),
+    ).rejects.toThrow(/unexpected result shape/i);
+  });
+
   it('rejects unsupported dialects when upsertKey is set', () => {
     const sink = new SqlSinkPipe();
     expect(() =>

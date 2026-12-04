@@ -5,10 +5,39 @@
  *
  * HTTP pipes must not reach this process or cloud metadata. A public webhook
  * with a granted connection used to be able to fetch localhost:3210 from inside
- * the API.
+ * the API, and a check-then-fetch guard was vulnerable to DNS rebinding.
+ *
+ * To prevent DNS rebinding, the host is resolved once per connection inside
+ * undici's connector (`Agent` with a custom `connect.lookup`). TLS keeps the
+ * URL's hostname for SNI and certificate validation, and the `Host` header is
+ * untouched because only the address lookup is replaced.
  */
 import { lookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
+
+/** Resolve a hostname to all of its IP addresses (`dns.lookup` with `all: true`). */
+export type HttpDnsResolver = (
+  hostname: string,
+) => Promise<Array<{ address: string; family: number }>>;
+
+export interface PinnedHttpFetchOptions {
+  /** Custom DNS resolver (tests inject one). Default: `dns/promises.lookup`. */
+  resolve?: HttpDnsResolver;
+  /** Allow RFC1918/CGNAT/ULA private LAN ranges; loopback & metadata remain blocked. */
+  allowPrivateLan?: boolean;
+  /** Custom blocked-IP predicate (tests inject one). Default: {@link isBlockedIp}. */
+  isBlockedIp?: (address: string) => boolean;
+  /** Underlying fetch implementation. Default: `globalThis.fetch`. */
+  fetch?: typeof fetch;
+}
+
+export interface PinnedHttpFetch {
+  fetch: typeof fetch;
+  /** True when connections are pinned to the single vetted DNS lookup via undici's Agent. */
+  pinned: boolean;
+  /** Close the underlying dispatcher pool when no longer needed. */
+  close: () => Promise<void>;
+}
 
 const BLOCKED_HOSTS = new Set([
   'localhost',
@@ -16,10 +45,29 @@ const BLOCKED_HOSTS = new Set([
   'metadata.goog',
 ]);
 
+/** Error code attached to SSRF refusals so they can be unwrapped from undici's `fetch failed`. */
+const REFUSED_CODE = 'ERR_FOX_HTTP_REFUSED';
+
 function refused(target: string): Error {
-  return new Error(
-    `HTTP request refused: ${target} is not a public address (loopback, link-local, and cloud metadata are blocked)`,
+  return Object.assign(
+    new Error(
+      `HTTP request refused: ${target} is not a public address (loopback, link-local, and cloud metadata are blocked)`,
+    ),
+    { code: REFUSED_CODE },
   );
+}
+
+function refusedProtocol(protocol: string): Error {
+  return Object.assign(
+    new Error(`HTTP request refused: ${protocol} is not allowed`),
+    { code: REFUSED_CODE },
+  );
+}
+
+/** Unwrap an SSRF refusal nested as `error.cause` by undici's `fetch`. */
+export function unwrapHttpRefusal(error: unknown): unknown {
+  const cause = (error as { cause?: { code?: unknown } } | null)?.cause;
+  return cause && cause.code === REFUSED_CODE ? cause : error;
 }
 
 function parseIpv6Hextets(address: string): number[] | null {
@@ -71,7 +119,8 @@ function isBlockedIpv4(ip: string, allowPrivateLan: boolean): boolean {
   );
 }
 
-function isBlockedIp(address: string, allowPrivateLan = false): boolean {
+/** Loopback, unspecified, link-local, cloud metadata, multicast, and (unless opted in) private LAN ranges. */
+export function isBlockedIp(address: string, allowPrivateLan = false): boolean {
   const family = isIP(address);
   if (family === 4) return isBlockedIpv4(address, allowPrivateLan);
   if (family === 6) {
@@ -104,9 +153,42 @@ function isBlockedIp(address: string, allowPrivateLan = false): boolean {
 function hostnameOf(url: string): string {
   const parsed = new URL(url);
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-    throw new Error(`HTTP request refused: ${parsed.protocol} is not allowed`);
+    throw refusedProtocol(parsed.protocol);
   }
   return parsed.hostname.replace(/^\[|\]$/g, '').toLowerCase();
+}
+
+function assertSafeTargetShape(
+  url: string,
+  isBlocked: (address: string) => boolean,
+): string {
+  let host: string;
+  try {
+    host = hostnameOf(url);
+  } catch (error) {
+    if (error instanceof TypeError) throw new Error('HTTP request URL is not valid');
+    throw error;
+  }
+  if (BLOCKED_HOSTS.has(host) || host.endsWith('.localhost')) throw refused(host);
+  if (isIP(host) && isBlocked(host)) throw refused(host);
+  return host;
+}
+
+async function vettedRecords(
+  host: string,
+  resolve: HttpDnsResolver,
+  isBlocked: (address: string) => boolean,
+): Promise<Array<{ address: string; family: number }>> {
+  const records = await resolve(host);
+  if (records.length === 0) {
+    throw Object.assign(new Error(`HTTP request failed: ${host} did not resolve`), {
+      code: 'ENOTFOUND',
+    });
+  }
+  for (const record of records) {
+    if (isBlocked(record.address)) throw refused(host);
+  }
+  return records;
 }
 
 /** Throw when `url` would hit this host, IPv4/IPv6 loopback, link-local metadata, or private LAN. */
@@ -116,18 +198,170 @@ export async function assertHttpTargetAllowed(
 ): Promise<void> {
   const allowPrivateLan =
     options.allowPrivateLan ?? process.env.FOXFLOW_ALLOW_PRIVATE_HTTP === 'true';
-  let host: string;
+  const isBlocked = (address: string) => isBlockedIp(address, allowPrivateLan);
+  const host = assertSafeTargetShape(url, isBlocked);
+  if (options.resolveHost === false || isIP(host)) return;
+  await vettedRecords(
+    host,
+    (hostname) => lookup(hostname, { all: true, verbatim: true }),
+    isBlocked,
+  );
+}
+
+type LookupCallback = (
+  error: Error | null,
+  address?: string | Array<{ address: string; family: number }>,
+  family?: number,
+) => void;
+
+/** A `net.connect` lookup that resolves once and connects only to vetted addresses. */
+export function createPinnedLookup(
+  resolve: HttpDnsResolver,
+  isBlocked: (address: string) => boolean,
+) {
+  return (
+    hostname: string,
+    options: { all?: boolean; family?: number | string },
+    callback: LookupCallback,
+  ) => {
+    vettedRecords(hostname, resolve, isBlocked).then(
+      (records) => {
+        const want =
+          options?.family === 4 || options?.family === 'IPv4'
+            ? 4
+            : options?.family === 6 || options?.family === 'IPv6'
+              ? 6
+              : 0;
+        const usable = want ? records.filter((r) => r.family === want) : records;
+        if (usable.length === 0) {
+          callback(
+            Object.assign(
+              new Error(`HTTP request failed: ${hostname} has no IPv${want} address`),
+              { code: 'ENOTFOUND' },
+            ),
+          );
+        } else if (options?.all) {
+          callback(null, usable);
+        } else {
+          callback(null, usable[0]!.address, usable[0]!.family);
+        }
+      },
+      (error: Error) => callback(error),
+    );
+  };
+}
+
+/** Where Node's bundled undici stores its global dispatcher. */
+const GLOBAL_DISPATCHER = Symbol.for('undici.globalDispatcher.1');
+
+interface UndiciAgentInstance {
+  close?: () => Promise<void>;
+}
+
+type UndiciAgentClass = new (options: {
+  connect: { lookup: ReturnType<typeof createPinnedLookup> };
+}) => UndiciAgentInstance;
+
+/** Obtain Node's built-in undici `Agent` without adding an npm undici dependency. */
+async function nodeUndiciAgent(
+  nativeFetch: typeof fetch,
+): Promise<UndiciAgentClass | undefined> {
   try {
-    host = hostnameOf(url);
-  } catch (error) {
-    if (error instanceof TypeError) throw new Error('HTTP request URL is not valid');
-    throw error;
+    await nativeFetch('data:,');
+  } catch {
+    return undefined;
   }
-  if (BLOCKED_HOSTS.has(host) || host.endsWith('.localhost')) throw refused(host);
-  if (isIP(host) && isBlockedIp(host, allowPrivateLan)) throw refused(host);
-  if (options.resolveHost === false) return;
-  const records = await lookup(host, { all: true, verbatim: true });
-  for (const record of records) {
-    if (isBlockedIp(record.address, allowPrivateLan)) throw refused(host);
+  if (!Object.hasOwn(globalThis, GLOBAL_DISPATCHER)) return undefined;
+  const dispatcher = (globalThis as Record<symbol, unknown>)[GLOBAL_DISPATCHER] as
+    | { constructor?: unknown; dispatch?: unknown }
+    | undefined;
+  const Agent = dispatcher?.constructor;
+  if (typeof Agent !== 'function' || typeof dispatcher?.dispatch !== 'function') {
+    return undefined;
   }
+  // Only clone plain Agent so we never misconfigure a custom proxy dispatcher.
+  if (Agent.name !== 'Agent') return undefined;
+  return Agent as UndiciAgentClass;
+}
+
+/**
+ * Create a `fetch` wrapper that pins DNS resolution to the single vetted
+ * lookup inside undici's connector, eliminating check-then-fetch DNS rebinding
+ * while preserving the original hostname for `Host` and TLS SNI.
+ */
+export async function createPinnedHttpFetch(
+  options: PinnedHttpFetchOptions = {},
+): Promise<PinnedHttpFetch> {
+  const nativeFetch = options.fetch ?? globalThis.fetch.bind(globalThis);
+  const allowPrivateLan =
+    options.allowPrivateLan ?? process.env.FOXFLOW_ALLOW_PRIVATE_HTTP === 'true';
+  const isBlocked =
+    options.isBlockedIp ?? ((address: string) => isBlockedIp(address, allowPrivateLan));
+  const resolve: HttpDnsResolver =
+    options.resolve ?? ((hostname) => lookup(hostname, { all: true, verbatim: true }));
+
+  const Agent = await nodeUndiciAgent(nativeFetch);
+  const dispatcher = Agent
+    ? new Agent({ connect: { lookup: createPinnedLookup(resolve, isBlocked) } })
+    : undefined;
+
+  const pinnedFetch = (async (
+    input: string | URL | Request,
+    init?: RequestInit,
+  ): Promise<Response> => {
+    const rawUrl =
+      typeof input === 'string'
+        ? input
+        : input instanceof URL
+          ? input.toString()
+          : input.url;
+    const host = assertSafeTargetShape(rawUrl, isBlocked);
+    if (!dispatcher && !isIP(host)) {
+      await vettedRecords(host, resolve, isBlocked);
+    }
+    try {
+      return await nativeFetch(input, {
+        ...init,
+        ...(dispatcher ? { dispatcher } : {}),
+      } as RequestInit);
+    } catch (error: unknown) {
+      throw unwrapHttpRefusal(error);
+    }
+  }) as typeof fetch;
+
+  return {
+    fetch: pinnedFetch,
+    pinned: dispatcher !== undefined,
+    close: async () => {
+      await dispatcher?.close?.();
+    },
+  };
+}
+
+let cachedPublicFetch: Promise<PinnedHttpFetch> | undefined;
+let cachedPrivateLanFetch: Promise<PinnedHttpFetch> | undefined;
+
+/**
+ * Shared process-wide pinned fetch for production workflow HTTP pipes,
+ * cached per `allowPrivateLan` policy to reuse undici's connection pool.
+ */
+export function getDefaultPinnedHttpFetch(
+  allowPrivateLan = process.env.FOXFLOW_ALLOW_PRIVATE_HTTP === 'true',
+): Promise<PinnedHttpFetch> {
+  if (allowPrivateLan) {
+    if (!cachedPrivateLanFetch) {
+      cachedPrivateLanFetch = createPinnedHttpFetch({ allowPrivateLan: true }).catch((error) => {
+        cachedPrivateLanFetch = undefined;
+        throw error;
+      });
+    }
+    return cachedPrivateLanFetch;
+  }
+  if (!cachedPublicFetch) {
+    cachedPublicFetch = createPinnedHttpFetch({ allowPrivateLan: false }).catch((error) => {
+      cachedPublicFetch = undefined;
+      throw error;
+    });
+  }
+  return cachedPublicFetch;
 }

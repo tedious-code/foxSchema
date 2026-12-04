@@ -6,11 +6,12 @@
  * Workflow engine — moved from FoxAgent (packages/sdk/src/pipe/sandbox.ts).
  */
 import { spawn } from 'node:child_process';
+import { parse } from 'node:path';
 import { Worker } from 'node:worker_threads';
 
 /**
- * Runs untrusted transform code on its own thread, with a deadline enforced by
- * killing the thread.
+ * Runs untrusted transform code in an isolated child process (default) or
+ * worker thread, with a deadline enforced by killing it.
  *
  * `pipe.timeoutMs` bounds work that yields to the event loop, which covers a
  * stuck request or query. It cannot touch a synchronous busy loop: JavaScript
@@ -22,33 +23,33 @@ import { Worker } from 'node:worker_threads';
  *
  * This is the execution path for code the engine did not write: plugin pipes
  * and user-authored expressions. Built-in pipes stay in-process — the boundary
- * costs a thread and a structured-clone per call, which is not worth paying to
+ * costs a process and a JSON round-trip per call, which is not worth paying to
  * protect the engine from itself.
  *
- * Contained, and pinned by `sandbox-containment.test.ts` against code that
- * escapes the scope via `Function('return require')()` — a guarantee that only
- * holds for a direct reference is worth nothing:
+ * Contained, and pinned by `sandbox-containment.test.ts` against hostile code
+ * trying constructor chains, `eval`, dynamic `import()`, or `node:sqlite`:
  *
  *  - **The filesystem.** Denied outright: the child starts under
- *    `--permission` with no `--allow-fs-*`, so a read fails with
- *    ERR_ACCESS_DENIED at the runtime level.
- *  - **Spawning a process.** Denied by the same mechanism.
- *  - **The host environment.** Started with `env: {}`, so `process.env` holds
- *    nothing of ours even with the real `process` in hand — the encryption key
- *    is not readable.
- *  - **Infinite loops** and **runaway allocation**: killed on the deadline, or
- *    the child hits its own heap cap and dies alone.
- *  - Network globals (`fetch`, `WebSocket`, …) are deleted and shadowed —
- *    the one capability the permission model does not cover.
- *
- * A *thread* could never achieve the first of those: Node grants a worker its
- * parent's filesystem access, so a worker can never be more restricted than
- * the engine that spawned it. Only a fresh process starts with nothing.
- *
- * The boundary costs ~12ms per call against a thread (28ms vs 16ms for 1,000
- * records). `isolation: 'thread'` remains available for code you would have
- * been willing to run in-process anyway, and its weaker guarantee is pinned by
- * a test rather than left to a comment.
+ *    `--permission` with no `--allow-*` grants, so a read fails with
+ *    ERR_ACCESS_DENIED at the runtime level, and `cwd` is the filesystem root.
+ *  - **`node:sqlite`.** Disabled with `--no-experimental-sqlite` (fail-closed
+ *    if a Node build exposes `node:sqlite` without a switch to disable it),
+ *    because `node:sqlite` opens files in C++ outside `--permission`.
+ *  - **Code generation from strings.** Disabled at the V8 level with
+ *    `--disallow-code-generation-from-strings`, and `Function` /
+ *    `AsyncFunction` / `GeneratorFunction` / `AsyncGeneratorFunction` / `eval`
+ *    are neutralized in-realm as defense-in-depth. User code is compiled once
+ *    via `vm.compileFunction` (with no dynamic `import()` callback).
+ *  - **Spawning a process.** Denied by `--permission` with no
+ *    `--allow-child-process`.
+ *  - **The host environment.** Started with `env: {}` and `process.env`
+ *    emptied + `process` / `globalThis` scrubbed before user code runs.
+ *  - **Infinite loops**, **runaway allocation**, and **output floods**: killed
+ *    on the deadline, capped by `--max-old-space-size`, and strictly bounded
+ *    on stdout/stderr bytes in the parent process.
+ *  - **Network.** Globals (`fetch`, `WebSocket`, …) are deleted and shadowed,
+ *    `require` / `process.getBuiltinModule` / dynamic `import()` are removed,
+ *    and `--allow-net` is never granted.
  */
 
 export class SandboxTimeoutError extends Error {
@@ -119,6 +120,82 @@ function settle(message: SandboxMessage): SandboxOutcome {
 const MAX_SANDBOX_LOGS = 100;
 const MAX_SANDBOX_LOG_CHARS = 2_000;
 
+/** Hard byte cap on child stdout (serialized result + logs) so a hostile script cannot OOM the parent. */
+export const MAX_SANDBOX_STDOUT_BYTES = 8 * 1024 * 1024;
+/** Hard byte cap on child stderr kept to explain a crash. */
+export const MAX_SANDBOX_STDERR_BYTES = 4_096;
+
+/** What {@link workflowSandboxExecArgv} reads from the running Node; tests inject it. */
+export interface WorkflowSandboxRuntime {
+  /** Flags this Node accepts. Default: `process.allowedNodeEnvironmentFlags`. */
+  allowedFlags?: { has(flag: string): boolean };
+  /** Whether `node:sqlite` loads without a flag. Default: asked of this process. */
+  sqliteLoadable?: boolean;
+}
+
+function sqliteLoadsHere(): boolean {
+  try {
+    return process.getBuiltinModule?.('node:sqlite') !== undefined;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Node CLI flags for the child-process script sandbox.
+ *
+ * Grants ZERO `--allow-*` capabilities, disables `node:sqlite` (failing closed
+ * if `node:sqlite` is loadable and cannot be disabled), disables code
+ * generation from strings at the V8 level, and caps the V8 old-generation heap.
+ */
+export function workflowSandboxExecArgv(
+  heapMb = 128,
+  runtime: WorkflowSandboxRuntime = {},
+): string[] {
+  const allowed = runtime.allowedFlags ?? process.allowedNodeEnvironmentFlags;
+  const argv: string[] = [
+    allowed.has('--permission') ? '--permission' : '--experimental-permission',
+  ];
+  if (allowed.has('--no-experimental-sqlite')) {
+    argv.push('--no-experimental-sqlite');
+  } else if (runtime.sqliteLoadable ?? sqliteLoadsHere()) {
+    throw new Error(
+      'Workflow script sandbox cannot start on this Node: node:sqlite is available and cannot be ' +
+        'turned off, and it reads and writes files outside the permission model.',
+    );
+  }
+  argv.push(
+    '--disallow-code-generation-from-strings',
+    `--max-old-space-size=${heapMb}`,
+  );
+  return argv;
+}
+
+/**
+ * Node worker `execArgv` flags for opt-in `isolation: 'thread'`.
+ *
+ * Node's `Worker` rejects `--disallow-code-generation-from-strings` in
+ * `execArgv`, so thread mode enforces `--permission` + `--no-experimental-sqlite`
+ * at the runtime level and seals string compilers / host globals in-realm.
+ */
+export function workflowWorkerExecArgv(
+  runtime: WorkflowSandboxRuntime = {},
+): string[] {
+  const allowed = runtime.allowedFlags ?? process.allowedNodeEnvironmentFlags;
+  const argv: string[] = [
+    allowed.has('--permission') ? '--permission' : '--experimental-permission',
+  ];
+  if (allowed.has('--no-experimental-sqlite')) {
+    argv.push('--no-experimental-sqlite');
+  } else if (runtime.sqliteLoadable ?? sqliteLoadsHere()) {
+    throw new Error(
+      'Workflow script sandbox cannot start on this Node: node:sqlite is available and cannot be ' +
+        'turned off, and it reads and writes files outside the permission model.',
+    );
+  }
+  return argv;
+}
+
 /**
  * The `console` sandboxed code sees: it collects lines instead of writing to
  * a stdout the host reads its result from. Shared by both isolation bodies.
@@ -137,6 +214,123 @@ const sandboxConsole = {
   log: capture('info'), info: capture('info'), debug: capture('info'),
   warn: capture('warn'), error: capture('error'),
 };
+`;
+
+/**
+ * Parameter names shadowed as `undefined` around compiled user code so direct
+ * identifiers never walk to global bindings.
+ */
+const SHADOWED_GLOBALS = [
+  'require',
+  'process',
+  'module',
+  'exports',
+  'global',
+  'globalThis',
+  'fetch',
+  'WebSocket',
+  'XMLHttpRequest',
+  'EventSource',
+  'Worker',
+  'WebAssembly',
+  'Function',
+  'Buffer',
+  '__dirname',
+  '__filename',
+] as const;
+
+/**
+ * In-realm lockdown shared by both process and thread sandboxes.
+ *
+ * Runs AFTER capturing `compileFunction` and the IPC/stdio callbacks, and
+ * BEFORE compiling or running user code. Neutralizes `Function` /
+ * `AsyncFunction` / `GeneratorFunction` / `AsyncGeneratorFunction` / `eval`,
+ * strips dangerous `process.*` properties (`getBuiltinModule`, `kill`,
+ * `binding`, `dlopen`, …), empties `process.env`/`argv`, and removes host and
+ * network globals from `globalThis`.
+ */
+const SANDBOX_LOCKDOWN = `
+const RealFunction = Function;
+const RealProxy = Proxy;
+const defineProp = Object.defineProperty;
+const getProto = Object.getPrototypeOf;
+
+function lockdownRealm() {
+  try {
+    if (typeof process === 'object' && process !== null) {
+      try { process.env = {}; } catch {}
+      try { process.argv = []; } catch {}
+      for (const prop of [
+        'getBuiltinModule', 'binding', '_linkedBinding', 'dlopen', 'kill',
+        'chdir', 'umask', 'setuid', 'setgid', 'initgroups', 'setgroups',
+        'abort', 'reallyExit', 'exit', 'mainModule', 'stdin', 'stdout', 'stderr',
+      ]) {
+        try {
+          defineProp(process, prop, {
+            value: undefined,
+            writable: false,
+            configurable: false,
+            enumerable: false,
+          });
+        } catch {
+          try { delete process[prop]; } catch {}
+        }
+      }
+    }
+  } catch {}
+
+  for (const name of [
+    'process', 'require', 'module', 'exports', '__filename', '__dirname',
+    'fetch', 'XMLHttpRequest', 'WebSocket', 'EventSource', 'Worker',
+    'WebAssembly', 'navigator', 'Buffer',
+  ]) {
+    try { delete globalThis[name]; } catch {}
+  }
+
+  const blockCtor = (ctor, label) => new RealProxy(ctor, {
+    apply() { throw new Error('Sandboxed script may not use ' + label); },
+    construct() { throw new Error('Sandboxed script may not use ' + label); },
+  });
+  const sealProp = (owner, key, value) => {
+    try {
+      defineProp(owner, key, {
+        value,
+        writable: false,
+        configurable: false,
+        enumerable: false,
+      });
+    } catch {}
+  };
+
+  const blockedFunction = blockCtor(RealFunction, 'Function()');
+  sealProp(RealFunction.prototype, 'constructor', blockedFunction);
+  try {
+    const AsyncFn = getProto(async function () {}).constructor;
+    sealProp(AsyncFn.prototype, 'constructor', blockCtor(AsyncFn, 'AsyncFunction()'));
+  } catch {}
+  try {
+    const GenFn = getProto(function* () {}).constructor;
+    sealProp(GenFn.prototype, 'constructor', blockCtor(GenFn, 'GeneratorFunction()'));
+  } catch {}
+  try {
+    const AsyncGenFn = getProto(async function* () {}).constructor;
+    sealProp(AsyncGenFn.prototype, 'constructor', blockCtor(AsyncGenFn, 'AsyncGeneratorFunction()'));
+  } catch {}
+  sealProp(globalThis, 'Function', blockedFunction);
+  sealProp(globalThis, 'eval', () => {
+    throw new Error('Sandboxed script may not use eval');
+  });
+}
+
+const SHADOWED_PARAMS = ${JSON.stringify(SHADOWED_GLOBALS)};
+function compileUserScript(compileFn, body) {
+  const factory = compileFn(
+    '"use strict";\\nreturn async function (records, console) {\\n' + body + '\\n};',
+    SHADOWED_PARAMS,
+    { filename: 'workflow-script.js' },
+  );
+  return factory();
+}
 `;
 
 export interface SandboxOptions {
@@ -164,40 +358,25 @@ export interface SandboxOptions {
  */
 const WORKER_SOURCE = `
 const { parentPort, workerData } = require('node:worker_threads');
+const { compileFunction } = require('node:vm');
 
-// Captured before the scrub below, because afterwards there is deliberately no
-// way to ask for any of it again.
+// Captured before lockdown, because afterwards host primitives are gone.
 const post = parentPort.postMessage.bind(parentPort);
+const payload = workerData;
 
-/**
- * Take the host away before compiling anything.
- *
- * A worker shares the process's filesystem, network and module loader, so "it
- * runs on another thread" is not by itself a boundary: transform code could
- * read the SQLite file holding encrypted credentials, POST it somewhere, or
- * shell out. Deleting the globals and shadowing the same names as parameters
- * means a direct reference resolves to undefined instead of climbing the scope
- * chain to the real one.
- */
-for (const name of ['fetch', 'XMLHttpRequest', 'WebSocket', 'EventSource', 'Worker', 'WebAssembly', 'navigator']) {
-  try { delete globalThis[name]; } catch (error) { /* non-configurable: the shadow below still covers it */ }
-}
-
+${SANDBOX_LOCKDOWN}
 ${CAPTURE_CONSOLE}
-try {
-  // Compiled here, inside the worker, so even a malicious *parse* stays off the
-  // host thread. The extra parameters shadow the host's own bindings, and
-  // console is the collecting one above.
-  const fn = new Function(
-    'records', 'console',
-    'require', 'process', 'module', 'exports', 'globalThis', 'fetch', 'Worker', 'WebAssembly',
-    '"use strict";' + workerData.body,
-  );
-  const result = fn(workerData.records, sandboxConsole);
-  post({ ok: true, result, logs });
-} catch (error) {
-  post({ ok: false, message: String(error && error.message || error), logs });
-}
+
+(async () => {
+  try {
+    lockdownRealm();
+    const fn = compileUserScript(compileFunction, payload.body);
+    const result = await fn(payload.records, sandboxConsole);
+    post({ ok: true, result, logs });
+  } catch (error) {
+    post({ ok: false, message: String((error && error.message) || error), logs });
+  }
+})();
 `;
 
 /**
@@ -206,30 +385,54 @@ try {
  * temp file to hand data through.
  */
 const PROCESS_SOURCE = `
+const { compileFunction } = require('node:vm');
+const stdin = process.stdin;
+const writeStdout = process.stdout.write.bind(process.stdout);
+const exitProcess = process.exit.bind(process);
+const onProcess = process.on.bind(process);
+const jsonParse = JSON.parse;
+const jsonStringify = JSON.stringify;
+
+${SANDBOX_LOCKDOWN}
+
 let input = '';
-process.stdin.setEncoding('utf8');
-process.stdin.on('data', (chunk) => { input += chunk; });
-process.stdin.on('end', () => {
+stdin.setEncoding('utf8');
+stdin.on('data', (chunk) => { input += chunk; });
+stdin.on('end', async () => {
   ${CAPTURE_CONSOLE}
-  let out;
-  try {
-    const payload = JSON.parse(input);
-    // Network is the one capability the permission model does not cover, so it
-    // is taken away by name. fs and child_process are already denied by
-    // --permission and cannot be recovered by any scope trick.
-    for (const name of ['fetch', 'XMLHttpRequest', 'WebSocket', 'EventSource', 'navigator']) {
-      try { delete globalThis[name]; } catch (error) { /* shadowed below */ }
+  let finished = false;
+  const finish = (out, code) => {
+    if (finished) return;
+    finished = true;
+    let encoded;
+    try {
+      encoded = jsonStringify(out);
+    } catch (error) {
+      encoded = jsonStringify({
+        ok: false,
+        message: String((error && error.message) || error),
+        logs,
+      });
     }
-    const fn = new Function(
-      'records', 'console',
-      'require', 'process', 'module', 'exports', 'globalThis', 'fetch',
-      '"use strict";' + payload.body,
-    );
-    out = { ok: true, result: fn(payload.records, sandboxConsole), logs };
+    writeStdout(encoded, () => exitProcess(code));
+  };
+
+  onProcess('uncaughtException', (error) => {
+    finish({ ok: false, message: String((error && error.message) || error), logs }, 0);
+  });
+  onProcess('unhandledRejection', (error) => {
+    finish({ ok: false, message: String((error && error.message) || error), logs }, 0);
+  });
+
+  try {
+    const payload = jsonParse(input);
+    lockdownRealm();
+    const fn = compileUserScript(compileFunction, payload.body);
+    const result = await fn(payload.records, sandboxConsole);
+    finish({ ok: true, result, logs }, 0);
   } catch (error) {
-    out = { ok: false, message: String((error && error.message) || error), logs };
+    finish({ ok: false, message: String((error && error.message) || error), logs }, 0);
   }
-  process.stdout.write(JSON.stringify(out));
 });
 `;
 
@@ -237,54 +440,100 @@ process.stdin.on('end', () => {
  * Run untrusted code in its own process, with nothing granted.
  *
  * This is what makes the boundary a boundary rather than a blast radius: the
- * child is started under `--permission` with no `--allow-fs-*`, so reading a
- * file fails with ERR_ACCESS_DENIED at the runtime level — including for code
- * that recovers `require` through `Function('return require')()`.
+ * child is started under `--permission` with no `--allow-*`,
+ * `--no-experimental-sqlite`, `--disallow-code-generation-from-strings`, an
+ * empty env, and root `cwd`, with strict parent-side stdout/stderr byte caps.
  */
 async function runInProcess(
   body: string,
   records: Record<string, unknown>[],
   options: SandboxOptions,
 ): Promise<SandboxOutcome> {
-  const child = spawn(
-    process.execPath,
-    [
-      '--permission',
-      `--max-old-space-size=${options.maxOldGenerationSizeMb ?? 128}`,
-      '-e',
-      PROCESS_SOURCE,
-    ],
-    { env: {}, stdio: ['pipe', 'pipe', 'pipe'] },
-  );
+  const argv = [
+    ...workflowSandboxExecArgv(options.maxOldGenerationSizeMb ?? 128),
+    '-e',
+    PROCESS_SOURCE,
+  ];
+  const child = spawn(process.execPath, argv, {
+    env: {},
+    // Run from the filesystem root so stack traces never disclose server paths.
+    cwd: parse(process.execPath).root,
+    stdio: ['pipe', 'pipe', 'pipe'],
+    windowsHide: true,
+  });
 
-  let stdout = '';
-  let stderr = '';
-  child.stdout.setEncoding('utf8');
-  child.stdout.on('data', (chunk: string) => { stdout += chunk; });
-  child.stderr.setEncoding('utf8');
-  child.stderr.on('data', (chunk: string) => { stderr += chunk; });
+  const stdoutChunks: Buffer[] = [];
+  let stdoutBytes = 0;
+  let stdoutOverflow = false;
+  const stderrChunks: Buffer[] = [];
+  let stderrBytes = 0;
+  let timedOut = false;
 
-  const timer = setTimeout(() => child.kill('SIGKILL'), options.timeoutMs);
+  const killChild = () => {
+    if (child.exitCode !== null || child.signalCode !== null) return;
+    try {
+      child.kill('SIGKILL');
+    } catch {
+      /* already gone */
+    }
+  };
+
+  child.stdout.on('data', (chunk: Buffer) => {
+    if (stdoutOverflow) return;
+    stdoutBytes += chunk.length;
+    if (stdoutBytes > MAX_SANDBOX_STDOUT_BYTES) {
+      stdoutOverflow = true;
+      stdoutChunks.length = 0;
+      killChild();
+      return;
+    }
+    stdoutChunks.push(chunk);
+  });
+
+  child.stderr.on('data', (chunk: Buffer) => {
+    if (stderrBytes >= MAX_SANDBOX_STDERR_BYTES) return;
+    const remaining = MAX_SANDBOX_STDERR_BYTES - stderrBytes;
+    const slice = chunk.length > remaining ? chunk.subarray(0, remaining) : chunk;
+    stderrChunks.push(slice);
+    stderrBytes += slice.length;
+  });
+
+  const timer = setTimeout(() => {
+    timedOut = true;
+    killChild();
+  }, options.timeoutMs);
   timer.unref?.();
 
   try {
+    // A child that exits early makes this write fail with EPIPE; report the exit instead.
+    child.stdin.on('error', () => {});
     child.stdin.end(JSON.stringify({ body, records }));
     const code = await new Promise<number | null>((resolve, reject) => {
       child.once('error', reject);
       child.once('close', resolve);
     });
 
+    if (stdoutOverflow) {
+      throw new SandboxError(
+        `sandboxed code output exceeded the ${Math.round(MAX_SANDBOX_STDOUT_BYTES / (1024 * 1024))} MB size limit`,
+      );
+    }
+    if (timedOut) {
+      throw new SandboxTimeoutError(options.timeoutMs);
+    }
+
+    const stdout = Buffer.concat(stdoutChunks, stdoutBytes).toString('utf8');
+    const stderr = Buffer.concat(stderrChunks, stderrBytes).toString('utf8');
+
     if (code !== 0 || stdout.length === 0) {
-      // Killed by us, or by the heap cap — either way the caller gets an error
-      // rather than a hang or a silently empty batch.
-      if (child.killed) throw new SandboxTimeoutError(options.timeoutMs);
+      // Killed by the heap cap or crashed — caller gets a clear error rather than a hang.
       throw new SandboxError(stderr.trim() || `sandbox exited with code ${code}`);
     }
 
     return settle(JSON.parse(stdout) as SandboxMessage);
   } finally {
     clearTimeout(timer);
-    if (!child.killed) child.kill('SIGKILL');
+    killChild();
   }
 }
 
@@ -322,9 +571,8 @@ export async function runSandboxedWithLogs(
     // A sandboxed pipe has no business reading the host's environment.
     env: {},
     // Node's permission model, enforced by the runtime rather than by taking
-    // names away: `child_process` is denied outright, which no amount of scope
-    // shadowing could guarantee and which is the primitive worth denying most.
-    execArgv: ['--permission'],
+    // names away: `child_process` and `node:sqlite` are denied outright.
+    execArgv: workflowWorkerExecArgv(),
     stdout: true,
     stderr: true,
   });

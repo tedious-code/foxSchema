@@ -66,6 +66,13 @@ const ISSUE_LABEL: Record<PipeIssue['kind'], string> = {
 
 const DEFAULT_IN: PortInfo = { name: 'in', type: 'records' };
 const DEFAULT_OUT: PortInfo = { name: 'out', type: 'records' };
+const SWITCH_FALLBACK_OUTS: PortInfo[] = [
+  { name: 'case1', type: 'records' },
+  { name: 'case2', type: 'records' },
+  { name: 'case3', type: 'records' },
+  { name: 'case4', type: 'records' },
+  { name: 'default', type: 'records' },
+];
 
 function handleTop(index: number, total: number): string {
   if (total <= 1) return '50%';
@@ -81,13 +88,18 @@ function fallbackInputs(role: PipeData['role'], trigger: boolean): PortInfo[] {
 }
 
 function fallbackOutputs(type: string): PortInfo[] {
-  return type === 'sink.response' ? [] : [DEFAULT_OUT];
+  if (type === 'sink.response') return [];
+  if (type === 'logic.switch') return SWITCH_FALLBACK_OUTS;
+  return [DEFAULT_OUT];
 }
 
 function portTone(name: string): string {
   if (name === 'true') return 'port-yes';
   if (name === 'false') return 'port-no';
   if (name === 'rejects') return 'port-rejects';
+  if (name === 'case1' || name === 'case2' || name === 'case3' || name === 'case4') {
+    return 'port-case';
+  }
   return 'port-default';
 }
 
@@ -211,6 +223,43 @@ export function pipeSummary(
     const path = typeof cfg.path === 'string' && cfg.path ? cfg.path : '…';
     const mode = typeof cfg.mode === 'string' ? cfg.mode : 'append';
     return `write: ${path} (${mode})`;
+  }
+  if (type === 'sink.file.json') {
+    const fmt = cfg.format === 'array' ? 'JSON[]' : 'NDJSON';
+    const path = typeof cfg.path === 'string' && cfg.path.trim() ? cfg.path.trim() : '…';
+    const suffix = cfg.format !== 'array' && cfg.mode === 'append' ? ' (append)' : '';
+    return `${fmt} → ${path}${suffix}`;
+  }
+  if (type === 'logic.switch') {
+    const count = Array.isArray(cfg.cases) ? cfg.cases.length : 0;
+    const mode = cfg.firstMatchOnly === false ? ' · all' : '';
+    return `${count} case${count === 1 ? '' : 's'} + default${mode}`;
+  }
+  if (type === 'transform.sort') {
+    const keys = Array.isArray(cfg.keys)
+      ? cfg.keys
+          .filter((k): k is Record<string, unknown> => Boolean(k && typeof k === 'object'))
+          .map((k) => {
+            const field = typeof k.field === 'string' ? k.field.trim() : '';
+            if (!field) return '';
+            const dir = k.direction === 'desc' ? 'desc' : 'asc';
+            return `${field} ${dir}`;
+          })
+          .filter(Boolean)
+      : [];
+    if (keys.length === 0) return null;
+    const keySummary =
+      keys.length > 2
+        ? `${keys.slice(0, 2).join(', ')} (+${keys.length - 2})`
+        : keys.join(', ');
+    const parts = [keySummary];
+    if (typeof cfg.limit === 'number' && cfg.limit > 0) {
+      parts.push(`top ${cfg.limit}`);
+    }
+    if (typeof cfg.offset === 'number' && cfg.offset > 0) {
+      parts.push(`skip ${cfg.offset}`);
+    }
+    return parts.join(' · ');
   }
   if (type === 'transform.map') {
     const mappings =

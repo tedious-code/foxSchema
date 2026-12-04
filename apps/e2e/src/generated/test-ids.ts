@@ -4020,6 +4020,22 @@ export const TestIds = {
       /** Input */
       workflowVerifyRuleValue: (index: string | number) => `workflow-verify-rule-value-${index}`,
     },
+    JsonFileSinkEditor: {
+      /** Input · JSON output fields allowlist */
+      workflowJsonSinkFields: 'workflow-json-sink-fields',
+      /** Select · JSON output format */
+      workflowJsonSinkFormat: 'workflow-json-sink-format',
+      /** Input · Max output bytes */
+      workflowJsonSinkMaxBytes: 'workflow-json-sink-max-bytes',
+      /** Select · JSON write mode */
+      workflowJsonSinkMode: 'workflow-json-sink-mode',
+      /** div */
+      workflowJsonSinkModeHint: 'workflow-json-sink-mode-hint',
+      /** Input · JSON output file path */
+      workflowJsonSinkPath: 'workflow-json-sink-path',
+      /** input */
+      workflowJsonSinkPretty: 'workflow-json-sink-pretty',
+    },
     MultiHttpEditor: {
       /** Button */
       workflowMultiHttpAddEndpoint: 'workflow-multi-http-add-endpoint',
@@ -4105,6 +4121,30 @@ export const TestIds = {
       workflowRunsLive: 'workflow-runs-live',
       /** input */
       workflowRunsProblemsOnly: 'workflow-runs-problems-only',
+    },
+    SortPipeEditor: {
+      /** Button */
+      workflowSortAddKey: 'workflow-sort-add-key',
+      /** input */
+      workflowSortCaseInsensitive: 'workflow-sort-case-insensitive',
+      /** Select */
+      workflowSortKeyDirection: (index: string | number) => `workflow-sort-key-direction-${index}`,
+      /** Button · Move sort key down */
+      workflowSortKeyDown: (index: string | number) => `workflow-sort-key-down-${index}`,
+      /** Input · Field (e.g. amount, user.created_at) */
+      workflowSortKeyField: (index: string | number) => `workflow-sort-key-field-${index}`,
+      /** Select */
+      workflowSortKeyNulls: (index: string | number) => `workflow-sort-key-nulls-${index}`,
+      /** Button */
+      workflowSortKeyRemove: (index: string | number) => `workflow-sort-key-remove-${index}`,
+      /** Button · Move sort key up */
+      workflowSortKeyUp: (index: string | number) => `workflow-sort-key-up-${index}`,
+      /** Input · All rows */
+      workflowSortLimit: 'workflow-sort-limit',
+      /** Input */
+      workflowSortMaxRecords: 'workflow-sort-max-records',
+      /** Input · 0 */
+      workflowSortOffset: 'workflow-sort-offset',
     },
     SqlLookupEditor: {
       /** div · Filter by name, dialect, host… */
@@ -4221,6 +4261,28 @@ export const TestIds = {
       workflowSqlUpsertKeys: 'workflow-sql-upsert-keys',
       /** Select · Write mode */
       workflowSqlWriteMode: 'workflow-sql-write-mode',
+    },
+    SwitchRouterEditor: {
+      /** Button */
+      workflowSwitchAddCase: 'workflow-switch-add-case',
+      /** Button · Move case down */
+      workflowSwitchCaseDown: (index: string | number) => `workflow-switch-case-down-${index}`,
+      /** Input · Field (e.g. status, user.tier) */
+      workflowSwitchCaseField: (index: string | number) => `workflow-switch-case-field-${index}`,
+      /** Input · Label (optional) */
+      workflowSwitchCaseLabel: (index: string | number) => `workflow-switch-case-label-${index}`,
+      /** Select */
+      workflowSwitchCaseOp: (index: string | number) => `workflow-switch-case-op-${index}`,
+      /** Select */
+      workflowSwitchCasePort: (index: string | number) => `workflow-switch-case-port-${index}`,
+      /** Button */
+      workflowSwitchCaseRemove: (index: string | number) => `workflow-switch-case-remove-${index}`,
+      /** Button · Move case up */
+      workflowSwitchCaseUp: (index: string | number) => `workflow-switch-case-up-${index}`,
+      /** Input */
+      workflowSwitchCaseValue: (index: string | number) => `workflow-switch-case-value-${index}`,
+      /** input */
+      workflowSwitchFirstMatchOnly: 'workflow-switch-first-match-only',
     },
     TriggerConfigurationDialog: {
       /** section · Trigger configuration */
@@ -6408,6 +6470,13 @@ export type TestId =
   | `workflow-inspector-tab-${string}`
   | 'workflow-inspector-trigger'
   | 'workflow-inspector-type'
+  | 'workflow-json-sink-fields'
+  | 'workflow-json-sink-format'
+  | 'workflow-json-sink-max-bytes'
+  | 'workflow-json-sink-mode'
+  | 'workflow-json-sink-mode-hint'
+  | 'workflow-json-sink-path'
+  | 'workflow-json-sink-pretty'
   | `workflow-list-delete-${string}`
   | 'workflow-list-file'
   | `workflow-list-filter-${string}`
@@ -6496,6 +6565,17 @@ export type TestId =
   | 'workflow-script-snippet-confirm'
   | 'workflow-script-snippet-confirm-bar'
   | `workflow-sink-${string}`
+  | 'workflow-sort-add-key'
+  | 'workflow-sort-case-insensitive'
+  | `workflow-sort-key-direction-${string}`
+  | `workflow-sort-key-down-${string}`
+  | `workflow-sort-key-field-${string}`
+  | `workflow-sort-key-nulls-${string}`
+  | `workflow-sort-key-remove-${string}`
+  | `workflow-sort-key-up-${string}`
+  | 'workflow-sort-limit'
+  | 'workflow-sort-max-records'
+  | 'workflow-sort-offset'
   | 'workflow-source-add-column'
   | 'workflow-source-add-delimiter'
   | 'workflow-source-add-rule'
@@ -6558,6 +6638,16 @@ export type TestId =
   | 'workflow-sql-upsert-condition'
   | 'workflow-sql-upsert-keys'
   | 'workflow-sql-write-mode'
+  | 'workflow-switch-add-case'
+  | `workflow-switch-case-down-${string}`
+  | `workflow-switch-case-field-${string}`
+  | `workflow-switch-case-label-${string}`
+  | `workflow-switch-case-op-${string}`
+  | `workflow-switch-case-port-${string}`
+  | `workflow-switch-case-remove-${string}`
+  | `workflow-switch-case-up-${string}`
+  | `workflow-switch-case-value-${string}`
+  | 'workflow-switch-first-match-only'
   | `workflow-tab-${string}`
   | 'workflow-trigger-config'
   | `workflow-trigger-config-item-${string}`

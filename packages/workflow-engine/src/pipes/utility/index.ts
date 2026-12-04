@@ -16,6 +16,26 @@ export { resolveWorkflowFile, workflowFilesRoot, FILES_DIR_ENV } from './file-ro
 export { openWorkflowFile, type WorkflowFile } from './workflow-files.js';
 export { FileSinkPipe, escapeField, toRow, type FileSinkConfig } from './file-sink.js';
 export {
+  JsonSinkPipe,
+  jsonSinkConfigSchema,
+  projectJsonRecord,
+  DEFAULT_JSON_SINK_MAX_BYTES,
+  MAX_JSON_SINK_MAX_BYTES,
+  type JsonSinkConfig,
+} from './json-sink.js';
+export {
+  SortPipe,
+  sortConfigSchema,
+  sortKeySchema,
+  sortRecords,
+  DEFAULT_SORT_MAX_RECORDS,
+  MAX_SORT_MAX_RECORDS,
+  MAX_SORT_KEYS,
+  MAX_SORT_LIMIT,
+  type SortConfig,
+  type SortKey,
+} from './sort.js';
+export {
   CsvSourcePipe,
   csvConfigFields,
   parseCsvRecords,
@@ -75,6 +95,8 @@ import { PipeRegistry } from '../../registry/index.js';
 import { CsvSourcePipe } from './csv.js';
 import { VerifyPipe } from './verify.js';
 import { FileSinkPipe } from './file-sink.js';
+import { JsonSinkPipe } from './json-sink.js';
+import { SortPipe } from './sort.js';
 import { TextSourcePipe } from './text.js';
 import { JsonSourcePipe } from './json.js';
 import {
@@ -112,6 +134,7 @@ import {
 } from '../trigger/index.js';
 import {
   LoopPipe,
+  SwitchPipe,
   MergePipe,
   SplitPipe,
   SubWorkflowPipe,
@@ -123,6 +146,7 @@ export function createDefaultPipeRegistry(): PipeRegistry {
     new CsvSourcePipe(),
     new VerifyPipe(),
     new FileSinkPipe(),
+    new JsonSinkPipe(),
     new TextSourcePipe(),
     new JsonSourcePipe(),
     new SqlSourcePipe(),
@@ -142,10 +166,12 @@ export function createDefaultPipeRegistry(): PipeRegistry {
     new DedupePipe(),
     new AggregatePipe(),
     new RedactPipe(),
+    new SortPipe(),
     new ScriptTransformPipe(),
     new MergePipe(),
     new SplitPipe(),
     new LoopPipe(),
+    new SwitchPipe(),
     new SqlSinkPipe(),
     new MappedDbSinkPipe(),
     new PostgresSinkPipe(),

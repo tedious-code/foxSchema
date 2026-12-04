@@ -37,6 +37,9 @@ import { MultiHttpEditor } from './MultiHttpEditor';
 import { SqlPipeEditor, type SqlPipeType } from './SqlPipeEditor';
 import { SqlLookupEditor } from './SqlLookupEditor';
 import { ChatNotifyEditor } from './ChatNotifyEditor';
+import { JsonFileSinkEditor } from './JsonFileSinkEditor';
+import { SwitchRouterEditor } from './SwitchRouterEditor';
+import { SortPipeEditor } from './SortPipeEditor';
 import type { PipeData } from './PipeNode';
 import { TriggerInlineSettings } from './TriggerInlineSettings';
 import { JSON_EDITOR_OPTIONS, useJsonEditorTheme } from '../lib/jsonEditorOptions';
@@ -1061,6 +1064,9 @@ export function Inspector({
   const isRedactPipe = data?.type === 'transform.redact';
   const isVerifyPipe = data?.type === 'transform.verify';
   const isFileSink = data?.type === 'sink.file.delimited';
+  const isJsonFileSink = data?.type === 'sink.file.json';
+  const isSwitchPipe = data?.type === 'logic.switch';
+  const isSortPipe = data?.type === 'transform.sort';
   const needsEngineCredential =
     data?.type === 'sink.notify.email' ||
     data?.type === 'sink.notify.sms' ||
@@ -1096,6 +1102,9 @@ export function Inspector({
       !isRedactPipe &&
       !isVerifyPipe &&
       !isFileSink &&
+      !isJsonFileSink &&
+      !isSwitchPipe &&
+      !isSortPipe &&
       !(isSqlPipe && SQL_OWNED_KEYS.has(key)) &&
       !(isScriptPipe && key === 'script') &&
       !(entry?.triggerKind && key === 'triggerId') &&
@@ -2004,6 +2013,49 @@ export function Inspector({
         <>
           <h4 className="inspector-section">Chat alert</h4>
           <ChatNotifyEditor
+            key={pipeId}
+            config={config}
+            onConfigChange={(next) => {
+              onChange(pipeId, { config: JSON.stringify(next, null, 2) });
+              setConfigError(null);
+            }}
+          />
+        </>
+      )}
+
+      {isJsonFileSink && (
+        <>
+          <h4 className="inspector-section">Write JSON file</h4>
+          <JsonFileSinkEditor
+            key={pipeId}
+            pipeId={pipeId}
+            config={config}
+            onConfigChange={(next) => {
+              onChange(pipeId, { config: JSON.stringify(next, null, 2) });
+              setConfigError(null);
+            }}
+          />
+        </>
+      )}
+
+      {isSwitchPipe && (
+        <>
+          <h4 className="inspector-section">Switch cases</h4>
+          <SwitchRouterEditor
+            key={pipeId}
+            config={config}
+            onConfigChange={(next) => {
+              onChange(pipeId, { config: JSON.stringify(next, null, 2) });
+              setConfigError(null);
+            }}
+          />
+        </>
+      )}
+
+      {isSortPipe && (
+        <>
+          <h4 className="inspector-section">Sort &amp; Top-N</h4>
+          <SortPipeEditor
             key={pipeId}
             config={config}
             onConfigChange={(next) => {

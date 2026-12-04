@@ -1293,6 +1293,7 @@
 .fox-workflow .pipe-port-label.port-yes { color: var(--ok); }
 .fox-workflow .pipe-port-label.port-no { color: var(--danger); }
 .fox-workflow .pipe-port-label.port-rejects { color: var(--color-amber-400, #fbbf24); }
+.fox-workflow .pipe-port-label.port-case { color: var(--accent); }
 .fox-workflow .pipe-port-label.port-default { color: var(--muted); }
 
 .fox-workflow .react-flow__handle {
@@ -1315,6 +1316,7 @@
 .fox-workflow .pipe-node .react-flow__handle.port-yes { border-color: var(--ok); background: color-mix(in srgb, var(--ok) 12%, transparent); }
 .fox-workflow .pipe-node .react-flow__handle.port-no { border-color: var(--danger); background: color-mix(in srgb, var(--danger) 12%, transparent); }
 .fox-workflow .pipe-node .react-flow__handle.port-rejects { border-color: var(--color-amber-400, #fbbf24); background: color-mix(in srgb, var(--color-amber-400, #fbbf24) 12%, transparent); }
+.fox-workflow .pipe-node .react-flow__handle.port-case { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
 
 /* Branch edge pills (Yes / No / Rejects). */
 .fox-workflow .pipe-edge-label {

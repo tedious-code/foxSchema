@@ -14,6 +14,17 @@ export {
   type LoopContext,
   type LoopResult,
 } from './loop/index.js';
+export {
+  SwitchPipe,
+  switchConfigSchema,
+  switchFieldsSchema,
+  SWITCH_CASE_PORTS,
+  SWITCH_OUTPUT_PORTS,
+  type SwitchCase,
+  type SwitchCasePort,
+  type SwitchConfig,
+  type SwitchOutputPort,
+} from './switch/index.js';
 export { SubWorkflowPipe } from './sub-workflow/index.js';
 export {
   HumanGatePipe,

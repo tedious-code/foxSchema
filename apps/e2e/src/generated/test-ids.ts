@@ -3428,11 +3428,59 @@ export const TestIds = {
       /** input · Uses the file name when empty */
       fileQueryWorkspaceName: 'file-query-workspace-name',
     },
+    IndexAdvisorPanel: {
+      /** article */
+      indexAdvisorCard: (id: string | number) => `index-advisor-card-${id}`,
+      /** div · Confirm CREATE INDEX */
+      indexAdvisorConfirmCreate: 'index-advisor-confirm-create',
+      /** button · Cancel */
+      indexAdvisorConfirmCreateCancel: 'index-advisor-confirm-create-cancel',
+      /** button · Copy SQL */
+      indexAdvisorConfirmCreateCopy: 'index-advisor-confirm-create-copy',
+      /** button · Run CREATE INDEX */
+      indexAdvisorConfirmCreateRun: 'index-advisor-confirm-create-run',
+      /** pre */
+      indexAdvisorConfirmCreateSql: 'index-advisor-confirm-create-sql',
+      /** button */
+      indexAdvisorCopy: (id: string | number) => `index-advisor-copy-${id}`,
+      /** button · Run CREATE SQL */
+      indexAdvisorCreate: (id: string | number) => `index-advisor-create-${id}`,
+      /** button · Drop index */
+      indexAdvisorDrop: (id: string | number) => `index-advisor-drop-${id}`,
+      /** div */
+      indexAdvisorEmpty: 'index-advisor-empty',
+      /** data · All */
+      indexAdvisorFilterAll: 'index-advisor-filter-all',
+      /** data · Duplicate / Redundant */
+      indexAdvisorFilterDuplicate: 'index-advisor-filter-duplicate',
+      /** data · Unindexed FKs */
+      indexAdvisorFilterMissingFk: 'index-advisor-filter-missing-fk',
+      /** data · Unused */
+      indexAdvisorFilterUnused: 'index-advisor-filter-unused',
+      /** div */
+      indexAdvisorList: 'index-advisor-list',
+      /** span · Expected locking behavior when running this DDL */
+      indexAdvisorLock: (id: string | number) => `index-advisor-lock-${id}`,
+      /** div */
+      indexAdvisorNoUsageNote: 'index-advisor-no-usage-note',
+      /** div · Confirm CREATE INDEX */
+      indexAdvisorPanel: 'index-advisor-panel',
+      /** span */
+      indexAdvisorReadonlyBadge: 'index-advisor-readonly-badge',
+      /** span · Estimated disk space reclaimable by dropping unused and duplicate indexes (deduplicated) */
+      indexAdvisorReclaimable: 'index-advisor-reclaimable',
+      /** pre */
+      indexAdvisorSql: (id: string | number) => `index-advisor-sql-${id}`,
+      /** div */
+      indexAdvisorUnsupported: 'index-advisor-unsupported',
+    },
     IndexManagementModal: {
       /** div */
       indexManagementEmbed: 'index-management-embed',
       /** div */
       indexManagementOverlay: 'index-management-overlay',
+      /** span */
+      indexMgmtAdvisorCount: 'index-mgmt-advisor-count',
       /** button · Cancel */
       indexMgmtCancel: 'index-mgmt-cancel',
       /** button · Clear filters */
@@ -3499,6 +3547,10 @@ export const TestIds = {
       indexMgmtSort: (column: string | number) => `index-mgmt-sort-${column}`,
       /** p */
       indexMgmtStatus: 'index-mgmt-status',
+      /** button · Advisor */
+      indexMgmtTabAdvisor: 'index-mgmt-tab-advisor',
+      /** button · All Indexes */
+      indexMgmtTabAll: 'index-mgmt-tab-all',
       /** td · Average fragmentation of indexes on this table */
       indexMgmtTableAvgFrag: (tableName: string | number) => `index-mgmt-table-avg-frag-${tableName}`,
       /** td */
@@ -5683,9 +5735,32 @@ export type TestId =
   | 'home-start-workflow'
   | 'home-system-toggle'
   | 'home-view'
+  | `index-advisor-card-${string}`
+  | 'index-advisor-confirm-create'
+  | 'index-advisor-confirm-create-cancel'
+  | 'index-advisor-confirm-create-copy'
+  | 'index-advisor-confirm-create-run'
+  | 'index-advisor-confirm-create-sql'
+  | `index-advisor-copy-${string}`
+  | `index-advisor-create-${string}`
+  | `index-advisor-drop-${string}`
+  | 'index-advisor-empty'
+  | 'index-advisor-filter-all'
+  | 'index-advisor-filter-duplicate'
+  | 'index-advisor-filter-missing-fk'
+  | 'index-advisor-filter-unused'
+  | 'index-advisor-list'
+  | `index-advisor-lock-${string}`
+  | 'index-advisor-no-usage-note'
+  | 'index-advisor-panel'
+  | 'index-advisor-readonly-badge'
+  | 'index-advisor-reclaimable'
+  | `index-advisor-sql-${string}`
+  | 'index-advisor-unsupported'
   | 'index-management-embed'
   | 'index-management-modal'
   | 'index-management-overlay'
+  | 'index-mgmt-advisor-count'
   | 'index-mgmt-cancel'
   | 'index-mgmt-clear-filter'
   | 'index-mgmt-close'
@@ -5719,6 +5794,8 @@ export type TestId =
   | 'index-mgmt-select-filtered'
   | `index-mgmt-sort-${string}`
   | 'index-mgmt-status'
+  | 'index-mgmt-tab-advisor'
+  | 'index-mgmt-tab-all'
   | `index-mgmt-table-avg-frag-${string}`
   | `index-mgmt-table-data-${string}`
   | 'index-mgmt-table-filter'

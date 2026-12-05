@@ -19,6 +19,7 @@ import {
   Database,
   Loader2,
   RefreshCw,
+  Sparkles,
   Square,
   Trash2,
   Wrench,
@@ -68,6 +69,8 @@ import {
 } from '@/features/utilities/lib/indexManagementGrid';
 import { sectionLabelCls } from '@/shared/components/surfaces';
 import { connectionOptionLabel } from '@/shared/lib/dialectLabel';
+import { analyzeIndexes, type IndexAdvisorFinding } from '../lib/indexAdvisor';
+import { IndexAdvisorPanel } from './IndexAdvisorPanel';
 
 interface Props {
   open: boolean;
@@ -171,10 +174,13 @@ export const IndexManagementModal: React.FC<Props> = ({
   const [loadingFrag, setLoadingFrag] = useState(false);
   const [runningDefrag, setRunningDefrag] = useState(false);
   const [runningDrop, setRunningDrop] = useState(false);
+  const [runningCreate, setRunningCreate] = useState(false);
+  const [activeTab, setActiveTab] = useState<'all' | 'advisor'>('all');
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
   const [confirmDefrag, setConfirmDefrag] = useState<'selected' | 'filtered' | null>(null);
   const [confirmDrop, setConfirmDrop] = useState<string[] | null>(null);
+  const [confirmDropSqlOverride, setConfirmDropSqlOverride] = useState<Record<string, string>>({});
   const [sort, setSort] = useState<IndexMgmtSort>(DEFAULT_INDEX_MGMT_SORT);
 
   const initOpen = React.useRef(false);
@@ -232,14 +238,39 @@ export const IndexManagementModal: React.FC<Props> = ({
     [conn?.dialect]
   );
 
-  const tablesWithIndexes: TableSchema[] = useMemo(() => {
+  const catalogTables: TableSchema[] = useMemo(() => {
     const tables = cache?.tables ?? [];
     return tables
       .filter((t) => t.objectType === 'TABLE' || t.objectType === 'MQT')
-      .filter((t) => (t.indices?.length ?? 0) > 0)
       .slice()
       .sort((a, b) => a.name.localeCompare(b.name));
   }, [cache?.tables]);
+
+  const tablesWithIndexes: TableSchema[] = useMemo(
+    () => catalogTables.filter((t) => (t.indices?.length ?? 0) > 0),
+    [catalogTables]
+  );
+
+  const advisorResult = useMemo(() => {
+    const sizeBytesByKey: Record<string, number> = {};
+    for (const table of catalogTables) {
+      const size = sizeOf(table.name, conn?.schema);
+      for (const index of table.indices ?? []) {
+        const idxSize = lookupIndexSizeRow(size, index.name);
+        const bytes = idxSize?.indexBytes ?? idxSize?.totalBytes;
+        if (bytes != null && Number.isFinite(bytes)) {
+          sizeBytesByKey[`${table.name}::${index.name}`] = bytes;
+        }
+      }
+    }
+    return analyzeIndexes({
+      dialect: conn?.dialect || '',
+      schema: conn?.schema?.trim() || undefined,
+      tables: catalogTables,
+      fragmentationByKey: fragByKey,
+      sizeBytesByKey,
+    });
+  }, [catalogTables, sizeOf, conn?.schema, conn?.dialect, fragByKey]);
 
   const allRows: IndexRow[] = useMemo(() => {
     const dialect = conn?.dialect || '';
@@ -651,7 +682,7 @@ export const IndexManagementModal: React.FC<Props> = ({
   );
 
   const runDrop = useCallback(
-    async (keys: string[]) => {
+    async (keys: string[], sqlOverrides?: Record<string, string>) => {
       if (!connectionId || !conn || keys.length === 0) return;
       if (!canDropIndexes) {
         setError('Drop indexes requires the Drop indexes and Change schema permissions.');
@@ -664,9 +695,12 @@ export const IndexManagementModal: React.FC<Props> = ({
       const statements: string[] = [];
       const seen = new Set<string>();
       for (const key of keys) {
-        const row = allRows.find((r) => r.key === key);
-        if (!row?.dropSql.length) continue;
-        for (const stmt of row.dropSql) {
+        const overrideSql = sqlOverrides?.[key]?.trim();
+        const candidateStmts = overrideSql
+          ? [overrideSql]
+          : (allRows.find((r) => r.key === key)?.dropSql ?? []);
+        if (!candidateStmts.length) continue;
+        for (const stmt of candidateStmts) {
           if (stmt.trim().startsWith('--')) continue;
           if (seen.has(stmt)) continue;
           seen.add(stmt);
@@ -712,6 +746,7 @@ export const IndexManagementModal: React.FC<Props> = ({
       } finally {
         setRunningDrop(false);
         setConfirmDrop(null);
+        setConfirmDropSqlOverride({});
       }
     },
     [
@@ -720,6 +755,63 @@ export const IndexManagementModal: React.FC<Props> = ({
       canDropIndexes,
       needsPassword,
       allRows,
+      sessionPasswords,
+      ensureConnectionSelected,
+      ensureSchema,
+      fetchFragmentation,
+      fetchSizes,
+    ]
+  );
+
+  const runCreateIndex = useCallback(
+    async (finding: IndexAdvisorFinding) => {
+      if (!connectionId || !conn) return;
+      if (!canDefragIndexes) {
+        setError('Creating an index requires the Change schema permission.');
+        return;
+      }
+      if (needsPassword) {
+        setError('Enter the session password for this credential first.');
+        return;
+      }
+      setRunningCreate(true);
+      setError(null);
+      setStatus(null);
+      try {
+        const { results } = await executeSql(
+          {
+            connectionId,
+            password: sessionPasswords[connectionId] || undefined,
+          },
+          [finding.sql]
+        );
+        const failed = results.filter((r) => !r.ok);
+        if (failed.length) {
+          setError(
+            failed
+              .map((r) => ('error' in r ? r.error : 'failed'))
+              .slice(0, 3)
+              .join(' · ')
+          );
+        } else {
+          setStatus(`Created index ${finding.indexName}. Reloading schema…`);
+          ensureConnectionSelected(connectionId);
+          await ensureSchema(connectionId, { force: true });
+          void fetchFragmentation();
+          void fetchSizes();
+          setStatus(`Created index ${finding.indexName} on ${finding.tableName}.`);
+        }
+      } catch (err: unknown) {
+        setError(err instanceof Error ? err.message : String(err));
+      } finally {
+        setRunningCreate(false);
+      }
+    },
+    [
+      connectionId,
+      conn,
+      canDefragIndexes,
+      needsPassword,
       sessionPasswords,
       ensureConnectionSelected,
       ensureSchema,
@@ -765,7 +857,7 @@ export const IndexManagementModal: React.FC<Props> = ({
                 itself. What the reader cannot guess is what this panel is for
                 and what it can change — the rest they learn by clicking. */}
             <p className="text-[11px] text-slate-500 mt-0.5">
-              Index health per table — how fragmented each one is, and when it was last used.
+              Index health per table and Safe Index Advisor — unused, duplicate, and unindexed foreign keys.
             </p>
           </div>
           <button data-testid="index-mgmt-close"
@@ -868,13 +960,59 @@ export const IndexManagementModal: React.FC<Props> = ({
               )}
               Fetch fragmentation
             </button>
+            <div
+              className="ml-auto inline-flex items-center rounded-lg border border-slate-700 bg-slate-950 p-0.5"
+              role="tablist"
+              aria-label="Index Management views"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === 'all'}
+                data-testid="index-mgmt-tab-all"
+                onClick={() => setActiveTab('all')}
+                className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold transition ${
+                  activeTab === 'all'
+                    ? 'bg-slate-800 text-slate-100'
+                    : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                <Database className="w-3.5 h-3.5" />
+                All Indexes
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === 'advisor'}
+                data-testid="index-mgmt-tab-advisor"
+                onClick={() => setActiveTab('advisor')}
+                className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold transition ${
+                  activeTab === 'advisor'
+                    ? 'bg-amber-500/20 text-amber-100 ring-1 ring-amber-500/40'
+                    : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                <Sparkles className="w-3.5 h-3.5 text-amber-400" />
+                Advisor
+                <span
+                  data-testid="index-mgmt-advisor-count"
+                  className={`rounded-full px-1.5 py-0.2 text-[10px] tabular-nums ${
+                    advisorResult.summary.total > 0
+                      ? 'bg-amber-500/30 text-amber-100'
+                      : 'bg-slate-800 text-slate-400'
+                  }`}
+                >
+                  {advisorResult.summary.total}
+                </span>
+              </button>
+            </div>
           </div>
 
           {/* Filters and bulk actions only mean something once there are rows
               to filter and act on. Keep visible while a filter narrows the
               result set down to 0 so the user can still adjust or clear it. */}
           <div
-            className={`flex flex-wrap items-end gap-2 ${allRows.length === 0 ? 'hidden' : ''}`}
+            className={`flex flex-wrap items-end gap-2 ${activeTab !== 'all' || allRows.length === 0 ? 'hidden' : ''}`}
           >
             <label
               className="flex flex-col gap-1 min-w-[12rem] flex-1"
@@ -1018,6 +1156,7 @@ export const IndexManagementModal: React.FC<Props> = ({
                   );
                   return;
                 }
+                setConfirmDropSqlOverride({});
                 setConfirmDrop(keys);
               }}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-md border border-rose-500/40 bg-rose-500/10 text-rose-100 hover:bg-rose-500/20 disabled:opacity-50"
@@ -1044,7 +1183,24 @@ export const IndexManagementModal: React.FC<Props> = ({
           className="flex-1 min-h-0 overflow-auto"
           data-testid={embedded ? 'server-insights-size-groups' : undefined}
         >
-          {grouped.length === 0 ? (
+          {activeTab === 'advisor' ? (
+            <IndexAdvisorPanel
+              dialect={conn?.dialect || ''}
+              connectionName={conn?.name}
+              analysis={advisorResult}
+              loadingSchema={loadingSchema}
+              loadingFrag={loadingFrag}
+              canDropIndexes={canDropIndexes}
+              canCreateIndexes={canDefragIndexes}
+              runningAction={runningDefrag || runningDrop || runningCreate}
+              safeMode={safeMode}
+              onRequestDropIndex={(finding) => {
+                setConfirmDropSqlOverride({ [finding.rowKey]: finding.sql });
+                setConfirmDrop([finding.rowKey]);
+              }}
+              onExecuteCreateSql={runCreateIndex}
+            />
+          ) : grouped.length === 0 ? (
             <div className="px-5 py-8 text-center text-sm text-slate-500 space-y-2">
               <p>
                 {/* An empty list and a failed read are not the same thing, and
@@ -1395,7 +1551,10 @@ export const IndexManagementModal: React.FC<Props> = ({
                                           ? 'Constraint-backed index — drop it from Edit table.'
                                           : row.dropSql.join('\n') || 'No DROP INDEX SQL for this dialect'
                                     }
-                                    onClick={() => setConfirmDrop([row.key])}
+                                    onClick={() => {
+                                      setConfirmDropSqlOverride({});
+                                      setConfirmDrop([row.key]);
+                                    }}
                                     className="inline-flex items-center gap-1 rounded border border-rose-500/40 px-2 py-1 text-[11px] font-bold text-rose-100 hover:border-rose-400/70 hover:bg-rose-500/15 disabled:opacity-40"
                                   >
                                     <Trash2 className="w-3 h-3" />
@@ -1499,13 +1658,20 @@ export const IndexManagementModal: React.FC<Props> = ({
 
         {confirmDrop && (() => {
           const previewSql = confirmDrop
-            .flatMap((k) => allRows.find((r) => r.key === k)?.dropSql ?? [])
+            .flatMap((k) => {
+              const overrideSql = confirmDropSqlOverride[k]?.trim();
+              if (overrideSql) return [overrideSql];
+              return allRows.find((r) => r.key === k)?.dropSql ?? [];
+            })
             .filter((s) => s.trim() && !s.trim().startsWith('--'))
             .join('\n');
           return createPortal(
             <div
               className="fixed inset-0 z-[110] flex items-center justify-center bg-black/70 p-4"
-              onClick={() => setConfirmDrop(null)}
+              onClick={() => {
+                setConfirmDrop(null);
+                setConfirmDropSqlOverride({});
+              }}
             >
               <div
                 className="w-full max-w-lg rounded-xl border border-slate-700 bg-slate-900 p-5 shadow-2xl"
@@ -1553,7 +1719,10 @@ export const IndexManagementModal: React.FC<Props> = ({
                   <button data-testid="index-mgmt-confirm-drop-cancel"
                     type="button"
                     className="px-3 py-1.5 text-xs font-semibold text-slate-400 hover:text-slate-200"
-                    onClick={() => setConfirmDrop(null)}
+                    onClick={() => {
+                      setConfirmDrop(null);
+                      setConfirmDropSqlOverride({});
+                    }}
                   >
                     Cancel
                   </button>
@@ -1562,7 +1731,7 @@ export const IndexManagementModal: React.FC<Props> = ({
                     data-testid="index-mgmt-confirm-drop-run"
                     disabled={runningDrop}
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-md border border-rose-500/50 bg-rose-500/20 text-rose-50"
-                    onClick={() => void runDrop(confirmDrop)}
+                    onClick={() => void runDrop(confirmDrop, confirmDropSqlOverride)}
                   >
                     {runningDrop ? (
                       <Loader2 className="w-3.5 h-3.5 animate-spin" />

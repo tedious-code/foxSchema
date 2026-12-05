@@ -122,3 +122,33 @@ describe('top-sql profiler permissions and input validation', () => {
     expect(json.rows).toEqual([]);
   });
 });
+
+describe('server-config inspector permissions', () => {
+  it('rejects callers without utility.access with 403', async () => {
+    const { server, resolveRef } = await serve(['editor.run']);
+    const res = await server.inject({
+      method: 'POST',
+      url: '/schema/server-config',
+      payload: { connectionId: 'c1' },
+    });
+
+    expect(res.statusCode).toBe(403);
+    expect(resolveRef).not.toHaveBeenCalled();
+  });
+
+  it('allows utility.access callers and returns unsupported cleanly', async () => {
+    const { server, resolveRef } = await serve(['utility.access']);
+    const res = await server.inject({
+      method: 'POST',
+      url: '/schema/server-config',
+      payload: { connectionId: 'c1' },
+    });
+
+    expect(res.statusCode).toBe(200);
+    expect(resolveRef).toHaveBeenCalledOnce();
+    const json = res.json() as { supported: boolean; available: boolean; parameters: unknown[] };
+    expect(json.supported).toBe(false);
+    expect(json.available).toBe(false);
+    expect(json.parameters).toEqual([]);
+  });
+});

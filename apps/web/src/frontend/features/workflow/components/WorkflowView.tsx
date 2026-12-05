@@ -57,24 +57,28 @@ export const WorkflowView: React.FC = () => {
         data-testid="workflow-menu"
       >
         <span className="px-2 text-[10px] font-bold uppercase tracking-wider text-slate-500">Workflow</span>
-        {visiblePanes.map((p) => {
-          const active = (PANE_PARENT[pane] ?? pane) === p.id;
-          return (
-            <button
-              key={p.id}
-              type="button"
-              data-testid={`workflow-tab-${p.id}`}
-              aria-current={active ? 'page' : undefined}
-              onClick={() => setPane(p.id)}
-              className={`flex cursor-pointer items-center gap-1.5 rounded px-2.5 py-1 text-xs font-semibold transition ${
-                active ? 'bg-slate-800 text-slate-100' : 'text-slate-400 hover:bg-slate-900 hover:text-slate-200'
-              }`}
-            >
-              <p.icon className="h-3.5 w-3.5 shrink-0" />
-              {p.label}
-            </button>
-          );
-        })}
+        <div role="tablist" aria-label="Workflow sections" className="flex flex-wrap items-center gap-1.5">
+          {visiblePanes.map((p) => {
+            const active = (PANE_PARENT[pane] ?? pane) === p.id;
+            return (
+              <button
+                key={p.id}
+                type="button"
+                role="tab"
+                data-testid={`workflow-tab-${p.id}`}
+                aria-selected={active}
+                aria-current={active ? 'page' : undefined}
+                onClick={() => setPane(p.id)}
+                className={`flex cursor-pointer items-center gap-1.5 rounded px-2.5 py-1 text-xs font-semibold transition ${
+                  active ? 'bg-slate-800 text-slate-100' : 'text-slate-400 hover:bg-slate-900 hover:text-slate-200'
+                }`}
+              >
+                <p.icon className="h-3.5 w-3.5 shrink-0" />
+                {p.label}
+              </button>
+            );
+          })}
+        </div>
       </nav>
 
       <div className="mt-2 flex min-h-0 flex-1 flex-col border-t border-slate-800">

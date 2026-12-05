@@ -350,7 +350,7 @@ export function TriggerConfigurationDialog({
             ))}
           </aside>
 
-          <main className="trigger-config-content">
+          <div className="trigger-config-content">
             {!trigger ? (
               <div className="trigger-empty">No trigger selected.</div>
             ) : (
@@ -717,7 +717,7 @@ export function TriggerConfigurationDialog({
                 </details>
               </>
             )}
-          </main>
+          </div>
         </div>
       </section>
     </div>

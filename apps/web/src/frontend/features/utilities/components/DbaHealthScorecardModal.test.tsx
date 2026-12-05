@@ -172,6 +172,8 @@ describe('DbaHealthScorecardModal', () => {
 
     expect(screen.getByTestId('dba-scorecard-score-ring').textContent).toContain('100');
     expect(screen.getByText(/Skipped: 5/)).toBeTruthy();
+    // Non-expandable checks (no details/recommendation) render as static <div>, not <button>.
+    expect(screen.getByTestId('dba-scorecard-check-connection-pool').tagName).toBe('DIV');
   });
 
   it('resets running state on close so reopening leaves Run Health Audit enabled', async () => {

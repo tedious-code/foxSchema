@@ -19,6 +19,7 @@ import {
   X,
 } from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { createPortal } from 'react-dom';
 import { linkedConnectionId } from '@foxschema/shared';
 import type { CredentialKind, CredentialSource } from '@foxschema/workflow-engine/definitions';
 import { useAuthStore } from '@/platform/authStore';
@@ -755,11 +756,12 @@ export function CredentialsPanel({
         )}
       </section>
 
-      {confirmTarget && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-xs"
-          onClick={() => setConfirmTarget(null)}
-        >
+      {confirmTarget &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-[100] flex items-center justify-center bg-black/70 p-4 backdrop-blur-xs"
+            onClick={() => setConfirmTarget(null)}
+          >
           <div
             role="dialog"
             aria-modal="true"
@@ -801,7 +803,8 @@ export function CredentialsPanel({
               </button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body,
       )}
     </div>
   );

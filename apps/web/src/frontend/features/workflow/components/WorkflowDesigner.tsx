@@ -39,6 +39,7 @@ import {
   X,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useAuthStore } from '@/platform/authStore';
 import { useUiStore } from '@/platform/uiStore';
 import { toast } from '../lib/notify';
@@ -156,6 +157,8 @@ const DEFAULT_EDGE_OPTIONS = edgePresentation();
 // draws a selection box (React Flow's default). Module-level for one identity.
 const MULTI_SELECT_KEYS = ['Meta', 'Control', 'Shift'];
 const DELETE_KEYS = ['Backspace', 'Delete'];
+const FIT_VIEW_OPTIONS = { padding: 0.2 };
+const MINIMAP_STYLE = { width: 150, height: 100 };
 
 const DEFAULT_PIPE_CONFIGS: Record<string, Record<string, unknown>> = {
   'source.db.sql': {
@@ -506,12 +509,6 @@ function settingsOf(workflow: SavedWorkflow): WorkflowSettings {
 }
 
 function Designer() {
-  const [nodes, setNodes, onNodesChange] = useNodesState<PipeNodeType>([]);
-  const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([]);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [canvasReady, setCanvasReady] = useState(false);
-  const canvasElementRef = useRef<HTMLDivElement>(null);
-
   const view = useWorkflowUiStore((s) => s.view);
   const setView = useWorkflowUiStore((s) => s.setView);
   const logsWorkflowId = useWorkflowUiStore((s) => s.logsWorkflowId);
@@ -520,6 +517,22 @@ function Designer() {
   const setBusy = useWorkflowUiStore((s) => s.setBusy);
   const workflowId = useWorkflowUiStore((s) => s.workflowId);
   const setWorkflowId = useWorkflowUiStore((s) => s.setWorkflowId);
+  // Restore the last canvas draft when remounting after switching top-level views
+  // (e.g. Workflow → Utilities → Workflow) so loaded graphs and unsaved edits survive.
+  const initialDraftRef = useRef(
+    (() => {
+      const cached = useWorkflowUiStore.getState().designerDraft;
+      return cached && cached.workflowId === workflowId ? cached : null;
+    })(),
+  );
+  const initialDraft = initialDraftRef.current;
+
+  const [nodes, setNodes, onNodesChange] = useNodesState<PipeNodeType>(initialDraft?.nodes ?? []);
+  const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>(initialDraft?.edges ?? []);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [canvasReady, setCanvasReady] = useState(false);
+  const canvasElementRef = useRef<HTMLDivElement>(null);
+
   const colorMode = useUiStore((s) => s.resolvedMode);
   // The proxy enforces these; the buttons only say so before a click would fail.
   const canDesign = useAuthStore((s) => s.can('workflow.design'));
@@ -528,14 +541,20 @@ function Designer() {
   const inspectorPane = usePaneResize({ initial: 320, min: 270, max: 560, axis: 'x', invert: true });
   const executionPane = usePaneResize({ initial: 220, min: 120, max: 480, axis: 'y', invert: true });
 
-  const [pipelines, setPipelines] = useState<Pipeline[]>(DEFAULT_PIPELINES);
-  const [activePipelineId, setActivePipelineId] = useState(
-    DEFAULT_PIPELINES[0]!.id,
+  const [pipelines, setPipelines] = useState<Pipeline[]>(
+    initialDraft?.pipelines.length ? initialDraft.pipelines : DEFAULT_PIPELINES,
   );
-  const [dependencies, setDependencies] = useState<Dependency[]>([]);
-  const [triggers, setTriggers] = useState<WorkflowTrigger[]>(DEFAULT_TRIGGERS);
-  const [overlapPolicy, setOverlapPolicy] = useState<OverlapPolicy>('skip');
-  const [carried, setCarried] = useState<Partial<CarriedFields>>({});
+  const [activePipelineId, setActivePipelineId] = useState(
+    initialDraft?.activePipelineId ?? DEFAULT_PIPELINES[0]!.id,
+  );
+  const [dependencies, setDependencies] = useState<Dependency[]>(initialDraft?.dependencies ?? []);
+  const [triggers, setTriggers] = useState<WorkflowTrigger[]>(
+    initialDraft?.triggers ?? DEFAULT_TRIGGERS,
+  );
+  const [overlapPolicy, setOverlapPolicy] = useState<OverlapPolicy>(
+    initialDraft?.overlapPolicy ?? 'skip',
+  );
+  const [carried, setCarried] = useState<Partial<CarriedFields>>(initialDraft?.carried ?? {});
   const [triggerSettingsOpen, setTriggerSettingsOpen] = useState(false);
   const [focusTriggerId, setFocusTriggerId] = useState<string | undefined>();
   const [workflowSettingsOpen, setWorkflowSettingsOpen] = useState(false);
@@ -543,12 +562,14 @@ function Designer() {
   const [deleteStageOpen, setDeleteStageOpen] = useState(false);
   const [extractStageOpen, setExtractStageOpen] = useState(false);
   const [extractWorkflowId, setExtractWorkflowId] = useState('');
-  const [executionCollapsed, setExecutionCollapsed] = useState(false);
-  const [workflowSettings, setWorkflowSettings] = useState<WorkflowSettings>({
-    middleware: [],
-  });
+  const [executionCollapsed, setExecutionCollapsed] = useState(
+    initialDraft?.executionCollapsed ?? false,
+  );
+  const [workflowSettings, setWorkflowSettings] = useState<WorkflowSettings>(
+    initialDraft?.workflowSettings ?? { middleware: [] },
+  );
   /** Last Test run with debug capture — feeds Inspector Input/Output. */
-  const [debugRunId, setDebugRunId] = useState<string | null>(null);
+  const [debugRunId, setDebugRunId] = useState<string | null>(initialDraft?.debugRunId ?? null);
   /** Pipes selected on the canvas (Shift/Cmd-click, or Shift-drag a box). */
   const [selectionCount, setSelectionCount] = useState(0);
   /** The stage or pipe the last failed validation or save named. */
@@ -560,10 +581,44 @@ function Designer() {
   /** Stages not yet laid out with measured node sizes since the workflow opened. */
   const [layoutPending, setLayoutPending] = useState<ReadonlySet<string>>(() => new Set());
   /** Serialized workflow snapshot from the last save or load; detects unsaved edits. */
-  const [savedSnapshot, setSavedSnapshot] = useState<string | null>(null);
+  const [savedSnapshot, setSavedSnapshot] = useState<string | null>(
+    initialDraft?.savedSnapshot ?? null,
+  );
   const pendingBaselineRef = useRef(false);
   /** Problems list keys the user closed; it reopens when the problems change. */
   const [dismissedIssues, setDismissedIssues] = useState('');
+
+  useEffect(() => {
+    useWorkflowUiStore.getState().setDesignerDraft({
+      workflowId,
+      nodes,
+      edges,
+      pipelines,
+      activePipelineId,
+      dependencies,
+      triggers,
+      overlapPolicy,
+      carried,
+      workflowSettings,
+      savedSnapshot,
+      debugRunId,
+      executionCollapsed,
+    });
+  }, [
+    workflowId,
+    nodes,
+    edges,
+    pipelines,
+    activePipelineId,
+    dependencies,
+    triggers,
+    overlapPolicy,
+    carried,
+    workflowSettings,
+    savedSnapshot,
+    debugRunId,
+    executionCollapsed,
+  ]);
 
   const { categories, catalog } = useCatalog();
   const { credentials, refresh: refreshCredentials } = useCredentials();
@@ -964,7 +1019,7 @@ function Designer() {
         });
       });
       if (options.fit) {
-        requestAnimationFrame(() => void fitView({ duration: 250, padding: '6.5%' }));
+        requestAnimationFrame(() => void fitView({ duration: 250, padding: '14%' }));
       }
     },
     [edges, fitView, setNodes],
@@ -1560,9 +1615,9 @@ function Designer() {
       {deleteStageOpen && (() => {
         const activeStage = pipelines.find((p) => p.id === activePipelineId);
         const stagePipeCount = pipelineNodeCounts.get(activePipelineId) ?? 0;
-        return (
+        return createPortal(
           <div
-            className="workflow-modal-backdrop"
+            className="fox-workflow workflow-modal-backdrop"
             role="presentation"
             onClick={(ev) => {
               if (ev.target === ev.currentTarget) setDeleteStageOpen(false);
@@ -1599,14 +1654,15 @@ function Designer() {
                 </Button>
               </div>
             </div>
-          </div>
+          </div>,
+          document.body,
         );
       })()}
       {extractStageOpen && (() => {
         const activeStage = pipelines.find((p) => p.id === activePipelineId);
-        return (
+        return createPortal(
           <div
-            className="workflow-modal-backdrop"
+            className="fox-workflow workflow-modal-backdrop"
             role="presentation"
             onClick={(ev) => {
               if (ev.target === ev.currentTarget) setExtractStageOpen(false);
@@ -1656,7 +1712,8 @@ function Designer() {
                 </Button>
               </div>
             </div>
-          </div>
+          </div>,
+          document.body,
         );
       })()}
 
@@ -1855,7 +1912,7 @@ function Designer() {
         </>
       )}
 
-      <main className={`reference-main main-${view}`}>
+      <div className={`reference-main main-${view}`}>
         {view === 'designer' && (
           <div
             className="designer-stack"
@@ -2009,6 +2066,7 @@ function Designer() {
                     // React Flow 13 raises selected edges above the pipes by default.
                     elevateEdgesOnSelect={false}
                     fitView
+                    fitViewOptions={FIT_VIEW_OPTIONS}
                     connectionLineType={ConnectionLineType.SmoothStep}
                     defaultEdgeOptions={DEFAULT_EDGE_OPTIONS}
                     multiSelectionKeyCode={MULTI_SELECT_KEYS}
@@ -2017,7 +2075,9 @@ function Designer() {
                   >
                     <Background gap={18} size={1} color={colorMode === 'light' ? '#cbd5e1' : '#334155'} />
                     <Controls />
-                    <MiniMap pannable zoomable />
+                    {focusedNodes.length > 0 && (
+                      <MiniMap pannable zoomable style={MINIMAP_STYLE} />
+                    )}
                   </ReactFlow>
                 )}
               </div>
@@ -2096,7 +2156,7 @@ function Designer() {
         )}
         {view === 'variables' && <VariablesPanel />}
         {view === 'engine' && <EnginePanel />}
-      </main>
+      </div>
     </div>
   );
 }

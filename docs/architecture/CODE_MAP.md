@@ -240,7 +240,8 @@ app/         The application shell and settings screens. Home's Services card
              is `app/shell/ServiceStatusCard.tsx` (`GET /api/system/services`
              via `shared/api/servicesApi.ts`); it does not start or stop anything.
              Drivers sit under it: `app/shell/DriverInventoryCard.tsx`
-             (`GET /api/system/drivers`).
+             (`GET /api/system/drivers`). Keyboard shortcuts: `?` or the toolbar
+             help button opens `app/shell/KeyboardShortcutsModal.tsx`.
   features/    The view registry: `featureRegistry.ts` (each view's rail
                button, who may see it, where
                someone goes who may not, what it adds to the top toolbar,
@@ -302,15 +303,15 @@ the page-epoch guard, bookmarks and recents, SQL variables.
 |---|---|
 | `access` | Permission builder, inspector and report |
 | `admin` | User and role administration |
-| `auth` | Sign-in, SSO buttons, onboarding |
+| `auth` | Sign-in, SSO buttons (`SsoButtons` keeps Google/GitHub visible through a brief broker or network error once the provider list has loaded), onboarding |
 | `compare` | The Compare workspace: its store (connection pair, compare result, deploy selections), toolbar, schema tree, object detail panel, browse bar, deploy dialogs and migration progress. `lib/executeGate.ts` decides whether Execute may run and what a click opens (missing-FK / narrowing review vs confirm). |
 | `connections` | Connection modal (login method: password / Windows / LDAP), credential manager with cloud provider credentials, database settings |
 | `lokee-weave` | Schema history graph and version compare (Snapshots workspace) |
-| `migrations` | Migration run history (Applies on the rail) |
+| `migrations` | Migration run history (Applies on the rail): search, status filter, open script in the SQL Editor, bulk delete |
 | `schema-diff` | Diff rendering shared by compare and history |
 | `sql-editor` | SQL editor, its store (`oneTransaction`, `selectOnlyConnection` so the schema browser's connection is the one Run hits; opening a sample bookmark keeps checked Destinations), results grid, data peek, the shared Monaco setup (`monaco.ts`) (Index/Clone/Query files live in `utilities`). The run rail's **In [n]** selects only that statement. |
 | `utilities` | Own workspace: clone table, Rename Column (`ColumnChangePanel` → `planColumnChange` in the browser; Run / Execute all use `/sql/execute`), Drop Type (`TypeDropPanel` → `planTypeDrop`), index management, backup & restore commands, server insights, SQL Tracer, query files, DB users & grants |
-| `workflow` | Workflow designer (canvas, inspector, triggers, SQL and script editors), runs (`RunsPanel` cancel / answer a paused human gate), variables, credentials and engine settings — through the engine proxy, plus linking saved connections to workflows |
+| `workflow` | Workflow designer (canvas, inspector, triggers, SQL and script editors), **Add samples** (`lib/workflowSamples.ts`, 25 workflows), runs (`RunsPanel` cancel / answer a paused human gate, per-workflow log), variables, credentials and engine settings — through the engine proxy, plus linking saved connections to workflows |
 | `workspaces` | The rail's workspace button (`WorkspaceRailButton`) and the menu it opens: switch, invite, join public, members, settings. Admin → Workspaces lists every workspace; opening one is joining. Editor localStorage is keyed by workspace (`shared/lib/editorWorkspaceStorage.ts`). |
 
 ## Where does my change go?
@@ -337,7 +338,8 @@ the page-epoch guard, bookmarks and recents, SQL variables.
 | Guard or cross-cutting HTTP concern | `packages/server/src/platform/` |
 | How a dialect lexes SQL (permission gates, splitter) | `packages/sql/src/modules/sql-text/sql-readings.ts` + `sql-tokens.ts`. Do not add a second scanner. |
 | Workspace membership, invites, public / private | `packages/server/src/features/workspaces/`; request scope is `platform/workspaces`. Services take `WorkspaceScope` (`scopeOf(req)`). |
-| Workflow pipe, runtime, or store | `packages/workflow-engine/` — in-process Fastify plugins in `packages/server/src/features/workflow/runtime/` ([workflow.md](../guides/workflow.md)) |
+| Workflow pipe, runtime, or store | `packages/workflow-engine/` — in-process Fastify plugins in `packages/server/src/features/workflow/runtime/` ([workflow.md](../guides/workflow.md)). HTTP SSRF: `pipes/http/http-target.ts` (`FOXFLOW_ALLOW_PRIVATE_HTTP`). |
+| Node code-cell `fetch` SSRF | `packages/server/src/features/sql-editor/code-cell-thread.ts` (`FOX_CODE_CELL_ALLOW_PRIVATE_FETCH`) |
 
 ## Checks to run
 

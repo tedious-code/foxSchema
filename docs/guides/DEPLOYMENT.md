@@ -37,7 +37,9 @@ Every install requires sign-in with an email and password — Docker and the CLI
   the user's row. See [Email for invites and resets](#email-for-invites-and-resets).
 - **Google, Microsoft and GitHub** sign in an existing account whose email the
   provider has verified. Set them up under **Access control → Sign-in**, or with
-  the `SSO_*` variables.
+  the `SSO_*` variables. Once the sign-in page has loaded the provider list,
+  Google and GitHub stay on the page through a brief broker or network error
+  (`SsoButtons` caches `GET /api/auth/sso/providers` and retries).
 - **Sign-in is rate-limited** per address (20 per 15 minutes). After 5 wrong
   passwords for one email from one address, that address is locked out of that
   email for 15 minutes; after 50 from any addresses together, the email is
@@ -156,6 +158,8 @@ docker compose -f docker-compose.app.yml up -d
 | `FOX_SETUP_ALLOW_LOCAL_WITHOUT_CODE` | off | Skip the first-run setup code for a direct loopback request. The `foxschema open` launcher sets this because it binds only to loopback. Never enable it behind a reverse proxy: an unlabelled proxy request is indistinguishable from a local one. |
 | `NODE_ENV` | `production` | Set in the image; enables production security defaults (HSTS, Secure cookies, loopback proxy protection). |
 | `FOX_ALLOWED_ORIGINS` | — | Comma-separated browser origins allowed to call the API with cookies. When set, it is the entire allowlist. See [Origin policy](#origin-policy). |
+| `FOXFLOW_ALLOW_PRIVATE_HTTP` | off | `true` lets workflow HTTP pipes call RFC1918 / private LAN hosts. Loopback and cloud metadata stay blocked. Leave off on multi-user installs. |
+| `FOX_CODE_CELL_ALLOW_PRIVATE_FETCH` | off | `true` lets `-- @node` / `-- @nodets` `fetch` skip the private-IP filter (loopback, metadata, RFC1918). Lab / test only. |
 
 > **Team or multi-user install? Set `LOCAL_SINGLE_USER=false`.** The Docker
 > image defaults to `LOCAL_SINGLE_USER=true` (a personal install) so that
@@ -216,6 +220,7 @@ started; it does not start it. The Workflow rail item is on (`NAV_FLAGS.workflow
 | `FOXFLOW_FILES_DIR` | Image: `/data/workflow-files`. Otherwise `workflow-files/` next to the engine database | The only directory the file pipes read or write. |
 | `FOXFLOW_PLUGINS_ALLOWLIST` | empty (load nothing) | `name@sha256:<hex>` pins. A name without a digest is ignored. |
 | `WORKFLOW_LOG_DIR` | `workflow-logs/` next to the engine database | Directory for the JSON / text run-event sinks. A sink target is a file name inside it, never a path. |
+| `FOXFLOW_ALLOW_PRIVATE_HTTP` | off | `true` lets HTTP / HTTP Multi pipes call private LAN addresses. Loopback and cloud metadata stay blocked. See [workflow.md](workflow.md#constraints-and-pitfalls). |
 
 `Disabled` refuses new runs, `Draining` finishes work in flight, and
 `Max parallel runs` caps runs executing at once. Full runbook: [workflow.md](workflow.md).

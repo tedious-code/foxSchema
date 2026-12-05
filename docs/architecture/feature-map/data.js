@@ -1,5 +1,5 @@
 // Reference data: the inventory of what Fox Schema ships, measured from the
-// codebase on main d7ae1cf2 (2026-11-09). Mirrors docs/architecture/FEATURE_MAP.md.
+// codebase on main ec81bf7e (2026-11-30, 0.3.49). Mirrors docs/architecture/FEATURE_MAP.md.
 // Work items are not here: they live in the page's shared store.
 const AREAS = [
   { id: 'platform', name: 'Platform' },
@@ -13,18 +13,18 @@ const AREAS = [
 
 const FEATURES = [
   { id: 'platform.auth', area: 'platform', name: 'Sign-in & accounts',
-    subs: ['Password sign-in', 'Register', 'First-run setup code', 'Launch session', 'Email verification', 'Forgot / reset password', 'SSO: Google, Microsoft, GitHub, broker', 'Sign out other sessions', 'Onboarding wizard'],
-    ui: 'Sign-in page, account banners', api: '/api/auth (17), /api/signup (3), /api/user (2)',
+    subs: ['Password sign-in', 'Register', 'First-run setup code', 'Launch session', 'Email verification', 'Forgot / reset password', 'SSO: Google, Microsoft, GitHub, broker (buttons stay after a brief broker error)', 'Sign out other sessions', 'Onboarding wizard'],
+    ui: 'Sign-in page, account banners', api: '/api/auth (18), /api/signup (3)',
     code: 'server auth, users, platform/identity · web auth', perms: 'public routes',
-    tables: 'users, sessions, auth_codes, user_preferences', tests: 'server 9 · web 3 · e2e auth-recovery, smoke' },
+    tables: 'users, sessions, auth_codes, user_preferences, email_signups', tests: 'server 9 · web 3 · e2e auth-recovery, smoke' },
   { id: 'platform.admin', area: 'platform', name: 'Administration',
     subs: ['Users: create, invite, role, activate, set password, issue code', 'Hand over admin', 'Role → permission matrix', 'One admin or several', 'Sign-in settings: providers, mail, broker, public URL', 'Every workspace, restore archived', 'Demo role and demo mode: banner, sign-in hint'],
-    ui: 'Profile → Access control', api: '/api/admin (19)',
+    ui: 'Profile → Access control', api: '/api/admin (23)',
     code: 'server admin · web admin', perms: 'admin.users, admin.roles',
     tables: 'users, role_permissions, app_settings', tests: 'server 4 · web 5 · e2e admin-policy, demo-role' },
   { id: 'platform.workspaces', area: 'platform', name: 'Workspaces',
     subs: ['Rail button and menu', 'Create, switch, archive, restore', 'Settings', 'Members and workspace roles', 'Personal workspace lends no more than its account holds', 'Invites: accept, decline, 14 days', 'Public discover and join', 'Shared workspace scripts'],
-    ui: 'Rail button under the Fox mark', api: '/api/workspaces (20)',
+    ui: 'Rail button under the Fox mark', api: '/api/workspaces (21)',
     code: 'server workspaces, platform/workspaces · web workspaces', perms: 'workspace.members, workspace.settings, workspace.create',
     tables: 'workspaces, workspace_members, workspace_invites, workspace_scripts', tests: 'server 5 · web 3 · e2e workspaces, workspaces-sharing-limits' },
   { id: 'platform.connections', area: 'platform', name: 'Connections & drivers',
@@ -34,11 +34,11 @@ const FEATURES = [
     tables: 'connections, cloud_provider_credentials', tests: 'server 1 · web 1' },
   { id: 'platform.secrets', area: 'platform', name: 'App secrets',
     subs: ['Vault entries', 'Cloud secret providers', 'Resolve a secret'],
-    ui: 'Creds → secrets, editor Secrets panel', api: '/api/app-secrets (9)',
+    ui: 'Creds → secrets, editor Secrets panel', api: '/api/app-secrets (15)',
     code: 'server admin (app-secrets mount)', perms: 'secrets.view, create, edit, delete',
     tables: 'app_secrets, cloud_provider_credentials', tests: 'none dedicated' },
   { id: 'platform.system', area: 'platform', name: 'Shell, health & updates',
-    subs: ['Activity rail and top toolbar', 'Command palette', 'Home', 'Services card: API, Web UI, Workflow engine status (no start/stop yet)', 'Drivers card: installed packages, version check, install / update / remove', 'Workflow rail held back in 0.3.1 (NAV_FLAGS.workflow)', 'Backend-offline banner', 'Activity', 'App info and config', 'Update check and apply', 'Email and update settings', 'Send feedback'],
+    subs: ['Activity rail and top toolbar', 'Keyboard shortcuts (?)', 'Command palette', 'Home', 'Services card: API, Web UI source, Workflow engine status (no start/stop yet)', 'Drivers card: installed packages, version check, install / update / remove', 'Workflow is on the rail (NAV_FLAGS.workflow)', 'Backend-offline banner', 'Activity', 'App info and config', 'Signed UI bundles', 'Update check and apply', 'Email and update settings', 'Send feedback'],
     ui: 'App shell, Prefs, Home', api: '/api/health, /api/config, /api/app-info, /api/activity, /api/updates (2), /api/system/services, /api/system/drivers (4)',
     code: 'server system (service-status, drivers.service) · web app/shell (ServiceStatusCard, DriverInventoryCard), app/features/featureRegistry, app/settings, feedback', perms: 'admin.drivers to change drivers',
     tables: 'app_settings', tests: 'server 2 · web 3 · e2e smoke, lazy-loading, send-feedback, auto-error-catch' },
@@ -49,7 +49,7 @@ const FEATURES = [
     code: 'server compare, schema, migration · web compare, schema-diff · sql schema-diff, migrations, dialect', perms: 'schema.browse, schema.compare, schema.migrate',
     tables: 'migration_runs', tests: 'sql 12 · web 14 · e2e compare-flow, execute-gate, schema-browse, 14 dialect suites' },
   { id: 'schema.applies', area: 'schema', name: 'Migration history',
-    subs: ['Runs list', 'Script and results', 'Delete runs'],
+    subs: ['Runs list', 'Search and status filter', 'Script and results', 'Open in SQL Editor', 'Bulk delete'],
     ui: 'Applies (rail)', api: '/api/migrations (5)',
     code: 'server migration · web migrations', perms: 'schema.migrate',
     tables: 'migration_runs', tests: 'server 3 · web 1' },
@@ -70,7 +70,7 @@ const FEATURES = [
     code: 'server sql-editor (sql-execute, sql-page-wrap) · web sql-editor · sql sql-text, sql-editor', perms: 'editor.access, editor.run, editor.dml, editor.ddl, editor.grant',
     tables: '—', tests: 'server 7 · web 59 (feature) · sql 16 · e2e sql-editor-smoke, -sqlite, -join-typing, -running-state' },
   { id: 'editor.code', area: 'editor', name: 'FoxScript code cells',
-    subs: ['JS, TS, Node, Node-TS cells', 'Transpile', 'sql bridge: bound params, sql.list, sql.raw', '-- @set', 'Server Beam: sql.on(source / target)', 'faker, lodash, date-fns', 'Built-in samples'],
+    subs: ['JS, TS, Node, Node-TS cells', 'Transpile', 'sql bridge: bound params, sql.list, sql.raw', '-- @set', 'Server Beam: sql.on(source / target)', 'faker, lodash, date-fns', 'Built-in samples', 'Node fetch SSRF guard (FOX_CODE_CELL_ALLOW_PRIVATE_FETCH)'],
     ui: 'Editor', api: '/api/sql/code-cell, /api/sql/code-cell/transpile',
     code: 'server sql-editor (code-cell-*) · web sql-editor/lib', perms: 'editor.advanced (install-wide)',
     tables: '—', tests: 'e2e sql-editor-code-cell-faker' },
@@ -158,34 +158,34 @@ const FEATURES = [
     tables: '—', tests: 'access tests' },
 
   { id: 'workflow.designer', area: 'workflow', name: 'Designer',
-    subs: ['Workflows list', 'Canvas: pipes and edges', 'Palette', 'Inspector', 'Triggers', 'SQL, script, HTTP and delimited editors', 'Dependencies'],
-    ui: 'Workflow (rail, held back in 0.3.1)', api: 'engine proxy under /api/workflow',
+    subs: ['Workflows list with category chips', 'Canvas: pipes and edges', 'Palette', 'Inspector', 'Triggers', 'SQL, script, HTTP and delimited editors', 'Dependencies', 'Add samples: 25 workflows (starters, DBA, ELT, cross-dialect, file sources)'],
+    ui: 'Workflow (rail)', api: 'engine proxy under /api/workflow',
     code: 'web workflow · workflow-engine definitions', perms: 'workflow.access, workflow.design',
-    tables: "engine's own store", tests: 'web 12 · e2e workflow-designer-roundtrip' },
+    tables: "engine's own store", tests: 'web 14 · e2e workflow-designer-roundtrip' },
   { id: 'workflow.pipes', area: 'workflow', name: 'Pipes',
-    subs: ['db: SQL on every dialect, Postgres and MySQL sources', 'http: request, multi-http, transform, sink, cookies', 'notify: email, SMS, SMTP', 'control: loop, split, merge, goto, human gate, sub-workflow', 'utility: CSV, delimited, JSON, script, text, transforms, verify, files', 'trigger'],
+    subs: ['db: SQL on every dialect, Postgres and MySQL sources', 'http: request, multi-http, transform, sink, cookies (SSRF guard)', 'notify: email, SMS, SMTP', 'control: loop, split, merge, goto, human gate, sub-workflow', 'utility: CSV, delimited, JSON, script, text, transforms, dedupe, aggregate, redact, verify, files', 'trigger'],
     ui: 'Designer palette', api: 'engine',
     code: 'packages/workflow-engine/src/pipes/*', perms: 'workflow.design',
-    tables: '—', tests: 'workflow-engine 87' },
+    tables: '—', tests: 'workflow-engine 91' },
   { id: 'workflow.runs', area: 'workflow', name: 'Runs',
-    subs: ['Execution panel', 'Cancel a live run', 'Answer a human gate', 'Variables', 'Credentials'],
+    subs: ['Execution panel', 'Per-workflow log', 'Cancel a live run', 'Answer a human gate', 'Variables', 'Credentials'],
     ui: 'Workflow', api: 'engine proxy',
     code: 'web RunsPanel, ExecutionPanel, VariablesPanel, CredentialsPanel', perms: 'workflow.run',
     tables: "engine's own store", tests: 'workflow tests' },
   { id: 'workflow.engine', area: 'workflow', name: 'Engine control plane',
-    subs: ['Settings and health', 'Saved-connection grants', 'Internal resolve and engine-config routes (token-guarded)'],
-    ui: 'Workflow → Engine', api: '/api/workflow (5), /api/workflow-internal (2)',
-    code: 'server workflow · apps/workflow-server · shared (workflow types)', perms: 'workflow.admin',
-    tables: 'workflow_settings, workflow_connection_grants', tests: 'server 6 · workflow-server 19 · e2e workflow-smoke' },
+    subs: ['Settings and health', 'Saved-connection grants', 'Sandboxed child process (Node --permission)'],
+    ui: 'Workflow → Engine', api: '/api/workflow (6) plus /api/hooks and /api/triggers',
+    code: 'server workflow · packages/workflow-engine · shared (workflow types)', perms: 'workflow.admin',
+    tables: 'workflow_settings, workflow_connection_grants', tests: 'server + runtime tests · e2e workflow-smoke' },
 
   { id: 'cli', area: 'tools', name: 'foxschema CLI & TUI',
     subs: ['setup', 'open', 'compare', 'migrate', 'snapshot', 'history', 'connections', 'drivers (install db2)', 'doctor', 'search', 'shortcut', 'reset-password', 'TUI screens'],
     ui: 'Terminal', api: 'packages + local server', code: 'apps/cli', perms: '—',
-    tables: 'metadata store', tests: 'cli 25' },
+    tables: 'metadata store', tests: 'cli 27' },
   { id: 'engines.dialects', area: 'tools', name: '16 database engines',
     subs: ['SQL generation', 'Schema compare', 'Statement splitting', 'Type mapping', 'Drivers and pooling', 'Capability flags'],
     ui: '—', api: '—', code: 'packages/sql/src/providers · packages/db/src/providers', perms: '—',
-    tables: '—', tests: 'sql 86 · db 24 · 14 dialect e2e suites' },
+    tables: '—', tests: 'sql 44 · features 55 · db 28 · 14 dialect e2e suites' },
 ];
 
 const ENGINES = {
@@ -200,26 +200,26 @@ const ENGINES = {
   ],
 };
 
-// Routes per feature: 163 pinned in http-contract.test.ts (remeasured 2026-11-09).
+// Routes per feature: 176 pinned in http-contract.test.ts (remeasured 2026-11-30).
 const ROUTES = [
-  ['platform.auth', 22], ['platform.workspaces', 21], ['platform.admin', 20], ['schema.git', 15],
-  ['schema.snapshots', 11], ['editor.files', 11], ['platform.secrets', 9], ['platform.connections', 8],
-  ['workflow.engine', 7], ['platform.system', 7], ['editor.datacompare', 6], ['schema.applies', 5],
-  ['utilities + access', 5], ['schema.compare', 4], ['editor.run + code', 3], ['utilities.trace', 3], ['utilities.backup', 2],
+  ['platform.admin', 23], ['platform.auth', 21], ['platform.workspaces', 21], ['platform.secrets', 15],
+  ['schema.git', 15], ['platform.system', 13], ['schema.snapshots', 11], ['editor.files', 11],
+  ['utilities + access', 9], ['platform.connections', 8], ['workflow.engine', 6], ['editor.datacompare', 6],
+  ['schema.applies', 5], ['schema.compare', 4], ['editor.run + code', 3], ['utilities.trace', 3], ['utilities.backup', 2],
 ];
 
 // Unit-test files per package.
 const TESTS = [
-  ['apps/web', 189], ['packages/server', 111], ['packages/workflow-engine', 87], ['packages/sql', 89],
-  ['apps/cli', 25], ['packages/db', 28], ['apps/workflow-server', 19], ['packages/shared', 14],
+  ['apps/web', 215], ['packages/server', 139], ['packages/workflow-engine', 91], ['packages/features', 55],
+  ['packages/sql', 44], ['packages/db', 28], ['apps/cli', 27], ['packages/shared', 15],
   ['packages/ui-shared', 1],
 ];
 
 const E2E_GROUPS = ['PostgreSQL', 'MySQL', 'MariaDB', 'SQL Server', 'Oracle', 'DB2', 'SQLite', 'Azure SQL', 'ClickHouse', 'Redshift', 'CockroachDB', 'YugabyteDB', 'TiDB', 'DuckDB', 'Smoke', 'Sign-in', 'One admin or several', 'Workspaces', 'Demo role', 'SQL Editor (19 specs)', 'Send feedback', 'Browse', 'History', 'Revert', 'Revert edges', 'Force-migrate', 'Access SQLite', 'Workflow', 'Utilities', 'DB Access', 'Access all', 'Migrations in Git', 'Execute gate', 'Backup & Restore', 'Backup commands'];
 
-// Metadata table → owning feature, column count (schema.ts, 31 migrations).
+// Metadata table → owning feature, column count (schema.ts, 32 migrations).
 const TABLES = [
-  ['users', 'platform.auth', 11], ['sessions', 'platform.auth', 6], ['auth_codes', 'platform.auth', 6], ['user_preferences', 'platform.auth', 7],
+  ['users', 'platform.auth', 11], ['sessions', 'platform.auth', 6], ['auth_codes', 'platform.auth', 6], ['user_preferences', 'platform.auth', 7], ['email_signups', 'platform.auth', 10],
   ['role_permissions', 'platform.admin', 2], ['app_settings', 'platform.system', 3],
   ['workspaces', 'platform.workspaces', 8], ['workspace_members', 'platform.workspaces', 5], ['workspace_invites', 'platform.workspaces', 10], ['workspace_scripts', 'editor.library', 8],
   ['connections', 'platform.connections', 7], ['cloud_provider_credentials', 'platform.secrets', 7], ['app_secrets', 'platform.secrets', 8],

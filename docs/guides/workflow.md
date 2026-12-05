@@ -62,11 +62,26 @@ works after sign-in.
 
 Then in the UI: **Workflow → Engine**. The Workflow rail item is on
 (`NAV_FLAGS.workflow` in `apps/web/src/frontend/app/features/featureRegistry.ts`).
-**Add samples** on the designer (or the Workflows list) installs 7 ready-to-run
-starters: `sample-hello-records`, `sample-orders-branch`, `sample-regions-join`,
-`sample-dba-schema-health-audit`, `sample-dba-table-retention-maintenance`,
-`sample-dba-ledger-verify-quarantine`, and `sample-dba-pii-redact-dedupe-aggregate`.
-Health: `GET /api/workflow/engine/health` with a session.
+**Add samples** on the designer (or the Workflows list) installs every built-in
+sample (`WORKFLOW_SAMPLES` in
+`apps/web/src/frontend/features/workflow/lib/workflowSamples.ts` — 25 as of
+0.3.45). Re-clicking updates those same ids in place. Filter the list with
+**All**, **DBA & SQL**, **Samples**, **Scheduled / Webhook**. Health:
+`GET /api/workflow/engine/health` with a session.
+
+What a Test run needs:
+
+| Group | Samples | Needs |
+|-------|---------|-------|
+| Starters | Hello records, Orders branch, Regions join, SQL Insert → Update → Select | Nothing |
+| DBA | Schema health / index / PK audit; staged archive & retention; data-quality verify & quarantine; PII redact, dedupe & aggregate | Nothing (SQLite in-memory) |
+| ELT / files / cross-dialect | Raw staging load & in-DB SQL warehouse transform; cross-dialect data migration (legacy types, composite upsert, audit); multi-delimiter CSV/text ingest with schema rules & rejects | Nothing (SQLite in-memory) |
+| API / multi-DB | City & country API → PostgreSQL; API enrich + verify → Postgres & SQLite; multi-pipeline API → CSV → DB; parallel / linear / merge multi-URL; cross-DB ETL Postgres ⇄ SQLite; multi-DB warehouse; CDC watermark sync; webhook ingest & aggregate; mapped composite upsert | Internet (Open-Meteo) and/or PostgreSQL. SQL steps with no credential use `POSTGRES_*` or the `docker compose` database in development (`connectionFor` in `packages/workflow-engine/src/pipes/db/sql.ts`). In production, pick a saved connection or set those vars. |
+| Edge cases | Partial API failure & dead-letter; nulls / duplicates / Unicode quarantine; empty branch merge | Mix of the above |
+
+A SQLite step with no credential uses one in-memory database per run, so a table
+one step writes is there for the next. `packages/workflow-engine/src/workflow-samples.test.ts`
+runs every sample; internet / PostgreSQL ones only with `FOXFLOW_IT_SAMPLES=1`.
 
 On first boot, if `FOXFLOW_ENCRYPTION_KEY` is not set separately, FoxSchema
 shares the install's `APP_ENCRYPTION_KEY` (32 bytes, hex or base64) with the
@@ -291,6 +306,14 @@ them on save and re-reads them every **30 seconds**.
 - **Sink batch claims are per run.** Postgres/MySQL write pipes scope the
   idempotency claim to `[workflowRunId, batch.id]` so a retry inside one run
   dedupes, but the next scheduled run is not suppressed.
+- **HTTP pipes cannot reach this host or cloud metadata.** `assertHttpTargetAllowed`
+  (`packages/workflow-engine/src/pipes/http/http-target.ts`) refuses `http:` /
+  `https:` to loopback, link-local, cloud metadata (`169.254.169.254`,
+  `metadata.google.internal`, AWS EC2 IPv6 IMDS), and RFC1918 / CGNAT / ULA
+  addresses — including after DNS lookup and on redirects. A public webhook
+  that used a granted connection used to be able to fetch `localhost:3210`
+  from inside the API. Set `FOXFLOW_ALLOW_PRIVATE_HTTP=true` to allow private
+  LAN (RFC1918) for lab-to-lab calls; loopback and metadata stay blocked.
 - **File pipes are confined.** CSV / JSON / text sources, Write CSV file and
   the designer's file preview only touch paths under `FOXFLOW_FILES_DIR`
   (default `workflow-files/` beside the engine database). Designing a workflow

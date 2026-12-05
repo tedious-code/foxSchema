@@ -1,13 +1,13 @@
 # Signed UI bundles: publish the frontend to a CDN, serve it from each backend
 
-> **Status (2026-11-22): publishing side written, backend side not started.**
-> Done: `API_CONTRACT` and the pinned-key list (`packages/shared/src/ui-bundle.ts`),
-> the staging and signing script (`scripts/ui-release/`), the read-only Worker
-> that serves the bucket on workers.dev (`scripts/ui-release/cdn-worker/`), and
-> `.github/workflows/ui-release.yml` (setup in `docs/guides/publish.md`). Not
-> done: the rest of build-order step 1 (`/api/health`, route-table snapshot),
-> the compatibility run in step 3, `ship-release.yml` publishing packaged UIs,
-> and steps 4–8.
+> **Status (2026-11-30): publishing side and backend runtime shipped (0.3.40, #646).**
+> Living operator docs: [DEPLOYMENT.md](../guides/DEPLOYMENT.md) (`FOX_UI_*`) and
+> [publish.md](../guides/publish.md#ui-bundles-cloudflare-r2). `GET /api/health`
+> reports `apiContract`; `startUiServer` verifies Ed25519 + pack hashes and
+> serves the bundle from this origin; Home → Services shows the Web UI source;
+> `foxschema ui status|check|apply|reset` is in the CLI. Not done from the
+> original build order: the compatibility e2e run against the oldest backend in
+> the contract range, and `ship-release.yml` publishing packaged UIs.
 >
 > Decided: the browser never loads
 > the UI from the CDN. Each user's backend downloads a signed UI bundle, verifies

@@ -42,6 +42,15 @@ export const jsonSinkConfigSchema = z
 
 export type JsonSinkConfig = z.infer<typeof jsonSinkConfigSchema>;
 
+/** JSON has no BigInt type; preserve its exact decimal value as a string. */
+function stringifyJson(value: unknown, pretty = false): string {
+  return JSON.stringify(
+    value,
+    (_key, nested) => typeof nested === 'bigint' ? nested.toString() : nested,
+    pretty ? 2 : undefined,
+  );
+}
+
 /**
  * Pick an explicit allowlist of fields in declared order without touching the
  * prototype chain.
@@ -77,9 +86,10 @@ export class JsonSinkPipe implements SinkPipe {
   readonly role = 'sink' as const;
 
   private readonly started = new Set<string>();
-  private readonly bytesWritten = new Map<string, number>();
   private readonly arrayBuffers = new Map<string, Record<string, unknown>[]>();
   private readonly writeLocks = new Map<string, Promise<void>>();
+  /** Active writers by target, held until run finish to prevent overwrite races. */
+  private readonly activeWriters = new Map<string, Map<string, 'append' | 'overwrite'>>();
 
   private async withWriteLock(key: string, work: () => Promise<void>): Promise<void> {
     const prev = this.writeLocks.get(key) ?? Promise.resolve();
@@ -125,11 +135,12 @@ export class JsonSinkPipe implements SinkPipe {
     for (const key of this.started) {
       if (key.startsWith(prefix)) this.started.delete(key);
     }
-    for (const key of this.bytesWritten.keys()) {
-      if (key.startsWith(prefix)) this.bytesWritten.delete(key);
-    }
     for (const key of this.arrayBuffers.keys()) {
       if (key.startsWith(prefix)) this.arrayBuffers.delete(key);
+    }
+    for (const [path, writers] of this.activeWriters) {
+      writers.delete(workflowRunId);
+      if (writers.size === 0) this.activeWriters.delete(path);
     }
   }
 
@@ -142,13 +153,28 @@ export class JsonSinkPipe implements SinkPipe {
     );
 
     await this.withWriteLock(file.path, async () => {
+      const writers = this.activeWriters.get(file.path) ?? new Map();
+      const otherWriters = [...writers.entries()].filter(
+        ([runId]) => runId !== context.workflowRunId,
+      );
+      if (
+        otherWriters.some(([, mode]) => mode === 'overwrite') ||
+        (config.mode === 'overwrite' && otherWriters.length > 0)
+      ) {
+        throw new Error(
+          `JSON sink cannot write ${config.path} because it conflicts with another active workflow run`,
+        );
+      }
+      writers.set(context.workflowRunId, config.mode);
+      this.activeWriters.set(file.path, writers);
+
       const first = !this.started.has(key);
 
       if (config.format === 'array') {
         const existing = first ? [] : (this.arrayBuffers.get(key) ?? []);
         const combined = [...existing, ...projected];
         const serialized =
-          JSON.stringify(combined, null, config.pretty ? 2 : undefined) + '\n';
+          stringifyJson(combined, config.pretty) + '\n';
         const totalBytes = Buffer.byteLength(serialized, 'utf8');
         if (totalBytes > config.maxBytes) {
           throw new Error(
@@ -158,14 +184,13 @@ export class JsonSinkPipe implements SinkPipe {
         await file.write(serialized);
         this.started.add(key);
         this.arrayBuffers.set(key, combined);
-        this.bytesWritten.set(key, totalBytes);
         return;
       }
 
       // NDJSON format
       const payload =
         projected.length > 0
-          ? projected.map((record) => JSON.stringify(record)).join('\n') + '\n'
+          ? projected.map((record) => stringifyJson(record)).join('\n') + '\n'
           : '';
       const chunkBytes = Buffer.byteLength(payload, 'utf8');
 
@@ -177,13 +202,12 @@ export class JsonSinkPipe implements SinkPipe {
         }
         await file.write(payload);
         this.started.add(key);
-        this.bytesWritten.set(key, chunkBytes);
         return;
       }
 
-      const prevBytes = first
-        ? await file.size()
-        : (this.bytesWritten.get(key) ?? (await file.size()));
+      // Re-read under the path lock: another append-mode run may have grown
+      // the shared file since this run's previous batch.
+      const prevBytes = await file.size();
       const totalBytes = prevBytes + chunkBytes;
       if (totalBytes > config.maxBytes) {
         throw new Error(
@@ -195,7 +219,6 @@ export class JsonSinkPipe implements SinkPipe {
         await file.append(payload);
       }
       this.started.add(key);
-      this.bytesWritten.set(key, totalBytes);
     });
   }
 }

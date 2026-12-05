@@ -121,6 +121,27 @@ describe('JsonSinkPipe (sink.file.json)', () => {
     expect(text).toContain('\n  {\n');
   });
 
+  it('preserves bigint values as decimal strings in both formats', async () => {
+    const sink = new JsonSinkPipe();
+    const record = { id: 9_007_199_254_740_993n, nested: { value: -42n } };
+
+    await sink.write(
+      batch([record]),
+      contextFor({ path: 'bigint.ndjson', format: 'ndjson' }),
+    );
+    await sink.write(
+      batch([record]),
+      contextFor({ path: 'bigint.json', format: 'array' }),
+    );
+
+    expect(await readFile(join(root, 'bigint.ndjson'), 'utf8')).toBe(
+      '{"id":"9007199254740993","nested":{"value":"-42"}}\n',
+    );
+    expect(JSON.parse(await readFile(join(root, 'bigint.json'), 'utf8'))).toEqual([
+      { id: '9007199254740993', nested: { value: '-42' } },
+    ]);
+  });
+
   it('handles empty input cleanly for both array and ndjson formats', async () => {
     const sink = new JsonSinkPipe();
     await sink.write(batch([]), contextFor({ path: 'empty.json', format: 'array' }));
@@ -207,5 +228,60 @@ describe('JsonSinkPipe (sink.file.json)', () => {
       .map((line) => JSON.parse(line));
     expect(lines).toHaveLength(2);
     expect(lines).toEqual(expect.arrayContaining([{ id: 1 }, { id: 2 }]));
+  });
+
+  it('refuses a second run that would truncate an active overwrite target', async () => {
+    const sink = new JsonSinkPipe();
+    const config = { path: 'shared.ndjson', mode: 'overwrite' as const };
+
+    await sink.write(batch([{ run: 1, batch: 1 }]), contextFor(config, 'run-1'));
+    await expect(
+      sink.write(batch([{ run: 2 }]), contextFor(config, 'run-2')),
+    ).rejects.toThrow(/another active workflow run/i);
+    await sink.write(batch([{ run: 1, batch: 2 }]), contextFor(config, 'run-1'));
+
+    expect(await readFile(join(root, 'shared.ndjson'), 'utf8')).toBe(
+      '{"run":1,"batch":1}\n{"run":1,"batch":2}\n',
+    );
+
+    sink.finishRun('run-1');
+    await sink.write(batch([{ run: 2 }]), contextFor(config, 'run-2'));
+    expect(await readFile(join(root, 'shared.ndjson'), 'utf8')).toBe(
+      '{"run":2}\n',
+    );
+  });
+
+  it('does not let overwrite truncate an active append run', async () => {
+    const sink = new JsonSinkPipe();
+    const append = { path: 'mixed.ndjson', mode: 'append' as const };
+    const overwrite = { path: 'mixed.ndjson', mode: 'overwrite' as const };
+
+    await sink.write(batch([{ run: 1 }]), contextFor(append, 'run-1'));
+    await expect(
+      sink.write(batch([{ run: 2 }]), contextFor(overwrite, 'run-2')),
+    ).rejects.toThrow(/another active workflow run/i);
+
+    expect(await readFile(join(root, 'mixed.ndjson'), 'utf8')).toBe(
+      '{"run":1}\n',
+    );
+  });
+
+  it('counts bytes appended by other active runs against maxBytes', async () => {
+    const sink = new JsonSinkPipe();
+    const config = {
+      path: 'bounded.ndjson',
+      mode: 'append' as const,
+      maxBytes: 25,
+    };
+
+    await sink.write(batch([{ run: 1 }]), contextFor(config, 'run-1'));
+    await sink.write(batch([{ run: 2 }]), contextFor(config, 'run-2'));
+    await expect(
+      sink.write(batch([{ run: 1 }]), contextFor(config, 'run-1')),
+    ).rejects.toThrow(/exceeds maxBytes limit/i);
+
+    expect(await readFile(join(root, 'bounded.ndjson'), 'utf8')).toBe(
+      '{"run":1}\n{"run":2}\n',
+    );
   });
 });

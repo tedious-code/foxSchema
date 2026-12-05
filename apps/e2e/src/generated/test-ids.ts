@@ -3616,6 +3616,40 @@ export const TestIds = {
       /** button · Unlock */
       sqlTracerUnlock: 'sql-tracer-unlock',
     },
+    TopSqlProfilerModal: {
+      /** button · Clear search filter */
+      topSqlClearSearchBtn: 'top-sql-clear-search-btn',
+      /** button · Close Top-SQL Profiler */
+      topSqlCloseBtn: 'top-sql-close-btn',
+      /** select */
+      topSqlConnectionSelect: 'top-sql-connection-select',
+      /** button */
+      topSqlCopy: (id: string | number) => `top-sql-copy-${id}`,
+      /** div */
+      topSqlErrorBanner: 'top-sql-error-banner',
+      /** div */
+      topSqlKpiStrip: 'top-sql-kpi-strip',
+      /** select */
+      topSqlLimitSelect: 'top-sql-limit-select',
+      /** button · Open in SQL Editor */
+      topSqlOpenEditor: (id: string | number) => `top-sql-open-editor-${id}`,
+      /** input · Session password */
+      topSqlPasswordInput: 'top-sql-password-input',
+      /** div */
+      topSqlProfilerModal: 'top-sql-profiler-modal',
+      /** button · Refresh */
+      topSqlRefreshBtn: 'top-sql-refresh-btn',
+      /** button */
+      topSqlRow: (id: string | number) => `top-sql-row-${id}`,
+      /** input · Search table, SELECT, JOIN… */
+      topSqlSearchInput: 'top-sql-search-input',
+      /** button */
+      topSqlSort: (id: string | number) => `top-sql-sort-${id}`,
+      /** div */
+      topSqlUnavailableState: 'top-sql-unavailable-state',
+      /** button · Unlock */
+      topSqlUnlockBtn: 'top-sql-unlock-btn',
+    },
     TypeDropPanel: {
       /** button · Confirm: drop */
       typeDropConfirmAll: 'type-drop-confirm-all',
@@ -3699,6 +3733,8 @@ export const TestIds = {
       utilitiesSystemInfo: 'utilities-system-info',
       /** data · Table Health & Stats */
       utilitiesTableHealth: 'utilities-table-health',
+      /** data · Top-SQL Profiler */
+      utilitiesTopSql: 'utilities-top-sql',
       /** data · User Connections */
       utilitiesUserConnections: 'utilities-user-connections',
       /** div */
@@ -6419,6 +6455,22 @@ export type TestId =
   | `toolbar-toggle-object-type-${string}`
   | `toolbar-toggle-type-filter-${string}`
   | 'toolbar-view-title'
+  | 'top-sql-clear-search-btn'
+  | 'top-sql-close-btn'
+  | 'top-sql-connection-select'
+  | `top-sql-copy-${string}`
+  | 'top-sql-error-banner'
+  | 'top-sql-kpi-strip'
+  | 'top-sql-limit-select'
+  | `top-sql-open-editor-${string}`
+  | 'top-sql-password-input'
+  | 'top-sql-profiler-modal'
+  | 'top-sql-refresh-btn'
+  | `top-sql-row-${string}`
+  | 'top-sql-search-input'
+  | `top-sql-sort-${string}`
+  | 'top-sql-unavailable-state'
+  | 'top-sql-unlock-btn'
   | 'trigger-endpoint-card'
   | 'type-drop-confirm-all'
   | 'type-drop-confirm-all-cancel'
@@ -6548,6 +6600,7 @@ export type TestId =
   | 'utilities-sql-tracer'
   | 'utilities-system-info'
   | 'utilities-table-health'
+  | 'utilities-top-sql'
   | 'utilities-user-connections'
   | 'utilities-view'
   | 'view-access-btn'

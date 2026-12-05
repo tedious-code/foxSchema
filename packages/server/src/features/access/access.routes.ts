@@ -23,6 +23,13 @@ import {
   probeSessionLocks,
   probeTableHealth,
 } from './dba-utilities.service';
+import {
+  clampTopSqlLimit,
+  isTopSqlSortBy,
+  probeTopSql,
+  TOP_SQL_SORT_OPTIONS,
+  type TopSqlSortBy,
+} from './top-sql.service';
 import type { DbaUtilityKind } from '@foxschema/features';
 import { probeDbAccess } from './db-access.service';
 import { buildIndexFragmentationCustomTemplate, dialectSupportsIndexFragmentation } from '@foxschema/features';
@@ -41,6 +48,7 @@ export function createAccessRoutes(deps: AccessRouteDeps): Router {
   const indexFragLimiter = rateLimit({ windowMs: 60 * 1000, max: 30 });
   const indexFragBatchLimiter = rateLimit({ windowMs: 60 * 1000, max: 10 });
   const dbaUtilityLimiter = rateLimit({ windowMs: 60 * 1000, max: 30 });
+  const topSqlLimiter = rateLimit({ windowMs: 60 * 1000, max: 30 });
   const dbAccessLimiter = rateLimit({ windowMs: 60 * 1000, max: 20 });
 
   router.post(
@@ -363,6 +371,50 @@ export function createAccessRoutes(deps: AccessRouteDeps): Router {
         sendThrown(res, error, 'Failed to load database users and privileges');
       }
     }
+  );
+
+  router.post(
+    '/schema/top-sql',
+    reads,
+    topSqlLimiter,
+    // Strictly gated by utility.trace: query digests can reveal other users' SQL.
+    requirePermissions('utility.trace'),
+    async (req: AppRequest, res: FastifyReply) => {
+      const body = (req.body ?? {}) as ConnectionRef & {
+        sortBy?: unknown;
+        limit?: unknown;
+      };
+      let sortBy: TopSqlSortBy = 'totalTime';
+      if (body.sortBy !== undefined && body.sortBy !== null && body.sortBy !== '') {
+        if (!isTopSqlSortBy(body.sortBy)) {
+          sendError(
+            res,
+            'invalid_input',
+            `sortBy must be one of: ${TOP_SQL_SORT_OPTIONS.join(', ')}.`,
+          );
+          return;
+        }
+        sortBy = body.sortBy;
+      }
+      const limit = clampTopSqlLimit(body.limit);
+      try {
+        const resolved = await deps.resolveRef(scopeOf(req as AuthedRequest), body);
+        const probed = await probeTopSql({
+          dialect: resolved.dialect,
+          option: resolved.option,
+          sortBy,
+          limit,
+        });
+        if (!probed.ok) {
+          const { status, ...rest } = probed.failure;
+          res.status(status).send(rest);
+          return;
+        }
+        res.send(probed.value);
+      } catch (error: unknown) {
+        sendThrown(res, error, 'Failed to probe Top-SQL digests');
+      }
+    },
   );
 
   return router;

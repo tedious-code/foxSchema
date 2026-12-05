@@ -8,7 +8,7 @@ or `TestIds` for the same tree with autocomplete. `{name}` marks a part filled i
 time; "in FilterPicker" marks an ID a shared component draws from the prop written here.
 How to write a test with them: [WRITING_E2E.md](WRITING_E2E.md).
 
-Every control has a test ID: **1214** buttons, text boxes, selects and textareas.
+Every control has a test ID: **1226** buttons, text boxes, selects and textareas.
 
 ## access
 
@@ -1914,6 +1914,23 @@ Every control has a test ID: **1214** buttons, text boxes, selects and textareas
   - `sql-tracer-status` · div
   - `sql-tracer-stop` · button · Stop
   - `sql-tracer-unlock` · button · Unlock
+- **TopSqlProfilerModal** · `features/utilities/components/TopSqlProfilerModal.tsx`
+  - `top-sql-clear-search-btn` · button · Clear search filter
+  - `top-sql-close-btn` · button · Close Top-SQL Profiler
+  - `top-sql-connection-select` · select
+  - `top-sql-copy-{id}` · button
+  - `top-sql-error-banner` · div
+  - `top-sql-kpi-strip` · div
+  - `top-sql-limit-select` · select
+  - `top-sql-open-editor-{id}` · button · Open in SQL Editor
+  - `top-sql-password-input` · input · Session password
+  - `top-sql-profiler-modal` · div
+  - `top-sql-refresh-btn` · button · Refresh
+  - `top-sql-row-{id}` · button
+  - `top-sql-search-input` · input · Search table, SELECT, JOIN…
+  - `top-sql-sort-{id}` · button
+  - `top-sql-unavailable-state` · div
+  - `top-sql-unlock-btn` · button · Unlock
 - **TypeDropPanel** · `features/utilities/components/TypeDropPanel.tsx`
   - `{testId}` · button · passed in by the parent
   - `type-drop-confirm-all` · button · Confirm: drop
@@ -1958,6 +1975,7 @@ Every control has a test ID: **1214** buttons, text boxes, selects and textareas
   - `utilities-sql-tracer` · data · SQL Tracer
   - `utilities-system-info` · data · System Info
   - `utilities-table-health` · data · Table Health & Stats
+  - `utilities-top-sql` · data · Top-SQL Profiler
   - `utilities-user-connections` · data · User Connections
   - `utilities-view` · div
 

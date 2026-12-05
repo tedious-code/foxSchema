@@ -25,6 +25,7 @@ import {
   KeyRound,
   ScanSearch,
   ShieldCheck,
+  SlidersHorizontal,
   Users,
   Wrench,
 } from 'lucide-react';
@@ -39,6 +40,7 @@ import { DatabaseAccessModal } from './DatabaseAccessModal';
 import { DbaHealthScorecardModal } from './DbaHealthScorecardModal';
 import { FileQueryModal } from './FileQueryModal';
 import { IndexManagementModal } from './IndexManagementModal';
+import { ServerConfigModal } from './ServerConfigModal';
 import { ServerInsightsModal, type ServerInsightsTab } from './ServerInsightsModal';
 import { SqlTracerPanel } from './SqlTracerPanel';
 import { TopSqlProfilerModal } from './TopSqlProfilerModal';
@@ -61,6 +63,7 @@ export type UtilityTool =
   | 'sizes'
   | 'health'
   | 'scorecard'
+  | 'serverConfig'
   | 'topSql'
   | 'trace';
 
@@ -164,6 +167,15 @@ const TOOLS: {
     group: 'Insights',
     blurb: 'One-click 0–100 DBA health audit with exportable Markdown, JSON, and HTML reports.',
     icon: ShieldCheck,
+    permission: 'utility.access',
+  },
+  {
+    id: 'serverConfig',
+    testId: 'utilities-server-config',
+    label: 'Server Config & Drift',
+    group: 'Insights',
+    blurb: 'Inspect live server parameters and compare environment drift side-by-side. Secrets are redacted.',
+    icon: SlidersHorizontal,
     permission: 'utility.access',
   },
   {
@@ -386,6 +398,14 @@ export const UtilitiesView: React.FC = () => {
           )}
           {tool === 'scorecard' && (
             <DbaHealthScorecardModal
+              open
+              embedded
+              lockedConnectionId={lockedId}
+              onClose={() => undefined}
+            />
+          )}
+          {tool === 'serverConfig' && (
+            <ServerConfigModal
               open
               embedded
               lockedConnectionId={lockedId}

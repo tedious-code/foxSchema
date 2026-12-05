@@ -3594,6 +3594,76 @@ export const TestIds = {
       /** button · Kill Session */
       serverInsightsBlockerKill: (rootBlockerSessionId: string | number) => `server-insights-blocker-kill-${rootBlockerSessionId}`,
     },
+    ServerConfigModal: {
+      /** button */
+      serverConfigCat: (slugify: string | number) => `server-config-cat-${slugify}`,
+      /** button · All Categories */
+      serverConfigCatAll: 'server-config-cat-all',
+      /** button · Clear search filter */
+      serverConfigClearSearchBtn: 'server-config-clear-search-btn',
+      /** button · Close Server Config & Drift */
+      serverConfigCloseBtn: 'server-config-close-btn',
+      /** div */
+      serverConfigCompareEmpty: 'server-config-compare-empty',
+      /** div */
+      serverConfigCompareKpis: 'server-config-compare-kpis',
+      /** div · Cannot Compare Environments */
+      serverConfigCompareUnavailable: 'server-config-compare-unavailable',
+      /** select */
+      serverConfigConnASelect: 'server-config-conn-a-select',
+      /** select */
+      serverConfigConnBSelect: 'server-config-conn-b-select',
+      /** select */
+      serverConfigConnectionSelect: 'server-config-connection-select',
+      /** button */
+      serverConfigCopyMdBtn: 'server-config-copy-md-btn',
+      /** button */
+      serverConfigDiffFilter: (id: string | number) => `server-config-diff-filter-${id}`,
+      /** tr */
+      serverConfigDiffRow: (slugify: string | number) => `server-config-diff-row-${slugify}`,
+      /** div */
+      serverConfigErrorBanner: 'server-config-error-banner',
+      /** button · Export JSON */
+      serverConfigExportJsonBtn: 'server-config-export-json-btn',
+      /** button · Export MD */
+      serverConfigExportMdBtn: 'server-config-export-md-btn',
+      /** div */
+      serverConfigInspectKpis: 'server-config-inspect-kpis',
+      /** div */
+      serverConfigModal: 'server-config-modal',
+      /** button · Compare Environments */
+      serverConfigModeCompare: 'server-config-mode-compare',
+      /** button · Inspect */
+      serverConfigModeInspect: 'server-config-mode-inspect',
+      /** input */
+      serverConfigNonDefaultToggle: 'server-config-non-default-toggle',
+      /** input · Session password */
+      serverConfigPasswordAInput: 'server-config-password-a-input',
+      /** input · Session password */
+      serverConfigPasswordBInput: 'server-config-password-b-input',
+      /** input · Session password */
+      serverConfigPasswordInput: 'server-config-password-input',
+      /** span */
+      serverConfigRedacted: (slugify: string | number) => `server-config-redacted-${slugify}`,
+      /** button · Refresh */
+      serverConfigRefreshBtn: 'server-config-refresh-btn',
+      /** span */
+      serverConfigRestart: (slugify: string | number) => `server-config-restart-${slugify}`,
+      /** tr */
+      serverConfigRow: (slugify: string | number) => `server-config-row-${slugify}`,
+      /** input · Filter by parameter name, value, description… */
+      serverConfigSearchInput: 'server-config-search-input',
+      /** button · Swap Environment A and Environment B */
+      serverConfigSwapBtn: 'server-config-swap-btn',
+      /** div */
+      serverConfigUnavailableState: 'server-config-unavailable-state',
+      /** button · Unlock A */
+      serverConfigUnlockABtn: 'server-config-unlock-a-btn',
+      /** button · Unlock B */
+      serverConfigUnlockBBtn: 'server-config-unlock-b-btn',
+      /** button · Unlock */
+      serverConfigUnlockBtn: 'server-config-unlock-btn',
+    },
     ServerInsightsModal: {
       /** select · Auto-refresh interval */
       serverInsightsAutoRefresh: 'server-insights-auto-refresh',
@@ -3779,6 +3849,8 @@ export const TestIds = {
       utilitiesObjectSizes: 'utilities-object-sizes',
       /** data · Query files */
       utilitiesQueryFiles: 'utilities-query-files',
+      /** data · Server Config & Drift */
+      utilitiesServerConfig: 'utilities-server-config',
       /** data · SQL Tracer */
       utilitiesSqlTracer: 'utilities-sql-tracer',
       /** data · System Info */
@@ -6050,6 +6122,40 @@ export type TestId =
   | 'schema-tree-add-connection'
   | 'schema-tree-empty'
   | 'schema-tree-switch-browse'
+  | `server-config-cat-${string}`
+  | 'server-config-cat-all'
+  | 'server-config-clear-search-btn'
+  | 'server-config-close-btn'
+  | 'server-config-compare-empty'
+  | 'server-config-compare-kpis'
+  | 'server-config-compare-unavailable'
+  | 'server-config-conn-a-select'
+  | 'server-config-conn-b-select'
+  | 'server-config-connection-select'
+  | 'server-config-copy-md-btn'
+  | `server-config-diff-filter-${string}`
+  | `server-config-diff-row-${string}`
+  | 'server-config-error-banner'
+  | 'server-config-export-json-btn'
+  | 'server-config-export-md-btn'
+  | 'server-config-inspect-kpis'
+  | 'server-config-modal'
+  | 'server-config-mode-compare'
+  | 'server-config-mode-inspect'
+  | 'server-config-non-default-toggle'
+  | 'server-config-password-a-input'
+  | 'server-config-password-b-input'
+  | 'server-config-password-input'
+  | `server-config-redacted-${string}`
+  | 'server-config-refresh-btn'
+  | `server-config-restart-${string}`
+  | `server-config-row-${string}`
+  | 'server-config-search-input'
+  | 'server-config-swap-btn'
+  | 'server-config-unavailable-state'
+  | 'server-config-unlock-a-btn'
+  | 'server-config-unlock-b-btn'
+  | 'server-config-unlock-btn'
   | 'server-insights-auto-refresh'
   | `server-insights-blocker-cancel-${string}`
   | `server-insights-blocker-kill-${string}`
@@ -6674,6 +6780,7 @@ export type TestId =
   | 'utilities-index-management'
   | 'utilities-object-sizes'
   | 'utilities-query-files'
+  | 'utilities-server-config'
   | 'utilities-sql-tracer'
   | 'utilities-system-info'
   | 'utilities-table-health'

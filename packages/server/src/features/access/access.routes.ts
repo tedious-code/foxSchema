@@ -30,6 +30,7 @@ import {
   TOP_SQL_SORT_OPTIONS,
   type TopSqlSortBy,
 } from './top-sql.service';
+import { probeServerConfig } from './server-config.service';
 import type { DbaUtilityKind } from '@foxschema/features';
 import { probeDbAccess } from './db-access.service';
 import { buildIndexFragmentationCustomTemplate, dialectSupportsIndexFragmentation } from '@foxschema/features';
@@ -49,6 +50,7 @@ export function createAccessRoutes(deps: AccessRouteDeps): Router {
   const indexFragBatchLimiter = rateLimit({ windowMs: 60 * 1000, max: 10 });
   const dbaUtilityLimiter = rateLimit({ windowMs: 60 * 1000, max: 30 });
   const topSqlLimiter = rateLimit({ windowMs: 60 * 1000, max: 30 });
+  const serverConfigLimiter = rateLimit({ windowMs: 60 * 1000, max: 30 });
   const dbAccessLimiter = rateLimit({ windowMs: 60 * 1000, max: 20 });
 
   router.post(
@@ -413,6 +415,31 @@ export function createAccessRoutes(deps: AccessRouteDeps): Router {
         res.send(probed.value);
       } catch (error: unknown) {
         sendThrown(res, error, 'Failed to probe Top-SQL digests');
+      }
+    },
+  );
+
+  router.post(
+    '/schema/server-config',
+    reads,
+    serverConfigLimiter,
+    requirePermissions('utility.access'),
+    async (req: AppRequest, res: FastifyReply) => {
+      const body = (req.body ?? {}) as ConnectionRef;
+      try {
+        const resolved = await deps.resolveRef(scopeOf(req as AuthedRequest), body);
+        const probed = await probeServerConfig({
+          dialect: resolved.dialect,
+          option: resolved.option,
+        });
+        if (!probed.ok) {
+          const { status, ...rest } = probed.failure;
+          res.status(status).send(rest);
+          return;
+        }
+        res.send(probed.value);
+      } catch (error: unknown) {
+        sendThrown(res, error, 'Failed to load server configuration');
       }
     },
   );

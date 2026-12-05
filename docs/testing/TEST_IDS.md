@@ -8,7 +8,7 @@ or `TestIds` for the same tree with autocomplete. `{name}` marks a part filled i
 time; "in FilterPicker" marks an ID a shared component draws from the prop written here.
 How to write a test with them: [WRITING_E2E.md](WRITING_E2E.md).
 
-Every control has a test ID: **1235** buttons, text boxes, selects and textareas.
+Every control has a test ID: **1258** buttons, text boxes, selects and textareas.
 
 ## access
 
@@ -1903,6 +1903,41 @@ Every control has a test ID: **1235** buttons, text boxes, selects and textareas
   - `lock-tree-toggle-all` · button
   - `server-insights-blocker-cancel-{rootBlockerSessionId}` · button · Cancel Query
   - `server-insights-blocker-kill-{rootBlockerSessionId}` · button · Kill Session
+- **ServerConfigModal** · `features/utilities/components/ServerConfigModal.tsx`
+  - `server-config-cat-{slugify}` · button
+  - `server-config-cat-all` · button · All Categories
+  - `server-config-clear-search-btn` · button · Clear search filter
+  - `server-config-close-btn` · button · Close Server Config & Drift
+  - `server-config-compare-empty` · div
+  - `server-config-compare-kpis` · div
+  - `server-config-compare-unavailable` · div · Cannot Compare Environments
+  - `server-config-conn-a-select` · select
+  - `server-config-conn-b-select` · select
+  - `server-config-connection-select` · select
+  - `server-config-copy-md-btn` · button
+  - `server-config-diff-filter-{id}` · button
+  - `server-config-diff-row-{slugify}` · tr
+  - `server-config-error-banner` · div
+  - `server-config-export-json-btn` · button · Export JSON
+  - `server-config-export-md-btn` · button · Export MD
+  - `server-config-inspect-kpis` · div
+  - `server-config-modal` · div
+  - `server-config-mode-compare` · button · Compare Environments
+  - `server-config-mode-inspect` · button · Inspect
+  - `server-config-non-default-toggle` · input
+  - `server-config-password-a-input` · input · Session password
+  - `server-config-password-b-input` · input · Session password
+  - `server-config-password-input` · input · Session password
+  - `server-config-redacted-{slugify}` · span
+  - `server-config-refresh-btn` · button · Refresh
+  - `server-config-restart-{slugify}` · span
+  - `server-config-row-{slugify}` · tr
+  - `server-config-search-input` · input · Filter by parameter name, value, description…
+  - `server-config-swap-btn` · button · Swap Environment A and Environment B
+  - `server-config-unavailable-state` · div
+  - `server-config-unlock-a-btn` · button · Unlock A
+  - `server-config-unlock-b-btn` · button · Unlock B
+  - `server-config-unlock-btn` · button · Unlock
 - **ServerInsightsModal** · `features/utilities/components/ServerInsightsModal.tsx`
   - `{pill.testId}` · button · passed in by the parent
   - `server-insights-auto-refresh` · select · Auto-refresh interval
@@ -1999,6 +2034,7 @@ Every control has a test ID: **1235** buttons, text boxes, selects and textareas
   - `utilities-index-management` · data · Index Management
   - `utilities-object-sizes` · data · Table & Index Size
   - `utilities-query-files` · data · Query files
+  - `utilities-server-config` · data · Server Config & Drift
   - `utilities-sql-tracer` · data · SQL Tracer
   - `utilities-system-info` · data · System Info
   - `utilities-table-health` · data · Table Health & Stats

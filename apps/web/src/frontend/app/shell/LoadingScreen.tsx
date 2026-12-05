@@ -8,8 +8,12 @@ import { Wordmark } from '@/shared/components/Brand';
  * synchronously before awaiting resolveApiBase(), so there's
  * never a blank frame while the server starts or the API base resolves.
  */
-export const LoadingScreen: React.FC = () => (
-  <div className="h-screen flex items-center justify-center bg-slate-950 relative overflow-hidden">
+export const LoadingScreen: React.FC<{ embedded?: boolean }> = ({ embedded = false }) => (
+  <div
+    className={`${
+      embedded ? 'w-full flex-1 min-h-full' : 'h-screen w-full'
+    } flex items-center justify-center bg-slate-950 relative overflow-hidden`}
+  >
     <div
       className="absolute inset-0"
       style={{

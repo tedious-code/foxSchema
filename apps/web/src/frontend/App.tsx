@@ -110,7 +110,7 @@ const Workspace: React.FC = () => {
           <View />
         ) : (
           <ErrorBoundary key={activeView}>
-            <Suspense fallback={<LoadingScreen />}>
+            <Suspense fallback={<LoadingScreen embedded />}>
               <View />
             </Suspense>
           </ErrorBoundary>

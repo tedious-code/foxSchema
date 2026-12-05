@@ -19,6 +19,7 @@ import {
   Database,
   DatabaseBackup,
   FileSpreadsheet,
+  Gauge,
   HardDrive,
   HeartPulse,
   KeyRound,
@@ -40,6 +41,7 @@ import { FileQueryModal } from './FileQueryModal';
 import { IndexManagementModal } from './IndexManagementModal';
 import { ServerInsightsModal, type ServerInsightsTab } from './ServerInsightsModal';
 import { SqlTracerPanel } from './SqlTracerPanel';
+import { TopSqlProfilerModal } from './TopSqlProfilerModal';
 import { TypeDropPanel } from './TypeDropPanel';
 import { useAuthStore } from '@/platform/authStore';
 import { sectionLabelCls } from '@/shared/components/surfaces';
@@ -59,6 +61,7 @@ export type UtilityTool =
   | 'sizes'
   | 'health'
   | 'scorecard'
+  | 'topSql'
   | 'trace';
 
 const LS_TOOL = 'foxschema-utilities-tool';
@@ -162,6 +165,15 @@ const TOOLS: {
     blurb: 'One-click 0–100 DBA health audit with exportable Markdown, JSON, and HTML reports.',
     icon: ShieldCheck,
     permission: 'utility.access',
+  },
+  {
+    id: 'topSql',
+    testId: 'utilities-top-sql',
+    label: 'Top-SQL Profiler',
+    group: 'Insights',
+    blurb: 'Slowest and most frequent historical query digests from engine statistics. Secrets are masked.',
+    icon: Gauge,
+    permission: 'utility.trace',
   },
   {
     id: 'trace',
@@ -374,6 +386,14 @@ export const UtilitiesView: React.FC = () => {
           )}
           {tool === 'scorecard' && (
             <DbaHealthScorecardModal
+              open
+              embedded
+              lockedConnectionId={lockedId}
+              onClose={() => undefined}
+            />
+          )}
+          {tool === 'topSql' && (
+            <TopSqlProfilerModal
               open
               embedded
               lockedConnectionId={lockedId}

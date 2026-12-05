@@ -78,3 +78,47 @@ describe('db-access catalog permissions', () => {
     expect(resolveRef).not.toHaveBeenCalled();
   });
 });
+
+describe('top-sql profiler permissions and input validation', () => {
+  it('rejects callers who only have utility.access without utility.trace', async () => {
+    const { server, resolveRef } = await serve(['utility.access']);
+    const res = await server.inject({
+      method: 'POST',
+      url: '/schema/top-sql',
+      payload: { connectionId: 'c1', sortBy: 'totalTime', limit: 25 },
+    });
+
+    expect(res.statusCode).toBe(403);
+    expect(resolveRef).not.toHaveBeenCalled();
+  });
+
+  it('rejects invalid sortBy values outside the explicit allowlist', async () => {
+    const { server, resolveRef } = await serve(['utility.trace']);
+    const res = await server.inject({
+      method: 'POST',
+      url: '/schema/top-sql',
+      payload: { connectionId: 'c1', sortBy: 'total_exec_time; DROP TABLE users;--' },
+    });
+
+    expect(res.statusCode).toBe(400);
+    expect(resolveRef).not.toHaveBeenCalled();
+  });
+
+  it('allows utility.trace callers and clamps limit strictly to 1..100', async () => {
+    const { server, resolveRef } = await serve(['utility.trace']);
+    const res = await server.inject({
+      method: 'POST',
+      url: '/schema/top-sql',
+      payload: { connectionId: 'c1', sortBy: 'meanTime', limit: 999 },
+    });
+
+    expect(res.statusCode).toBe(200);
+    expect(resolveRef).toHaveBeenCalledOnce();
+    const json = res.json() as { supported: boolean; available: boolean; limit: number; sortBy: string; rows: unknown[] };
+    expect(json.supported).toBe(false);
+    expect(json.available).toBe(false);
+    expect(json.limit).toBe(100);
+    expect(json.sortBy).toBe('meanTime');
+    expect(json.rows).toEqual([]);
+  });
+});

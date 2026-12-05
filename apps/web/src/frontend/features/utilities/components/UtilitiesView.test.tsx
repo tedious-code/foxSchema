@@ -65,6 +65,10 @@ vi.mock('./DbaHealthScorecardModal', () => ({
   DbaHealthScorecardModal: ({ open, lockedConnectionId }: { open: boolean; lockedConnectionId?: string }) =>
     open ? <div data-testid="dba-scorecard-embed" data-locked={lockedConnectionId ?? ''} /> : null,
 }));
+vi.mock('./TopSqlProfilerModal', () => ({
+  TopSqlProfilerModal: ({ open, lockedConnectionId }: { open: boolean; lockedConnectionId?: string }) =>
+    open ? <div data-testid="top-sql-embed" data-locked={lockedConnectionId ?? ''} /> : null,
+}));
 vi.mock('./DatabaseAccessModal', () => ({
   DatabaseAccessModal: ({ open }: { open: boolean }) =>
     open ? <div data-testid="db-access-embedded">grants</div> : null,
@@ -102,12 +106,16 @@ describe('UtilitiesView', () => {
     signInAs(['utility.access']);
     const { unmount } = render(<UtilitiesView />);
     expect(screen.queryByTestId('utilities-sql-tracer')).toBeNull();
+    expect(screen.queryByTestId('utilities-top-sql')).toBeNull();
     unmount();
 
     signInAs(['utility.access', 'utility.trace']);
     render(<UtilitiesView />);
     fireEvent.click(screen.getByTestId('utilities-sql-tracer'));
     expect(screen.getByTestId('sql-tracer-embed').getAttribute('data-locked')).toBe('c1');
+
+    fireEvent.click(screen.getByTestId('utilities-top-sql'));
+    expect(screen.getByTestId('top-sql-embed').getAttribute('data-locked')).toBe('c1');
   });
 
   it('does not reopen a remembered tracer for someone who lost utility.trace', () => {

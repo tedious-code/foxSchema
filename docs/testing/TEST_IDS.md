@@ -8,7 +8,7 @@ or `TestIds` for the same tree with autocomplete. `{name}` marks a part filled i
 time; "in FilterPicker" marks an ID a shared component draws from the prop written here.
 How to write a test with them: [WRITING_E2E.md](WRITING_E2E.md).
 
-Every control has a test ID: **1214** buttons, text boxes, selects and textareas.
+Every control has a test ID: **1223** buttons, text boxes, selects and textareas.
 
 ## access
 
@@ -1819,9 +1819,34 @@ Every control has a test ID: **1214** buttons, text boxes, selects and textareas
   - `file-query-target-credential` · select · Select credential…
   - `file-query-workspace` · select · Select workspace…
   - `file-query-workspace-name` · input · Uses the file name when empty
+- **IndexAdvisorPanel** · `features/utilities/components/IndexAdvisorPanel.tsx`
+  - `{tab.testId}` · button · passed in by the parent
+  - `index-advisor-card-{id}` · article
+  - `index-advisor-confirm-create` · div · Confirm CREATE INDEX
+  - `index-advisor-confirm-create-cancel` · button · Cancel
+  - `index-advisor-confirm-create-copy` · button · Copy SQL
+  - `index-advisor-confirm-create-run` · button · Run CREATE INDEX
+  - `index-advisor-confirm-create-sql` · pre
+  - `index-advisor-copy-{id}` · button
+  - `index-advisor-create-{id}` · button · Run CREATE SQL
+  - `index-advisor-drop-{id}` · button · Drop index
+  - `index-advisor-empty` · div
+  - `index-advisor-filter-all` · data · All
+  - `index-advisor-filter-duplicate` · data · Duplicate / Redundant
+  - `index-advisor-filter-missing-fk` · data · Unindexed FKs
+  - `index-advisor-filter-unused` · data · Unused
+  - `index-advisor-list` · div
+  - `index-advisor-lock-{id}` · span · Expected locking behavior when running this DDL
+  - `index-advisor-no-usage-note` · div
+  - `index-advisor-panel` · div · Confirm CREATE INDEX
+  - `index-advisor-readonly-badge` · span
+  - `index-advisor-reclaimable` · span · Estimated disk space reclaimable by dropping unused and duplicate indexes (deduplicated)
+  - `index-advisor-sql-{id}` · pre
+  - `index-advisor-unsupported` · div
 - **IndexManagementModal** · `features/utilities/components/IndexManagementModal.tsx`
   - `index-management-embed` · div
   - `index-management-overlay` · div
+  - `index-mgmt-advisor-count` · span
   - `index-mgmt-cancel` · button · Cancel
   - `index-mgmt-clear-filter` · button · Clear filters
   - `index-mgmt-close` · button · Close
@@ -1855,6 +1880,8 @@ Every control has a test ID: **1214** buttons, text boxes, selects and textareas
   - `index-mgmt-select-filtered` · button
   - `index-mgmt-sort-{column}` · button
   - `index-mgmt-status` · p
+  - `index-mgmt-tab-advisor` · button · Advisor
+  - `index-mgmt-tab-all` · button · All Indexes
   - `index-mgmt-table-avg-frag-{tableName}` · td · Average fragmentation of indexes on this table
   - `index-mgmt-table-data-{tableName}` · td
   - `index-mgmt-table-filter` · input · e.g. ORDER

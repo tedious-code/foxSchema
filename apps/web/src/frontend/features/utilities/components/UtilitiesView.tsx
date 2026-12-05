@@ -79,7 +79,7 @@ const TOOLS: {
     testId: 'utilities-index-management',
     label: 'Index Management',
     group: 'Maintenance',
-    blurb: 'Fragmentation, unused indexes, rebuild / reorg / drop.',
+    blurb: 'Fragmentation, Safe Index Advisor (unused, duplicate, unindexed FKs), rebuild / reorg / drop.',
     icon: Database,
   },
   {

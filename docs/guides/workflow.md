@@ -122,10 +122,10 @@ Transform, Logic, Output** — and every label is unique
 | Group | Pipes |
 |-------|--------|
 | Trigger | Manual, Schedule (run the workflow, call an HTTP endpoint, or **SQL execute**), Webhook, Parent Workflow; Trigger payload |
-| Source | SQL query (any FoxSchema dialect); HTTP API, HTTP Multi; CSV file, JSON file, Text file |
-| Transform | Map fields, Merge, Split, Script, **Deduplicate** (`transform.dedupe`), **Aggregate** (`transform.aggregate`), **Redact PII** (`transform.redact`); HTTP lookup; Verify |
-| Logic | Condition, Loop, Sub-workflow; Ask a person |
-| Output | SQL write (any dialect); Send HTTP request, Workflow response; Write CSV file; Send email, Send SMS |
+| Source | SQL query (any FoxSchema dialect); **DB watermark poll** (`source.trigger.db-poll`); HTTP API, HTTP Multi; CSV file, JSON file, Text file; **Schema compare** (`source.foxschema.compare`) |
+| Transform | Map fields, Merge, Split, Script, **Deduplicate** (`transform.dedupe`), **Aggregate** (`transform.aggregate`), **Redact PII** (`transform.redact`), **Sort & Top-N** (`transform.sort`); HTTP lookup; **SQL lookup** (`transform.db.lookup`); Verify |
+| Logic | Condition, **Switch router** (`logic.switch`), Loop, Sub-workflow; Ask a person |
+| Output | SQL write (any dialect); Send HTTP request, Workflow response; Write CSV file, **Write JSON file** (`sink.file.json`); Send email, Send SMS, **Send chat alert** (`sink.notify.chat`); **Capture snapshot** (`sink.foxschema.snapshot`) |
 | *Advanced* (palette toggle) | PostgreSQL / MySQL: stream table (resumable keyset paging) and load table (exactly-once batch claims) |
 
 Condition takes either spelling for its comparison — `operator: 'greaterThan'`
@@ -148,6 +148,51 @@ text), and min/max compare numbers numerically in whatever form they arrive
 SQL interpolations are **bind parameters**, never text (`{{path}}` in templates;
 table/column names are quoted). Each `await`/pipe call uses the drivers the rest
 of FoxSchema uses.
+
+**SQL lookup** (`transform.db.lookup`) enriches each record with one read-only
+`SELECT` / `WITH` / `VALUES` / `TABLE` statement. Tokens (`:name` or
+`{{record.field}}`) become dialect placeholders — never concatenated SQL.
+`single` merges the first row (or writes it to `targetField`); `multi` attaches
+an array capped by `maxMatches` (default 100, at most 10,000). `onMiss`:
+`pass` (default), `drop`, or `reject` (the `rejects` port). Cache is on per run
+unless you turn it off.
+
+**DB watermark poll** (`source.trigger.db-poll`) is a source, not a trigger:
+one read-only query using `:cursor` / `{{cursor}}`, emit up to `maxRows`
+(default 1,000, at most 100,000), then advance the checkpoint from
+`watermarkColumn` only when rows came back. Timeout default 30 s (100 ms–5 min).
+
+**Sort & Top-N** (`transform.sort`) sorts the **whole** input (same `session`
+as Aggregate), then applies optional `offset` / `limit`. Default memory ceiling
+50,000 records (at most 200,000); at most 10 keys. Numbers and `bigint` compare
+numerically.
+
+**Switch router** (`logic.switch`) evaluates ordered cases top-to-bottom onto
+ports `case1`…`case4` plus `default`. `firstMatchOnly` (default) sends each
+record to the first matching port; off, it fans out to every matching port.
+At most 50 cases. Comparison operators accept the same spellings as Condition.
+
+**Write JSON file** (`sink.file.json`) writes NDJSON or a JSON array under
+`FOXFLOW_FILES_DIR`. `append` is NDJSON only (an array cannot append). Default
+cap 50 MB (at most 200 MB), checked before the write. Concurrent batches to the
+same path in one run are serialized so two sinks cannot clobber each other.
+`bigint` becomes a decimal string (JSON has no BigInt).
+
+**Send chat alert** (`sink.notify.chat`) posts Slack, Discord, Teams, or a
+generic JSON webhook. `summary` (default) is one message per batch;
+`per-record` caps at `maxMessages` (default 20, at most 100). Only
+`webhookUrl` may interpolate `{{secrets.*}}`. The same HTTP SSRF guard as
+other HTTP pipes applies (`assertHttpTargetAllowed`).
+
+**Schema compare** (`source.foxschema.compare`) and **Capture snapshot**
+(`sink.foxschema.snapshot`) call FoxSchema through a sandboxed host bridge
+(`packages/server/src/features/workflow/foxschema-bridge.service.ts`) — they
+do not run in a standalone engine process. Both connections must already be
+**granted** and in **this workspace** (cross-workspace compare is refused).
+Compare emits a drift summary (default: nothing when schemas match) or one
+record per change; optional generated SQL. Snapshot captures Lokee Weave at
+most once per workflow run; `label` / `note` may use `{{vars.*}}` /
+`{{workflow.*}}` / `{{run.id}}`, never `{{secrets.*}}`.
 
 Picking a saved connection in a SQL pipe **grants** it: FoxSchema records
 `workflow_connection_grants` and the engine credential id `foxschema-{connectionId}`.
@@ -219,7 +264,7 @@ them on save and re-reads them every **30 seconds**.
 
 | Setting | Default | Meaning |
 |---------|---------|---------|
-| State | `enabled` | `enabled` admits new runs; `draining` finishes in-flight work (sub-workflows only); `disabled` admits nothing new |
+| State | `enabled` | `enabled` admits new runs; `draining` finishes in-flight work (sub-workflows only); `disabled` admits nothing new. **Enable** persists immediately; Drain / Disable confirm once, then persist immediately (no separate Save for state) |
 | Max parallel | `4` | Cap on runs executing at once in this process |
 | onOverlap | `skip` | `skip` / `queue` / `parallel` when a trigger fires while a run is already active |
 | Sinks | all off | Event store (DB), JSON files, text files — file targets are names under `WORKFLOW_LOG_DIR`, never paths |
@@ -310,15 +355,18 @@ them on save and re-reads them every **30 seconds**.
   (`packages/workflow-engine/src/pipes/http/http-target.ts`) refuses `http:` /
   `https:` to loopback, link-local, cloud metadata (`169.254.169.254`,
   `metadata.google.internal`, AWS EC2 IPv6 IMDS), and RFC1918 / CGNAT / ULA
-  addresses — including after DNS lookup and on redirects. A public webhook
-  that used a granted connection used to be able to fetch `localhost:3210`
-  from inside the API. Set `FOXFLOW_ALLOW_PRIVATE_HTTP=true` to allow private
-  LAN (RFC1918) for lab-to-lab calls; loopback and metadata stay blocked.
-- **File pipes are confined.** CSV / JSON / text sources, Write CSV file and
-  the designer's file preview only touch paths under `FOXFLOW_FILES_DIR`
-  (default `workflow-files/` beside the engine database). Designing a workflow
-  is an editor permission; without the root an editor could read or write any
-  file the engine process can (`pipes/utility/file-root.ts`).
+  addresses — including after DNS lookup and on redirects. **Send chat alert**
+  uses the same guard on `webhookUrl`. A public webhook that used a granted
+  connection used to be able to fetch `localhost:3210` from inside the API.
+  Set `FOXFLOW_ALLOW_PRIVATE_HTTP=true` to allow private LAN (RFC1918) for
+  lab-to-lab calls; loopback and metadata stay blocked.
+- **File pipes are confined.** CSV / JSON / text sources, Write CSV file,
+  Write JSON file, and the designer's file preview only touch paths under
+  `FOXFLOW_FILES_DIR` (default `workflow-files/` beside the engine database).
+  Designing a workflow is an editor permission; without the root an editor
+  could read or write any file the engine process can (`pipes/utility/file-root.ts`).
+  Write JSON file also serializes concurrent writes to one path in a run and
+  refuses `append` with array format.
 - **Plugin loading** needs both `FOXFLOW_PLUGINS_DIR` and
   `FOXFLOW_PLUGINS_ALLOWLIST` as `name@sha256:<hex>`. Name-only entries are
   ignored. Unapproved plugins are skipped, not fatal.

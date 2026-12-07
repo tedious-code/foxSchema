@@ -1,5 +1,5 @@
 // Reference data: the inventory of what Fox Schema ships, measured from the
-// codebase on main ec81bf7e (2026-11-30, 0.3.49). Mirrors docs/architecture/FEATURE_MAP.md.
+// codebase on main 446d9ec1 (2026-12-07, 0.3.65). Mirrors docs/architecture/FEATURE_MAP.md.
 // Work items are not here: they live in the page's shared store.
 const AREAS = [
   { id: 'platform', name: 'Platform' },
@@ -70,10 +70,10 @@ const FEATURES = [
     code: 'server sql-editor (sql-execute, sql-page-wrap) · web sql-editor · sql sql-text, sql-editor', perms: 'editor.access, editor.run, editor.dml, editor.ddl, editor.grant',
     tables: '—', tests: 'server 7 · web 59 (feature) · sql 16 · e2e sql-editor-smoke, -sqlite, -join-typing, -running-state' },
   { id: 'editor.code', area: 'editor', name: 'FoxScript code cells',
-    subs: ['JS, TS, Node, Node-TS cells', 'Transpile', 'sql bridge: bound params, sql.list, sql.raw', '-- @set', 'Server Beam: sql.on(source / target)', 'faker, lodash, date-fns', 'Built-in samples', 'Node fetch SSRF guard (FOX_CODE_CELL_ALLOW_PRIVATE_FETCH)'],
+    subs: ['JS, TS, Node, Node-TS cells', 'Transpile', 'sql bridge: bound params, sql.list, sql.raw', '-- @set', 'Server Beam: sql.on(source / target)', 'faker, lodash, date-fns', 'Built-in samples', 'Node --permission child process (not a worker thread)', 'Node fetch SSRF guard (FOX_CODE_CELL_ALLOW_PRIVATE_FETCH)'],
     ui: 'Editor', api: '/api/sql/code-cell, /api/sql/code-cell/transpile',
-    code: 'server sql-editor (code-cell-*) · web sql-editor/lib', perms: 'editor.advanced (install-wide)',
-    tables: '—', tests: 'e2e sql-editor-code-cell-faker' },
+    code: 'server sql-editor (code-cell-sandbox, code-cell-fetch-guard) · web sql-editor/lib', perms: 'editor.advanced (install-wide)',
+    tables: '—', tests: 'e2e sql-editor-code-cell-faker, sql-editor-node-cell' },
   { id: 'editor.results', area: 'editor', name: 'Results grid',
     subs: ['By credential / side by side', 'Paging: rows per page, Next, Prev, seek', 'Cell and row edit', 'Copy and CSV export', 'Chart', 'Maximize', 'Runs drawer', 'Warnings'],
     ui: 'Editor', api: 'with /api/sql/execute',
@@ -106,10 +106,10 @@ const FEATURES = [
     tables: '—', tests: 'server 9' },
 
   { id: 'utilities.indexes', area: 'utilities', name: 'Index management',
-    subs: ['Fragmentation', 'Custom probe: one read-only SELECT', 'Batch', 'Rebuild, reorg, optimize SQL', 'Db2: every index on the table', 'Drop'],
+    subs: ['Fragmentation', 'Custom probe: one read-only SELECT', 'Batch', 'Rebuild, reorg, optimize SQL', 'Db2: every index on the table', 'Drop', 'Safe Index Advisor: unused, duplicate / prefix, unindexed FKs (not Redshift / ClickHouse)'],
     ui: 'Utils (rail)', api: '/api/schema/index-fragmentation, -batch',
-    code: 'server access (index-fragmentation) · sql utilities', perms: 'utility.access, utility.index.drop',
-    tables: '—', tests: 'sql 7 · e2e sql-editor-utilities, -utilities-dialects' },
+    code: 'server access (index-fragmentation) · sql utilities · web indexAdvisor', perms: 'utility.access, utility.index.drop; create-index also editor.ddl',
+    tables: '—', tests: 'sql 7 · web indexAdvisor · e2e sql-editor-utilities, -utilities-dialects' },
   { id: 'utilities.clone', area: 'utilities', name: 'Clone table',
     subs: ['Clone a table definition and rows'],
     ui: 'Utils', api: 'through /api/sql/execute', code: 'web CloneTableModal', perms: 'utility.access, editor.ddl',
@@ -118,10 +118,14 @@ const FEATURES = [
     subs: ['Rename in place', 'Change type in place', 'Large table mode', 'Table size warning', 'All 14 SQL engines', 'Add nullable column', 'Copy loop with progress', 'Constraints, triggers, functions, procedures', 'What it touches', 'Lossy conversions', 'Copy SQL, Run, or Execute all'],
     ui: 'Utils', api: 'through /api/sql/execute', code: 'sql utilities/column-change, providers/*/*.column-change · web ColumnChangePanel', perms: 'utility.access, editor.dml',
     tables: '—', tests: 'sql 147 · web 25 · live: PostgreSQL, MySQL, MariaDB, SQL Server, CockroachDB, TiDB, YugabyteDB, Oracle, Db2, SQLite, DuckDB, ClickHouse' },
+  { id: 'utilities.types', area: 'utilities', name: 'Drop type',
+    subs: ['What uses the type', 'Move columns to a built-in type', 'Optional enum check constraint', 'Never CASCADE', 'Copy, open in editor, or execute all'],
+    ui: 'Utils', api: 'through /api/sql/execute', code: 'sql utilities/type-drop, providers/*/*.type-drop · web TypeDropPanel', perms: 'utility.access, editor.ddl',
+    tables: '—', tests: 'sql 43 · web 10 · live: PostgreSQL, SQL Server, DuckDB' },
   { id: 'utilities.insights', area: 'utilities', name: 'Server insights',
-    subs: ['Server insights', 'Table insight', 'Query files'],
-    ui: 'Utils', api: '/api/schema/dba-utility, /api/schema/table-insight',
-    code: 'server access (dba-utilities)', perms: 'utility.access', tables: '—', tests: 'utilities e2e' },
+    subs: ['Pool, sessions, system, sizes', 'Lock blocking tree and live auto-refresh', 'Table health: analyze / vacuum / optimize', 'Health Scorecard (0–100, secret-free export)', 'Server Config & Drift (redacted; not DuckDB / Redshift / Redis / MongoDB)', 'Table insight', 'Query files'],
+    ui: 'Utils', api: '/api/schema/dba-utility, /api/schema/table-insight, /api/schema/session-locks, /api/schema/session-control, /api/schema/table-health, /api/schema/table-maintenance, /api/schema/server-config',
+    code: 'server access (dba-utilities, server-config) · web LockBlockingTree, dbaHealthScorecard, serverConfigDiff', perms: 'utility.access; cancel / kill and maintenance also utility.dba.control', tables: '—', tests: 'sql 2 · web scorecard / config / lock-tree · utilities e2e' },
   { id: 'utilities.backup', area: 'utilities', name: 'Backup & Restore',
     subs: ['Per-engine command builders', 'Server-side SQL backup after confirmation', 'Recorded backups', 'Saved defaults'],
     ui: 'Utils', api: '/api/backup-settings (2)',
@@ -132,10 +136,10 @@ const FEATURES = [
     ui: 'Utils', api: '/api/schema/db-access', code: 'server access (db-access)', perms: 'utility.access, editor.grant',
     tables: '—', tests: 'e2e database-access-dialects' },
   { id: 'utilities.trace', area: 'utilities', name: 'SQL Tracer',
-    subs: ['Live: the engine\'s own sessions, about once a second', 'Fox activity: statements run from Fox on a saved connection', 'Secrets masked on the server', 'Stops at 15 min or 10,000 statements, on Stop, or on leaving', 'Open a statement in the editor'],
-    ui: 'Utils → SQL Tracer', api: '/api/sql-trace (3)',
-    code: 'server sql-trace, platform/sql-activity · sql utilities/sql-trace · web SqlTracerPanel', perms: 'utility.trace',
-    tables: '—', tests: 'sql 1 · server 3 · web 1 · e2e utilities-sql-tracer' },
+    subs: ['Live: the engine\'s own sessions, about once a second', 'Fox activity: statements run from Fox on a saved connection', 'Secrets masked on the server', 'Stops at 15 min or 10,000 statements, on Stop, or on leaving', 'Open a statement in the editor', 'Top-SQL Profiler: historical digests (not SQLite / DuckDB / CockroachDB / Redshift)'],
+    ui: 'Utils → SQL Tracer / Top-SQL Profiler', api: '/api/sql-trace (3), /api/schema/top-sql',
+    code: 'server sql-trace, access/top-sql.service, platform/sql-activity · sql utilities/sql-trace · web SqlTracerPanel, TopSqlProfilerModal', perms: 'utility.trace',
+    tables: '—', tests: 'sql 1 · server top-sql · web profiler · e2e utilities-sql-tracer' },
 
   { id: 'access.accounts', area: 'access', name: 'Database accounts',
     subs: ['Create', 'Rename', 'Drop', 'Passwords (per-engine DDL)'],
@@ -163,17 +167,17 @@ const FEATURES = [
     code: 'web workflow · workflow-engine definitions', perms: 'workflow.access, workflow.design',
     tables: "engine's own store", tests: 'web 14 · e2e workflow-designer-roundtrip' },
   { id: 'workflow.pipes', area: 'workflow', name: 'Pipes',
-    subs: ['db: SQL on every dialect, Postgres and MySQL sources', 'http: request, multi-http, transform, sink, cookies (SSRF guard)', 'notify: email, SMS, SMTP', 'control: loop, split, merge, goto, human gate, sub-workflow', 'utility: CSV, delimited, JSON, script, text, transforms, dedupe, aggregate, redact, verify, files', 'trigger'],
+    subs: ['db: SQL on every dialect, Postgres and MySQL sources, DB watermark poll, SQL lookup', 'http: request, multi-http, transform, sink, cookies (SSRF guard)', 'notify: email, SMS, SMTP, Send chat alert', 'control: loop, split, merge, goto, Switch router, human gate, sub-workflow', 'utility: CSV, delimited, JSON / Write JSON file, script, text, transforms, dedupe, aggregate, redact, Sort & Top-N, verify, files', 'foxschema: Schema compare, Capture snapshot (host bridge)', 'trigger'],
     ui: 'Designer palette', api: 'engine',
-    code: 'packages/workflow-engine/src/pipes/*', perms: 'workflow.design',
-    tables: '—', tests: 'workflow-engine 91' },
+    code: 'packages/workflow-engine/src/pipes/* · server foxschema-bridge.service', perms: 'workflow.design',
+    tables: '—', tests: 'workflow-engine 101' },
   { id: 'workflow.runs', area: 'workflow', name: 'Runs',
     subs: ['Execution panel', 'Per-workflow log', 'Cancel a live run', 'Answer a human gate', 'Variables', 'Credentials'],
     ui: 'Workflow', api: 'engine proxy',
     code: 'web RunsPanel, ExecutionPanel, VariablesPanel, CredentialsPanel', perms: 'workflow.run',
     tables: "engine's own store", tests: 'workflow tests' },
   { id: 'workflow.engine', area: 'workflow', name: 'Engine control plane',
-    subs: ['Settings and health', 'Saved-connection grants', 'Sandboxed child process (Node --permission)'],
+    subs: ['Settings and health', 'Enable persists immediately; Drain / Disable confirm then persist', 'Saved-connection grants', 'Sandboxed child process (Node --permission)'],
     ui: 'Workflow → Engine', api: '/api/workflow (6) plus /api/hooks and /api/triggers',
     code: 'server workflow · packages/workflow-engine · shared (workflow types)', perms: 'workflow.admin',
     tables: 'workflow_settings, workflow_connection_grants', tests: 'server + runtime tests · e2e workflow-smoke' },
@@ -200,7 +204,8 @@ const ENGINES = {
   ],
 };
 
-// Routes per feature: 176 pinned in http-contract.test.ts (remeasured 2026-11-30).
+// Routes per feature: 176 pinned in http-contract.test.ts (remeasured 2026-12-07).
+// Extra (not yet in that table): POST /api/schema/top-sql, POST /api/schema/server-config.
 const ROUTES = [
   ['platform.admin', 23], ['platform.auth', 21], ['platform.workspaces', 21], ['platform.secrets', 15],
   ['schema.git', 15], ['platform.system', 13], ['schema.snapshots', 11], ['editor.files', 11],
@@ -210,12 +215,12 @@ const ROUTES = [
 
 // Unit-test files per package.
 const TESTS = [
-  ['apps/web', 215], ['packages/server', 139], ['packages/workflow-engine', 91], ['packages/features', 55],
+  ['apps/web', 237], ['packages/server', 146], ['packages/workflow-engine', 101], ['packages/features', 55],
   ['packages/sql', 44], ['packages/db', 28], ['apps/cli', 27], ['packages/shared', 15],
   ['packages/ui-shared', 1],
 ];
 
-const E2E_GROUPS = ['PostgreSQL', 'MySQL', 'MariaDB', 'SQL Server', 'Oracle', 'DB2', 'SQLite', 'Azure SQL', 'ClickHouse', 'Redshift', 'CockroachDB', 'YugabyteDB', 'TiDB', 'DuckDB', 'Smoke', 'Sign-in', 'One admin or several', 'Workspaces', 'Demo role', 'SQL Editor (19 specs)', 'Send feedback', 'Browse', 'History', 'Revert', 'Revert edges', 'Force-migrate', 'Access SQLite', 'Workflow', 'Utilities', 'DB Access', 'Access all', 'Migrations in Git', 'Execute gate', 'Backup & Restore', 'Backup commands'];
+const E2E_GROUPS = ['PostgreSQL', 'MySQL', 'MariaDB', 'SQL Server', 'Oracle', 'DB2', 'SQLite', 'Azure SQL', 'ClickHouse', 'Redshift', 'CockroachDB', 'YugabyteDB', 'TiDB', 'DuckDB', 'Smoke', 'Sign-in', 'One admin or several', 'Workspaces', 'Demo role', 'SQL Editor (including node-cell sandbox)', 'Send feedback', 'Browse', 'History', 'Revert', 'Revert edges', 'Force-migrate', 'Access SQLite', 'Workflow', 'Utilities', 'DB Access', 'Access all', 'Migrations in Git', 'Execute gate', 'Backup & Restore', 'Backup commands'];
 
 // Metadata table → owning feature, column count (schema.ts, 32 migrations).
 const TABLES = [

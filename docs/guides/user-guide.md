@@ -519,7 +519,7 @@ Tips:
   capture again with `@set` / the grid. Note: substitution still embeds the
   value in the SQL sent to the server (never in Recent or result labels).
   Secret variables **are available in code cells** as `vars.<name>.value` (for API
-  tokens, etc.). `-- @node` cells send those values to the FoxSchema server worker
+  tokens, etc.). `-- @node` cells send those values to the FoxSchema server sandbox
   under the same trust model as Node cells generally.
 
   **App Secrets vault** — use the **Secrets** sidebar to **Fetch** a key via a
@@ -587,26 +587,21 @@ Tips:
   scripts (also under `docs/guides/examples/sql-editor/`) — including API POST with
   headers/query/body and Bearer from `vars.apiToken`.
 
-  > **`-- @node` cells run code on the FoxSchema server.** They execute in a worker
-  > thread with a scrubbed environment and a hard timeout. `fetch` is allowed only
-  > to public `http:` / `https:` addresses — loopback, link-local, cloud metadata,
-  > and private LAN are refused (including after DNS lookup and across up to 5
-  > redirects; `Authorization` / `Cookie` are stripped on a cross-origin redirect).
-  > Set `FOX_CODE_CELL_ALLOW_PRIVATE_FETCH=true` on the server if a cell must call
-  > an internal API (lab / test only). The JS sandbox is still a guardrail against
-  > accidents, not a security boundary — a determined cell can still reach the
-  > public network and burn CPU. On a personal/desktop install that is exactly
-  > the point. If you host FoxSchema for **multiple users**, treat `-- @node` as
-  > equivalent to giving those users a shell on the server host, and only expose
-  > it to people you trust at that level. Browser cells (`-- @js` / `-- @ts`) run
-  > in the user's own tab and carry no such risk.
   > **`-- @node` cells run code on the FoxSchema server.** Each run gets its own
-  > sandbox process, started under Node's permission model with no access to files
+  > sandbox process (`node --permission`), started with no access to files
   > (`node:sqlite` is switched off too), other processes or worker threads, no secrets
   > in its environment, and no way to compile code from strings (`eval`, `Function`,
   > lodash's `_.template` are unavailable). A cell cannot read Fox's metadata database
   > or its encryption key; SQL goes back through the `sql` bridge to the connection the
-  > run uses.
+  > run uses. `fetch` is allowed only to public `http:` / `https:` addresses —
+  > loopback, link-local, cloud metadata, and private LAN are refused (including
+  > after DNS lookup and across redirects). Set
+  > `FOX_CODE_CELL_ALLOW_PRIVATE_FETCH=true` on the server if a cell must call an
+  > internal API (lab / test only). The JS sandbox is a guardrail against accidents,
+  > not a network policy: a determined cell can still reach the public internet and
+  > burn CPU. If you host FoxSchema for **multiple users**, only grant
+  > `editor.advanced` to people you trust at that level. Browser cells
+  > (`-- @js` / `-- @ts`) run in the user's own tab and carry no such risk.
   >
   > **Limits per run:** a 128 MB JavaScript heap; the cell's timeout (paused while a
   > `sql` query is running); a hard ceiling on the whole run, database time included
@@ -713,6 +708,19 @@ saved credential at the top, then a tool:
   same read-only rule as Edit table (one `SELECT`). **Db2** cannot reorg a
   single index: defrag runs `REORG INDEXES ALL FOR TABLE` plus `RUNSTATS`
   through `SYSPROC.ADMIN_CMD`, quoting names the way `SYSCAT` stores them.
+
+  **Safe Index Advisor** (same pane) is read-only analysis of the schema Fox
+  already loaded, plus optional scan-count / size from fragmentation. It finds
+  unused non-PK / non-unique / non-FK-backing indexes (`scanCount === 0`),
+  exact-duplicate and left-prefix redundant indexes, and foreign keys with no
+  supporting index — on every SQL engine except **Redshift** (SORTKEY / DISTKEY)
+  and **ClickHouse** (MergeTree sorting keys), which have no B-tree indexes to
+  advise. Each finding shows preview SQL and a lock-impact badge (**Online**,
+  **Brief**, or **Blocking**): PostgreSQL / YugabyteDB use `CONCURRENTLY`;
+  MySQL / MariaDB / TiDB prefer in-place online DDL. Nothing runs until you
+  confirm. **Drop** uses Index Management's confirmed drop (`utility.index.drop`
+  and **Change schema**). **Create index** needs **Change schema** and a second
+  confirmation. Copy SQL is always available.
 - **Clone Table** — archive a huge table as `name_1` / next free `name_N` (or a
   fixed starting number), then recreate an empty table with the original name and
   columns so apps keep working. Toggle **Keep indexes** and **Foreign keys (auto)**
@@ -848,6 +856,37 @@ saved credential at the top, then a tool:
   DuckDB reports worker threads, buffer memory, and database-file blocks (no
   per-table bytes — row counts are estimates). SQLite / DuckDB have no server pool
   or multi-user sessions.
+
+  **User Connections** groups lock waits into an expandable **blocker → blocked**
+  tree (root blocker, wait time, lock mode, object, both queries). Filter
+  **All / Active / Blocking / Idle in transaction**. **Live** auto-refresh is
+  off, 5 s, 15 s, or 30 s — it pauses while a Cancel / Kill confirmation is
+  open. Cancel and kill still need **DBA control** (`utility.dba.control`).
+- **Table Health & Stats** — dead tuples, bloat, stale statistics, and safe
+  `ANALYZE` / `VACUUM` / `OPTIMIZE` (maintenance also needs **DBA control**).
+- **Health Scorecard** — one 0–100 DBA audit from pool saturation, blocking
+  locks, idle-in-transaction sessions, table bloat, and unused indexes. Checks
+  the engine cannot answer are **skipped**, not failed. Export Markdown, JSON,
+  or HTML. Reports never include host, port, URL, or credentials.
+- **Server Config & Drift** (`POST /schema/server-config`) — live server
+  parameters (up to 2,000), grouped (Memory, Connections, WAL, Security & TLS,
+  …). Names and values that look like secrets are `[REDACTED]` on the server.
+  Filter non-default and pending-restart. **Compare** two saved connections
+  side by side (same or different engines) and export the diff. PostgreSQL /
+  YugabyteDB / CockroachDB, MySQL / MariaDB / TiDB, SQL Server / Azure SQL,
+  Oracle, Db2, ClickHouse, and SQLite (a fixed list of read-only `PRAGMA`s).
+  Not DuckDB, Redshift, Redis, or MongoDB.
+- **Top-SQL Profiler** (`POST /schema/top-sql`) — historical query digests
+  from the engine (slowest / most frequent). Needs **SQL Tracer**
+  (`utility.trace`), same as SQL Tracer, because digests can show other
+  people's SQL. Sort by total time, mean time, calls, or rows; at most 100
+  rows (50 by default). Text is masked the same way as a trace. PostgreSQL /
+  YugabyteDB (`pg_stat_statements` — enable the extension if the hint says
+  so), MySQL / MariaDB (`performance_schema` digest table), TiDB (statement
+  summary), SQL Server / Azure SQL (`sys.dm_exec_query_stats`), Oracle
+  (`V$SQLSTATS`), Db2 (`MON_GET_PKG_CACHE_STMT`), ClickHouse
+  (`system.query_log`). Not SQLite / DuckDB (use SQL Tracer Fox activity),
+  CockroachDB, Redshift, Redis, or MongoDB.
 - **SQL Tracer** — watch the statements on this connection. Needs **SQL Tracer**
   (`utility.trace`; Owner and Admin by default), because a trace shows other
   people's SQL. Two modes:
@@ -906,7 +945,9 @@ Developer / ops runbook: [workflow.md](workflow.md). Env vars:
    separately). Home → **Services** shows whether it started.
 2. Open **Workflow** on the activity rail (or from the Home **Workflow** card).
 3. **Engine** tab: health should read `engine ready`. New installs default to
-   **Enabled**. Set **Disabled** if you do not want new runs.
+   **Enabled**. **Enable** takes effect immediately (no extra Save). **Drain**
+   and **Disable** ask once, then persist immediately: Drain finishes in-flight
+   work and refuses new runs; Disable refuses new runs until you Enable again.
 4. **Add samples** (Designer toolbar or the **Workflows** list) installs the
    built-in starters (25 as of 0.3.45) you can **Test run** once the engine is
    Enabled. Hello / Orders / Regions / SQL CRUD, the four DBA audits, and the
@@ -918,18 +959,24 @@ Developer / ops runbook: [workflow.md](workflow.md). Env vars:
    Webhook**) or run any workflow in 1 click from the list. Re-clicking **Add
    samples** refreshes those same ids in place.
 5. **Designer**: drop a trigger (Manual, Schedule, Webhook, Parent Workflow) and
-   pipes. Picking a saved connection on a **SQL query** / **SQL write** pipe
-   **links** it — Fox Schema records the grant; the pipe never holds a password.
-   A saved connection belongs to **this workspace**. Saving or running a
-   workflow that names another workspace's connection is refused (403) — the
-   engine is install-wide, so this check is what keeps A's password out of B.
+   pipes. Besides SQL query / SQL write, the palette includes **DB watermark
+   poll**, **SQL lookup**, **Sort & Top-N**, **Switch router**, **Write JSON
+   file**, **Send chat alert**, **Schema compare**, and **Capture snapshot**.
+   Picking a saved connection on a SQL pipe **links** it — Fox Schema records
+   the grant; the pipe never holds a password. A saved connection belongs to
+   **this workspace**. Saving or running a workflow that names another
+   workspace's connection is refused (403) — the engine is install-wide, so
+   this check is what keeps A's password out of B. **Schema compare** also
+   refuses two connections from different workspaces. Full catalog:
+   [workflow.md](workflow.md#built-in-pipes).
 6. **Run** from the designer, or let a schedule or webhook fire. **Runs** lists
    history. A live run can be **cancelled**. A run paused on **Ask a person**
    shows the question there: **Send answer** continues it, **Resume** without
    an answer retries the gate. Steering reads the run's snapshot, so a run that
    already used a foreign connection cannot be cancelled or answered from this
    workspace either. **Variables** and **Credentials** are per-engine; linked
-   Fox Schema connections show up as `foxschema-…` credentials.
+   Fox Schema connections show up as `foxschema-…` credentials (created by
+   picking the connection on a SQL pipe, not by typing a password here).
 7. **Troubleshoot a run** in **Runs**: filter by **Workflow** and **Status**
    (pick *failed*); the **Error** column shows why each run failed. Click a run
    for its failure summary, timeline (the failing pipe in red) and event log.
@@ -1191,13 +1238,25 @@ except this one — useful if you left a browser open elsewhere.
 **Workflow engine down / Run refused.** Home → **Services** shows whether the
 engine is Running, Not configured (set `FOXFLOW_ENCRYPTION_KEY` on the API) or
 Unreachable (the key is set but the engine did not start). Check **Workflow →
-Engine** health too. New installs default to **Enabled**. A Disabled engine
-still shows Running, with “Not taking new runs”. Saved connections need an
-explicit grant (pick the connection on a SQL pipe). A 403 on save or run usually
-means the workflow names a connection from another workspace. An HTTP pipe that
-fails with “not a public address” is the SSRF guard: it will not call loopback,
-cloud metadata, or private LAN unless you set `FOXFLOW_ALLOW_PRIVATE_HTTP=true`
-(loopback and metadata stay blocked). See [workflow.md](workflow.md).
+Engine** health too. New installs default to **Enabled**; Enable takes effect
+immediately. A Disabled engine still shows Running, with “Not taking new runs”.
+Saved connections need an explicit grant (pick the connection on a SQL pipe). A
+403 on save or run usually means the workflow names a connection from another
+workspace. An HTTP pipe or **Send chat alert** that fails with “not a public
+address” is the SSRF guard: it will not call loopback, cloud metadata, or
+private LAN unless you set `FOXFLOW_ALLOW_PRIVATE_HTTP=true` (loopback and
+metadata stay blocked). **Schema compare** / **Capture snapshot** only run
+inside Fox Schema (they need the host bridge). See [workflow.md](workflow.md).
+
+**Top-SQL Profiler empty / “not available”.** On PostgreSQL / YugabyteDB enable
+`pg_stat_statements` (`shared_preload_libraries` and `CREATE EXTENSION`). On
+MySQL / MariaDB the account needs `performance_schema` digest access. SQLite,
+DuckDB, CockroachDB, and Redshift have no digest view — use **SQL Tracer**
+(Fox activity) instead.
+
+**Safe Index Advisor has nothing for this engine.** Redshift and ClickHouse do
+not use B-tree indexes (SORTKEY / MergeTree). Other SQL engines list unused,
+duplicate, and unindexed-FK findings from the loaded schema.
 
 **Google / GitHub buttons vanished on sign-in.** They stay on the page once the
 providers list has loaded, including through a brief broker or network error.

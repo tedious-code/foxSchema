@@ -367,7 +367,10 @@ largest files when it fails. Everything else loads when it is used:
   the workspace, `toolbar.ts` for what a view adds to the top toolbar. Lazy components are
   `load…` functions in `index.ts`, never re-exports.
 - **The code-cell worker is an ES module worker** (`worker.format: 'es'`). The default
-  IIFE format inlined faker, lodash and date-fns into the worker.
+  IIFE format inlined faker, lodash and date-fns into the worker. That worker is the
+  **browser** `-- @js` / `-- @ts` cell. `-- @node` / `-- @nodets` cells are a
+  `node --permission` child process (`code-cell-sandbox.service.ts`), not a worker
+  thread.
 - **TypeScript code cells compile on the server** (`POST /api/sql/code-cell/transpile`,
   the same `transpileTs` Node cells use) and run in the browser. The browser no longer
   downloads the TypeScript compiler (3.4 MB).

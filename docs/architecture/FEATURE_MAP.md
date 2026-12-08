@@ -12,13 +12,15 @@ an interactive page (open it in a browser), and
 [the test and fix plan](../testing/test-plans/2026-10-25-feature-and-dialect-test-plan.md) sets
 the order every feature and dialect is tested in.
 
-Measured on `main` at `ec81bf7e` (2026-11-30, 0.3.49): 35 features, 18 server
-feature modules, 176 HTTP routes (pinned by
-`packages/server/src/api/http-contract.test.ts`; designer and public trigger
-routes are covered in `workflow.routes.test.ts`, not that table), 14 frontend
-features, 16 database engines, 29 metadata tables (32 migrations), 58 e2e specs
-in 35 groups. Unit-test files in this tree: web 215, server 139, workflow-engine
-91, CLI 27, shared 15, sql 44, features 55, db 28. Re-measure with the commands in
+Measured on `main` at `446d9ec1` (2026-12-07, 0.3.65): 36 features, 18 server
+feature modules, 176 HTTP routes pinned by
+`packages/server/src/api/http-contract.test.ts` (designer and public trigger
+routes are in `workflow.routes.test.ts`; `POST /api/schema/top-sql` and
+`POST /api/schema/server-config` are in `access.routes.test.ts`, not yet in
+that table), 14 frontend features, 16 database engines, 29 metadata tables
+(32 migrations), 59 e2e specs in 35 groups. Unit-test files in this tree: web
+237, server 146, workflow-engine 101, CLI 27, shared 15, sql 44, features 55,
+db 28. Re-measure with the commands in
 [Keeping this page true](#keeping-this-page-true).
 
 - [System](#system)
@@ -40,7 +42,7 @@ flowchart LR
   end
   subgraph server["Fox server — packages/server (Fastify)"]
     PLAT["platform<br/>identity · RBAC · workspaces<br/>connections · guards"]
-    FEAT["18 feature modules<br/>176 routes"]
+    FEAT["18 feature modules<br/>176 pinned routes"]
   end
   WFS["Workflow engine<br/>in-process<br/>packages/workflow-engine"]
   META[("Metadata store<br/>SQLite · 29 tables")]
@@ -119,6 +121,7 @@ flowchart LR
   UTIL --> u5[utilities.dbaccess]
   UTIL --> u6[utilities.trace]
   UTIL --> u7[utilities.columns]
+  UTIL --> u8[utilities.types]
 
   ACC --> a1[access.accounts]
   ACC --> a2[access.builder]
@@ -166,7 +169,7 @@ in its folders and its e2e specs (`apps/e2e/src/tests`).
 | ID | Feature and sub-features | UI | API | Code | Perms | Tables | Tests |
 |---|---|---|---|---|---|---|---|
 | `editor.run` | Editor & run — tabs (stored per workspace), Destinations, run rail (In [n], ▶, include checkbox, Safe-mode marks, copy with values), selection / caret run, Safe mode confirm (writes, DDL, no-WHERE acknowledgement, multi-table threshold), One transaction, per-dialect write classification, Format SQL+JS, clause-aware completions, column picker, shortcuts | Editor (rail) | `/api/sql/execute` | server `sql-editor` (`sql-execute.service`, `sql-page-wrap.service`); web `sql-editor`; sql `sql-text`, `sql-editor` | `editor.access`, `editor.run`, `editor.dml`, `editor.ddl`, `editor.grant` | — | server 7, web 59 (feature), sql 16; e2e `sql-editor-smoke`, `-sqlite`, `-join-typing`, `-running-state` |
-| `editor.code` | FoxScript code cells — JS / TS / Node / Node-TS cells, transpile, `sql` bridge (bound params, `sql.list`, `sql.raw`), `-- @set`, Server Beam (`sql.on('source' / 'target')`), faker / lodash / date-fns, built-in samples. Node `fetch` refuses loopback / metadata / private LAN unless `FOX_CODE_CELL_ALLOW_PRIVATE_FETCH=true` | Editor | `/api/sql/code-cell`, `/api/sql/code-cell/transpile` | server `sql-editor` (`code-cell-*`, `code-cell-thread.ts`); web `sql-editor/lib` | `editor.advanced` (install-wide) | — | e2e `sql-editor-code-cell-faker` |
+| `editor.code` | FoxScript code cells — JS / TS / Node / Node-TS cells, transpile, `sql` bridge (bound params, `sql.list`, `sql.raw`), `-- @set`, Server Beam (`sql.on('source' / 'target')`), faker / lodash / date-fns, built-in samples. Node cells run in a `node --permission` child process (not a worker thread). Node `fetch` refuses loopback / metadata / private LAN unless `FOX_CODE_CELL_ALLOW_PRIVATE_FETCH=true` | Editor | `/api/sql/code-cell`, `/api/sql/code-cell/transpile` | server `sql-editor` (`code-cell-sandbox.service.ts`, `code-cell-fetch-guard.service.ts`); web `sql-editor/lib` | `editor.advanced` (install-wide) | — | e2e `sql-editor-code-cell-faker`, `sql-editor-node-cell` |
 | `editor.results` | Results — by credential / side by side, grid paging (rows / page, Next / Prev, seek), cell and row edit, copy and CSV export, chart, maximize, runs drawer, warnings | Editor | (with `/api/sql/execute`) | web `ResultsPanel`, `DataGrid` | `editor.datagrid.insert/update/delete` | — | e2e `sql-editor-result-edit`, `-copy-export` |
 | `editor.datacompare` | Data compare & migrate — compare toggle, Source, **Compare 2,000 rows** (key-ordered window, in-memory filters and pages), diff cells, key columns, add / edit / delete, Sync column, apply up to 2,000 ops (one cap shared by the screen and the route), Transaction where the engine can roll back, stop / continue, backup snapshot, history, preview SQL, multi-target | Editor, side by side | `/api/data-migrate/execute`, `/api/data-migrations` (5) | server `data-migrate`; web `DataMigrateBar`, `useCompareWindow`, `compareView.ts` | `editor.dml` | `data_migrate_runs` | server 4; e2e `sql-editor-compare-multi-target`, `sql-editor-compare-window` |
 | `editor.peek` | Data peek — Cmd/Ctrl-click to open, stacked panels, WHERE (one row per AND) / ORDER BY / limit, paging, row editor (add / edit / clone / delete, value generators), insight tab, FK drill and referenced-by, date picker | Editor | (with `/api/sql/execute`) | web `DataPeekPanel`, `PeekRowEditor`, `usePeekGridCrud` | `editor.datagrid.*` | — | e2e `sql-editor-data-peek-grid`, `-peek-row-form`, `-peek-stacking` |
@@ -178,12 +181,12 @@ in its folders and its e2e specs (`apps/e2e/src/tests`).
 
 | ID | Feature and sub-features | UI | API | Code | Perms | Tables | Tests |
 |---|---|---|---|---|---|---|---|
-| `utilities.indexes` | Index management — fragmentation (custom probe is one read-only SELECT), batch, rebuild / reorg / optimize SQL (Db2: every index on the table), drop | Utils (rail) | `/api/schema/index-fragmentation`, `-batch` | server `access` (`index-fragmentation.service`); sql `utilities` | `utility.access`, `utility.index.drop` | — | sql 7; e2e `sql-editor-utilities`, `-utilities-dialects` |
+| `utilities.indexes` | Index management — fragmentation (custom probe is one read-only SELECT), batch, rebuild / reorg / optimize SQL (Db2: every index on the table), drop; **Safe Index Advisor** (unused, exact-duplicate / left-prefix, unindexed FKs) with dialect DDL previews and lock-impact badges — never auto-executes; Redshift / ClickHouse unsupported | Utils (rail) | `/api/schema/index-fragmentation`, `-batch` | server `access` (`index-fragmentation.service`); sql `utilities`; web `indexAdvisor.ts`, `IndexAdvisorPanel` | `utility.access`, `utility.index.drop`; create-index also `editor.ddl` | — | sql 7; web `indexAdvisor.test.ts`; e2e `sql-editor-utilities`, `-utilities-dialects` |
 | `utilities.clone` | Clone table | Utils | (editor execute) | web `CloneTableModal` | `utility.access`, `editor.ddl` | — | (utilities e2e) |
 | `utilities.columns` | Rename column — rename, or change a type: what it touches (indexes, constraints, triggers, functions, procedures, views), then one in-place ALTER by default (with a size warning from 1M rows or 1 GB), or in large-table mode three parts (add nullable column, copy loop with progress, constraints / triggers / description), as preview SQL to copy, run, or execute all; lossy conversions (narrowing, text→number, text→boolean) warn and must be acknowledged | Utils | `/api/sql/execute` (optional Run / Execute all) | sql `utilities/column-change` + `providers/*/*.column-change.ts`; web `ColumnChangePanel` | `utility.access`, `editor.dml` | — | sql 147 (+ live PostgreSQL, MySQL, MariaDB, SQL Server, CockroachDB, TiDB, YugabyteDB, Oracle, Db2, SQLite, DuckDB, ClickHouse); web 25 |
 | `utilities.types` | Drop type — a user-defined type (enum, domain, alias): what uses it (columns incl. arrays, types built on it, views / routines / triggers that may name it, with lines), then steps that move each column to a built-in type (default re-set without the cast; optional enum check constraint) and drop it; never CASCADE; copy, open in editor, or execute all | Utils | `/api/sql/execute` (optional Execute all) | sql `utilities/type-drop` + `providers/*/*.type-drop.ts`; web `TypeDropPanel` | `utility.access`, `editor.ddl` | — | sql 43 (+ live PostgreSQL, SQL Server, DuckDB); web 10 |
-| `utilities.insights` | Server insights, table insight, query files; blocking lock chains with cancel / kill, table health with analyze / vacuum / optimize | Utils | `/api/schema/dba-utility`, `/api/schema/table-insight`, `/api/schema/session-locks`, `/api/schema/session-control`, `/api/schema/table-health`, `/api/schema/table-maintenance` | server `access` (`dba-utilities.service`); sql `utilities/session-locks`, `utilities/table-maintenance` | `utility.access`; cancel / kill and maintenance also `utility.dba.control` | — | sql 2; (utilities e2e) |
-| `utilities.trace` | SQL Tracer — Live (engine sessions, ~1 s) and Fox activity (statements run from Fox on a saved connection); redacted, 15 min / 10,000 statements | Utils | `/api/sql-trace/start`, `/:id/events`, `/:id/stop` | server `sql-trace` (+ `platform/sql-activity`); sql `utilities/sql-trace` | `utility.trace` | — | server 27; web 7; e2e `utilities-sql-tracer` |
+| `utilities.insights` | Server insights (pool, sessions, system, sizes), table insight, query files; expandable lock blocking tree with live auto-refresh (5 / 15 / 30 s, pauses on Cancel / Kill confirm); table health with analyze / vacuum / optimize; **Health Scorecard** (0–100, secret-free Markdown / JSON / HTML export); **Server Config & Drift** (read-only parameters, redacted secrets, side-by-side compare; not DuckDB / Redshift / Redis / MongoDB) | Utils | `/api/schema/dba-utility`, `/api/schema/table-insight`, `/api/schema/session-locks`, `/api/schema/session-control`, `/api/schema/table-health`, `/api/schema/table-maintenance`, `/api/schema/server-config` | server `access` (`dba-utilities.service`, `server-config.service`); sql `utilities/session-locks`, `utilities/table-maintenance`; web `LockBlockingTree`, `dbaHealthScorecard.ts`, `serverConfigDiff.ts` | `utility.access`; cancel / kill and maintenance also `utility.dba.control` | — | sql 2; web scorecard / config / lock-tree tests; (utilities e2e) |
+| `utilities.trace` | SQL Tracer — Live (engine sessions, ~1 s) and Fox activity (statements run from Fox on a saved connection); redacted, 15 min / 10,000 statements. **Top-SQL Profiler** — historical digests (`POST /api/schema/top-sql`, limit 1–100, sort total / mean / calls / rows, redacted); PostgreSQL / YugabyteDB / MySQL / MariaDB / TiDB / SQL Server / Azure SQL / Oracle / Db2 / ClickHouse; not SQLite / DuckDB / CockroachDB / Redshift / Redis / MongoDB | Utils | `/api/sql-trace/start`, `/:id/events`, `/:id/stop`; `/api/schema/top-sql` | server `sql-trace` (+ `platform/sql-activity`), `access/top-sql.service`; sql `utilities/sql-trace`; web `TopSqlProfilerModal` | `utility.trace` | — | server 27 + `top-sql.service.test.ts`; web 7 + profiler tests; e2e `utilities-sql-tracer` |
 | `utilities.backup` | Backup & Restore — per-engine command builders, server-side SQL backup after confirmation, recorded backups, saved defaults | Utils | `/api/backup-settings` (2) | server `backup`; sql `providers/*/*.backup.ts` | `utility.access` | `backup_settings` | server 2; e2e `backup-restore-ui`, `backup-commands-dialects` |
 | `utilities.dbaccess` | DB users & grants (Database Access modal) | Utils | `/api/schema/db-access` | server `access` (`db-access.service`) | `utility.access`, `editor.grant` | — | e2e `database-access-dialects` |
 | `access.accounts` | Database accounts — create, rename, drop, passwords (per-engine DDL) | Access (rail) | `/api/schema/db-access` | web `access` (`UserManagement`); sql `access`, `providers/*/*.user-sql.ts` | `access.access`, `access.users` | — | sql 13, web 12 |
@@ -196,9 +199,9 @@ in its folders and its e2e specs (`apps/e2e/src/tests`).
 | ID | Feature and sub-features | UI | API | Code | Perms | Tables | Tests |
 |---|---|---|---|---|---|---|---|
 | `workflow.designer` | Designer — workflows list (with category filter chips and 1-click Run), canvas (pipes, cycle-guarded edges, unsaved badge), palette (tag search), inspector (live pipe rename, visual editors for dedupe/aggregate/redact, script snippets), triggers, SQL / script / HTTP / delimited editors, dependencies. **Add samples** installs 25 workflows (`WORKFLOW_SAMPLES`: starters, DBA audits, ELT warehouse, cross-dialect data migration, file-source ingest, API / multi-DB ETL) | Workflow (rail) | `/api/workflow/engine` | web `workflow` (`workflowSamples.ts`); `packages/workflow-engine/src/definitions.ts` | `workflow.access`, `workflow.design` | engine's own store | web 14; e2e `workflow-designer-roundtrip` |
-| `workflow.pipes` | Pipes — db (SQL on every dialect, Postgres / MySQL sources), http (request, multi-http, transform, sink, cookies; SSRF: no loopback / metadata / private LAN unless `FOXFLOW_ALLOW_PRIVATE_HTTP=true`), notify (email, SMS, SMTP), control (loop, split, merge, goto, human gate, sub-workflow), utility (CSV, delimited, JSON, script, text, transforms, dedupe, aggregate, redact, verify, files), trigger | Designer palette | (engine) | `packages/workflow-engine/src/pipes/*` | `workflow.design` | — | workflow-engine 91 |
+| `workflow.pipes` | Pipes — db (SQL on every dialect, Postgres / MySQL sources, **DB watermark poll**, **SQL lookup**), http (request, multi-http, transform, sink, cookies; SSRF: no loopback / metadata / private LAN unless `FOXFLOW_ALLOW_PRIVATE_HTTP=true`), notify (email, SMS, SMTP, **Send chat alert**), control (loop, split, merge, goto, **Switch router**, human gate, sub-workflow), utility (CSV, delimited, JSON / **Write JSON file**, script, text, transforms, dedupe, aggregate, redact, **Sort & Top-N**, verify, files), foxschema (**Schema compare**, **Capture snapshot** via sandboxed host bridge), trigger | Designer palette | (engine) | `packages/workflow-engine/src/pipes/*`; server `foxschema-bridge.service.ts` | `workflow.design` | — | workflow-engine 101 |
 | `workflow.runs` | Runs — execution panel, per-workflow log (what failed / what to check), cancel a live run, answer a human gate, variables, credentials | Workflow | `/api/workflow/engine` | web `RunsPanel`, `ExecutionPanel`, `VariablesPanel`, `CredentialsPanel` | `workflow.run` | engine's own store | (workflow tests) |
-| `workflow.engine` | Engine control plane — settings, health, saved-connection grants; in-process Fastify plugins | Workflow → Engine | `/api/workflow`, `/api/hooks`, `/api/triggers` | server `workflow`; `packages/workflow-engine`; `packages/shared` (workflow types) | `workflow.admin` | `workflow_settings`, `workflow_connection_grants` | server + runtime tests; e2e `workflow-smoke` |
+| `workflow.engine` | Engine control plane — settings, health, saved-connection grants; Enable persists immediately, Drain / Disable confirm then persist; in-process Fastify plugins | Workflow → Engine | `/api/workflow`, `/api/hooks`, `/api/triggers` | server `workflow`; `packages/workflow-engine`; `packages/shared` (workflow types) | `workflow.admin` | `workflow_settings`, `workflow_connection_grants` | server + runtime tests; e2e `workflow-smoke` |
 | `cli` | `foxschema` — setup, open, compare, migrate, snapshot, history, connections, drivers (e.g. `drivers install db2`), doctor, search, shortcut, reset-password; TUI screens | Terminal | (packages + local server) | `apps/cli` | — | metadata store | cli 25 |
 | `engines.dialects` | 16 engines: SQL generation, compare, splitting, type mapping (`packages/sql/src/providers`) and drivers (`packages/db/src/providers`) | — | — | see [Engines and capabilities](#engines-and-capabilities) | — | — | sql 44, features 55, db 28; 14 dialect e2e suites |
 
@@ -570,13 +573,13 @@ that value matches the ObjectId a SELECT showed.
 | Unit — dialect knowledge | `packages/sql` | 44 (sql-text, schema-diff, migrations, dialect; access / utilities / Lokee / editor helpers moved to features) |
 | Unit — product features | `packages/features` | 55 (access, utilities, lokee-weave, sql-editor helpers, capabilities) |
 | Unit — drivers | `packages/db` | 28 (live `*.it.test.ts` behind `FOX_IT_DB=1`) |
-| Unit — server | `packages/server` | 139 |
-| Unit — web | `apps/web` | 215 |
-| Unit — workflow | `packages/workflow-engine`, `packages/server/src/features/workflow` | engine 91 + in-process runtime |
+| Unit — server | `packages/server` | 146 |
+| Unit — web | `apps/web` | 237 |
+| Unit — workflow | `packages/workflow-engine`, `packages/server/src/features/workflow` | engine 101 + in-process runtime |
 | Unit — CLI | `apps/cli` | 27 |
-| E2E (Playwright) | `apps/e2e/src/tests` | 58 spec files (`npm run test:e2e:all`) |
+| E2E (Playwright) | `apps/e2e/src/tests` | 59 spec files (`npm run test:e2e:all`) |
 
-Known gaps and open work (2026-11-30, 0.3.49) — each belongs on the planning board:
+Known gaps and open work (2026-12-07, 0.3.65) — each belongs on the planning board:
 
 | Feature | Gap | Kind |
 |---|---|---|
@@ -589,6 +592,9 @@ Known gaps and open work (2026-11-30, 0.3.49) — each belongs on the planning b
 | `platform.system` | Home → Services is status only; start/stop the Workflow engine (`admin.services`) is later | feature |
 | `workflow.designer` | Engine must be enabled in Workflow settings before runs are accepted | feature |
 | `utilities.columns` | SQLite type change needs a table rebuild; DuckDB tables with an index are refused (no index columns in the model); Redshift only lengthens a VARCHAR; primary-key / inbound-FK / identity columns refused; large-table mode only on the 8 engines that have it | feature |
+| `utilities.trace` | Top-SQL: CockroachDB and Redshift digests not supported; Postgres needs `pg_stat_statements`; `POST /api/schema/top-sql` is not yet in `http-contract.test.ts` | feature |
+| `utilities.insights` | Server Config: DuckDB and Redshift not supported; `POST /api/schema/server-config` is not yet in `http-contract.test.ts` | feature |
+| `utilities.indexes` | Safe Index Advisor has no B-tree recommendations for Redshift (SORTKEY) or ClickHouse (MergeTree) | feature |
 
 ## Planning work
 
@@ -620,7 +626,8 @@ order listed.
 Re-measure after a feature lands or moves:
 
 ```bash
-# routes per area (the contract test pins every route)
+# routes per area (the contract test pins every route; top-sql and
+# server-config are extra until added there — grep access.routes.ts too)
 grep -oE "path: '/api/[a-z-]+" packages/server/src/api/http-contract.test.ts | sort | uniq -c
 # server feature modules
 ls packages/server/src/features

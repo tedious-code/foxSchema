@@ -51,7 +51,8 @@ packages/shared             Contracts the frontend, server and CLI must agree on
 packages/workflow-engine    The workflow engine: definitions, compiler, runtime,
                             SQLite stores, credentials and the built-in pipes
                             (`src/pipes/*`: SQL on every FoxSchema dialect, files,
-                            HTTP, email/SMS, control flow). Node only. Depends on
+                            HTTP, email/SMS/chat, control flow, FoxSchema compare
+                            / snapshot). Node only. Depends on
                             sql, shared and db — db loaded on first use.
                             `src/definitions.ts` is the browser-safe subset.
 
@@ -137,7 +138,7 @@ modules/     One folder per feature domain.
 | `lokee-weave` | Content-addressed schema versioning and revert |
 | `sql-editor` | FoxScript parsing, code cells, SELECT aliasing, column origins |
 | `access` | Permission intent, effective access, GRANT/REVOKE and account DDL (facades; emitters live in `providers/<dialect>`) |
-| `utilities` | DBA queries: server insights, index fragmentation (`isSafeIndexFragmentationCustomSql`: one read-only SELECT; Db2 defrag is `providers/db2/db2.index-fragmentation.ts`), backup/restore command builders, SQL Tracer, safe column change (`planColumnChange` in `column-change.ts`; per-engine SQL in `providers/<d>/*.column-change.ts`, registered in `column-change.registry.ts` — all 14 SQL engines; omit one to answer "not yet"). A type change is `alterTypeSteps` in place by default; large-table mode is `rebuildSteps` + `progressSql` (`columnChangeLargeTable`). |
+| `utilities` | DBA queries: server insights, index fragmentation (`isSafeIndexFragmentationCustomSql`: one read-only SELECT; Db2 defrag is `providers/db2/db2.index-fragmentation.ts`), backup/restore command builders, SQL Tracer, safe column change (`planColumnChange` in `column-change.ts`; per-engine SQL in `providers/<d>/*.column-change.ts`, registered in `column-change.registry.ts` — all 14 SQL engines; omit one to answer "not yet"). A type change is `alterTypeSteps` in place by default; large-table mode is `rebuildSteps` + `progressSql` (`columnChangeLargeTable`). Safe Index Advisor, Health Scorecard, Server Config drift, and Top-SQL Profiler live in the web feature (`apps/web/.../utilities/lib` and `access/top-sql.service.ts` / `server-config.service.ts` on the server). |
 | `command-mode` | Per-engine CLI command builders |
 | `capabilities` | Which feature each engine supports, and the reason when not |
 
@@ -197,7 +198,7 @@ database/    The metadata store and its migrations.
 
 | Folder | What it covers |
 |---|---|
-| `access` | Database permission inspection and DBA utilities. Index-fragmentation custom SQL is gated read-only in `index-fragmentation.service.ts` (same tokenizer as `/sql/execute`). |
+| `access` | Database permission inspection and DBA utilities. Index-fragmentation custom SQL is gated read-only in `index-fragmentation.service.ts` (same tokenizer as `/sql/execute`). Top-SQL Profiler is `top-sql.service.ts` (`POST /schema/top-sql`, `utility.trace`). Server Config Inspector is `server-config.service.ts` (`POST /schema/server-config`, `utility.access`; secrets redacted). |
 | `system` | Health and version, updates, app info, the metadata-database probe, activity, Home Services (`GET /api/system/services` → `readServiceStatus`: API always `running`; engine `running` / `not_configured` / `unreachable` from the workflow `/health` probe). Status only — start/stop is later. Home Drivers (`GET /api/system/drivers`, `POST .../install|update|remove` → `drivers.service`: one row per npm package; `admin.drivers` to change; only `better-sqlite3` cannot be removed). |
 | `admin` | Users and roles, secrets, cloud credentials, policy |
 | `backup` | Per-user backup defaults (`GET`/`PUT /api/backup-settings`). Commands themselves are built in `@foxschema/features` (`modules/utilities/backup.ts` + `providers/<d>/*.backup.ts`); the panel runs only a server-side SQL backup, after confirmation, and lists the backups the server recorded (`backupHistoryQuery`); restores are never run. |
@@ -210,11 +211,11 @@ database/    The metadata store and its migrations.
 | `history` | Schema history and revert (Lokee Weave) |
 | `migration` | Applying DDL migrations, and their run history |
 | `schema` | Reading a schema |
-| `sql-editor` | SQL editor, code cells, sandboxed execution. `sql-execute.service.ts` (`runStatements`) applies the saved schema (`adapter.setCurrentSchema`) then optionally `BEGIN`s one transaction for the batch; paging wrap is `sql-page-wrap.service.ts` (`wrapSqlForOrderedPage` for a compare window: outer ORDER BY, `limit + 1`). |
+| `sql-editor` | SQL editor, code cells, sandboxed execution. Node cells spawn `node --permission` (`code-cell-sandbox.service.ts`); `fetch` SSRF is `code-cell-fetch-guard.service.ts`. `sql-execute.service.ts` (`runStatements`) applies the saved schema (`adapter.setCurrentSchema`) then optionally `BEGIN`s one transaction for the batch; paging wrap is `sql-page-wrap.service.ts` (`wrapSqlForOrderedPage` for a compare window: outer ORDER BY, `limit + 1`). |
 | `sql-trace` | SQL Tracer sessions: start / events / stop. Live reads the engine's session list; Fox activity is statements this install ran on a saved connection (`platform/sql-activity`). Redacted; 15 min / 10,000 statements. |
 | `users` | Profile, preferences, first-run wizard |
 | `workspaces` | Shared workspaces: create, switch, members, invites, public or private (`/api/workspaces`). Which workspace a request acts in is `platform/workspaces`. A personal workspace's invites and memberships are capped at the account's role (`workspace-role-ceiling.test.ts`). Admins list every workspace (`GET /all`) and open one only by joining. |
-| `workflow` | Workflow engine settings and health; the engine proxy (an allowlist of engine routes, each behind a `workflow.*` permission); saved-connection grants; and the token-guarded internal routes the engine calls to resolve a granted connection and read its settings. Save, run, and steering (cancel / resume / answer a paused run) refuse a connection the caller cannot use in this workspace (`WorkflowConnectionGrants.notUsableBy`). Runbook: [workflow.md](../guides/workflow.md). |
+| `workflow` | Workflow engine settings and health; the engine proxy (an allowlist of engine routes, each behind a `workflow.*` permission); saved-connection grants; and the token-guarded internal routes the engine calls to resolve a granted connection and read its settings. Save, run, and steering (cancel / resume / answer a paused run) refuse a connection the caller cannot use in this workspace (`WorkflowConnectionGrants.notUsableBy`). FoxSchema-native pipes (`source.foxschema.compare`, `sink.foxschema.snapshot`) go through `foxschema-bridge.service.ts` (granted connections, same workspace). Runbook: [workflow.md](../guides/workflow.md). |
 
 Every feature folder has an `index.ts` exporting its `ServerFeatureModule`
 and its public API; other features import only that
@@ -338,8 +339,10 @@ the page-epoch guard, bookmarks and recents, SQL variables.
 | Guard or cross-cutting HTTP concern | `packages/server/src/platform/` |
 | How a dialect lexes SQL (permission gates, splitter) | `packages/sql/src/modules/sql-text/sql-readings.ts` + `sql-tokens.ts`. Do not add a second scanner. |
 | Workspace membership, invites, public / private | `packages/server/src/features/workspaces/`; request scope is `platform/workspaces`. Services take `WorkspaceScope` (`scopeOf(req)`). |
-| Workflow pipe, runtime, or store | `packages/workflow-engine/` — in-process Fastify plugins in `packages/server/src/features/workflow/runtime/` ([workflow.md](../guides/workflow.md)). HTTP SSRF: `pipes/http/http-target.ts` (`FOXFLOW_ALLOW_PRIVATE_HTTP`). |
-| Node code-cell `fetch` SSRF | `packages/server/src/features/sql-editor/code-cell-thread.ts` (`FOX_CODE_CELL_ALLOW_PRIVATE_FETCH`) |
+| Workflow pipe, runtime, or store | `packages/workflow-engine/` — in-process Fastify plugins in `packages/server/src/features/workflow/runtime/` ([workflow.md](../guides/workflow.md)). HTTP SSRF: `pipes/http/http-target.ts` (`FOXFLOW_ALLOW_PRIVATE_HTTP`). FoxSchema compare / snapshot: `packages/server/src/features/workflow/foxschema-bridge.service.ts`. |
+| Node code-cell `fetch` SSRF | `packages/server/src/features/sql-editor/code-cell-fetch-guard.service.ts` (`FOX_CODE_CELL_ALLOW_PRIVATE_FETCH`) |
+| Top-SQL Profiler / Server Config | `packages/server/src/features/access/top-sql.service.ts`, `server-config.service.ts`; web `TopSqlProfilerModal`, `ServerConfigModal` |
+| Safe Index Advisor / Health Scorecard | web `features/utilities/lib/indexAdvisor.ts`, `dbaHealthScorecard.ts` (read-only; DDL runs through Index Management / execute) |
 
 ## Checks to run
 

@@ -7,6 +7,7 @@
  * indicator, concurrency limits, overlap policy, and run event sinks.
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -502,11 +503,12 @@ export function EnginePanel(): React.ReactElement {
         </div>
       </section>
 
-      {pendingState && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-xs"
-          onClick={() => setPendingState(null)}
-        >
+      {pendingState &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-[100] flex items-center justify-center bg-black/70 p-4 backdrop-blur-xs"
+            onClick={() => setPendingState(null)}
+          >
           <div
             role="dialog"
             aria-modal="true"
@@ -560,7 +562,8 @@ export function EnginePanel(): React.ReactElement {
               </button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body,
       )}
     </div>
   );

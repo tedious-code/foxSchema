@@ -675,52 +675,66 @@ export const DbaHealthScorecardModal: React.FC<Props> = ({
                 const expanded = expandedChecks.has(check.id);
                 const hasMore = check.details.length > 0 || Boolean(check.recommendation);
                 const meta = SEVERITY_BADGE[check.severity];
+                const rowContent = (
+                  <>
+                    <div className="flex items-start gap-2.5 min-w-0">
+                      <span className="mt-0.5 text-slate-400">
+                        {hasMore ? (
+                          expanded ? (
+                            <ChevronDown className="h-4 w-4" />
+                          ) : (
+                            <ChevronRight className="h-4 w-4" />
+                          )
+                        ) : (
+                          <span className="inline-block h-4 w-4" />
+                        )}
+                      </span>
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-[13px] font-bold text-slate-100">
+                            {check.title}
+                          </span>
+                          {check.deduction > 0 && (
+                            <span className="text-[11px] font-bold text-rose-300 tabular-nums">
+                              -{check.deduction} pts
+                            </span>
+                          )}
+                        </div>
+                        <p className="mt-0.5 text-[12px] text-slate-300">{check.summary}</p>
+                      </div>
+                    </div>
+
+                    <span
+                      className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-semibold ${meta.cls}`}
+                    >
+                      {meta.icon}
+                      {meta.label}
+                    </span>
+                  </>
+                );
                 return (
                   <div
                     key={check.id}
                     className="rounded-lg border border-slate-800 bg-slate-950/50 overflow-hidden"
                   >
-                    <button
-                      type="button"
-                      data-testid={`dba-scorecard-check-${check.id}`}
-                      aria-expanded={hasMore ? expanded : undefined}
-                      onClick={() => hasMore && toggleCheck(check.id)}
-                      className="flex w-full items-start justify-between gap-3 px-4 py-3 text-left hover:bg-slate-900/60 transition"
-                    >
-                      <div className="flex items-start gap-2.5 min-w-0">
-                        <span className="mt-0.5 text-slate-400">
-                          {hasMore ? (
-                            expanded ? (
-                              <ChevronDown className="h-4 w-4" />
-                            ) : (
-                              <ChevronRight className="h-4 w-4" />
-                            )
-                          ) : (
-                            <span className="inline-block h-4 w-4" />
-                          )}
-                        </span>
-                        <div className="min-w-0">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="text-[13px] font-bold text-slate-100">
-                              {check.title}
-                            </span>
-                            {check.deduction > 0 && (
-                              <span className="text-[11px] font-bold text-rose-300 tabular-nums">
-                                -{check.deduction} pts
-                              </span>
-                            )}
-                          </div>
-                          <p className="mt-0.5 text-[12px] text-slate-300">{check.summary}</p>
-                        </div>
-                      </div>
-
-                      <span
-                        className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-semibold ${meta.cls}`}
+                    {hasMore ? (
+                      <button
+                        type="button"
+                        data-testid={`dba-scorecard-check-${check.id}`}
+                        aria-expanded={expanded}
+                        onClick={() => toggleCheck(check.id)}
+                        className="flex w-full cursor-pointer items-start justify-between gap-3 px-4 py-3 text-left hover:bg-slate-900/60 transition"
                       >
-                        {meta.icon}
-                        {meta.label}
-                      </span>
-                    </button>
+                        {rowContent}
+                      </button>
+                    ) : (
+                      <div
+                        data-testid={`dba-scorecard-check-${check.id}`}
+                        className="flex w-full items-start justify-between gap-3 px-4 py-3 text-left"
+                      >
+                        {rowContent}
+                      </div>
+                    )}
 
                     {expanded && hasMore && (
                       <div className="border-t border-slate-800 bg-slate-900/50 px-4 py-3 pl-10 space-y-2 text-[12px]">

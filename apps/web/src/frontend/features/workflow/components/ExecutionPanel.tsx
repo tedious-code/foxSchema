@@ -207,7 +207,7 @@ export function ExecutionPanel({
                   <strong>INPUT ({pipeLabel(focused)})</strong>
                   <span>
                     {focusedInSamples[0]
-                      ? `${focusedInSamples[0].recordCount} record(s)`
+                      ? `${focusedInSamples[0].recordCount} ${focusedInSamples[0].recordCount === 1 ? 'record' : 'records'}`
                       : focused.data.role === 'trigger' || focused.data.type.startsWith('source.trigger')
                         ? 'Trigger root'
                         : '0 records'}
@@ -224,7 +224,7 @@ export function ExecutionPanel({
                   <strong>OUTPUT ({pipeLabel(focused)})</strong>
                   <span>
                     {focusedOutSamples[0]
-                      ? `${focusedOutSamples[0].recordCount} record(s)`
+                      ? `${focusedOutSamples[0].recordCount} ${focusedOutSamples[0].recordCount === 1 ? 'record' : 'records'}`
                       : '0 records'}
                   </span>
                 </div>
@@ -243,7 +243,8 @@ export function ExecutionPanel({
               </div>
               <div className="execution-log-line">
                 <span>
-                  {nodes.length} pipes · {edges.length} connections
+                  {nodes.length} {nodes.length === 1 ? 'pipe' : 'pipes'} · {edges.length}{' '}
+                  {edges.length === 1 ? 'connection' : 'connections'}
                 </span>
               </div>
               <div className="execution-log-line success">
@@ -317,7 +318,7 @@ export function ExecutionPanel({
             <span>
               {idle
                 ? 'Local worker'
-                : `${totals.records} records · ${totals.batches} batches`}
+                : `${totals.records} ${totals.records === 1 ? 'record' : 'records'} · ${totals.batches} ${totals.batches === 1 ? 'batch' : 'batches'}`}
             </span>
           </div>
           <div className="execution-metric">

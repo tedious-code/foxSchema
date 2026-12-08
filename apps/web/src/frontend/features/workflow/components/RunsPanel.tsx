@@ -290,13 +290,15 @@ export function RunsPanel({
           </Select>
         </label>
         <span className="runs-count">
-          {sortedRuns.length === runs.length ? `${runs.length} runs` : `${sortedRuns.length} of ${runs.length} runs`}
+          {sortedRuns.length === runs.length
+            ? `${runs.length} ${runs.length === 1 ? 'run' : 'runs'}`
+            : `${sortedRuns.length} of ${runs.length} ${runs.length === 1 ? 'run' : 'runs'}`}
         </span>
       </div>
       {runs.length === 0 ? (
         <div className="empty">No runs yet — open a workflow in the designer and press Test run.</div>
       ) : (
-        <div className="runs-layout">
+        <div className={selectedId ? 'runs-layout has-detail' : 'runs-layout'}>
           <div className="runs-table-wrap">
             <table>
               <thead>
@@ -414,8 +416,12 @@ export function RunsPanel({
                     {detail.pipes.map((pipe) => (
                       <li key={pipe.id} className={`timeline-${pipe.status}`}>
                         pipe/{pipe.pipelineId}/{pipe.pipeId}: {pipe.status}
-                        {pipe.processedBatches ? ` · ${pipe.processedBatches} batches` : ''}
-                        {pipe.processedRecords ? ` · ${pipe.processedRecords} rows` : ''}
+                        {pipe.processedBatches
+                          ? ` · ${pipe.processedBatches} ${pipe.processedBatches === 1 ? 'batch' : 'batches'}`
+                          : ''}
+                        {pipe.processedRecords
+                          ? ` · ${pipe.processedRecords} ${pipe.processedRecords === 1 ? 'row' : 'rows'}`
+                          : ''}
                         {pipe.error ? ` (${pipe.error})` : ''}
                       </li>
                     ))}

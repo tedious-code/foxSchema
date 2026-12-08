@@ -3,20 +3,29 @@
  * Copyright 2024-2026 Huy Phan <huyplb@gmail.com>
  * SPDX-License-Identifier: Apache-2.0
  */
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { useState } from 'react';
 import { DEFAULT_ROLE_PERMISSIONS } from '@foxschema/shared';
 import { useAuthStore } from '@/platform/authStore';
+import { api } from '../api/engineClient';
 import { useWorkflowUiStore } from '../store/workflowUiStore';
 import { WorkflowDesigner } from './WorkflowDesigner';
 
+vi.mock('../api/engineClient', () => ({
+  api: {
+    getWorkflow: vi.fn(),
+  },
+}));
+
 vi.mock('@xyflow/react', () => ({
   ReactFlowProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
-  ReactFlow: () => <div data-testid="react-flow-stub" />,
+  ReactFlow: ({ children }: { children?: React.ReactNode }) => (
+    <div data-testid="react-flow-stub">{children}</div>
+  ),
   Background: () => null,
   Controls: () => null,
-  MiniMap: () => null,
+  MiniMap: () => <div data-testid="react-flow-minimap-stub" />,
   addEdge: vi.fn((edge, list) => [...list, edge]),
   ConnectionLineType: { SmoothStep: 'smoothstep' },
   MarkerType: { ArrowClosed: 'arrowclosed' },
@@ -74,7 +83,13 @@ beforeEach(() => {
     busy: false,
     refreshMe: vi.fn(async () => {}),
   });
-  useWorkflowUiStore.setState({ view: 'designer', busy: false, workflowId: 'demo-wf' });
+  useWorkflowUiStore.setState({
+    view: 'designer',
+    busy: false,
+    workflowId: 'demo-wf',
+    designerDraft: null,
+  });
+  vi.clearAllMocks();
 });
 
 describe('WorkflowDesigner stage confirmation dialogs', () => {
@@ -103,5 +118,59 @@ describe('WorkflowDesigner stage confirmation dialogs', () => {
     fireEvent.click(screen.getByTestId('workflow-delete-stage-confirm'));
     expect(screen.queryByTestId('workflow-delete-stage-dialog')).toBeNull();
     expect(stageSelect.options).toHaveLength(1);
+  });
+
+  it('preserves loaded workflow graph and unsaved stage edits across unmount and remount', async () => {
+    vi.mocked(api.getWorkflow).mockResolvedValue({
+      id: 'demo-schema-drift-guard',
+      name: 'Schema Drift Guard',
+      pipelines: [
+        {
+          id: 'drift-check',
+          name: 'Drift Check',
+          pipes: [
+            { id: 'compare_1', name: 'Compare DBs', type: 'source.foxschema.compare', config: {} },
+            { id: 'notify_1', name: 'Notify Slack', type: 'sink.notify.chat', config: {}, dependsOn: ['compare_1'] },
+          ],
+        },
+      ],
+      triggers: [
+        { id: 'manual', kind: 'manual', enabled: true },
+        { id: 'nightly', kind: 'cron', enabled: true, schedule: '0 2 * * *' },
+      ],
+    } as never);
+
+    useWorkflowUiStore.setState({
+      view: 'designer',
+      busy: false,
+      workflowId: 'demo-schema-drift-guard',
+      designerDraft: null,
+    });
+
+    const first = render(<WorkflowDesigner />);
+
+    // Load saved workflow into the designer.
+    fireEvent.click(screen.getByTestId('workflow-designer-load'));
+    await waitFor(() => {
+      const select = screen.getByTestId('workflow-designer-stage-select') as HTMLSelectElement;
+      expect(select.options[0]?.textContent).toContain('Drift Check · 2 pipes');
+    });
+    expect(screen.getByTestId('workflow-designer-triggers').textContent).toContain('2');
+
+    // Make an unsaved edit (add a second stage) before switching away.
+    fireEvent.click(screen.getByTestId('workflow-designer-add-stage'));
+    expect((screen.getByTestId('workflow-designer-stage-select') as HTMLSelectElement).options).toHaveLength(2);
+
+    // Simulate navigating away (Workflow -> Utilities -> Workflow): unmount then remount.
+    first.unmount();
+    render(<WorkflowDesigner />);
+
+    const restoredSelect = screen.getByTestId('workflow-designer-stage-select') as HTMLSelectElement;
+    expect(restoredSelect.options).toHaveLength(2);
+    expect(restoredSelect.options[0]?.textContent).toContain('Drift Check · 2 pipes');
+    expect(screen.getByTestId('workflow-designer-triggers').textContent).toContain('2');
+    expect((screen.getByTestId('workflow-designer-id') as HTMLInputElement).value).toBe(
+      'demo-schema-drift-guard',
+    );
   });
 });

@@ -657,9 +657,12 @@
 }
 .fox-workflow .runs-layout {
   display: grid;
-  grid-template-columns: minmax(0, 1.4fr) minmax(280px, 0.9fr);
+  grid-template-columns: minmax(0, 1fr);
   gap: 16px;
   align-items: start;
+}
+.fox-workflow .runs-layout.has-detail {
+  grid-template-columns: minmax(0, 1.4fr) minmax(280px, 0.9fr);
 }
 .fox-workflow .runs table {
   width: 100%;
@@ -790,7 +793,8 @@
 }
 
 @media (max-width: 960px) {
-  .fox-workflow .runs-layout { grid-template-columns: 1fr; }
+  .fox-workflow .runs-layout,
+  .fox-workflow .runs-layout.has-detail { grid-template-columns: 1fr; }
   /* Stacked under the list, the detail scrolls with the page. */
   .fox-workflow .run-detail { position: static; max-height: none; }
 }
@@ -2626,10 +2630,11 @@ button.run-status {
   border-color: var(--border);
   color: var(--text);
 }
+.fox-workflow.workflow-modal-backdrop,
 .fox-workflow .workflow-modal-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 60;
+  z-index: 100;
   display: flex;
   align-items: center;
   justify-content: center;

@@ -7,8 +7,35 @@
  * whose log is open.
  */
 import { create } from 'zustand';
+import type { Edge } from '@xyflow/react';
+import type { WorkflowDef } from '@foxschema/workflow-engine/definitions';
+import type { WorkflowDependency } from '../components/DependenciesDialog';
+import type { PipeNodeType } from '../components/PipeNode';
+import type { WorkflowSettings } from '../components/WorkflowSettingsDialog';
+import type { OverlapPolicy, WorkflowTrigger } from '../lib/triggers';
 
 export type WorkflowPane = 'designer' | 'workflows' | 'runs' | 'variables' | 'credentials' | 'engine' | 'logs';
+
+/**
+ * In-memory snapshot of the designer canvas so switching top-level app views
+ * (e.g. Workflow → Utilities → Workflow) preserves both loaded workflows and
+ * unsaved edits instead of resetting the canvas to an empty Pipeline 1.
+ */
+export interface DesignerDraft {
+  workflowId: string;
+  nodes: PipeNodeType[];
+  edges: Edge[];
+  pipelines: Array<{ id: string; name: string; task?: string }>;
+  activePipelineId: string;
+  dependencies: WorkflowDependency[];
+  triggers: WorkflowTrigger[];
+  overlapPolicy: OverlapPolicy;
+  carried: Partial<Pick<WorkflowDef, 'version' | 'origin' | 'errorHandler'> & { name?: string }>;
+  workflowSettings: WorkflowSettings;
+  savedSnapshot: string | null;
+  debugRunId: string | null;
+  executionCollapsed: boolean;
+}
 
 /**
  * Panes reached from another pane rather than the menu. The menu highlights,
@@ -22,11 +49,14 @@ interface WorkflowUiState {
   workflowId: string;
   /** The workflow the Logs pane shows. */
   logsWorkflowId: string | null;
+  /** Last designer canvas state kept across top-level route switches. */
+  designerDraft: DesignerDraft | null;
   setView: (view: WorkflowPane) => void;
   /** Open one workflow's log. */
   openLogs: (workflowId: string) => void;
   setBusy: (busy: boolean) => void;
   setWorkflowId: (id: string) => void;
+  setDesignerDraft: (draft: DesignerDraft | null) => void;
 }
 
 export const useWorkflowUiStore = create<WorkflowUiState>((set) => ({
@@ -34,8 +64,10 @@ export const useWorkflowUiStore = create<WorkflowUiState>((set) => ({
   busy: false,
   workflowId: 'my-workflow',
   logsWorkflowId: null,
+  designerDraft: null,
   setView: (view) => set({ view }),
   openLogs: (logsWorkflowId) => set({ view: 'logs', logsWorkflowId }),
   setBusy: (busy) => set({ busy }),
   setWorkflowId: (workflowId) => set({ workflowId }),
+  setDesignerDraft: (designerDraft) => set({ designerDraft }),
 }));

@@ -35,12 +35,17 @@ beforeEach(() => {
 });
 
 describe('WorkflowView pane RBAC', () => {
-  it('shows every pane for an owner', () => {
+  it('shows every pane for an owner with tablist/tab ARIA semantics', () => {
     seedRole('owner');
     render(<WorkflowView />);
-    expect(screen.getByTestId('workflow-tab-designer')).toBeTruthy();
+    expect(screen.getByRole('tablist', { name: 'Workflow sections' })).toBeTruthy();
+    const designerTab = screen.getByTestId('workflow-tab-designer');
+    const runsTab = screen.getByTestId('workflow-tab-runs');
+    expect(designerTab.getAttribute('role')).toBe('tab');
+    expect(designerTab.getAttribute('aria-selected')).toBe('true');
+    expect(runsTab.getAttribute('role')).toBe('tab');
+    expect(runsTab.getAttribute('aria-selected')).toBe('false');
     expect(screen.getByTestId('workflow-tab-workflows')).toBeTruthy();
-    expect(screen.getByTestId('workflow-tab-runs')).toBeTruthy();
     expect(screen.getByTestId('workflow-tab-variables')).toBeTruthy();
     expect(screen.getByTestId('workflow-tab-credentials')).toBeTruthy();
     expect(screen.getByTestId('workflow-tab-engine')).toBeTruthy();

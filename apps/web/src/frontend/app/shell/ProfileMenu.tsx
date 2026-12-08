@@ -192,7 +192,7 @@ export function ProfileMenu(): React.ReactElement | null {
     : null;
 
   return (
-    <div ref={ref} className="relative z-[200]">
+    <div ref={ref} className="relative">
       <button
         ref={buttonRef}
         type="button"

@@ -50,6 +50,8 @@ import {
 } from './SqlSidebarSection';
 import { WriteConfirmDialog } from './WriteConfirmDialog';
 import { SqlRunsDrawer } from './SqlRunsDrawer';
+import { TransactionModeLabel } from './TransactionModeLabel';
+import { TabSessionBadge, rollbackConfirmText } from './TabSessionBadge';
 
 // One empty list each, so an empty result keeps the same props between renders.
 const NO_RUNS: never[] = [];
@@ -130,7 +132,18 @@ export const SqlEditorView: React.FC = () => {
   const toggleStatement = useSqlEditorStore((s) => s.toggleStatement);
   const setLayout = useSqlEditorStore((s) => s.setLayout);
   const addTab = useSqlEditorStore((s) => s.addTab);
-  const closeTab = useSqlEditorStore((s) => s.closeTab);
+  const closeTabNow = useSqlEditorStore((s) => s.closeTab);
+  const resetTabSession = useSqlEditorStore((s) => s.resetTabSession);
+  // Closing a tab releases its server session, which rolls back an open
+  // transaction there: say so first.
+  const closeTab = useCallback(
+    (id: string) => {
+      const open = useSqlEditorStore.getState().openTransactionNames(id);
+      if (open.length > 0 && !window.confirm(rollbackConfirmText('close', open))) return;
+      closeTabNow(id);
+    },
+    [closeTabNow]
+  );
   const setActiveTab = useSqlEditorStore((s) => s.setActiveTab);
   const renameTab = useSqlEditorStore((s) => s.renameTab);
   const moveTab = useSqlEditorStore((s) => s.moveTab);
@@ -148,6 +161,14 @@ export const SqlEditorView: React.FC = () => {
   const setMultiTableConfirmThreshold = useSqlEditorStore((s) => s.setMultiTableConfirmThreshold);
 
   const tab = tabs.find((t) => t.id === activeTabId) ?? tabs[0]!;
+  const tabSession = useSqlEditorStore((s) => s.tabSessions[tab.id]);
+  const connectionName = useCallback(
+    (id: string) => {
+      const c = connections.find((conn) => conn.id === id);
+      return c?.name || c?.dialect || id;
+    },
+    [connections]
+  );
   // Drop connection ids that no longer exist in the saved list (persist-safe).
   const liveSelectedIds = effectiveConnectionIds(
     tab,
@@ -328,6 +349,15 @@ export const SqlEditorView: React.FC = () => {
     [runStatements]
   );
   const runCount = runStatements.length;
+  // Keyed by content: liveSelectedIds is a new array every render.
+  const runDialectsKey = connections
+    .filter((c) => liveSelectedIds.includes(c.id))
+    .map((c) => c.dialect)
+    .join('\n');
+  const runDialects = useMemo(
+    () => [...new Set(runDialectsKey ? runDialectsKey.split('\n') : [])],
+    [runDialectsKey]
+  );
   // Which cell(s) Run will send. With nothing checked or selected that is the
   // one under the caret, and saying so is the difference between "Run" doing
   // something invisible and the user knowing their UPDATE is the one going out.
@@ -1010,7 +1040,16 @@ export const SqlEditorView: React.FC = () => {
               </span>
             </span>
             <span className="text-slate-700">|</span>
-            <span>{oneTransaction ? '1-Tx (atomic)' : 'Autocommit'}</span>
+            <TransactionModeLabel
+              oneTransaction={oneTransaction}
+              statements={runStatements}
+              dialects={runDialects}
+            />
+            <TabSessionBadge
+              states={tabSession}
+              nameOf={connectionName}
+              onReset={() => resetTabSession(tab.id)}
+            />
             <span className="text-slate-700">|</span>
             <span className={safeMode ? 'text-rose-400 font-semibold' : 'text-slate-500'}>
               {safeMode ? 'Safe Mode ON' : 'Safe Mode OFF'}
@@ -1072,8 +1111,8 @@ export const SqlEditorView: React.FC = () => {
         <WriteConfirmDialog
           writeStatements={pendingWriteConfirm.writeStatements}
           credentialCount={pendingWriteConfirm.credentialCount}
-          readonlyTargets={pendingWriteConfirm.readonlyTargets}
           multiTableStatements={pendingWriteConfirm.multiTableStatements}
+          dialects={pendingWriteConfirm.dialects}
           requireMissingWhereAck
           onCancel={cancelWriteConfirm}
           onConfirm={() =>

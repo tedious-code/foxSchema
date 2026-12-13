@@ -1203,6 +1203,8 @@ export const TestIds = {
       migrationDownloadPreMigration: 'migration-download-pre-migration',
       /** h4 */
       migrationFailed: 'migration-failed',
+      /** p */
+      migrationOutcome: 'migration-outcome',
       /** h4 */
       migrationPartial: 'migration-partial',
       /** div */
@@ -1213,6 +1215,8 @@ export const TestIds = {
       migrationRunning: 'migration-running',
       /** button · Skip & retry */
       migrationSkipRetry: (objectName: string | number) => `migration-skip-retry-${objectName}`,
+      /** p */
+      migrationSummary: 'migration-summary',
       /** button · Switch to non-destructive */
       migrationSwitchNonDestructive: 'migration-switch-non-destructive',
     },
@@ -1767,6 +1771,10 @@ export const TestIds = {
       lokeeCmpExportReport: 'lokee-cmp-export-report',
       /** p */
       lokeeCmpIdentical: 'lokee-cmp-identical',
+      /** div */
+      lokeeCmpRevertError: 'lokee-cmp-revert-error',
+      /** button · Dismiss revert error */
+      lokeeCmpRevertErrorDismiss: 'lokee-cmp-revert-error-dismiss',
       /** span */
       lokeeCmpRiskChip: 'lokee-cmp-risk-chip',
       /** button */
@@ -3040,9 +3048,17 @@ export const TestIds = {
       /** div · Columns ( ) */
       tableBlueprintModal: 'table-blueprint-modal',
     },
+    TabSessionBadge: {
+      /** span · This tab's statements run on one session per destination. COMMIT or ROLLBACK ends the transaction; until then it holds its locks. Closing the tab rolls it back. */
+      sqlEditorOpenTransaction: 'sql-editor-open-transaction',
+      /** button · Roll back and close this tab's session on every destination */
+      sqlEditorResetSession: 'sql-editor-reset-session',
+    },
+    TransactionModeLabel: {
+      /** span */
+      sqlEditorTxMode: 'sql-editor-tx-mode',
+    },
     WriteConfirmDialog: {
-      /** div */
-      sqlReadonlyWriteWarn: 'sql-readonly-write-warn',
       /** div */
       sqlSafeDmlWarn: 'sql-safe-dml-warn',
       /** div */
@@ -3245,6 +3261,8 @@ export const TestIds = {
       columnChangeRunAll: 'column-change-run-all',
       /** p */
       columnChangeRunError: 'column-change-run-error',
+      /** p */
+      columnChangeRunNote: 'column-change-run-note',
       /** p */
       columnChangeRunStatus: 'column-change-run-status',
       /** article */
@@ -5374,6 +5392,7 @@ export type TestId =
   | `column-change-run-${string}`
   | 'column-change-run-all'
   | 'column-change-run-error'
+  | 'column-change-run-note'
   | 'column-change-run-status'
   | `column-change-step-${string}`
   | `column-change-step-${string}-copy`
@@ -5914,6 +5933,8 @@ export type TestId =
   | 'lokee-cmp-detail'
   | 'lokee-cmp-export-report'
   | 'lokee-cmp-identical'
+  | 'lokee-cmp-revert-error'
+  | 'lokee-cmp-revert-error-dismiss'
   | 'lokee-cmp-risk-chip'
   | 'lokee-cmp-run-revert'
   | 'lokee-cmp-select-all'
@@ -6036,11 +6057,13 @@ export type TestId =
   | 'migration-history-no-match'
   | 'migration-history-open-sql'
   | 'migration-history-search'
+  | 'migration-outcome'
   | 'migration-partial'
   | 'migration-progress-item'
   | 'migration-progress-panel'
   | 'migration-running'
   | `migration-skip-retry-${string}`
+  | 'migration-summary'
   | 'migration-switch-non-destructive'
   | 'non-destructive-checkbox'
   | 'onboarding-back'
@@ -6300,9 +6323,12 @@ export type TestId =
   | `sql-destinations-option-${string}`
   | 'sql-destinations-trigger'
   | 'sql-editor-loading'
+  | 'sql-editor-open-transaction'
+  | 'sql-editor-reset-session'
   | 'sql-editor-resize'
   | 'sql-editor-status-bar'
   | 'sql-editor-tabs'
+  | 'sql-editor-tx-mode'
   | 'sql-editor-view'
   | `sql-explorer-col-insert-${string}-${string}`
   | `sql-explorer-col-select-${string}-${string}`
@@ -6391,7 +6417,6 @@ export type TestId =
   | `sql-pipe-connection-group-${string}`
   | `sql-pipe-connection-option-${string}`
   | 'sql-pipe-connection-trigger'
-  | 'sql-readonly-write-warn'
   | 'sql-recent-clear'
   | 'sql-recent-list'
   | `sql-recent-open-${string}`

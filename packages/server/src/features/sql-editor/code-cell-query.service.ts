@@ -10,7 +10,13 @@
  * the worker that runs user code.
  */
 
-import { ConnectionFactory, sqlStatementCategories, type ConnectionOptions } from '@foxschema/db';
+import {
+  ConnectionFactory,
+  isTransactionControl,
+  splitSqlStatements,
+  sqlStatementCategories,
+  type ConnectionOptions,
+} from '@foxschema/db';
 import { MAX_CELL_QUERY_ROWS } from './code-cell-bridge.service';
 import type { CellQueryRunner } from './code-cell-execute.service';
 import { CATEGORY_PERMISSION, type Permission } from '@foxschema/shared';
@@ -223,6 +229,16 @@ export function makeCellQueryRunner(
   return async (text: string, params: unknown[], _alias?: string, signal?: AbortSignal) => {
     const sql = text.trim();
     if (!sql) throw new Error('Empty statement');
+
+    // Each call borrows a pooled connection and hands it back. A BEGIN would
+    // go back to the pool with its transaction (and locks) open for whoever
+    // borrows it next, and the COMMIT would run on some other connection.
+    if (splitSqlStatements(sql).some(({ text: piece }) => isTransactionControl(piece))) {
+      throw new Error(
+        'A code cell cannot run BEGIN, COMMIT or ROLLBACK: each sql`…` call runs on its own connection, so a ' +
+          'transaction cannot span them. Run the transaction as plain SQL in the editor.'
+      );
+    }
 
     // Fail-closed, same classifier as the /sql/execute gate: an unrecognized
     // verb lands in `ddl` rather than slipping through as a read. Batches are

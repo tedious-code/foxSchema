@@ -82,6 +82,8 @@ export {
   sqlLookupConfigSchema,
   applyColumnMapping,
   gateForHandle,
+  gateForTarget,
+  sessionGateFor,
   columnMappingItemSchema,
   resolveUpsertKeys,
   setSqlRunnerDelegate,

@@ -209,7 +209,10 @@ admin**) or several. `FOX_ADMIN_POLICY` on the server overrides the switch.
    SELECT / INSERT / UPDATE / DELETE with `column = value`). A MongoDB SELECT
    returns **only the columns you name** — Mongo would otherwise add `_id` to
    every find. `_id` is shown as text; an UPDATE or DELETE that uses that value
-   finds the document even when Mongo stored it as an ObjectId.
+   finds the document even when Mongo stored it as an ObjectId. A field name
+   that starts with `$` (`$where`, `a.$expr`) and a WHERE value that is an object
+   or array (`{"$ne": null}`) are refused: MongoDB would read them as query
+   operators. Stored values may be documents or arrays, but not with a `$` key.
 3. Fill in host, port, database, username, and password. Schema is optional on
    PostgreSQL (the form matches the engine). SQLite and DuckDB are **file paths**
    — use **Browse…** or the **Quick fill** chips (`:memory:`, `demo_a.db`,
@@ -273,8 +276,32 @@ look (view/function bodies, for instance, aren't auto-translated).
    pre-migration snapshot is taken first.
 4. **Skip failures (optional):** turn this on and Fox continues past any single object
    that fails, instead of rolling back the whole run — useful for large migrations
-   where you want to apply what you can and fix the rest afterward. The result then
-   shows "completed with failures" and lists what was skipped.
+   where you want to apply what you can and fix the rest afterward. When some steps
+   fail, the run is **partial**, not failed and not rolled back: the steps that
+   applied stay committed, the panel reads **Completed With Failures** with how many
+   objects deployed and how many failed, the comparison refreshes to show what is
+   left, and Migration History records it as **Partial (skipped failures)**
+   (`PARTIAL_SUCCESS`). Running a committed migration file from Git that ends this
+   way says it partly applied. Steps that lose data —
+   DROP TABLE, a dropped column, a view or routine dropped with no replacement — run
+   only while nothing has failed yet; once a step fails, each later one is listed as
+   "Held back" with the step that failed. Steps keep the plan's order; a pure removal
+   that no later step depends on is moved to the end, so it waits for everything else. A step whose SQL names an object whose step failed
+   (a view on the table whose ADD COLUMN failed) is skipped rather than created broken.
+5. **If a run fails**, the panel says "All changes were rolled back — the target
+   is unchanged" only when that is true. Where a statement committed on its own —
+   any DDL on MySQL, MariaDB, TiDB, Oracle or CockroachDB, or the
+   `CALL SYSPROC.ADMIN_CMD('REORG TABLE …')` Fox runs after Db2 column changes — it
+   says "Partly applied — these steps were committed: …" and names them. When Fox
+   cannot tell, it says "Rollback could not be confirmed". A step whose statements
+   are all comments (a generator `-- review:` note) shows as skipped with
+   "Nothing ran", not as deployed.
+
+   On **ClickHouse**, making a `Nullable` column non-nullable is such a note, not
+   DDL: ClickHouse runs it as a mutation that fails on the first NULL and blocks
+   the table. The note gives the `ALTER TABLE … UPDATE … WHERE … IS NULL` to fill
+   the NULLs first and the `MODIFY COLUMN` to run once that mutation finishes.
+   A retyped column that stays nullable keeps its `Nullable(…)` wrapper.
 
 You can always just copy the generated SQL and run it yourself instead of applying it
 through Fox Schema.
@@ -354,6 +381,12 @@ compare / migrate). It lives in the same local web UI you open with `foxschema`.
    against every checked server (handy for comparing data across environments).
    Picking a connection in the **Schema explorer** checks that one alone, so Run
    hits the tables on screen; check more Destinations afterwards to fan out.
+   Each tab keeps **its own** Destinations; click the **Shared** chip to give every
+   tab one checklist. **Open in editor** on another screen (Access, Rename Column,
+   Backup, Top SQL …) opens a **new tab** on that one connection and leaves your
+   current tab's SQL and Destinations alone. With **Shared** on, that turns sharing
+   off: every open tab keeps the shared list as its own, and only the new tab runs
+   on the one connection.
 4. Type SQL in the editor. Multiple statements are fine. The **run rail** on the
    left of the editor gives each statement a row on its first line: its **In [n]**
    number (the one the Run tooltip and `Out [n]` use — click it to select **only
@@ -472,6 +505,12 @@ Tips:
     Identity columns, and primary keys while editing, stay locked.
   - **Preview** shows the SQL (and an edit diff) before **Save**. Safe mode still
     confirms UPDATE / DELETE after Preview.
+  - The peek and every row write name the table in the credential's schema
+    (`[demo_b].[customers]`, `"DEMO_B"."CUSTOMERS"`), so they reach the table
+    you are looking at even where the engine has no session schema (SQL Server)
+    or the login's own schema is a different one. Oracle and Db2 fold the typed
+    schema to uppercase, as the catalog stores it. Data migrate and its
+    **Restore** do the same on the destination.
 
   Catalog checks (NOT NULL, ranges, UUID, JSON, length) run in the form.
   Engine CHECK / FK / uniqueness still fail at execute time. Subquery `FROM`,
@@ -683,15 +722,85 @@ Tips:
   transaction **per destination**. A failure rolls the batch back and leaves
   later statements unrun (the result row says so). Code cells and `-- @set`
   stay statement by statement — the checkbox then warns instead of wrapping.
-  Engines that auto-commit DDL (MySQL, MariaDB, TiDB, Oracle, CockroachDB) cannot
-  undo DDL that already ran. Redis, MongoDB and ClickHouse cannot roll back at all,
-  so a multi-statement Run with One transaction is refused there — run it without.
+  Engines that auto-commit DDL (MySQL, MariaDB, TiDB, Oracle, CockroachDB) commit
+  everything before a CREATE/ALTER/DROP/GRANT (or a CALL, which may run one), so
+  such a batch cannot be one transaction there; Db2's `CALL SYSPROC.ADMIN_CMD(…)`
+  (REORG, RUNSTATS) commits too, and Redis, MongoDB and ClickHouse cannot roll back
+  at all. The status bar says **1-Tx (atomic)** only for a batch that really is;
+  otherwise it reads **1-Tx off (…): statement by statement** (hover for the reason),
+  and Run sends the batch one statement at a time with that reason above the
+  results. Pure INSERT/UPDATE/DELETE batches still run as one transaction. The
+  server refuses such a batch sent as one transaction from anywhere else.
+  Statements that change nothing permanent are not counted against a batch:
+  Oracle's `ALTER SESSION` and `LOCK TABLE`, and `CREATE`/`DROP TEMPORARY TABLE`
+  on the MySQL family. `SET autocommit = 1` commits the open transaction;
+  `SET autocommit = 0` commits nothing but changes how the session commits after
+  the Run, so neither is wrapped.
   This is separate from Data migrate's Transaction assist.
+- **Your own BEGIN … COMMIT** — each editor tab keeps **one session per
+  destination**: once the tab opens a transaction, every statement it runs, in
+  this Run or a later one (and the result pages you open), goes to the same
+  database connection, which no other tab or screen uses. So `BEGIN; UPDATE …` in one Run and `ROLLBACK` in the
+  next is one real transaction on engines with transactional DML. With **One
+  transaction** on, a batch with its own BEGIN/COMMIT is left alone — the status
+  bar reads **1-Tx off (own BEGIN/COMMIT): your transaction**. Engines that commit
+  DDL (MySQL, MariaDB, TiDB, Oracle, CockroachDB, Db2's `ADMIN_CMD`) still commit
+  your open transaction at a CREATE/ALTER/DROP/GRANT: with One transaction on,
+  the hover text names the statement before you run, and a note above the results
+  says when a statement committed it.
+  - **Oracle** has no `BEGIN` statement: in the editor each statement commits on
+    its own, so `UPDATE …` then `ROLLBACK` in a later Run undoes nothing. To group
+    statements, start with `SET TRANSACTION …` (for example `SET TRANSACTION READ
+    WRITE`); the statements after it stay open until your `COMMIT` or `ROLLBACK`.
+  - A `COMMIT` or `ROLLBACK` with no transaction open does nothing, and the result
+    says so in a notice ("No transaction was open, so COMMIT had nothing to commit"
+    / "ROLLBACK had nothing to undo") that names the statement that opens one on
+    that engine (`BEGIN`, `START TRANSACTION`, `BEGIN TRAN`, or Oracle's `SET
+    TRANSACTION …`).
+  - A tab holds a database connection of its own only while it needs one: while a
+    transaction is open, or after a statement that leaves a setting on the session
+    (`SET`, `USE`, Oracle's `ALTER SESSION`, a temporary table). Reads and
+    autocommitted writes run on the shared pool and hold nothing, and the
+    connection is let go once nothing is open on it and it holds no setting.
+  - At most **20** tabs (all users together) can hold their own connection to one
+    database at a time; set `FOX_EDITOR_MAX_SESSIONS_PER_DATABASE` on the server to
+    change it. A Run that would need one more is refused before anything runs
+    ("There are already 20 editor sessions holding a transaction or session settings
+    open on this database … Nothing was run."): commit or roll back a transaction in
+    another tab, or wait for one to end. Statements that open no transaction and
+    change no session setting still run.
+  - While a transaction is open, the status bar shows **Open transaction · *name***
+    for that tab. On PostgreSQL-family engines, after a statement fails inside it,
+    it reads **Transaction failed on *name* — ROLLBACK to continue**: the database
+    refuses everything else until you roll back.
+  - **End session** next to the badge rolls back and closes the tab's session on
+    every destination (after a confirmation); the next Run starts a new one.
+  - Closing a tab with an open transaction asks first ("This tab has an open
+    transaction on … — closing rolls it back"). Closing, reloading or leaving the
+    page releases the tab's sessions, and the server rolls back what was open. A
+    session left unused is closed after 10 minutes, one holding a transaction
+    after 30, rolled back.
+  - If the transaction is gone — the connection broke, the server restarted, the
+    page was reloaded, or the session sat idle too long — the next statement says
+    so (**"Your open transaction was lost …"** or **"This tab's open transaction is
+    gone …"**) and nothing after it in that Run is executed on that destination, so an
+    `UPDATE` meant for the transaction never autocommits on a fresh connection.
+    The badge clears; run again to start a new session.
+  - Data Peek, grid row edits, Utilities and code cells' `sql` do not join the
+    tab's transaction: they use their own connections, and may wait on the locks
+    it holds. While a tab has a transaction open on a connection, Data Peek on that
+    connection says so above the grid before you save a row.
 
 Writes and DDL are allowed when you confirm them. **SQLite** connections are
-read-write (the file is opened that way on purpose). **ClickHouse** grid row
-editing is blocked; other dialects that cannot apply a given write show a
-clear error on that connection’s result cell.
+read-write (the file is opened that way on purpose). **ClickHouse** writes run
+too, and Safe mode confirms them like any other engine's; only grid row editing
+is off, because ClickHouse changes rows with `ALTER TABLE … UPDATE/DELETE`
+mutations rather than keyed row updates. Other dialects that cannot apply a
+given write show a clear error on that connection’s result cell.
+
+The **Runs** list (recent queries) is saved in this browser, so account
+passwords are masked in it (`PASSWORD '***'`, `IDENTIFIED BY '***'`, Redis
+`>***`, MongoDB `"pwd": "***"`); the tab you ran keeps your SQL as typed.
 
 Switch back to **Compare** anytime to compare and migrate schemas.
 
@@ -755,7 +864,11 @@ saved credential at the top, then a tool:
   against this connection only.
 
   CockroachDB and TiDB have no copy trigger: pause writes, or run the copy
-  once more before the last part. MySQL and SQL Server need both sides of a
+  once more before the last part. CockroachDB commits each schema change as it
+  runs, so its switch-over is two renames run **step by step**, not one
+  transaction: between them no column has the final name — pause writes to the
+  table while it runs. Any other step that asks for one transaction on an engine
+  that cannot give it runs statement by statement too, with a note saying so. MySQL and SQL Server need both sides of a
   foreign key to have the same type — the planner refuses and names the parent
   column when they would not. Changing to a smaller type, text to a number,
   text to boolean, or another conversion that can fail or truncate is a
@@ -1056,7 +1169,10 @@ ClickHouse has no permission builder yet.
 The Access workspace opens on **Permissions** (a principal list). Pick a user
 or role, then **Account** / **Grants** / **Effective**:
 
-- **Account** — identity, membership, add / drop.
+- **Account** — identity, membership, add / drop. **Open in editor** sends the
+  statement to a new editor tab on this connection with `<password>` still in it
+  and a comment to replace it: a password typed in the form is not carried into
+  the editor, which saves its tabs in this browser.
 - **Grants** — one view: an object × privilege grid that opens on what that
   principal **holds now** (EXECUTE on procedures and functions included), a line
   under it listing what it also holds that the grid cannot show, and the
@@ -1121,6 +1237,13 @@ bottom of the rail.
    nothing runs. A plan that would destroy data needs an extra confirmation; a
    **blocked** plan is refused. The button says **Update** when the plan only
    adds (the database has fallen behind) and **Revert** when it rolls back.
+   Drops run in dependency order: a foreign key on a table that stays is dropped
+   before the table it points at, a trigger before the function it calls, and a
+   type or sequence only after the columns that used it are gone. If a revert
+   fails, or is refused because the schema changed since the last snapshot, the
+   reason stays in the dialog until you dismiss it. On engines whose DDL commits
+   as it runs (Oracle, the MySQL family), the message says how many steps were
+   already applied: snapshot, review the diff, and revert again from there.
 6. **Force migrate…** applies a stored version to a **different** database. It
    picks its own version and target (not whatever the graph is showing). You must
    confirm “this is not the history’s database”; if the plan destroys data you

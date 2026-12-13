@@ -46,6 +46,8 @@ export const TRACE_MAX_TEXT_CHARS = 8_000;
 /** A quoted literal, a double-quoted name, or a bare word (never one already masked). */
 const VALUE = String.raw`(?:'(?:[^']|'')*'|"[^"]*"|[^\s;,)*'"][^\s;,)]*)`;
 const QUOTED = String.raw`'(?:[^']|'')*'`;
+/** A string literal as JavaScript writes it (MongoDB shell): single, double or backtick quotes, backslash escapes. */
+const JS_STRING = String.raw`(?:'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|\`(?:[^\`\\]|\\.)*\`)`;
 const MASK = "'***'";
 
 const RULES: Array<{ pattern: RegExp; replace: string }> = [
@@ -53,10 +55,42 @@ const RULES: Array<{ pattern: RegExp; replace: string }> = [
   { pattern: /\b(password|pwd)=[^;'"\s]+/gi, replace: '$1=***' },
   // scheme://user:password@host
   { pattern: /(:\/\/[^:/@\s'"]+):[^@\s'"]+@/g, replace: '$1:***@' },
-  // CREATE/ALTER USER … IDENTIFIED BY x (Oracle, MySQL, Db2); IDENTIFIED WITH plugin BY 'x' (MySQL).
-  { pattern: new RegExp(String.raw`\b(IDENTIFIED(?:\s+WITH\s+\w+)?\s+BY)\s+(?:PASSWORD\s+)?${VALUE}`, 'gi'), replace: `$1 ${MASK}` },
-  // PASSWORD 'x', WITH PASSWORD = 'x', PASSWORD = x (Postgres, SQL Server, Redshift, ClickHouse).
-  { pattern: new RegExp(String.raw`\b(PASSWORD)(\s*=\s*|\s+)${VALUE}`, 'gi'), replace: `$1$2${MASK}` },
+  // CREATE/ALTER USER … IDENTIFIED BY x (Oracle, MySQL, Db2, ClickHouse); IDENTIFIED WITH plugin BY|AS 'x'
+  // (MySQL, ClickHouse).
+  {
+    pattern: new RegExp(String.raw`\b(IDENTIFIED(?:\s+WITH\s+\w+)?\s+(?:BY|AS))\s+(?:PASSWORD\s+)?${VALUE}`, 'gi'),
+    replace: `$1 ${MASK}`,
+  },
+  // … IDENTIFIED BY new REPLACE old (Oracle, MySQL): the old password is a secret too.
+  // Reads the rule above's output, so it needs no scan back to IDENTIFIED.
+  { pattern: new RegExp(String.raw`(\bBY\s+'\*\*\*'\s+REPLACE)\s+${VALUE}`, 'gi'), replace: `$1 ${MASK}` },
+  // SET PASSWORD [FOR account] = 'x' (MySQL, MariaDB, TiDB).
+  // The account name is bounded, so a run of SET PASSWORD with no `=` stays linear.
+  { pattern: new RegExp(String.raw`\b(SET\s+PASSWORD\b[^;=]{0,256}=\s*)${VALUE}`, 'gi'), replace: `$1${MASK}` },
+  // WITH PASSWORD = 'x', OLD_PASSWORD = 'x', PASSWORD = x (SQL Server, Snowflake-style options).
+  { pattern: new RegExp(String.raw`\b((?:OLD_)?PASSWORD)(\s*=\s*)${VALUE}`, 'gi'), replace: `$1$2${MASK}` },
+  // PASSWORD 'x' (Postgres, Redshift, CockroachDB, YugabyteDB, user mappings), and PostgreSQL's
+  // E'x'. Only a string literal: every engine spells the secret that way, while a bare word after
+  // a `password` column is ordinary SQL (`ORDER BY password DESC`, `password <> ''`, `password || 'x'`).
+  {
+    pattern: new RegExp(String.raw`\b(PASSWORD)(\s+)(?:${QUOTED}|[Ee]'(?:[^'\\]|\\.|'')*')`, 'gi'),
+    replace: `$1$2${MASK}`,
+  },
+  // Db2: CONNECT TO db USER u USING x.
+  { pattern: new RegExp(String.raw`(\bUSER\s+${VALUE}\s+USING)\s+${VALUE}`, 'gi'), replace: `$1 ${MASK}` },
+  // Db2 OS accounts: echo "user:x" | chpasswd. Anchored on `echo` and a bounded
+  // user name, so a long word with no colon is not rescanned from every letter.
+  { pattern: /(\becho\s+["']?[\w.-]{1,64}:)[^"'\s|]+(["']?\s*\|\s*chpasswd)/gi, replace: '$1***$2' },
+  // MongoDB: { pwd: 'x' } / "pwd": "x" in createUser / updateUser.
+  { pattern: new RegExp(String.raw`(["']?\b(?:pwd|password)["']?\s*:\s*)(?:${QUOTED}|${JS_STRING})`, 'gi'), replace: '$1"***"' },
+  // MongoDB shell: db.changeUserPassword('user', 'x'). The user name is bounded, so a long
+  // run of `changeUserPassword(` with no comma stays linear.
+  {
+    pattern: new RegExp(String.raw`(\bchangeUserPassword\s*\(\s*(?:'[^']{0,256}'|"[^"]{0,256}")\s*,\s*)${JS_STRING}`, 'g'),
+    replace: '$1"***"',
+  },
+  // Redis: CONFIG SET requirepass|masterauth x.
+  { pattern: /\b(CONFIG\s+SET\s+(?:requirepass|masterauth))\s+\S+/gi, replace: '$1 ***' },
   // Credential options: SECRET 'x', KEY_ID 'x', TOKEN = x. Quoted or after `=`, so
   // `CREATE SECRET name` keeps its name.
   {
@@ -67,11 +101,18 @@ const RULES: Array<{ pattern: RegExp; replace: string }> = [
 
 /**
  * `text` with every secret it carries replaced by `***`. Errs toward hiding:
- * a word that merely looks like a password option is masked too.
+ * any string literal after PASSWORD is masked, and any value after
+ * `PASSWORD =`. A bare word after PASSWORD is left alone — no engine takes the
+ * secret unquoted there, and it is how a `password` column reads in ordinary
+ * SQL (`ORDER BY password DESC`).
+ * The SQL editor's run history stores what this returns, not the SQL it ran.
  */
 export function redactSqlText(text: string): string {
   // Redis AUTH [user] password: the whole argument list is the secret.
   if (/^\s*AUTH\s/i.test(text)) return 'AUTH ***';
+  // Redis ACL SETUSER: >password adds one, <password removes one, #hash adds a
+  // SHA-256 hash and !hash removes one. Each keeps its sign, so the rule still reads.
+  if (/^\s*ACL\s+SETUSER\s/i.test(text)) return text.replace(/(\s)([><#!])\S+/g, '$1$2***');
   let out = text;
   for (const { pattern, replace } of RULES) out = out.replace(pattern, replace);
   return out;

@@ -129,6 +129,17 @@ describe('sql-page-wrap', () => {
     expect(isPageableStatement('WITH c AS (SELECT 1) INSERT INTO t SELECT * FROM c')).toBe(false);
   });
 
+  it('isPageableStatement refuses a T-SQL batch whose statements need no `;` (P0-16)', () => {
+    // Appending OFFSET … FETCH to the top-level ORDER BY ran all three statements.
+    for (const dialect of ['sqlserver', 'azuresql']) {
+      expect(isPageableStatement('SELECT 1 AS a DELETE FROM dbo.t SELECT 2 AS b ORDER BY 1', dialect)).toBe(false);
+      expect(isPageableStatement('SELECT 1 DROP TABLE dbo.t', dialect)).toBe(false);
+      expect(isPageableStatement('SELECT 1 AS a SELECT 2 AS b ORDER BY 1', dialect)).toBe(false);
+      expect(isPageableStatement('SELECT a FROM t ORDER BY a', dialect)).toBe(true);
+    }
+    expect(isPageableStatement('SELECT 1; SELECT 2', 'postgres')).toBe(false);
+  });
+
   it('isPageableStatement rejects data-modifying CTEs (look like SELECT)', () => {
     expect(
       isPageableStatement('WITH i AS (INSERT INTO t VALUES (1) RETURNING id) SELECT id FROM i')

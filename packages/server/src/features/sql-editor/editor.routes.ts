@@ -21,7 +21,8 @@ import {
   isDatagridAction,
   type Permission,
 } from '@foxschema/shared';
-import { dialectHasTransactions, errorMessage, isTransactionControl, sqlStatementCategories, statementVerb } from '@foxschema/sql';
+import { dialectHasTransactions, errorMessage, firstKeyword, isTransactionControl, sqlStatementCategories, sqlStatementCount, statementVerb } from '@foxschema/sql';
+import { implicitCommitReason } from '@foxschema/db';
 import { dialectFeatureReason } from '@foxschema/features';
 import { isSingleSqlStatement } from '../../platform/statements/single-statement';
 import { clampOffset, parseSqlOrderBy, parseSqlSeek } from './sql-page-wrap.service';
@@ -31,7 +32,13 @@ import { parseBeamEndpoints } from '@foxschema/shared';
 import { actorOf } from '../../platform/http/actor-of';
 import type { CodeCellRequestBody } from './code-cell-execute.service';
 import { validateCodeCellRequest } from './code-cell-execute.service';
-import { runStatements, clampMaxRows, type StatementResult } from './sql-execute.service';
+import { clampMaxRows, type StatementResult } from './sql-execute.service';
+import {
+  EditorSessionError,
+  executeEditorStatements,
+  SESSION_ID,
+  type EditorSessionRegistry,
+} from './editor-session.service';
 import type { SqlActivityFeed } from '../../platform/sql-activity/sql-activity';
 import { MAX_CODE_CELL_LENGTH, runCodeCellOnServer, transpileTs } from './code-cell-execute.service';
 import { sendError, sendThrown } from '../../platform/http/respond';
@@ -53,6 +60,30 @@ export interface EditorRouteDeps {
   ) => Promise<{ success: boolean; version?: string }>;
   /** Where the statements run on a saved connection are reported, for the SQL Tracer. */
   sqlActivity?: SqlActivityFeed;
+  /**
+   * Pinned editor sessions (one connection per user, tab and destination).
+   * Without it a request that names a session is refused rather than run on a
+   * pooled connection.
+   */
+  editorSessions?: EditorSessionRegistry;
+}
+
+/** The `session` field of POST /sql/execute, or an error sentence. */
+export function parseEditorSession(
+  value: unknown,
+): { ok: true; value?: { id: string; expectTransaction?: boolean } } | { ok: false; error: string } {
+  if (value === undefined || value === null) return { ok: true };
+  if (typeof value !== 'object' || Array.isArray(value)) {
+    return { ok: false, error: 'session must be an object: { id, expectTransaction? }.' };
+  }
+  const { id, expectTransaction } = value as { id?: unknown; expectTransaction?: unknown };
+  if (typeof id !== 'string' || !SESSION_ID.test(id)) {
+    return { ok: false, error: 'session.id must be 1-128 letters, digits, or . _ : -' };
+  }
+  if (expectTransaction !== undefined && typeof expectTransaction !== 'boolean') {
+    return { ok: false, error: 'session.expectTransaction must be true or false.' };
+  }
+  return { ok: true, value: { id, ...(expectTransaction === undefined ? {} : { expectTransaction }) } };
 }
 
 /** Hand each statement that ran to a SQL Tracer watching this saved connection. */
@@ -95,6 +126,47 @@ function describeEndpoint(resolved: { option?: Record<string, unknown> }): strin
   return `${host}${port}${db}`;
 }
 
+/**
+ * Why `statements` cannot run as one transaction on `dialect`, or null.
+ *
+ * Assumes the engine has transactions at all — that refusal comes first and
+ * has its own sentence. A single statement passes: it is its own transaction.
+ */
+export function oneTransactionRefusal(dialect: string, statements: readonly string[]): string | null {
+  const total = statements.reduce((n, sql) => n + Math.max(1, sqlStatementCount(sql, dialect)), 0);
+  if (total < 2) return null;
+  for (const [index, sql] of statements.entries()) {
+    const reason = implicitCommitReason(dialect, sql);
+    if (!reason) continue;
+    const verb = statementVerb(sql, dialect)?.toUpperCase();
+    // `SET autocommit = 0` commits nothing; it leaves what follows open past
+    // the run. Its reason says so, and "would commit the statements before
+    // it" would be false.
+    const effect = turnsAutocommitOff(sql)
+      ? 'changes how the session commits'
+      : 'would commit the statements before it';
+    return (
+      `${reason} This batch can't run as one transaction: statement ${index + 1}${verb ? ` (${verb})` : ''} ` +
+      `${effect}. Run it without One transaction, or run that statement on its own.`
+    );
+  }
+  return null;
+}
+
+/** MySQL-family `SET autocommit = 0 | OFF | FALSE` (also `SET @@autocommit`, `SET SESSION autocommit`). */
+function turnsAutocommitOff(sql: string): boolean {
+  if (firstKeyword(sql) !== 'set') return false;
+  const words = sql
+    .replace(/\/\*[\s\S]*?\*\//g, ' ')
+    .replace(/--[^\n]*/g, ' ')
+    .replace(/[=:;]/g, ' ')
+    .toLowerCase()
+    .split(/\s+/)
+    .filter(Boolean);
+  const at = words.findIndex((w) => w.replace(/^@@(?:session\.)?/, '') === 'autocommit');
+  return at > 0 && ['0', 'off', 'false'].includes(words[at + 1] ?? '');
+}
+
 export function createEditorRoutes(deps: EditorRouteDeps): Router {
   const router = Router();
   const sqlExecuteLimiter = rateLimit({ windowMs: 60 * 1000, max: 60 });
@@ -104,7 +176,14 @@ export function createEditorRoutes(deps: EditorRouteDeps): Router {
   // called next(), so the request hung with no error and no response.
   const writeIdempotency = idempotency();
   router.post('/sql/execute', reads, sqlExecuteLimiter, writeIdempotency, async (req: AppRequest, res: FastifyReply) => {
-    const { statements, maxRows, offset, params, datagridAction, seek, orderBy, stopOnError, transaction, ...ref } = req.body as ConnectionRef & {
+    const { statements, maxRows, offset, params, datagridAction, seek, orderBy, stopOnError, transaction, session, ...ref } = req.body as ConnectionRef & {
+      /**
+       * The editor tab's session: every statement sent with the same id runs
+       * on one dedicated connection, so a BEGIN, the statements after it and
+       * the COMMIT or ROLLBACK share it. `expectTransaction` is true when the
+       * tab saw a transaction open there.
+       */
+      session?: unknown;
       statements?: unknown;
       maxRows?: unknown;
       offset?: unknown;
@@ -168,6 +247,18 @@ export function createEditorRoutes(deps: EditorRouteDeps): Router {
       );
       return;
     }
+    // Where a statement commits as it runs — DDL on MySQL, MariaDB, TiDB,
+    // Oracle and CockroachDB, Db2's ADMIN_CMD — it makes everything before it
+    // permanent (and on MySQL the statements after it autocommit), so ROLLBACK
+    // could not undo the batch while the editor said "1-Tx (atomic)". Refuse
+    // before anything runs. One statement on its own is still atomic.
+    if (transaction === true) {
+      const refusal = oneTransactionRefusal(dialect, statements as string[]);
+      if (refusal) {
+        sendError(res, 'invalid_input', refusal);
+        return;
+      }
+    }
     // Scan for writes only once the statements are known to be bounded strings.
     // Fail-closed: anything not provably a read needs `editor.write`, so a verb
     // the classifier doesn't recognize is denied instead of executed.
@@ -225,26 +316,63 @@ export function createEditorRoutes(deps: EditorRouteDeps): Router {
       sendError(res, 'invalid_input', parsedOrder.error);
       return;
     }
+    const parsedSession = parseEditorSession(session);
+    if (!parsedSession.ok) {
+      sendError(res, 'invalid_input', parsedSession.error);
+      return;
+    }
+    if (parsedSession.value && !deps.editorSessions) {
+      sendError(res, 'unavailable', 'Editor sessions are not available on this server. Nothing was run.');
+      return;
+    }
     try {
       // Apply the saved connection's schema (CURRENT SCHEMA / search_path) so
       // unqualified names like ORDERS resolve to DEMO.ORDERS, not USER.ORDERS.
-      const results = await runStatements(
-        resolved.dialect,
-        resolved.option,
-        statements,
-        clampMaxRows(maxRows),
-        resolved.schema,
-        clampOffset(offset),
-        (params as unknown[][] | undefined) ?? [],
-        parsedSeek.value,
-        stopOnError === true,
-        transaction === true,
-        parsedOrder.value
-      );
-      reportActivity(deps.sqlActivity, ref.connectionId, resolved.option, statements as string[], results);
-      res.send({ results });
+      const outcome = await executeEditorStatements(deps.editorSessions, {
+        owner: authed.userId,
+        session: parsedSession.value,
+        dialect: resolved.dialect,
+        option: resolved.option,
+        schema: resolved.schema,
+        statements: statements as string[],
+        maxRows: clampMaxRows(maxRows),
+        offset: clampOffset(offset),
+        params: (params as unknown[][] | undefined) ?? [],
+        seek: parsedSeek.value,
+        stopOnError: stopOnError === true,
+        transaction: transaction === true,
+        orderBy: parsedOrder.value,
+      });
+      reportActivity(deps.sqlActivity, ref.connectionId, resolved.option, statements as string[], outcome.results);
+      res.send(outcome.session ? { results: outcome.results, session: outcome.session } : { results: outcome.results });
     } catch (error: unknown) {
+      if (error instanceof EditorSessionError) {
+        sendError(res, error.code, error.message);
+        return;
+      }
       sendThrown(res, error, 'Query execution failed');
+    }
+  });
+
+  // End a tab's editor sessions (every destination): roll back what is open
+  // and close the connections. The editor calls it when a tab closes, the
+  // page unloads, or the user resets the tab. Only the caller's own sessions.
+  router.post('/sql/session/release', reads, sqlExecuteLimiter, async (req: AppRequest, res: FastifyReply) => {
+    const authed = req as AuthedRequest;
+    if (denyUnless(authed, res, 'editor.run')) return;
+    const parsed = parseEditorSession((req.body as { session?: unknown } | undefined)?.session);
+    if (!parsed.ok || !parsed.value) {
+      sendError(res, 'invalid_input', parsed.ok ? 'session.id is required.' : parsed.error);
+      return;
+    }
+    if (!deps.editorSessions || !authed.userId) {
+      res.send({ released: 0, rolledBack: 0 });
+      return;
+    }
+    try {
+      res.send(await deps.editorSessions.release(authed.userId, parsed.value.id));
+    } catch (error: unknown) {
+      sendThrown(res, error, 'Releasing the editor session failed');
     }
   });
 

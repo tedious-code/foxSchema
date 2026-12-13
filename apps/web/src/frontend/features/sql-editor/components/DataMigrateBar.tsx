@@ -267,6 +267,7 @@ export const DataMigrateBar: React.FC<Props> = ({
     const { plans, errors } = buildDataMigratePlans({
       tableName,
       dialect: dest.dialect,
+      schema: destSchema,
       sourceColumns: source.columns,
       destColumns: dest.columns,
       keyNames,
@@ -513,6 +514,7 @@ export const DataMigrateBar: React.FC<Props> = ({
     const { plans, errors } = buildDataMigratePlans({
       tableName,
       dialect: dest.dialect,
+      schema: destSchema,
       sourceColumns: source.columns,
       destColumns: dest.columns,
       keyNames,
@@ -777,6 +779,7 @@ export const DataMigrateBar: React.FC<Props> = ({
       successfulOps,
       tableName: backup.tableName,
       dialect: backup.dialect,
+      schema: targetConn.schema,
     });
     if (errors.length) {
       toast({

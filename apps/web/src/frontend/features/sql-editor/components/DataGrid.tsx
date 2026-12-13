@@ -550,6 +550,8 @@ export const DataGrid: React.FC<{
   cellHighlight?: (rowIdx: number, colIdx: number) => CellDiffKind | null;
   /** Optional source SQL used to distinguish empty query results from DDL/DML execution. */
   statementSql?: string;
+  /** The engine `statementSql` ran on, so it is read the way that engine reads it. */
+  dialect?: string;
   /** Compare migrate: per-row Sync checkbox (sticky right); null = matching row. */
   rowSync?: {
     isChecked: (rowIdx: number) => boolean | null;
@@ -583,6 +585,7 @@ export const DataGrid: React.FC<{
     emphasis = false,
     cellHighlight,
     statementSql,
+    dialect,
     rowSync,
   }) => {
   const upsertVariable = useSqlEditorStore((s) => s.upsertVariable);
@@ -1189,7 +1192,7 @@ export const DataGrid: React.FC<{
       >
         {sourceColumns.length === 0 ? (
           <div className={`px-3 py-2 ${emphasis ? 'text-sm font-semibold' : 'text-xs'} text-[var(--fox-grid-muted)] italic`}>
-            {(statementSql && isWriteStatement(statementSql)) || result.rowCount > 0
+            {(statementSql && isWriteStatement(statementSql, dialect)) || result.rowCount > 0
               ? result.rowCount > 0
                 ? `Statement executed successfully (${result.rowCount} row${result.rowCount === 1 ? '' : 's'} affected)`
                 : 'Statement executed successfully'

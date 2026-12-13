@@ -537,6 +537,7 @@ const ResultGridPane: React.FC<{
         toolbarExtra={toolbarExtra}
         cellHighlight={cellHighlight}
         statementSql={item.statementSql}
+        dialect={item.dialect}
         rowSync={rowSync}
       />
       {linkColumns && linkColumns.size > 0 && (

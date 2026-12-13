@@ -131,7 +131,7 @@ describe('review, commit, run', () => {
   });
 
   it('keeps a migration incoming when its run had failed steps', async () => {
-    // orders exists now, so this step fails; continueOnError still reports the run as a success.
+    // orders exists now, so this step fails; continueOnError reports the run as partial (O1, 2026-12-13).
     const again = await call('POST', `/git/repos/${repoId}/commit`, { branch: 'main', steps: plan, note: 'Create orders again', dialect: 'sqlite', target: 'main' });
     const res = await call('POST', '/migration/execute', {
       ...target,
@@ -140,7 +140,7 @@ describe('review, commit, run', () => {
       git: { repoId, branch: 'main', commit: again.json.commit, path: again.json.path },
     });
     const done = res.text.trim().split('\n').map((l) => JSON.parse(l)).find((e) => e.type === 'done');
-    expect(done).toMatchObject({ success: true });
+    expect(done).toMatchObject({ success: false, rolledBack: false, partial: true });
     const list = await call('POST', `/git/repos/${repoId}/migrations`, { branch: 'main', ...target });
     expect(list.json.migrations.find((m: any) => m.path === again.json.path)).toMatchObject({ incoming: true, applied: null });
     expect((await call('GET', '/migrations')).json.runs[0]).toMatchObject({ status: 'PARTIAL_SUCCESS', git: { commit: again.json.commit } });

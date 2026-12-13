@@ -15,6 +15,7 @@
 
 import { sqlTag as sql, renderSqlQuery } from './sql-splitter';
 import {
+  isSubsetDialect,
   qualifiedNameParts as tableNameParts,
   splitSelectItems,
   splitTopLevel,
@@ -34,9 +35,50 @@ export interface PreviewQuery {
  */
 export { tableNameParts };
 
-/** `SELECT * FROM <table>` — the row cap and paging come from the server. */
-export function buildTablePreview(tableName: string, dialect: string): PreviewQuery {
+/** Engines whose catalog stores an unquoted name uppercased (the session folds it too). */
+const UPPERCASE_CATALOG = new Set(['oracle', 'db2']);
+/** Engines that fold an unquoted name to lower case (`search_path = Sales` finds `sales`). */
+const LOWERCASE_CATALOG = new Set(['postgres', 'redshift', 'cockroachdb', 'yugabytedb']);
+
+/**
+ * `tableNameParts`, with the connection's schema in front of a bare name.
+ *
+ * Grid reads and writes run on the connection's schema, but only some engines
+ * have a session schema to set: SQL Server's `setCurrentSchema` is a no-op, so
+ * a bare `customers` resolved against the login's default schema — "Invalid
+ * object name" on Save, or a same-named `dbo` table written instead. Naming
+ * the schema makes every engine hit the table the grid was read from.
+ *
+ * Oracle and Db2 store an unquoted name uppercased and their sessions fold the
+ * typed schema the same way (`ALTER SESSION SET CURRENT_SCHEMA = "DEMO_B"`), so
+ * the schema is folded here too — the quoted identifier is case-exact. The
+ * PostgreSQL family folds the other way: `Sales` typed as the schema is the
+ * `sales` schema to its search_path, and `"Sales"` would name a schema that
+ * does not exist. A schema typed in double quotes keeps its case. SQLite has no schemas, and Redis and
+ * MongoDB read a single bare name (query-subset).
+ */
+export function qualifiedTableParts(tableName: string, dialect: string, schema?: string): string[] {
   const parts = tableNameParts(tableName);
+  const typed = schema?.trim() ?? '';
+  const d = dialect.toLowerCase();
+  if (parts.length !== 1 || !typed || d === 'sqlite' || isSubsetDialect(d)) return parts;
+  const quoted = typed.startsWith('"');
+  const schemaParts = tableNameParts(typed);
+  if (schemaParts.length !== 1) return parts;
+  const typedName = schemaParts[0]!;
+  const name = quoted
+    ? typedName
+    : UPPERCASE_CATALOG.has(d)
+      ? typedName.toUpperCase()
+      : LOWERCASE_CATALOG.has(d)
+        ? typedName.toLowerCase()
+        : typedName;
+  return [name, ...parts];
+}
+
+/** `SELECT * FROM <table>` — the row cap and paging come from the server. */
+export function buildTablePreview(tableName: string, dialect: string, schema?: string): PreviewQuery {
+  const parts = qualifiedTableParts(tableName, dialect, schema);
   const { text, params } = renderSqlQuery(sql`SELECT * FROM ${sql.id(...parts)}`, dialect);
   return { sql: text, params };
 }

@@ -101,17 +101,21 @@ export const useSyncStore = create<SyncState>()(
     /**
      * Run `plan` against the target and report progress into the store.
      * With `git`, the server runs that committed file instead of `plan`
-     * (which then only seeds the progress list). True when it succeeded.
+     * (which then only seeds the progress list). `succeeded`: every step
+     * applied; `changed`: the target changed — a success, or a Skip-failures
+     * run that applied part of the plan.
      */
     const runPlan = async (
       plan: MigrationStep[],
       git?: CommittedMigrationRef
-    ): Promise<boolean> => {
+    ): Promise<{ succeeded: boolean; changed: boolean }> => {
       const { targetConfig, continueOnError } = get();
       set({
         isMigrating: true,
         migrationError: null,
         migrationRolledBack: false,
+        migrationPartial: false,
+        migrationCommittedSteps: [],
         snapshotDdl: null,
         migrationProgress: plan.map((s) => ({
           objectName: s.objectName,
@@ -122,6 +126,7 @@ export const useSyncStore = create<SyncState>()(
       });
 
       let migrationSucceeded = false;
+      let migrationPartial = false;
       try {
         await executeMigration(
           buildRef(targetConfig),
@@ -154,10 +159,13 @@ export const useSyncStore = create<SyncState>()(
               });
             } else if (event.type === 'done') {
               migrationSucceeded = event.success && !event.rolledBack;
+              migrationPartial = Boolean(event.partial);
               set({
-                migrationExecuted: event.success,
+                migrationExecuted: event.success || migrationPartial,
                 migrationError: event.error ?? null,
                 migrationRolledBack: event.rolledBack,
+                migrationPartial,
+                migrationCommittedSteps: event.committedSteps ?? [],
               });
             }
           },
@@ -169,7 +177,7 @@ export const useSyncStore = create<SyncState>()(
       } finally {
         set({ isMigrating: false });
       }
-      return migrationSucceeded;
+      return { succeeded: migrationSucceeded, changed: migrationSucceeded || migrationPartial };
     };
 
     return {
@@ -231,6 +239,8 @@ export const useSyncStore = create<SyncState>()(
   snapshotDdl: null,
   migrationError: null,
   migrationRolledBack: false,
+  migrationPartial: false,
+  migrationCommittedSteps: [],
   committedMigration: null,
 
   // --- Actions ---
@@ -795,7 +805,14 @@ export const useSyncStore = create<SyncState>()(
   dismissWarnings: () => set({ warnings: [] }),
 
   clearMigrationProgress: () =>
-    set({ migrationProgress: [], snapshotDdl: null, migrationError: null, migrationRolledBack: false }),
+    set({
+      migrationProgress: [],
+      snapshotDdl: null,
+      migrationError: null,
+      migrationRolledBack: false,
+      migrationPartial: false,
+      migrationCommittedSteps: [],
+    }),
 
   skipObjectAndRetry: async (objectName) => {
     const s = get();
@@ -813,6 +830,8 @@ export const useSyncStore = create<SyncState>()(
       migrationProgress: [],
       migrationError: null,
       migrationRolledBack: false,
+      migrationPartial: false,
+      migrationCommittedSteps: [],
       snapshotDdl: null,
       migrationExecuted: false,
     });
@@ -847,19 +866,20 @@ export const useSyncStore = create<SyncState>()(
     // the database is exactly what was reviewed (the server reads the file).
     const c = get().committedMigration;
     const git = c && get().commitMatchesPlan() ? { repoId: c.repoId, branch: c.branch, commit: c.commit, path: c.path } : undefined;
-    const ok = await runPlan(plan, git);
+    const { succeeded, changed } = await runPlan(plan, git);
     // The committed plan has run; running a teammate's migration from the Git
     // view (runCommittedMigration) leaves it alone.
-    if (ok) set({ committedMigration: null });
-    // Auto-refresh the comparison so the diff list reflects what was just applied.
+    if (succeeded) set({ committedMigration: null });
+    // Auto-refresh the comparison so the diff list reflects what was just
+    // applied — after a partial (Skip failures) run too: the target changed.
     // migrationProgress and migration result state are preserved across the refresh.
-    if (ok) await get().runSchemaComparison();
+    if (changed) await get().runSchemaComparison();
   },
 
   runCommittedMigration: async (ref, steps) => {
-    const ok = await runPlan(steps, ref);
-    if (ok && get().compareResult) await get().runSchemaComparison();
-    return ok;
+    const { succeeded, changed } = await runPlan(steps, ref);
+    if (changed && get().compareResult) await get().runSchemaComparison();
+    return succeeded;
   },
 
   resetSync: () => {

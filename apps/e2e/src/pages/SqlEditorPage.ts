@@ -373,10 +373,6 @@ export class SqlEditorPage {
     return true;
   }
 
-  async writeConfirmReadonlyWarnVisible(): Promise<boolean> {
-    return this.page.locator(byTestId('sql-readonly-write-warn')).isVisible();
-  }
-
   async schemaExplorerVisible(): Promise<boolean> {
     return this.page.locator(byTestId('sql-schema-explorer')).isVisible();
   }

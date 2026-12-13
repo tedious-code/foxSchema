@@ -6,8 +6,24 @@
  * SQL Editor client store (tabs, execute, schema cache, Data Peek).
  */
 import { create } from 'zustand';
+import { redactSqlText } from '@foxschema/ui-shared';
 import { persist } from 'zustand/middleware';
-import { executeSql, type SqlStatementResult } from '@/shared/api/sqlApi';
+import { executeSql, type EditorSessionInfo, type SqlStatementResult } from '@/shared/api/sqlApi';
+import { ApiError } from '@/shared/api/client';
+import {
+  existingTabSessionId,
+  forgetTabSession,
+  loadTabSessionStates,
+  markSessionUsed,
+  releaseEditorSession,
+  releaseUsedSessionsOnUnload,
+  saveTabSessionState,
+  sessionRequest,
+  stateFromResponse,
+  tabSessionId,
+  type DestinationSession,
+  type TabSessionState,
+} from '@/features/sql-editor/lib/editorSession';
 import {
   DATA_PEEK_ROWS,
   MAX_DATA_PEEK_LIMIT,
@@ -25,7 +41,6 @@ import {
   type DataPeekState,
 } from './sqlEditorDataPeek';
 import { seekFromLastRow, tableForOrderBy } from '@/features/sql-editor/lib/resultSeek';
-import { dialectFeatureReason, supportsDialectFeature } from '@/shared/lib/dialect-features';
 import type { SavedConnectionSummary } from '@/shared/api/authApi';
 import { resolveAppSecrets } from '@/shared/api/appSecretsApi';
 import { useAuthStore } from '@/platform/authStore';
@@ -35,12 +50,12 @@ import {
   isInsertWriteStatement,
   isMutatingDmlStatement,
   isPageableStatement,
-  isTransactionControl,
   isWriteStatement,
   splitSqlStatements,
 } from '@/shared/lib/sql-splitter';
 import type { CodeCellLast } from '@/features/sql-editor/lib/codeCellExec';
 import { detectCodeCell, runCodeCell, usesServerBeam } from '@/features/sql-editor/lib/codeCellRunner';
+import { oneTransactionVerdict } from '@/features/sql-editor/lib/oneTransaction';
 import { beamAliasesForCount, MAX_SERVERS } from '@foxschema/shared';
 import { buildSampleBookmarks } from '@/features/sql-editor/lib/sqlEditorSamples';
 import {
@@ -86,7 +101,7 @@ import {
   type SqlVariableKind,
   type VariableOverride,
 } from '@/shared/lib/sql-variables';
-import { dialectHasTransactions, needsSessionPassword } from '@/shared/lib/provider-settings';
+import { needsSessionPassword } from '@/shared/lib/provider-settings';
 import { useSyncStore } from '@/features/compare';
 import { SQL_EDITOR_PERSIST_KEY, SQL_EDITOR_PERSIST_VERSION, useRecentQueries } from './recentQueries';
 import { workspaceEditorStorage } from '@/shared/lib/editorWorkspaceStorage';
@@ -106,6 +121,7 @@ import {
   hydrateTabs,
   moveTab as moveTabLogic,
   newTabId,
+  nextTabTitle,
   persistableTabs,
   canExecuteWithoutDestination,
   indicesToRun,
@@ -117,19 +133,6 @@ import {
 } from './sqlEditorTabLogic';
 
 export type { SqlVariable, SqlVariableKind, SqlVariableExport, VariableOverride };
-
-/**
- * Dialects whose adapters are SELECT-only — writes fail with a friendly error.
- *
- * Was a local Set that named SQLite, which is wrong: `sqlLite.adapter.ts`
- * opens the file read-write on purpose, because "the SQL editor runs user
- * DDL/DML against SQLite too, and a read-only handle fails those". Warning
- * that a SQLite target is read-only sent the reader looking for a problem that
- * was not there. It also disagreed with the *other* read-only list one file
- * over, which named ClickHouse alone.
- */
-const isReadOnlyDialect = (dialect: string) =>
-  !supportsDialectFeature(dialect, 'rowEditing');
 
 type ExecutionTarget = Pick<
   SavedConnectionSummary,
@@ -325,11 +328,13 @@ export interface PendingPasswordPrompt {
    * The schema browser sets it so the query follows the tables on screen.
    */
   onlyThisDestination?: boolean;
-}
-
-export interface ReadonlyWriteTarget {
-  name: string;
-  dialect: string;
+  /**
+   * After the password, add this connection to the active tab's destinations.
+   * Only ticking a destination in the editor sets it. A prompt raised by a
+   * schema load, a Utilities panel or a run leaves destinations alone: using a
+   * connection somewhere is not choosing it as a place for editor writes.
+   */
+  addDestination?: boolean;
 }
 
 /**
@@ -355,6 +360,17 @@ export {
   type DataPeekState,
 };
 
+/** Keep Schema Sync source/target configs warm with the same session password. */
+function warmSyncConfigs(id: string, password: string): void {
+  const sync = useSyncStore.getState();
+  if (sync.selectedSourceConnectionId === id) {
+    sync.applySavedConnection('source', id, password);
+  }
+  if (sync.selectedTargetConnectionId === id) {
+    sync.applySavedConnection('target', id, password);
+  }
+}
+
 interface SqlEditorState {
   tabs: SqlTab[];
   activeTabId: string;
@@ -366,14 +382,20 @@ interface SqlEditorState {
   schemaCache: Record<string, SchemaCacheEntry>;
   /** Tab currently executing (null when idle). */
   runningTabId: string | null;
+  /**
+   * Per tab, per destination: what the tab's server session said last (an
+   * open or failed transaction). Mirrored to sessionStorage with the session
+   * id, never to localStorage.
+   */
+  tabSessions: Record<string, TabSessionState>;
   pendingWriteConfirm: {
     tabId: string;
     writeStatements: string[];
     credentialCount: number;
-    /** Checked credentials whose dialect cannot execute writes. */
-    readonlyTargets: ReadonlyWriteTarget[];
     /** Write statements that meet the multi-table threshold (SELECT/JOIN reads omitted). */
     multiTableStatements: Array<{ text: string; tableCount: number; tables: string[] }>;
+    /** The destinations' engines: the dialog reads each statement as they do. */
+    dialects?: string[];
     /** When set, confirm resumes execute for only these credentials. */
     connectionIds?: string[];
     /** When set, confirm resumes execute for only these statement indices. */
@@ -401,6 +423,10 @@ interface SqlEditorState {
   /**
    * When true, every query tab shares `sharedConnectionIds`.
    * When false, each tab keeps its own `selectedConnectionIds`.
+   *
+   * Off unless the reader turns it on ("Same servers for all queries"). It was
+   * on by default, so ticking a destination in a new tab silently added it to
+   * every other tab, and their writes ran there too.
    */
   shareDestinations: boolean;
   sharedConnectionIds: string[];
@@ -429,6 +455,19 @@ interface SqlEditorState {
    */
   selectOnlyConnection: (id: string) => void;
   setShareDestinations: (share: boolean) => void;
+  /**
+   * Store a session password for a connection used outside the editor
+   * (Utilities, Access). Leaves every tab's destinations as they are.
+   */
+  unlockConnection: (id: string, password: string) => void;
+  /**
+   * Open SQL from another screen in a new tab that runs on `connectionId`
+   * only. The tab the reader was in keeps its SQL and its destinations. With
+   * sharing on, sharing turns off and every open tab keeps the shared list as
+   * its own: narrowing the shared list would have moved every tab onto this
+   * one connection, and keeping it would run this SQL on all of them.
+   */
+  openSqlInNewTab: (sql: string, opts?: { connectionId?: string | null; title?: string }) => void;
   setSafeMode: (on: boolean) => void;
   setOneTransaction: (on: boolean) => void;
   setMultiTableConfirmThreshold: (n: number) => void;
@@ -438,7 +477,15 @@ interface SqlEditorState {
   toggleStatement: (index: number) => void;
   setLayout: (layout: ResultsLayout) => void;
   addTab: () => void;
+  /** Close a tab and release its server session (rolling back what is open there). */
   closeTab: (id: string) => void;
+  /**
+   * End the tab's server session on every destination — the server rolls
+   * back an open transaction — and start the next run on a new one.
+   */
+  resetTabSession: (tabId: string) => void;
+  /** Names of the destinations where the tab has an open transaction. */
+  openTransactionNames: (tabId: string) => string[];
   setActiveTab: (id: string) => void;
   renameTab: (id: string, title: string) => void;
   /** Drag-reorder query tabs. No-op when indices are equal/out of range. */
@@ -591,13 +638,14 @@ export const useSqlEditorStore = create<SqlEditorState>()(
       sessionPasswords: {},
       schemaCache: {},
       runningTabId: null,
+      tabSessions: loadTabSessionStates(),
       pendingWriteConfirm: null,
       pendingPassword: null,
       maxRows: 200,
       safeMode: true,
       oneTransaction: false,
       multiTableConfirmThreshold: 3,
-      shareDestinations: true,
+      shareDestinations: false,
       sharedConnectionIds: [],
       bookmarks: [],
       recentQueries: [],
@@ -696,6 +744,7 @@ export const useSqlEditorStore = create<SqlEditorState>()(
               id,
               name: conn.name || conn.dialect,
               resumeExecute: false,
+              addDestination: true,
             },
           });
           return;
@@ -726,6 +775,41 @@ export const useSqlEditorStore = create<SqlEditorState>()(
         void get().ensureSchema(id, { scope: SCHEMA_ROUTINE_SCOPE });
       },
 
+      unlockConnection: (id, password) => {
+        const trimmed = password.trim();
+        if (!id || !trimmed) return;
+        const { pendingPassword } = get();
+        setSessionPassword(id, trimmed);
+        // Answer a schema-load prompt for the same connection; one that would
+        // check a destination or resume a run stays for the editor to answer.
+        const answersPrompt =
+          pendingPassword?.id === id &&
+          !pendingPassword.resumeExecute &&
+          !pendingPassword.addDestination &&
+          !pendingPassword.onlyThisDestination;
+        set({
+          sessionPasswords: sessionPasswordMap(),
+          ...(answersPrompt ? { pendingPassword: null } : {}),
+        });
+        warmSyncConfigs(id, trimmed);
+        void get().ensureSchema(id, { force: true });
+      },
+
+      openSqlInNewTab: (sql, opts = {}) => {
+        const { tabs, shareDestinations, sharedConnectionIds } = get();
+        const tab = createTab({ title: opts.title?.trim() || nextTabTitle(tabs), sql });
+        if (shareDestinations && opts.connectionId) {
+          set({
+            shareDestinations: false,
+            tabs: [...tabs.map((t) => ({ ...t, selectedConnectionIds: [...sharedConnectionIds] })), tab],
+            activeTabId: tab.id,
+          });
+        } else {
+          set({ tabs: [...tabs, tab], activeTabId: tab.id });
+        }
+        if (opts.connectionId) get().selectOnlyConnection(opts.connectionId);
+      },
+
       toggleStatement: (index) => {
         const { tabs, activeTabId } = get();
         set({
@@ -754,6 +838,34 @@ export const useSqlEditorStore = create<SqlEditorState>()(
         const next = closeTabLogic(tabs, activeTabId, id);
         const { [id]: _removed, ...restResults } = resultsByTab;
         set({ ...next, resultsByTab: restResults });
+        // The last tab is replaced by a fresh one, which is a close too.
+        if (tabs.some((t) => t.id === id) && !next.tabs.some((t) => t.id === id)) {
+          get().resetTabSession(id);
+        }
+      },
+
+      resetTabSession: (tabId) => {
+        const id = existingTabSessionId(tabId);
+        forgetTabSession(tabId);
+        set((state) => {
+          if (!(tabId in state.tabSessions)) return state;
+          const { [tabId]: _dropped, ...rest } = state.tabSessions;
+          return { tabSessions: rest };
+        });
+        // The server rolls back and closes; if this request is lost, its idle
+        // sweep does the same later.
+        if (id) void releaseEditorSession(id).catch(() => undefined);
+      },
+
+      openTransactionNames: (tabId) => {
+        const states = get().tabSessions[tabId] ?? {};
+        const connections = useSyncStore.getState().connections;
+        return Object.entries(states)
+          .filter(([, state]) => state.inTransaction)
+          .map(([connectionId]) => {
+            const c = connections.find((conn) => conn.id === connectionId);
+            return c?.name || c?.dialect || connectionId;
+          });
       },
 
       setActiveTab: (id) => {
@@ -810,9 +922,9 @@ export const useSqlEditorStore = create<SqlEditorState>()(
           : (tabs.find((t) => t.id === activeTabId)?.selectedConnectionIds ?? []);
         const destPatch = pendingPassword.onlyThisDestination
           ? destinationIdsPatch(shareDestinations, tabs, activeTabId, [id])
-          : current.includes(id)
-            ? {}
-            : destinationIdsPatch(shareDestinations, tabs, activeTabId, [...current, id]);
+          : pendingPassword.addDestination && !current.includes(id)
+            ? destinationIdsPatch(shareDestinations, tabs, activeTabId, [...current, id])
+            : {};
 
         setSessionPassword(id, trimmed);
         set({
@@ -820,14 +932,7 @@ export const useSqlEditorStore = create<SqlEditorState>()(
           pendingPassword: null,
           ...destPatch,
         });
-        // Keep Schema Sync source/target configs warm with the same session password.
-        const sync = useSyncStore.getState();
-        if (sync.selectedSourceConnectionId === id) {
-          sync.applySavedConnection('source', id, trimmed);
-        }
-        if (sync.selectedTargetConnectionId === id) {
-          sync.applySavedConnection('target', id, trimmed);
-        }
+        warmSyncConfigs(id, trimmed);
         if (resumeExecute) {
           void get().execute({
             ...(connectionIds?.length ? { connectionIds } : {}),
@@ -1108,16 +1213,13 @@ export const useSqlEditorStore = create<SqlEditorState>()(
             confirmWrites.length > 0 ||
             multiTableStatements.length > 0);
         if (needsConfirm) {
-          const readonlyTargets = connections
-            .filter((c) => isReadOnlyDialect(c.dialect))
-            .map((c) => ({ name: c.name || c.dialect, dialect: c.dialect }));
           set({
             pendingWriteConfirm: {
               tabId: tab.id,
               writeStatements: confirmWrites,
               credentialCount: connections.length,
-              readonlyTargets,
               multiTableStatements,
+              dialects,
               connectionIds: connectionIds?.length ? connectionIds : undefined,
               // Pin what was confirmed. Resuming re-derives from the editor, so
               // without this the caret (or run checks) could move between
@@ -1237,6 +1339,43 @@ export const useSqlEditorStore = create<SqlEditorState>()(
             };
           });
 
+        // The tab's server session: every statement of this tab runs on one
+        // connection per destination, so a BEGIN typed in one run and the
+        // ROLLBACK in the next share a transaction (P0-9).
+        const sessionFor = (connectionId: string) => {
+          const id = tabSessionId(tabId);
+          markSessionUsed(id);
+          return sessionRequest(id, get().tabSessions[tabId]?.[connectionId]);
+        };
+        /** Destinations whose session ended mid-run: nothing more runs there in this run. */
+        const sessionEnded = new Map<string, string>();
+        const warnedAborted = new Set<string>();
+        const nameOf = (c: ExecutionTarget) => c.name || c.dialect;
+        const noteSession = (c: ExecutionTarget, info: EditorSessionInfo | undefined, results: SqlStatementResult[]) => {
+          if (!info) return;
+          setDestinationSession(tabId, c.id, stateFromResponse(info));
+          if (info.notice) appendWarning(`${nameOf(c)}: ${info.notice}`);
+          if (info.lost) {
+            const failed = [...results].reverse().find((r) => !r.ok);
+            const why = failed && !failed.ok ? failed.error : 'The connection to the database was lost.';
+            sessionEnded.set(c.id, why);
+            appendWarning(`${nameOf(c)}: ${why}`);
+          } else if (info.aborted && !warnedAborted.has(c.id)) {
+            warnedAborted.add(c.id);
+            appendWarning(
+              `${nameOf(c)}: the transaction failed — ROLLBACK to continue. The database refuses every other statement until then.`
+            );
+          }
+        };
+        /** A 409: the server has no session for this tab's transaction any more (or just lost it). */
+        const noteSessionError = (c: ExecutionTarget, error: unknown): boolean => {
+          if (!(error instanceof ApiError) || error.status !== 409) return false;
+          setDestinationSession(tabId, c.id, undefined);
+          sessionEnded.set(c.id, error.message);
+          appendWarning(`${nameOf(c)}: ${error.message}`);
+          return true;
+        };
+
         // Vault secrets (local + cloud) merge into vars for this Run; session Variables win on name clash.
         // Only for an account that may read them: asking without `secrets.view`
         // is refused every time, and a viewer (or a demo visitor) then saw
@@ -1290,31 +1429,14 @@ export const useSqlEditorStore = create<SqlEditorState>()(
         };
 
         const wantsTransaction = get().oneTransaction && rawStatements.length > 1;
-        const hasCellOrSet = rawStatements.some(
-          (statement) => detectCodeCell(statement) || parseSetDirectives(statement).directives.length > 0
-        );
-        // A BEGIN or COMMIT of the batch's own would end the wrapping
-        // transaction halfway: what ran before it stays, and a later failure
-        // rolls back nothing. The server refuses such a batch; run it as typed.
-        const steersOwnTransaction = rawStatements.some((statement) => isTransactionControl(statement));
-        // ClickHouse, Redis and MongoDB open no transaction: each statement
-        // commits as it runs, so a failure cannot take the earlier ones back.
-        // The server refuses the batch; run it as typed and say so.
-        const noTransaction = connections.find((c) => !dialectHasTransactions(c.dialect));
-        if (wantsTransaction && hasCellOrSet) {
-          appendWarning(
-            'One transaction applies to plain SQL. This run has a code cell or an @set, so each statement runs on its own.'
-          );
-        } else if (wantsTransaction && steersOwnTransaction) {
-          appendWarning(
-            'This run has its own BEGIN, COMMIT or ROLLBACK, so it runs statement by statement as written rather than as one transaction.'
-          );
-        } else if (wantsTransaction && noTransaction) {
-          appendWarning(
-            `${dialectFeatureReason(noTransaction.dialect, 'transactions')} This run goes statement by statement instead of as one transaction.`
-          );
-        }
-        const asOneTransaction = wantsTransaction && !hasCellOrSet && !steersOwnTransaction && !noTransaction;
+        // The server refuses a batch it cannot roll back — a code cell or @set,
+        // its own BEGIN/COMMIT, an engine with no transaction, DDL that commits
+        // as it runs. Run such a batch as typed and say why.
+        const verdict = wantsTransaction
+          ? oneTransactionVerdict(rawStatements, [...new Set(connections.map((c) => c.dialect))])
+          : null;
+        if (verdict && !verdict.atomic) appendWarning(verdict.reason);
+        const asOneTransaction = wantsTransaction && verdict?.atomic === true;
         type Prep = { ok: true; sql: string } | { ok: false; error: string };
         function prepareByConnection(raw: string): Map<string, Prep> {
           const byConn = new Map<string, Prep>();
@@ -1377,20 +1499,21 @@ export const useSqlEditorStore = create<SqlEditorState>()(
                   sqls.push(prep.sql);
                 }
                 try {
-                  const { results } = await executeSql(
+                  const { results, session } = await executeSql(
                     { connectionId: c.id, password: sessionPasswordFor(c.id, sessionPasswords) },
                     sqls,
                     maxRows,
                     0,
                     undefined,
-                    { transaction: true, stopOnError: true }
+                    { transaction: true, stopOnError: true, session: sessionFor(c.id) }
                   );
+                  noteSession(c, session, results);
                   const list = [...results];
                   while (list.length < sqls.length) {
                     list.push({ ok: false, error: 'Not run — the transaction rolled back.', durationMs: 0 });
                   }
                   resultsByConn.set(c.id, list);
-                  sqls.forEach((sql, index) => setPageSql(c.id, index, isPageableStatement(sql) ? sql : ''));
+                  sqls.forEach((sql, index) => setPageSql(c.id, index, isPageableStatement(sql, c.dialect) ? sql : ''));
                   const failed = list.find((result) => !result.ok);
                   patchRun(c.id, {
                     status: failed ? 'error' : 'done',
@@ -1398,6 +1521,7 @@ export const useSqlEditorStore = create<SqlEditorState>()(
                     error: failed && !failed.ok ? failed.error : undefined,
                   });
                 } catch (error: unknown) {
+                  noteSessionError(c, error);
                   const msg = error instanceof Error ? error.message : String(error);
                   resultsByConn.set(c.id, [{ ok: false, error: msg, durationMs: 0 }]);
                   patchRun(c.id, { status: 'error', error: msg, results: resultsByConn.get(c.id) });
@@ -1584,13 +1708,26 @@ export const useSqlEditorStore = create<SqlEditorState>()(
                 });
                 return;
               }
+              const ended = sessionEnded.get(c.id);
+              if (ended !== undefined) {
+                // Sent now, it would run on a new connection, outside the
+                // transaction the statements before it were in.
+                const error = 'Not run: this tab\'s session on this destination ended earlier in this run. Run again to start a new session.';
+                prev.push({ ok: false, error, durationMs: 0 });
+                resultsByConn.set(c.id, prev);
+                patchRun(c.id, { status: 'error', error: ended, results: [...prev] });
+                return;
+              }
               try {
-                const { results } = await executeSql(
+                const { results, session } = await executeSql(
                   { connectionId: c.id, password: sessionPasswordFor(c.id, sessionPasswords) },
                   [prep.sql],
                   maxRows,
-                  0
+                  0,
+                  undefined,
+                  { session: sessionFor(c.id) }
                 );
+                noteSession(c, session, results);
                 const one = results[0] ?? {
                   ok: false as const,
                   error: 'No result returned',
@@ -1600,14 +1737,16 @@ export const useSqlEditorStore = create<SqlEditorState>()(
                 resultsByConn.set(c.id, prev);
                 // Only pageable SQL can re-run with OFFSET; write CTEs / INSERT
                 // must not enable Next (wrapping them breaks engines).
-                setPageSql(c.id, si, isPageableStatement(prep.sql) ? prep.sql : '');
+                setPageSql(c.id, si, isPageableStatement(prep.sql, c.dialect) ? prep.sql : '');
                 const last = si === rawStatements.length - 1;
+                const ended = sessionEnded.get(c.id);
                 patchRun(c.id, {
-                  status: last ? 'done' : 'running',
+                  status: ended !== undefined ? 'error' : last ? 'done' : 'running',
                   results: [...prev],
-                  error: undefined,
+                  error: ended,
                 });
               } catch (error: unknown) {
+                noteSessionError(c, error);
                 const msg = error instanceof Error ? error.message : String(error);
                 prev.push({ ok: false, error: msg, durationMs: 0 });
                 resultsByConn.set(c.id, prev);
@@ -1687,7 +1826,8 @@ export const useSqlEditorStore = create<SqlEditorState>()(
 
             const entry: RecentQuery = {
               id: newTabId(),
-              sql: truncatePersistedSql(sqlSnippet),
+              // Account DDL carries passwords; Recent is saved to localStorage.
+              sql: truncatePersistedSql(redactSqlText(sqlSnippet)),
               title: tab.title || 'Query',
               selectedConnectionIds: connIds,
               ranAt: Date.now(),
@@ -1811,14 +1951,22 @@ export const useSqlEditorStore = create<SqlEditorState>()(
                 })
               : null;
           const offset = seek ? 0 : pageIndex * pageSize;
-          const { results } = await executeSql(
+          // On the tab's session, so a page of a table the tab changed inside
+          // its open transaction shows those changes, as page one did.
+          const sessionId = tabSessionId(tabId);
+          markSessionUsed(sessionId);
+          const { results, session } = await executeSql(
             { connectionId, password: sessionPasswordFor(connectionId, sessionPasswords) },
             [sql!],
             pageSize,
             offset,
             undefined,
-            seek ? { seek } : undefined
+            {
+              ...(seek ? { seek } : {}),
+              session: sessionRequest(sessionId, get().tabSessions[tabId]?.[connectionId]),
+            }
           );
+          if (session) setDestinationSession(tabId, connectionId, stateFromResponse(session));
           const one = results[0] ?? {
             ok: false as const,
             error: 'No result returned',
@@ -1826,6 +1974,9 @@ export const useSqlEditorStore = create<SqlEditorState>()(
           };
           applyResult(one, Boolean(one.ok && (one.hasNext || one.truncated)));
         } catch (error: unknown) {
+          if (error instanceof ApiError && error.status === 409) {
+            setDestinationSession(tabId, connectionId, undefined);
+          }
           const msg = error instanceof Error ? error.message : String(error);
           applyResult({ ok: false, error: msg, durationMs: 0 }, false);
         }
@@ -1929,7 +2080,7 @@ export const useSqlEditorStore = create<SqlEditorState>()(
       openDataPeek: async (connectionId, tableName) => {
         const conn = useSyncStore.getState().connections.find((c) => c.id === connectionId);
         if (!conn) return;
-        const built = buildTablePreview(tableName, conn.dialect);
+        const built = buildTablePreview(tableName, conn.dialect, conn.schema);
         const composed = composePeekSql(built.sql, built.params, {});
         if ('error' in composed) return;
         const entry = createDataPeekEntry({
@@ -2127,7 +2278,8 @@ export const useSqlEditorStore = create<SqlEditorState>()(
         if (!peek) return;
         const entry = peek.entries.find((e) => e.id === entryId);
         if (!entry || entry.baseParams.length === 0) return;
-        const built = buildTablePreview(entry.tableName, peek.dialect);
+        const peekConn = useSyncStore.getState().connections.find((c) => c.id === peek.connectionId);
+        const built = buildTablePreview(entry.tableName, peek.dialect, peekConn?.schema);
         const composed = composePeekSql(built.sql, built.params, {
           where: entry.whereClause,
           orderBy: entry.orderByClause,
@@ -2491,96 +2643,20 @@ export const useSqlEditorStore = create<SqlEditorState>()(
         };
       },
       migrate: (persisted, fromVersion) => {
-        const p = (persisted ?? {}) as Record<string, unknown>;
-        // v1: flat { sql, selectedConnectionIds, maxRows }
-        if (fromVersion < 2) {
-          const tab = createTab({
-            title: 'Query 1',
-            sql: typeof p.sql === 'string' ? p.sql : '',
-            selectedConnectionIds: Array.isArray(p.selectedConnectionIds)
-              ? (p.selectedConnectionIds as string[])
-              : [],
-          });
-          return {
-            tabs: [tab],
-            activeTabId: tab.id,
-            maxRows: typeof p.maxRows === 'number' ? p.maxRows : 200,
-            safeMode: true,
-            shareDestinations: true,
-            sharedConnectionIds: Array.isArray(p.selectedConnectionIds)
-              ? (p.selectedConnectionIds as string[])
-              : [],
-            bookmarks: [],
-            variables: [],
-          };
-        }
-        if (fromVersion < 3) {
-          const tabs = Array.isArray(p.tabs) ? p.tabs : [];
-          const first = tabs[0] as { selectedConnectionIds?: string[] } | undefined;
-          return {
-            ...p,
-            safeMode: true,
-            shareDestinations: true,
-            sharedConnectionIds: Array.isArray(first?.selectedConnectionIds)
-              ? first.selectedConnectionIds
-              : [],
-            bookmarks: [],
-            variables: [],
-          };
-        }
-        if (fromVersion < 4) {
-          return { ...p, variables: [] };
-        }
-        // v5: secret/overrides fields are optional; strip any leaked secret payloads.
-        if (fromVersion < 5) {
-          const vars = Array.isArray(p.variables) ? (p.variables as SqlVariable[]) : [];
-          return { ...p, variables: stripSecretsForPersist(vars) };
-        }
-        // v6: table-blueprint / composite-FK era — keep editor persist stable; coerce
-        // arrays so older partial blobs still hydrate. Schema FK shapes are normalized
-        // server-side via normalizeTableSchemas (not stored in this persist key).
-        if (fromVersion < 6) {
-          const vars = Array.isArray(p.variables) ? (p.variables as SqlVariable[]) : [];
-          return {
-            ...p,
-            tabs: Array.isArray(p.tabs) ? p.tabs : [],
-            bookmarks: Array.isArray(p.bookmarks) ? p.bookmarks : [],
-            sharedConnectionIds: Array.isArray(p.sharedConnectionIds)
-              ? p.sharedConnectionIds
-              : [],
-            variables: stripSecretsForPersist(vars),
-            safeMode: typeof p.safeMode === 'boolean' ? p.safeMode : true,
-            shareDestinations:
-              typeof p.shareDestinations === 'boolean' ? p.shareDestinations : true,
-            maxRows: typeof p.maxRows === 'number' ? p.maxRows : 200,
-          };
-        }
-        // v7: recent queries + multi-table confirm threshold.
-        if (fromVersion < 7) {
-          return {
-            ...p,
-            recentQueries: Array.isArray(p.recentQueries) ? p.recentQueries : [],
-            multiTableConfirmThreshold:
-              typeof p.multiTableConfirmThreshold === 'number'
-                ? p.multiTableConfirmThreshold
-                : 3,
-          };
-        }
-        // v8: recent runs remember the exact database destinations they used.
-        // Old entries fail closed with none selected instead of inheriting the
-        // current destination and risking a write to the wrong database.
-        if (fromVersion < 8) {
-          const recent = Array.isArray(p.recentQueries)
-            ? (p.recentQueries as Array<Record<string, unknown>>)
+        const p = migrateToV8(persisted, fromVersion);
+        // v9: destinations are per tab unless the reader turns sharing on.
+        // Sharing was the default, and nothing records whether a reader chose
+        // it, so it is turned off. Every tab takes the list it was running on,
+        // so no tab's destinations change on upgrade; only the coupling stops.
+        if (fromVersion < 9 && p.shareDestinations !== false) {
+          const shared = Array.isArray(p.sharedConnectionIds)
+            ? (p.sharedConnectionIds as unknown[]).filter((id) => typeof id === 'string')
             : [];
+          const tabs = Array.isArray(p.tabs) ? (p.tabs as Array<Record<string, unknown>>) : [];
           return {
             ...p,
-            recentQueries: recent.map((entry) => ({
-              ...entry,
-              selectedConnectionIds: Array.isArray(entry.selectedConnectionIds)
-                ? entry.selectedConnectionIds.filter((id) => typeof id === 'string')
-                : [],
-            })),
+            shareDestinations: false,
+            tabs: tabs.map((t) => ({ ...t, selectedConnectionIds: [...shared] })),
           };
         }
         return p;
@@ -2679,7 +2755,7 @@ export const useSqlEditorStore = create<SqlEditorState>()(
               ? p.multiTableConfirmThreshold
               : 3,
           shareDestinations:
-            typeof p.shareDestinations === 'boolean' ? p.shareDestinations : true,
+            typeof p.shareDestinations === 'boolean' ? p.shareDestinations : false,
           sharedConnectionIds: Array.isArray(p.sharedConnectionIds)
             ? p.sharedConnectionIds.filter((id) => typeof id === 'string')
             : [],
@@ -2691,6 +2767,150 @@ export const useSqlEditorStore = create<SqlEditorState>()(
     }
   )
 );
+
+/**
+ * Bring a saved editor up to v8. Each step returns early, so a snapshot older
+ * than one step skips the ones after it; v9 (below, in `migrate`) runs on
+ * every path.
+ */
+function migrateToV8(persisted: unknown, fromVersion: number): Record<string, unknown> {
+  const p = (persisted ?? {}) as Record<string, unknown>;
+  // v1: flat { sql, selectedConnectionIds, maxRows }
+  if (fromVersion < 2) {
+    const tab = createTab({
+      title: 'Query 1',
+      sql: typeof p.sql === 'string' ? p.sql : '',
+      selectedConnectionIds: Array.isArray(p.selectedConnectionIds)
+        ? (p.selectedConnectionIds as string[])
+        : [],
+    });
+    return {
+      tabs: [tab],
+      activeTabId: tab.id,
+      maxRows: typeof p.maxRows === 'number' ? p.maxRows : 200,
+      safeMode: true,
+      shareDestinations: true,
+      sharedConnectionIds: Array.isArray(p.selectedConnectionIds)
+        ? (p.selectedConnectionIds as string[])
+        : [],
+      bookmarks: [],
+      variables: [],
+    };
+  }
+  if (fromVersion < 3) {
+    const tabs = Array.isArray(p.tabs) ? p.tabs : [];
+    const first = tabs[0] as { selectedConnectionIds?: string[] } | undefined;
+    return {
+      ...p,
+      safeMode: true,
+      shareDestinations: true,
+      sharedConnectionIds: Array.isArray(first?.selectedConnectionIds)
+        ? first.selectedConnectionIds
+        : [],
+      bookmarks: [],
+      variables: [],
+    };
+  }
+  if (fromVersion < 4) {
+    return { ...p, variables: [] };
+  }
+  // v5: secret/overrides fields are optional; strip any leaked secret payloads.
+  if (fromVersion < 5) {
+    const vars = Array.isArray(p.variables) ? (p.variables as SqlVariable[]) : [];
+    return { ...p, variables: stripSecretsForPersist(vars) };
+  }
+  // v6: table-blueprint / composite-FK era — keep editor persist stable; coerce
+  // arrays so older partial blobs still hydrate. Schema FK shapes are normalized
+  // server-side via normalizeTableSchemas (not stored in this persist key).
+  if (fromVersion < 6) {
+    const vars = Array.isArray(p.variables) ? (p.variables as SqlVariable[]) : [];
+    return {
+      ...p,
+      tabs: Array.isArray(p.tabs) ? p.tabs : [],
+      bookmarks: Array.isArray(p.bookmarks) ? p.bookmarks : [],
+      sharedConnectionIds: Array.isArray(p.sharedConnectionIds)
+        ? p.sharedConnectionIds
+        : [],
+      variables: stripSecretsForPersist(vars),
+      safeMode: typeof p.safeMode === 'boolean' ? p.safeMode : true,
+      shareDestinations:
+        typeof p.shareDestinations === 'boolean' ? p.shareDestinations : true,
+      maxRows: typeof p.maxRows === 'number' ? p.maxRows : 200,
+    };
+  }
+  // v7: recent queries + multi-table confirm threshold.
+  if (fromVersion < 7) {
+    return {
+      ...p,
+      recentQueries: Array.isArray(p.recentQueries) ? p.recentQueries : [],
+      multiTableConfirmThreshold:
+        typeof p.multiTableConfirmThreshold === 'number'
+          ? p.multiTableConfirmThreshold
+          : 3,
+    };
+  }
+  // v8: recent runs remember the exact database destinations they used.
+  // Old entries fail closed with none selected instead of inheriting the
+  // current destination and risking a write to the wrong database.
+  if (fromVersion < 8) {
+    const recent = Array.isArray(p.recentQueries)
+      ? (p.recentQueries as Array<Record<string, unknown>>)
+      : [];
+    return {
+      ...p,
+      recentQueries: recent.map((entry) => ({
+        ...entry,
+        selectedConnectionIds: Array.isArray(entry.selectedConnectionIds)
+          ? entry.selectedConnectionIds.filter((id) => typeof id === 'string')
+          : [],
+      })),
+    };
+  }
+  return p;
+}
+
+/** Record what a tab's session said about one destination (undefined: nothing open, nothing to say). */
+function setDestinationSession(tabId: string, connectionId: string, next: DestinationSession | undefined): void {
+  useSqlEditorStore.setState((state) => {
+    const current = state.tabSessions[tabId] ?? {};
+    if (!next && !(connectionId in current)) return state;
+    const { [connectionId]: _previous, ...others } = current;
+    const destinations = next ? { ...others, [connectionId]: next } : others;
+    saveTabSessionState(tabId, destinations);
+    const { [tabId]: _tab, ...otherTabs } = state.tabSessions;
+    return {
+      tabSessions: Object.keys(destinations).length ? { ...otherTabs, [tabId]: destinations } : otherTabs,
+    };
+  });
+}
+
+// The page is going (closed, reloaded, navigated away): release every session
+// it used, so no connection sits on the server holding a transaction's locks
+// until the idle sweep. A tab that had a transaction open still expects it
+// after a reload, so its next run hears from the server that it is gone
+// instead of starting over on a new connection as if nothing had happened.
+if (typeof window !== 'undefined') {
+  window.addEventListener('pagehide', () => {
+    const released = new Set(releaseUsedSessionsOnUnload());
+    if (released.size === 0) return;
+    const { tabSessions } = useSqlEditorStore.getState();
+    const next: Record<string, TabSessionState> = {};
+    for (const [tabId, destinations] of Object.entries(tabSessions)) {
+      const id = existingTabSessionId(tabId);
+      if (!id || !released.has(id)) {
+        next[tabId] = destinations;
+        continue;
+      }
+      const after: TabSessionState = {};
+      for (const [connectionId, state] of Object.entries(destinations)) {
+        if (state.inTransaction) after[connectionId] = { inTransaction: false, expect: true };
+      }
+      saveTabSessionState(tabId, after);
+      if (Object.keys(after).length) next[tabId] = after;
+    }
+    useSqlEditorStore.setState({ tabSessions: next });
+  });
+}
 
 // The shell's copy of recent queries (app/store/recentQueries.ts) follows this
 // store from the moment it loads; before that it reads the saved snapshot.

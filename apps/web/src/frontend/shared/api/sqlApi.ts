@@ -17,6 +17,34 @@ export type SqlStatementResult =
   | { ok: false; error: string; durationMs: number };
 
 /**
+ * The SQL editor tab's server session (POST /sql/execute `session`): every
+ * request with the same id runs on one dedicated connection per destination,
+ * so a typed BEGIN, the statements after it and the COMMIT share it.
+ */
+export interface EditorSessionRequest {
+  /** 1-128 of letters, digits, `.` `_` `:` `-`. */
+  id: string;
+  /**
+   * True while the tab saw a transaction open on this destination: a server
+   * with no session for it answers 409 instead of starting a fresh one. False
+   * once, after a `lost` response, to say the tab already knows.
+   */
+  expectTransaction?: boolean;
+}
+
+/** What the server says about the session with every response that named one. */
+export interface EditorSessionInfo {
+  id: string;
+  inTransaction: boolean;
+  /** PostgreSQL family: the transaction failed and accepts only ROLLBACK. */
+  aborted?: boolean;
+  /** The connection was lost during this request; the transaction is gone. */
+  lost?: boolean;
+  /** Something the user should know (an implicit commit). */
+  notice?: string;
+}
+
+/**
  * Run statements against ONE credential. The SQL Editor fans out across
  * selected credentials by calling this once per connection (Promise.allSettled
  * in the store), so a dead database can't stall the others' results.
@@ -41,9 +69,11 @@ export async function executeSql(
     stopOnError?: boolean;
     /** One transaction for the whole batch; a failure rolls back what already ran. */
     transaction?: boolean;
+    /** The SQL editor's tab session. Other callers send none and borrow a pooled connection. */
+    session?: EditorSessionRequest;
   }
-): Promise<{ results: SqlStatementResult[] }> {
-  const data = await api.post<{ results?: SqlStatementResult[]; error?: string }>(`/sql/execute`, {
+): Promise<{ results: SqlStatementResult[]; session?: EditorSessionInfo }> {
+  const data = await api.post<{ results?: SqlStatementResult[]; session?: EditorSessionInfo; error?: string }>(`/sql/execute`, {
       ...ref,
       statements,
       maxRows,
@@ -54,9 +84,10 @@ export async function executeSql(
       ...(opts?.orderBy?.length ? { orderBy: opts.orderBy } : {}),
       ...(opts?.stopOnError ? { stopOnError: true } : {}),
       ...(opts?.transaction ? { transaction: true } : {}),
+      ...(opts?.session ? { session: opts.session } : {}),
     });
   if (!data.results) throw new Error(data.error || 'Query failed: no results returned.');
-  return { results: data.results };
+  return data.session ? { results: data.results, session: data.session } : { results: data.results };
 }
 
 /** Server Beam endpoint on the wire (alias → saved connection). */

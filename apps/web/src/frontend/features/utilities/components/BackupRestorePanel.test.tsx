@@ -18,9 +18,16 @@ vi.mock('@/features/compare/state/useSyncStore', () => ({
 }));
 const setSql = vi.fn();
 const ensureConnectionSelected = vi.fn();
+const openSqlInNewTab = vi.fn();
 vi.mock('@/features/sql-editor/state/useSqlEditorStore', () => ({
-  useSqlEditorStore: (sel: (s: { setSql: typeof setSql; ensureConnectionSelected: typeof ensureConnectionSelected; sessionPasswords: Record<string, string> }) => unknown) =>
-    sel({ setSql, ensureConnectionSelected, sessionPasswords: {} }),
+  useSqlEditorStore: (
+    sel: (s: {
+      setSql: typeof setSql;
+      ensureConnectionSelected: typeof ensureConnectionSelected;
+      openSqlInNewTab: typeof openSqlInNewTab;
+      sessionPasswords: Record<string, string>;
+    }) => unknown
+  ) => sel({ setSql, ensureConnectionSelected, openSqlInNewTab, sessionPasswords: {} }),
 }));
 let canChangeSchema = true;
 vi.mock('@/platform/authStore', () => ({
@@ -97,8 +104,13 @@ describe('BackupRestorePanel', () => {
     expect(screen.getByTestId('backup-runs-on').textContent).toMatch(/database server/);
     expect(screen.queryByTestId('backup-scope')).toBeNull();
     fireEvent.click(screen.getByTestId('backup-command-open-sql'));
-    expect(setSql).toHaveBeenCalledWith(expect.stringMatching(/^BACKUP DATABASE \[ledger\]/));
-    expect(ensureConnectionSelected).toHaveBeenCalledWith('ms');
+    // A tab of its own on this connection only: never added to the destinations
+    // of whatever tab the reader had open, which would run it there too.
+    expect(openSqlInNewTab).toHaveBeenCalledWith(expect.stringMatching(/^BACKUP DATABASE \[ledger\]/), {
+      connectionId: 'ms',
+    });
+    expect(setSql).not.toHaveBeenCalled();
+    expect(ensureConnectionSelected).not.toHaveBeenCalled();
     expect(setActiveView).toHaveBeenCalledWith('sqlEditor');
   });
 

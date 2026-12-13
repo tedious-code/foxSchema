@@ -65,8 +65,7 @@ export const AccessPermissionPanel: React.FC<{
 }> = ({ initialDraft = null, lockedConnectionId, onConnectionChange, onAddUser }) => {
   const connections = useSyncStore((s) => s.connections);
   const sessionPasswords = useSqlEditorStore((s) => s.sessionPasswords);
-  const setSql = useSqlEditorStore((s) => s.setSql);
-  const ensureConnectionSelected = useSqlEditorStore((s) => s.ensureConnectionSelected);
+  const openSqlInNewTab = useSqlEditorStore((s) => s.openSqlInNewTab);
   const setActiveView = useUiStore((s) => s.setActiveView);
   const canGrant = useAuthStore((s) => s.can('editor.grant'));
 
@@ -212,8 +211,9 @@ export const AccessPermissionPanel: React.FC<{
 
   const openInSqlEditor = () => {
     if (!confirm || !connectionId) return;
-    setSql?.(confirm.sql);
-    ensureConnectionSelected?.(connectionId);
+    // A tab of its own, on this connection only — never added to whatever the
+    // reader's current tab already runs on.
+    openSqlInNewTab?.(confirm.sql, { connectionId });
     setActiveView('sqlEditor');
     setStatus('Opened in SQL Editor.');
     setConfirm(null);

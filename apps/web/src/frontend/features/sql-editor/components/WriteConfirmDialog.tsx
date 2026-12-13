@@ -1,7 +1,6 @@
-import React, { useId, useMemo, useState } from 'react';
+import React, { useCallback, useId, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AlertCircle, Play, Info, ShieldAlert } from 'lucide-react';
-import type { ReadonlyWriteTarget } from '@/features/sql-editor/state/useSqlEditorStore';
 import {
   dmlLacksWhere,
   isMutatingDmlStatement,
@@ -18,10 +17,14 @@ export type MultiTableWarn = {
 interface Props {
   writeStatements: string[];
   credentialCount: number;
-  /** sqlite / clickhouse targets that cannot execute writes. */
-  readonlyTargets?: ReadonlyWriteTarget[];
   /** Statements that touch many tables (writes only; SELECT/JOIN reads skip). */
   multiTableStatements?: MultiTableWarn[];
+  /**
+   * The engines the statements run on. Each statement is read as they read
+   * it: unnamed, SQL Server's batch rules apply, under which `SELECT * FROM
+   * backup ORDER BY id` on PostgreSQL reads as two statements.
+   */
+  dialects?: readonly string[];
   /**
    * When true (default), UPDATE/DELETE without WHERE require an explicit
    * checkbox acknowledgment before Run.
@@ -45,28 +48,33 @@ const DML_LABEL: Record<string, string> = {
 export const WriteConfirmDialog: React.FC<Props> = ({
   writeStatements,
   credentialCount,
-  readonlyTargets = [],
   multiTableStatements = [],
+  dialects,
   requireMissingWhereAck = true,
   onCancel,
   onConfirm,
 }) => {
-  const mutating = useMemo(
-    () => writeStatements.filter((s) => isMutatingDmlStatement(s)),
-    [writeStatements]
+  // A statement mutates, or lacks a WHERE, when any destination reads it so.
+  const readers = useMemo<(string | undefined)[]>(() => (dialects?.length ? [...dialects] : [undefined]), [dialects]);
+  const isMutating = useCallback((s: string) => readers.some((d) => isMutatingDmlStatement(s, d)), [readers]);
+  const lacksWhere = useCallback((s: string) => readers.some((d) => dmlLacksWhere(s, d)), [readers]);
+  const verbOf = useCallback(
+    (s: string) => {
+      for (const d of readers) if (isMutatingDmlStatement(s, d)) return statementVerb(s, d);
+      return statementVerb(s, readers[0]);
+    },
+    [readers]
   );
-  const missingWhere = useMemo(
-    () => mutating.filter((s) => dmlLacksWhere(s)),
-    [mutating]
-  );
+  const mutating = useMemo(() => writeStatements.filter(isMutating), [writeStatements, isMutating]);
+  const missingWhere = useMemo(() => mutating.filter(lacksWhere), [mutating, lacksWhere]);
   const verbs = useMemo(() => {
     const set = new Set<string>();
     for (const s of mutating) {
-      const v = statementVerb(s);
+      const v = verbOf(s);
       if (v && DML_LABEL[v]) set.add(DML_LABEL[v]);
     }
     return [...set];
-  }, [mutating]);
+  }, [mutating, verbOf]);
 
   const titleId = useId();
   const [ackedMissingWhere, setAckedMissingWhere] = useState(false);
@@ -194,31 +202,12 @@ export const WriteConfirmDialog: React.FC<Props> = ({
             </p>
           )}
 
-          {readonlyTargets.length > 0 && (
-            <div
-              data-testid="sql-readonly-write-warn"
-              className="flex items-start gap-2 text-xs text-amber-200/90 bg-amber-950/40 border border-amber-500/25 rounded-md px-3 py-2"
-            >
-              <Info className="w-4 h-4 shrink-0 mt-0.5 text-amber-400" strokeWidth={SQL_ICON_STROKE} />
-              <div>
-                <p className="font-semibold text-amber-300 mb-0.5">
-                  Read-only adapters will reject these writes
-                </p>
-                <p className="text-amber-200/80 leading-relaxed">
-                  {readonlyTargets.map((t) => `${t.name} [${t.dialect}]`).join(', ')} — only
-                  SELECT runs on these connections in FoxSchema. Those cells will show a friendly
-                  error; the other connections still run the writes.
-                </p>
-              </div>
-            </div>
-          )}
-
           {writeStatements.length > 0 && (
             <div className="bg-slate-950/60 border border-slate-800/80 rounded-lg max-h-40 overflow-y-auto divide-y divide-slate-850">
               {writeStatements.map((s, i) => {
-                const verb = statementVerb(s);
+                const verb = verbOf(s);
                 const isDml = verb !== null && Boolean(DML_LABEL[verb]);
-                const noWhere = dmlLacksWhere(s);
+                const noWhere = lacksWhere(s);
                 return (
                   <div
                     key={i}

@@ -2641,6 +2641,7 @@ export const TableBlueprintModal: React.FC<Props> = ({
         <WriteConfirmDialog
           writeStatements={statements}
           credentialCount={1}
+          dialects={[dialect]}
           onCancel={() => setConfirmWrite(false)}
           onConfirm={() => void runApply()}
         />
@@ -2649,6 +2650,7 @@ export const TableBlueprintModal: React.FC<Props> = ({
         <WriteConfirmDialog
           writeStatements={dropStatements}
           credentialCount={1}
+          dialects={[dialect]}
           onCancel={() => setConfirmDrop(false)}
           onConfirm={() => void runApply(dropStatements, true)}
         />

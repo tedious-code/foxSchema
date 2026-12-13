@@ -111,6 +111,13 @@ export function postgresFamilyColumnChange(options: {
   alterTypeSetting?: string;
   /** What the engine does to the table during the ALTER, for the step's note. */
   alterTypeNote?: string;
+  /**
+   * False where DDL commits as it runs (CockroachDB, `autocommit_before_ddl`
+   * on by default): a `BEGIN; … COMMIT;` around the two renames would not
+   * hold them together, and Fox refuses to wrap such a step in one
+   * transaction, so the switch-over is the two statements on their own.
+   */
+  atomicSwitch?: boolean;
 }): ColumnChangeDialect {
   return {
     triggers: options.triggers,
@@ -167,6 +174,7 @@ export function postgresFamilyColumnChange(options: {
     }),
 
     rebuildSteps: (ctx) => {
+      const atomicSwitch = options.atomicSwitch !== false;
       const t = table(ctx);
       const col = q(ctx.column.name);
       const next = q(ctx.newColumn);
@@ -248,15 +256,18 @@ export function postgresFamilyColumnChange(options: {
         title: 'Switch over',
         rerunSafe: false,
         sql: [
-          'BEGIN;',
+          ...(atomicSwitch ? ['BEGIN;'] : []),
           ...(options.triggers ? [`DROP TRIGGER IF EXISTS ${trigger} ON ${t};`] : []),
           `ALTER TABLE ${t} RENAME COLUMN ${col} TO ${q(ctx.oldColumn)};`,
           `ALTER TABLE ${t} RENAME COLUMN ${next} TO ${q(ctx.targetName)};`,
-          'COMMIT;',
+          ...(atomicSwitch ? ['COMMIT;'] : []),
         ].join('\n'),
         note:
-          'One transaction: readers see the old column or the new one, never neither. Views keep pointing at the old column ' +
-          `(${ctx.oldColumn}); recreate any that use it before the last step.`,
+          (atomicSwitch
+            ? 'One transaction: readers see the old column or the new one, never neither. '
+            : 'Two renames, run one after the other: this engine commits each schema change on its own, so they cannot ' +
+              `share a transaction. Between them no column is named ${ctx.targetName}; pause writes to the table while it runs. `) +
+          `Views keep pointing at the old column (${ctx.oldColumn}); recreate any that use it before the last step.`,
       });
 
       const finish = [`ALTER TABLE ${t} DROP COLUMN ${q(ctx.oldColumn)};`];

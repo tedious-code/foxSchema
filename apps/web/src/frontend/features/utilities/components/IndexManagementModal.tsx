@@ -148,8 +148,7 @@ export const IndexManagementModal: React.FC<Props> = ({
 }) => {
   const connections = useSyncStore((s) => s.connections);
   const ensureSchema = useSqlEditorStore((s) => s.ensureSchema);
-  const ensureConnectionSelected = useSqlEditorStore((s) => s.ensureConnectionSelected);
-  const submitSessionPassword = useSqlEditorStore((s) => s.submitSessionPassword);
+  const unlockConnection = useSqlEditorStore((s) => s.unlockConnection);
   const sessionPasswords = useSqlEditorStore((s) => s.sessionPasswords);
   const schemaCache = useSqlEditorStore((s) => s.schemaCache);
   const safeMode = useSqlEditorStore((s) => s.safeMode);
@@ -528,7 +527,6 @@ export const IndexManagementModal: React.FC<Props> = ({
       setError(null);
       setStatus(null);
       try {
-        ensureConnectionSelected(connectionId);
         await ensureSchema(connectionId, { force: opts?.force ?? true });
         const entry = useSqlEditorStore.getState().schemaCache[connectionId];
         if (entry?.status === 'error') {
@@ -563,7 +561,6 @@ export const IndexManagementModal: React.FC<Props> = ({
     },
     [
       connectionId,
-      ensureConnectionSelected,
       ensureSchema,
       conn,
       needsPassword,
@@ -735,7 +732,6 @@ export const IndexManagementModal: React.FC<Props> = ({
         } else {
           setStatus(`Dropped ${statements.length} index(es). Reloading schema…`);
           setSelected(new Set());
-          ensureConnectionSelected(connectionId);
           await ensureSchema(connectionId, { force: true });
           void fetchFragmentation();
           void fetchSizes();
@@ -756,7 +752,6 @@ export const IndexManagementModal: React.FC<Props> = ({
       needsPassword,
       allRows,
       sessionPasswords,
-      ensureConnectionSelected,
       ensureSchema,
       fetchFragmentation,
       fetchSizes,
@@ -795,7 +790,6 @@ export const IndexManagementModal: React.FC<Props> = ({
           );
         } else {
           setStatus(`Created index ${finding.indexName}. Reloading schema…`);
-          ensureConnectionSelected(connectionId);
           await ensureSchema(connectionId, { force: true });
           void fetchFragmentation();
           void fetchSizes();
@@ -813,7 +807,6 @@ export const IndexManagementModal: React.FC<Props> = ({
       canDefragIndexes,
       needsPassword,
       sessionPasswords,
-      ensureConnectionSelected,
       ensureSchema,
       fetchFragmentation,
       fetchSizes,
@@ -921,9 +914,7 @@ export const IndexManagementModal: React.FC<Props> = ({
                     className="px-2.5 py-1.5 text-xs font-bold rounded-md border border-amber-500/40 bg-amber-500/15 text-amber-100"
                     onClick={() => {
                       if (!connectionId || !passwordDraft) return;
-                      // ensureConnectionSelected sets pendingPassword; submit stores it.
-                      ensureConnectionSelected(connectionId);
-                      submitSessionPassword(passwordDraft);
+                      unlockConnection(connectionId, passwordDraft);
                       setPasswordDraft('');
                     }}
                   >

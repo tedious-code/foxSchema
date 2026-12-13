@@ -140,7 +140,8 @@ export function createDataMigrateRoutes(deps: DataMigrateRouteDeps): Router {
       // rather than sent by the client.
       const session = identitySessionSql(
         resolved.dialect,
-        typeof body.identityInsertTable === 'string' ? body.identityInsertTable : ''
+        typeof body.identityInsertTable === 'string' ? body.identityInsertTable : '',
+        resolved.schema
       );
       if (!session.ok) {
         sendError(res, 'invalid_input', session.error);

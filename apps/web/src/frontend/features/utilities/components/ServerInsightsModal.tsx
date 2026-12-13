@@ -130,8 +130,7 @@ export const ServerInsightsModal: React.FC<Props> = ({
   lockedConnectionId,
 }) => {
   const connections = useSyncStore((s) => s.connections);
-  const ensureConnectionSelected = useSqlEditorStore((s) => s.ensureConnectionSelected);
-  const submitSessionPassword = useSqlEditorStore((s) => s.submitSessionPassword);
+  const unlockConnection = useSqlEditorStore((s) => s.unlockConnection);
   const sessionPasswords = useSqlEditorStore((s) => s.sessionPasswords);
   // Cancel / kill and table maintenance change the server, so they need more
   // than utility.access; the server enforces the same permission.
@@ -245,7 +244,6 @@ export const ServerInsightsModal: React.FC<Props> = ({
     }
     setError(null);
     try {
-      await ensureConnectionSelected(connectionId);
       if (seq !== requestSeqRef.current) return;
       localStorage.setItem(LS_CONN, connectionId);
       const password = sessionPasswords[connectionId];
@@ -298,7 +296,6 @@ export const ServerInsightsModal: React.FC<Props> = ({
     connectionId,
     conn,
     needsPassword,
-    ensureConnectionSelected,
     sessionPasswords,
     tab,
     lockSupport.supported,
@@ -441,8 +438,7 @@ export const ServerInsightsModal: React.FC<Props> = ({
 
   const unlock = () => {
     if (!connectionId || !passwordDraft.trim()) return;
-    ensureConnectionSelected(connectionId);
-    submitSessionPassword(passwordDraft.trim());
+    unlockConnection(connectionId, passwordDraft.trim());
     setPasswordDraft('');
     setError(null);
   };

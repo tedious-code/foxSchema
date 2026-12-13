@@ -105,9 +105,12 @@ const DECLARED: Record<string, Partial<Record<DialectFeature, string>>> = {
     // ClickHouse really does have GRANT: `GRANT SELECT ON default.* TO user`
     // was accepted by a live server. Fox Schema is the gap here.
     dbAccess: 'Fox Schema has no permission builder for ClickHouse yet.',
-    // The SQL Editor adapter is deliberately read-write for SQLite but not for
-    // ClickHouse — see the acquire() comments in each adapter.
-    rowEditing: 'The SQL Editor adapter rejects writes for ClickHouse.',
+    // The SQL Editor does run ClickHouse writes (client.command). What the grid
+    // needs — an UPDATE or DELETE of one row by its key — is not how ClickHouse
+    // changes rows: it rewrites parts in the background, so the grid stays off.
+    rowEditing:
+      'ClickHouse changes rows with ALTER TABLE … UPDATE/DELETE mutations that apply in the background, ' +
+      'not keyed row updates, so grid editing is off. Run the statement in the SQL Editor instead.',
     transactions:
       'ClickHouse transactions are experimental and Fox Schema does not open one, ' +
       'so a failure leaves earlier writes in place.',

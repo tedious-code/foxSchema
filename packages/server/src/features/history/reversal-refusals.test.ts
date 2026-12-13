@@ -142,3 +142,41 @@ describe('force-migrate onto an engine without a SQL dialect', () => {
     expect(execute).not.toHaveBeenCalled();
   });
 });
+
+describe('a revert that fails part-way', () => {
+  // Oracle walk 2026-12-07: ten DROPs committed, the eleventh failed with
+  // ORA-02449. Oracle DDL autocommits, so the response has to say what stayed.
+  it('names the steps that stayed committed, not just the driver error', async () => {
+    const { d, execute } = deps('safe');
+    execute.mockImplementation(async (_dialect, _option, _schema, _steps, onEvent) => {
+      onEvent({
+        type: 'done',
+        success: false,
+        rolledBack: false,
+        error: 'ORA-02449: unique/primary keys in table referenced by foreign keys',
+        committedSteps: [
+          { objectName: 'V_ORDERS', objectType: 'VIEW', action: 'DROP' },
+          { objectName: 'ORDER_ITEMS', objectType: 'TABLE', action: 'DROP' },
+        ],
+      });
+    });
+    const { reply, sent } = fakeReply();
+    await handlerFor(d, REVERT)(
+      { body: { connectionId: 'c', toVersionId: 'v1' }, params: { id: 'db1' }, userId: 'u1', workspaceId: 'w1' } as never,
+      reply as never
+    );
+    expect(sent.status).toBe(500);
+    expect(sent.body).toMatchObject({
+      ok: false,
+      code: 'failed',
+      committedSteps: [
+        { objectName: 'V_ORDERS', action: 'DROP' },
+        { objectName: 'ORDER_ITEMS', action: 'DROP' },
+      ],
+    });
+    expect((sent.body as { error: string }).error).toMatch(/ORA-02449/);
+    expect((sent.body as { error: string }).error).toMatch(/2 step\(s\) had already been committed/);
+    // A failed revert records no `revert` version.
+    expect(d.captureLiveSchema).toHaveBeenCalledTimes(1);
+  });
+});

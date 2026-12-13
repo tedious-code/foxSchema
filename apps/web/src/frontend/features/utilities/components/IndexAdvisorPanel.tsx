@@ -29,6 +29,7 @@ import {
 import { formatBytes } from '@foxschema/ui-shared';
 import { toast } from '@/platform/toastStore';
 import { writeClipboard } from '@/shared/utils/clipboard';
+import { sectionLabelCls } from '@/shared/components/surfaces';
 import type {
   IndexAdvisorFinding,
   IndexAdvisorFindingKind,
@@ -367,7 +368,7 @@ export const IndexAdvisorPanel: React.FC<IndexAdvisorPanelProps> = ({
                 {/* SQL Preview & Actions */}
                 <div className="space-y-1.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-[10px] font-bold uppercase tracking-wide text-slate-500">
+                    <span className={sectionLabelCls}>
                       Safe SQL Preview
                     </span>
                     <div className="flex flex-wrap items-center gap-1.5">

@@ -17,7 +17,7 @@
  * admits DML for its ops and a client that could post its own session SQL would
  * be a way around that.
  */
-import { identityInsertSupport, qualifiedNameParts, quoteQualifiedName } from '@foxschema/sql';
+import { identityInsertSupport, qualifiedNameParts, quoteSqlIdentifier } from '@foxschema/sql';
 import type { DataMigrateSessionSql } from './data-migrate-execute';
 
 export type IdentitySessionResult =
@@ -30,7 +30,17 @@ export type IdentitySessionResult =
 /** The largest qualification any supported engine uses: database.schema.table. */
 const MAX_NAME_PARTS = 3;
 
-export function identitySessionSql(dialect: string, tableName: string): IdentitySessionResult {
+export function identitySessionSql(
+  dialect: string,
+  tableName: string,
+  /**
+   * The connection's schema. A bare table is qualified with it: the toggling
+   * engines (SQL Server, Azure SQL) have no session schema, so an unqualified
+   * name resolved against the login's default schema — "Cannot find the
+   * object" — or switched identity insert on for a same-named `dbo` table.
+   */
+  schema?: string
+): IdentitySessionResult {
   const wanted = tableName.trim();
   if (!wanted) return { ok: true, sessionSql: undefined };
 
@@ -44,6 +54,8 @@ export function identitySessionSql(dialect: string, tableName: string): Identity
     return { ok: false, error: 'identityInsertTable must name a table.' };
   }
 
-  const quoted = quoteQualifiedName(wanted, dialect);
+  const typedSchema = schema?.trim() ?? '';
+  const qualified = parts.length === 1 && typedSchema ? [typedSchema, ...parts] : parts;
+  const quoted = qualified.map((part) => quoteSqlIdentifier(part, dialect)).join('.');
   return { ok: true, sessionSql: { before: support.enable(quoted), after: support.disable(quoted) } };
 }

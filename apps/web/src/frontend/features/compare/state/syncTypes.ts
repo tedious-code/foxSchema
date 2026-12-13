@@ -1,5 +1,5 @@
 import type { ConnectionOptions, Dialect } from '@/shared/lib/provider-settings';
-import type { DbObjectType, SchemaCompareResult, TableDiff } from '@/shared/lib/types';
+import type { DbObjectType, MigrationEvent, SchemaCompareResult, TableDiff } from '@/shared/lib/types';
 import type { SavedConnectionSummary } from '@/shared/api/authApi';
 import type { MigrationStep } from '@foxschema/ui-shared';
 
@@ -150,6 +150,17 @@ export interface SyncState {
   migrationError: string | null;
   migrationRolledBack: boolean;
   /**
+   * Skip failures (continueOnError): some steps failed and the rest applied.
+   * The target changed; it is neither a success nor a rollback.
+   */
+  migrationPartial: boolean;
+  /**
+   * A failed run's steps that stayed applied because a statement committed
+   * implicitly (DDL on MySQL/Oracle/CockroachDB, Db2's ADMIN_CMD REORG).
+   * Empty when the server named none.
+   */
+  migrationCommittedSteps: MigrationCommittedStep[];
+  /**
    * The current plan, committed to Git. Tied to the plan it was made from
    * (`planKey`): change the selection and the commit no longer describes it,
    * so Execute stops using it.
@@ -183,3 +194,8 @@ export interface SyncState {
   runCommittedMigration: (ref: CommittedMigrationRef, steps: MigrationStep[]) => Promise<boolean>;
   resetSync: () => void;
 }
+
+/** One step the server reported as committed despite the failure. */
+export type MigrationCommittedStep = NonNullable<
+  Extract<MigrationEvent, { type: 'done' }>['committedSteps']
+>[number];

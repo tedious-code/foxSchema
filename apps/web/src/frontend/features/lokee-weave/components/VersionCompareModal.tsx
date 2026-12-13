@@ -116,6 +116,13 @@ export function VersionCompareModal({
   const [planError, setPlanError] = useState<string | null>(null);
   const [confirmLossy, setConfirmLossy] = useState(false);
   const [running, setRunning] = useState(false);
+  /**
+   * The last run's failure, kept in the dialog until dismissed or re-run. A
+   * toast alone was missed: an Oracle revert failed part-way with ten DROPs
+   * committed, and the retry's drift refusal closed the dialog — the tester
+   * saw neither (2026-12-07 walk).
+   */
+  const [revertError, setRevertError] = useState<{ title: string; message: string } | null>(null);
   const [data, setData] = useState<VersionCompare | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -352,6 +359,7 @@ export function VersionCompareModal({
   const runRevert = useCallback(async () => {
     if (!captureConnectionId || !plan) return;
     setRunning(true);
+    setRevertError(null);
     try {
       await executeLokeeRevert(databaseId, {
         toVersionId: versionId,
@@ -374,13 +382,16 @@ export function VersionCompareModal({
         err instanceof LokeeRevertError ? err.message : err instanceof Error ? err.message : 'Revert failed';
       // Drift is not a failure the user caused: the schema moved under the
       // plan, the snapshot caught it, and nothing was applied. Reload so the
-      // new version is on screen before they decide again.
+      // new version is on screen before they decide again — but keep the
+      // dialog and say why, rather than closing it out from under them.
       if (err instanceof LokeeRevertError && err.code === 'schema_drifted') {
-        toast({ tone: 'warning', title: 'Schema changed — nothing applied', body: message });
+        const title = 'Schema changed — nothing applied';
+        setRevertError({ title, message });
+        toast({ tone: 'warning', title, body: message });
         onReverted?.();
-        onClose();
         return;
       }
+      setRevertError({ title: 'Revert failed', message });
       toast({ tone: 'warning', title: 'Revert failed', body: message });
     } finally {
       setRunning(false);
@@ -646,6 +657,27 @@ export function VersionCompareModal({
                       </div>
                     </div>
 
+                    {revertError && (
+                      <div
+                        role="alert"
+                        data-testid="lokee-cmp-revert-error"
+                        className="flex shrink-0 items-start gap-2 border-b border-rose-500/40 bg-rose-950/40 px-2 py-1.5 text-[11px] text-rose-100"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="font-semibold">{revertError.title}</div>
+                          <div className="whitespace-pre-wrap break-words text-rose-200">{revertError.message}</div>
+                        </div>
+                        <button
+                          type="button"
+                          data-testid="lokee-cmp-revert-error-dismiss"
+                          onClick={() => setRevertError(null)}
+                          aria-label="Dismiss revert error"
+                          className="shrink-0 rounded p-0.5 text-rose-300 hover:bg-rose-900/40 hover:text-rose-100"
+                        >
+                          <X className="h-3 w-3" strokeWidth={SQL_ICON_STROKE} />
+                        </button>
+                      </div>
+                    )}
                     <div className="min-h-0 flex-1 overflow-auto">
                       {tab === 'DIFF' &&
                         (selectedDiff ? (

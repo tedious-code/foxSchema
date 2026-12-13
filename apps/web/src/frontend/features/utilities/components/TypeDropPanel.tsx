@@ -76,8 +76,7 @@ const CopyButton: React.FC<{ text: string; testId: string; label: string }> = ({
 export const TypeDropPanel: React.FC<Props> = ({ lockedConnectionId = '' }) => {
   const connections = useSyncStore((s) => s.connections);
   const ensureSchema = useSqlEditorStore((s) => s.ensureSchema);
-  const ensureConnectionSelected = useSqlEditorStore((s) => s.ensureConnectionSelected);
-  const submitSessionPassword = useSqlEditorStore((s) => s.submitSessionPassword);
+  const unlockConnection = useSqlEditorStore((s) => s.unlockConnection);
   const sessionPasswords = useSqlEditorStore((s) => s.sessionPasswords);
   const schemaCache = useSqlEditorStore((s) => s.schemaCache);
   const safeMode = useSqlEditorStore((s) => s.safeMode);
@@ -109,7 +108,6 @@ export const TypeDropPanel: React.FC<Props> = ({ lockedConnectionId = '' }) => {
       setLoading(true);
       setLoadError(null);
       try {
-        ensureConnectionSelected(lockedConnectionId);
         await ensureSchema(lockedConnectionId, { scope: SCOPE, force });
         const entry = useSqlEditorStore.getState().schemaCache[lockedConnectionId];
         if (entry?.status === 'error') setLoadError(entry.error || 'Could not load the schema');
@@ -119,7 +117,7 @@ export const TypeDropPanel: React.FC<Props> = ({ lockedConnectionId = '' }) => {
         setLoading(false);
       }
     },
-    [lockedConnectionId, ensureConnectionSelected, ensureSchema]
+    [lockedConnectionId, ensureSchema]
   );
 
   useEffect(() => {
@@ -164,7 +162,8 @@ export const TypeDropPanel: React.FC<Props> = ({ lockedConnectionId = '' }) => {
         const { statements, transaction } = stepStatements(
           splitSqlStatements(step.sql)
             .map((s) => s.text.trim())
-            .filter(Boolean)
+            .filter(Boolean),
+          conn?.dialect ?? ''
         );
         if (statements.length === 0) continue;
         const { results } = await executeSql(
@@ -235,8 +234,7 @@ export const TypeDropPanel: React.FC<Props> = ({ lockedConnectionId = '' }) => {
             data-testid="type-drop-unlock"
             onClick={() => {
               if (!passwordDraft.trim()) return;
-              ensureConnectionSelected(lockedConnectionId);
-              submitSessionPassword(passwordDraft);
+              unlockConnection(lockedConnectionId, passwordDraft);
               setPasswordDraft('');
             }}
             className="rounded-lg border border-slate-600 px-3 py-1.5 text-[12px] font-bold text-slate-200"

@@ -18,6 +18,7 @@ import {
   findCachedTableForEdit,
   selectListSafeForResultEdit,
   sqlHasSetOperation,
+  qualifiedTableParts,
 } from './tablePreview';
 import type { ForeignKeyInfo, TableSchema } from './types';
 
@@ -41,6 +42,23 @@ describe('buildTablePreview', () => {
     });
     expect(buildTablePreview('users', 'mysql').sql).toBe('SELECT * FROM `users`');
     expect(buildTablePreview('users', 'sqlserver').sql).toBe('SELECT * FROM [users]');
+  });
+});
+
+describe('qualifiedTableParts: the schema case each engine finds (review S5)', () => {
+  it.each(['postgres', 'redshift', 'cockroachdb', 'yugabytedb'])('%s folds an unquoted schema to lower case', (dialect) => {
+    expect(qualifiedTableParts('orders', dialect, 'Sales')).toEqual(['sales', 'orders']);
+    expect(buildTablePreview('orders', dialect, 'Sales').sql).toBe('SELECT * FROM "sales"."orders"');
+  });
+
+  it('keeps a quoted schema’s case', () => {
+    expect(qualifiedTableParts('orders', 'postgres', '"Sales"')).toEqual(['Sales', 'orders']);
+  });
+
+  it('uppercases on Oracle and Db2, and leaves other engines as typed', () => {
+    expect(qualifiedTableParts('orders', 'oracle', 'demo_b')).toEqual(['DEMO_B', 'orders']);
+    expect(qualifiedTableParts('orders', 'sqlserver', 'Sales')).toEqual(['Sales', 'orders']);
+    expect(qualifiedTableParts('orders', 'mysql', 'Sales')).toEqual(['Sales', 'orders']);
   });
 });
 

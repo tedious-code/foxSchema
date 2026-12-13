@@ -258,6 +258,7 @@ export const SqlEditorPane: React.FC<Props> = ({
       running={cellRunning}
       sqlNeedsDestination={sqlNeedsDestination}
       safeMode={safeMode}
+      dialect={dialect}
       onToggle={(index) => onToggleStatement?.(index)}
       onRunCell={onRunCell}
       onReveal={revealStatement}

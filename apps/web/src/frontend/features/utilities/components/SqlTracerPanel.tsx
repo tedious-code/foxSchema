@@ -60,9 +60,8 @@ export function traceEventMatches(event: TraceEvent, filter: string): boolean {
 export const SqlTracerPanel: React.FC<Props> = ({ lockedConnectionId }) => {
   const connections = useSyncStore((s) => s.connections);
   const sessionPasswords = useSqlEditorStore((s) => s.sessionPasswords);
-  const ensureConnectionSelected = useSqlEditorStore((s) => s.ensureConnectionSelected);
-  const submitSessionPassword = useSqlEditorStore((s) => s.submitSessionPassword);
-  const setSql = useSqlEditorStore((s) => s.setSql);
+  const unlockConnection = useSqlEditorStore((s) => s.unlockConnection);
+  const openSqlInNewTab = useSqlEditorStore((s) => s.openSqlInNewTab);
   const setActiveView = useUiStore((s) => s.setActiveView);
 
   const connectionId = lockedConnectionId || '';
@@ -177,8 +176,7 @@ export const SqlTracerPanel: React.FC<Props> = ({ lockedConnectionId }) => {
 
   const unlock = () => {
     if (!connectionId || !passwordDraft.trim()) return;
-    ensureConnectionSelected(connectionId);
-    submitSessionPassword(passwordDraft.trim());
+    unlockConnection(connectionId, passwordDraft.trim());
     setPasswordDraft('');
   };
 
@@ -187,8 +185,8 @@ export const SqlTracerPanel: React.FC<Props> = ({ lockedConnectionId }) => {
 
   const openInEditor = (text: string) => {
     if (!connectionId) return;
-    setSql(text);
-    ensureConnectionSelected(connectionId);
+    // A tab of its own on this connection only, not added to the current tab.
+    openSqlInNewTab(text, { connectionId });
     setActiveView('sqlEditor');
   };
 

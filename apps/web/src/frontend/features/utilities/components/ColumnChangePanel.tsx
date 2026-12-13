@@ -138,8 +138,7 @@ const CopyButton: React.FC<{ text: string; testId: string; label: string }> = ({
 export const ColumnChangePanel: React.FC<Props> = ({ lockedConnectionId = '' }) => {
   const connections = useSyncStore((s) => s.connections);
   const ensureSchema = useSqlEditorStore((s) => s.ensureSchema);
-  const ensureConnectionSelected = useSqlEditorStore((s) => s.ensureConnectionSelected);
-  const submitSessionPassword = useSqlEditorStore((s) => s.submitSessionPassword);
+  const unlockConnection = useSqlEditorStore((s) => s.unlockConnection);
   const sessionPasswords = useSqlEditorStore((s) => s.sessionPasswords);
   const schemaCache = useSqlEditorStore((s) => s.schemaCache);
   const setActiveView = useUiStore((s) => s.setActiveView);
@@ -159,6 +158,8 @@ export const ColumnChangePanel: React.FC<Props> = ({ lockedConnectionId = '' }) 
   const [runningTarget, setRunningTarget] = useState<RunTarget | null>(null);
   const [runError, setRunError] = useState<string | null>(null);
   const [runStatus, setRunStatus] = useState<string | null>(null);
+  // Why a step that asked for one transaction ran statement by statement (CockroachDB's switch-over).
+  const [runNote, setRunNote] = useState<string | null>(null);
   const [confirmTarget, setConfirmTarget] = useState<RunTarget | null>(null);
   const [ackLossy, setAckLossy] = useState(false);
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
@@ -184,7 +185,6 @@ export const ColumnChangePanel: React.FC<Props> = ({ lockedConnectionId = '' }) 
     setLoading(true);
     setLoadError(null);
     try {
-      ensureConnectionSelected(lockedConnectionId);
       await ensureSchema(lockedConnectionId, {
         scope: ['TABLE', 'VIEW', 'MQT', 'PROCEDURE', 'FUNCTION'],
       });
@@ -195,7 +195,7 @@ export const ColumnChangePanel: React.FC<Props> = ({ lockedConnectionId = '' }) 
     } finally {
       setLoading(false);
     }
-  }, [lockedConnectionId, ensureConnectionSelected, ensureSchema]);
+  }, [lockedConnectionId, ensureSchema]);
 
   useEffect(() => {
     setTableName('');
@@ -231,6 +231,7 @@ export const ColumnChangePanel: React.FC<Props> = ({ lockedConnectionId = '' }) 
     setLargeTable(false);
     setRunError(null);
     setRunStatus(null);
+    setRunNote(null);
     setConfirmTarget(null);
     setAckLossy(false);
     setProgress(null);
@@ -274,8 +275,9 @@ export const ColumnChangePanel: React.FC<Props> = ({ lockedConnectionId = '' }) 
 
   const runStatements = useCallback(
     async (sql: string): Promise<SqlStatementResult[]> => {
-      const { statements, transaction } = stepStatements(statementsOf(sql));
+      const { statements, transaction, note } = stepStatements(statementsOf(sql), conn?.dialect ?? '');
       if (statements.length === 0) return [];
+      if (note) setRunNote(note);
       const { results } = await executeSql(
         {
           connectionId: lockedConnectionId,
@@ -320,6 +322,7 @@ export const ColumnChangePanel: React.FC<Props> = ({ lockedConnectionId = '' }) 
       setRunningTarget(phase);
       setRunError(null);
       setRunStatus(null);
+      setRunNote(null);
       setConfirmTarget(null);
       try {
         await executePhase(phase, live, true);
@@ -339,6 +342,7 @@ export const ColumnChangePanel: React.FC<Props> = ({ lockedConnectionId = '' }) 
       setRunningTarget('all');
       setRunError(null);
       setRunStatus(null);
+      setRunNote(null);
       setConfirmTarget(null);
       try {
         for (let i = 0; i < phases.length; i++) {
@@ -397,8 +401,7 @@ export const ColumnChangePanel: React.FC<Props> = ({ lockedConnectionId = '' }) 
             data-testid="column-change-unlock"
             onClick={() => {
               if (!passwordDraft.trim()) return;
-              ensureConnectionSelected(lockedConnectionId);
-              submitSessionPassword(passwordDraft);
+              unlockConnection(lockedConnectionId, passwordDraft);
               setPasswordDraft('');
             }}
             className="rounded-lg border border-slate-600 px-3 py-1.5 text-[12px] font-bold text-slate-200"
@@ -675,6 +678,11 @@ export const ColumnChangePanel: React.FC<Props> = ({ lockedConnectionId = '' }) 
             {runStatus && !runError && (
               <p className="text-[12px] text-emerald-300" data-testid="column-change-run-status">
                 {runStatus}
+              </p>
+            )}
+            {runNote && (
+              <p className="text-[12px] text-amber-300" data-testid="column-change-run-note">
+                {runNote}
               </p>
             )}
 

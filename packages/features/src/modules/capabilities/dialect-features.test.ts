@@ -158,11 +158,15 @@ describe('the reasons this table owns', () => {
   it('keeps row editing for the engines whose adapters write', () => {
     // SQLite's adapter opens read-write on purpose — a stale list elsewhere
     // called it read-only and sent readers looking for a problem that was not
-    // there. ClickHouse is the only one that really rejects writes.
+    // there. ClickHouse is the exception: its writes run in the SQL Editor, but
+    // rows change through background mutations, not keyed updates the grid needs.
     for (const dialect of ['sqlite', 'redis', 'mongodb', 'postgres']) {
       expect(supportsDialectFeature(dialect, 'rowEditing'), dialect).toBe(true);
     }
     expect(supportsDialectFeature('clickhouse', 'rowEditing')).toBe(false);
+    // …and says so truthfully: the editor does run ClickHouse writes.
+    expect(dialectFeatureReason('clickhouse', 'rowEditing')).not.toMatch(/rejects writes/);
+    expect(dialectFeatureReason('clickhouse', 'rowEditing')).toMatch(/mutations/);
   });
 });
 

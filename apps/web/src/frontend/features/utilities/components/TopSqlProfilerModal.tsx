@@ -91,10 +91,9 @@ export const TopSqlProfilerModal: React.FC<Props> = ({
   onOpenInEditor,
 }) => {
   const connections = useSyncStore((s) => s.connections);
-  const ensureConnectionSelected = useSqlEditorStore((s) => s.ensureConnectionSelected);
-  const submitSessionPassword = useSqlEditorStore((s) => s.submitSessionPassword);
+  const unlockConnection = useSqlEditorStore((s) => s.unlockConnection);
   const sessionPasswords = useSqlEditorStore((s) => s.sessionPasswords);
-  const setSql = useSqlEditorStore((s) => s.setSql);
+  const openSqlInNewTab = useSqlEditorStore((s) => s.openSqlInNewTab);
   const setActiveView = useUiStore((s) => s.setActiveView);
 
   const [connectionId, setConnectionId] = useState('');
@@ -213,8 +212,7 @@ export const TopSqlProfilerModal: React.FC<Props> = ({
 
   const unlock = () => {
     if (!connectionId || !passwordDraft.trim()) return;
-    ensureConnectionSelected(connectionId);
-    submitSessionPassword(passwordDraft.trim());
+    unlockConnection(connectionId, passwordDraft.trim());
     setPasswordDraft('');
     setError(null);
   };
@@ -247,8 +245,8 @@ export const TopSqlProfilerModal: React.FC<Props> = ({
       return;
     }
     if (!connectionId) return;
-    setSql(row.query);
-    ensureConnectionSelected(connectionId);
+    // A tab of its own on this connection only, not added to the current tab.
+    openSqlInNewTab(row.query, { connectionId });
     setActiveView('sqlEditor');
     if (!embedded) onClose?.();
   };

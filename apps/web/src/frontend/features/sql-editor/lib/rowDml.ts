@@ -8,7 +8,7 @@
  */
 
 import { sqlTag as sql, renderSqlQuery, identityInsertFor } from '@/shared/lib/sql-splitter';
-import { tableNameParts } from '@/shared/lib/tablePreview';
+import { qualifiedTableParts } from '@/shared/lib/tablePreview';
 import { dialectFeatures } from '@/shared/lib/dialect-features';
 import type { TableSchema } from '@/shared/lib/types';
 import { describeSqlType } from '@/features/sql-editor/lib/peekRowValidation';
@@ -256,6 +256,11 @@ function rowToRecord(columns: string[], row: unknown[]): Record<string, unknown>
 export function buildPeekUpdate(opts: {
   tableName: string;
   dialect: string;
+  /**
+   * The connection's schema. A bare `tableName` is qualified with it so the
+   * write hits the table the grid was read from (`qualifiedTableParts`).
+   */
+  schema?: string;
   columns: string[];
   originalRow: unknown[];
   draftRow: unknown[];
@@ -268,7 +273,7 @@ export function buildPeekUpdate(opts: {
   onlyColumns?: Iterable<string>;
 }): PeekWritePlan | { error: string } {
   const { tableName, dialect, columns, originalRow, draftRow, keyColumns, onlyColumns } = opts;
-  const parts = tableNameParts(tableName);
+  const parts = qualifiedTableParts(tableName, dialect, opts.schema);
   if (!parts.length) return { error: 'Invalid table name.' };
   const keyErr = assertPeekKeyValuesPresent(originalRow, keyColumns);
   if (keyErr) return { error: keyErr };
@@ -335,6 +340,11 @@ function valuesEqual(a: unknown, b: unknown): boolean {
 export function buildPeekInsert(opts: {
   tableName: string;
   dialect: string;
+  /**
+   * The connection's schema. A bare `tableName` is qualified with it so the
+   * write hits the table the grid was read from (`qualifiedTableParts`).
+   */
+  schema?: string;
   values: Record<string, unknown>;
   /** Skip empty identity columns so the engine can generate them. */
   identityColumns?: Set<string>;
@@ -346,7 +356,7 @@ export function buildPeekInsert(opts: {
   writeIdentityGeneration?: string;
 }): PeekWritePlan | { error: string } {
   const { tableName, dialect, values, identityColumns, writeIdentityGeneration } = opts;
-  const parts = tableNameParts(tableName);
+  const parts = qualifiedTableParts(tableName, dialect, opts.schema);
   if (!parts.length) return { error: 'Invalid table name.' };
 
   const row: Record<string, unknown> = {};
@@ -382,12 +392,17 @@ export function buildPeekInsert(opts: {
 export function buildPeekDelete(opts: {
   tableName: string;
   dialect: string;
+  /**
+   * The connection's schema. A bare `tableName` is qualified with it so the
+   * write hits the table the grid was read from (`qualifiedTableParts`).
+   */
+  schema?: string;
   columns: string[];
   row: unknown[];
   keyColumns: PeekKeyColumn[];
 }): PeekWritePlan | { error: string } {
   const { tableName, dialect, row, keyColumns } = opts;
-  const parts = tableNameParts(tableName);
+  const parts = qualifiedTableParts(tableName, dialect, opts.schema);
   if (!parts.length) return { error: 'Invalid table name.' };
   if (keyColumns.length === 0) return { error: 'No key columns for DELETE.' };
   const keyErr = assertPeekKeyValuesPresent(row, keyColumns);

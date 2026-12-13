@@ -9,3 +9,4 @@
  */
 export { useSqlEditorStore } from './state/useSqlEditorStore';
 export { scrubRemovedFileConnections } from './lib/fileQueryEditorHelpers';
+export { oneTransactionVerdict, type OneTransactionVerdict } from './lib/oneTransaction';

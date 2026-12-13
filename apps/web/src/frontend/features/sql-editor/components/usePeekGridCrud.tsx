@@ -31,7 +31,6 @@ import type { TableSchema } from '@/shared/lib/types';
 import { PeekRowEditor, type PeekRowEditorMode, type PeekRowEditorSubmit } from './PeekRowEditor';
 import { WriteConfirmDialog } from './WriteConfirmDialog';
 import { SQL_ICON_STROKE } from '@/shared/lib/iconStyle';
-import { supportsDialectFeature } from '@foxschema/ui-shared';
 
 function recordPeekRun(args: {
   kind: string;
@@ -69,7 +68,9 @@ export interface PeekGridCrudArgs {
   resultEpoch: unknown;
   onAfterWrite: () => void | Promise<void>;
   /** Build data-testid for crud / add / edit / clone / delete / copy-json / copy-insert / write-error. */
-  testId: (action: 'crud' | 'add' | 'edit' | 'clone' | 'delete' | 'write-error' | 'copy-json' | 'copy-insert') => string;
+  testId: (
+    action: 'crud' | 'add' | 'edit' | 'clone' | 'delete' | 'write-error' | 'tx-notice' | 'copy-json' | 'copy-insert'
+  ) => string;
 }
 
 export interface PeekGridCrud {
@@ -102,6 +103,12 @@ export function usePeekGridCrud(args: PeekGridCrudArgs): PeekGridCrud {
 
   const safeMode = useSqlEditorStore((s) => s.safeMode);
   const sessionPasswords = useSqlEditorStore((s) => s.sessionPasswords);
+  // A Save here runs on a connection of its own, never on an editor tab's
+  // session: with a transaction open there, it commits on its own and waits
+  // for the rows that transaction locked.
+  const openTransactionHere = useSqlEditorStore((s) =>
+    Object.values(s.tabSessions ?? {}).some((destinations) => destinations[connectionId]?.inTransaction)
+  );
   const connections = useSyncStore((s) => s.connections);
   const conn = connections.find((c) => c.id === connectionId);
   const canInsert = useAuthStore((s) => s.can('editor.datagrid.insert'));
@@ -274,6 +281,7 @@ export function usePeekGridCrud(args: PeekGridCrudArgs): PeekGridCrud {
     const plan = buildPeekDelete({
       tableName,
       dialect,
+      schema: conn?.schema,
       columns,
       row,
       keyColumns: editability.keyColumns,
@@ -294,6 +302,7 @@ export function usePeekGridCrud(args: PeekGridCrudArgs): PeekGridCrud {
       const plan = buildPeekUpdate({
         tableName,
         dialect,
+        schema: conn?.schema,
         columns,
         originalRow: original,
         draftRow: draftToArray(columns, draft, original),
@@ -310,6 +319,7 @@ export function usePeekGridCrud(args: PeekGridCrudArgs): PeekGridCrud {
     const plan = buildPeekInsert({
       tableName,
       dialect,
+      schema: conn?.schema,
       values: draftToRowValues(columns, draft),
       identityColumns: editability.identityColumns,
     });
@@ -343,6 +353,7 @@ export function usePeekGridCrud(args: PeekGridCrudArgs): PeekGridCrud {
     const plan = buildPeekInsert({
       tableName,
       dialect,
+      schema: conn?.schema,
       values,
       identityColumns: editability.identityColumns,
     });
@@ -441,14 +452,32 @@ export function usePeekGridCrud(args: PeekGridCrudArgs): PeekGridCrud {
     </div>
   ) : null;
 
-  const writeErrorBanner = writeError ? (
-    <div
-      data-testid={testId('write-error')}
-      className="mx-0.5 mb-1 rounded border border-rose-500/40 bg-rose-950/30 px-3 py-1.5 text-sm font-semibold text-rose-300"
-    >
-      {writeError}
-    </div>
-  ) : null;
+  const transactionNotice =
+    showCrud && openTransactionHere ? (
+      <div
+        data-testid={testId('tx-notice')}
+        className="mx-0.5 mb-1 rounded border border-amber-500/40 bg-amber-950/30 px-3 py-1.5 text-xs text-amber-200"
+      >
+        A SQL editor tab has a transaction open on this connection. Saving a row here runs outside it, on a
+        connection of its own: the change commits at once, and it waits for any row that transaction has locked
+        until the tab commits or rolls back.
+      </div>
+    ) : null;
+
+  const writeErrorBanner =
+    writeError || transactionNotice ? (
+      <>
+        {transactionNotice}
+        {writeError ? (
+          <div
+            data-testid={testId('write-error')}
+            className="mx-0.5 mb-1 rounded border border-rose-500/40 bg-rose-950/30 px-3 py-1.5 text-sm font-semibold text-rose-300"
+          >
+            {writeError}
+          </div>
+        ) : null}
+      </>
+    ) : null;
 
   const overlays = (
     <>
@@ -480,13 +509,7 @@ export function usePeekGridCrud(args: PeekGridCrudArgs): PeekGridCrud {
         <WriteConfirmDialog
           writeStatements={[pendingWrite.displaySql]}
           credentialCount={1}
-          readonlyTargets={
-            // The capability table owns which adapters are SELECT-only; the
-            // editor store asks it the same way.
-            supportsDialectFeature(dialect, 'rowEditing')
-              ? []
-              : [{ name: conn?.name || connectionId, dialect }]
-          }
+          dialects={[dialect]}
           onCancel={() => setPendingWrite(null)}
           onConfirm={() => void runWrite(pendingWrite)}
         />

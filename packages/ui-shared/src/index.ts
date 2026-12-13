@@ -90,6 +90,10 @@ export type {
   StatementStatus, TsCodeCellKind,
 } from '@foxschema/sql';
 
+// Statements that commit an open transaction on their own (DDL on MySQL, Oracle …):
+// the editor checks a One transaction batch with the rule the server refuses it by.
+export { implicitCommitReason } from '@foxschema/sql';
+
 // Comparing two schemas, and browsing one.
 export {
   applyColumnSelection, applySelectionToDiff, applyTriggerSelection, blockedColumns,
@@ -368,7 +372,9 @@ export type {
 } from '@foxschema/features';
 
 // SQL Tracer: shapes and bounds (the server redacts; the screen only shows).
+// redactSqlText also keeps passwords out of the SQL editor's saved run history.
 export {
+  redactSqlText,
   TRACE_MAX_EVENTS,
   TRACE_MAX_MS,
 } from '@foxschema/features';

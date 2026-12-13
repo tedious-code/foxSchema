@@ -182,8 +182,7 @@ export const DbaHealthScorecardModal: React.FC<Props> = ({
   lockedConnectionId,
 }) => {
   const connections = useSyncStore((s) => s.connections);
-  const ensureConnectionSelected = useSqlEditorStore((s) => s.ensureConnectionSelected);
-  const submitSessionPassword = useSqlEditorStore((s) => s.submitSessionPassword);
+  const unlockConnection = useSqlEditorStore((s) => s.unlockConnection);
   const sessionPasswords = useSqlEditorStore((s) => s.sessionPasswords);
 
   const [connectionId, setConnectionId] = useState('');
@@ -236,8 +235,7 @@ export const DbaHealthScorecardModal: React.FC<Props> = ({
 
   const unlock = () => {
     if (!connectionId || !passwordDraft.trim()) return;
-    ensureConnectionSelected(connectionId);
-    submitSessionPassword(passwordDraft.trim());
+    unlockConnection(connectionId, passwordDraft.trim());
     setPasswordDraft('');
     setError(null);
   };
@@ -261,7 +259,6 @@ export const DbaHealthScorecardModal: React.FC<Props> = ({
     setCopiedNotice(false);
 
     try {
-      await ensureConnectionSelected(connectionId);
       if (controller.signal.aborted) return;
       localStorage.setItem(LS_CONN, connectionId);
 
@@ -419,7 +416,7 @@ export const DbaHealthScorecardModal: React.FC<Props> = ({
         setRunning(false);
       }
     }
-  }, [connectionId, conn, needsPassword, ensureConnectionSelected, sessionPasswords]);
+  }, [connectionId, conn, needsPassword, sessionPasswords]);
 
   const toggleCheck = (id: ScorecardCheckId) => {
     setExpandedChecks((prev) => {

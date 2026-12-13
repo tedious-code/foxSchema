@@ -8,7 +8,7 @@ or `TestIds` for the same tree with autocomplete. `{name}` marks a part filled i
 time; "in FilterPicker" marks an ID a shared component draws from the prop written here.
 How to write a test with them: [WRITING_E2E.md](WRITING_E2E.md).
 
-Every control has a test ID: **1258** buttons, text boxes, selects and textareas.
+Every control has a test ID: **1260** buttons, text boxes, selects and textareas.
 
 ## access
 
@@ -633,11 +633,13 @@ Every control has a test ID: **1258** buttons, text boxes, selects and textareas
   - `migration-complete` · h4
   - `migration-download-pre-migration` · button · Download pre-migration schema snapshot
   - `migration-failed` · h4
+  - `migration-outcome` · p
   - `migration-partial` · h4
   - `migration-progress-item` · div
   - `migration-progress-panel` · div
   - `migration-running` · h4
   - `migration-skip-retry-{objectName}` · button · Skip & retry
+  - `migration-summary` · p
   - `migration-switch-non-destructive` · button · Switch to non-destructive
 - **ObjectDetailPanel** · `features/compare/components/ObjectDetailPanel.tsx`
   - `ack-destructive-drops` · input
@@ -923,6 +925,8 @@ Every control has a test ID: **1258** buttons, text boxes, selects and textareas
   - `lokee-cmp-detail` · div
   - `lokee-cmp-export-report` · button · Download a Markdown summary of these changes (no SQL)
   - `lokee-cmp-identical` · p
+  - `lokee-cmp-revert-error` · div
+  - `lokee-cmp-revert-error-dismiss` · button · Dismiss revert error
   - `lokee-cmp-risk-chip` · span
   - `lokee-cmp-run-revert` · button
   - `lokee-cmp-select-all` · button · Select all
@@ -1609,6 +1613,11 @@ Every control has a test ID: **1258** buttons, text boxes, selects and textareas
   - `blueprint-unique` · input
   - `table-blueprint-indexes` · section · Indexes ( )
   - `table-blueprint-modal` · div · Columns ( )
+- **TabSessionBadge** · `features/sql-editor/components/TabSessionBadge.tsx`
+  - `sql-editor-open-transaction` · span · This tab's statements run on one session per destination. COMMIT or ROLLBACK ends the transaction; until then it holds its locks. Closing the tab rolls it back.
+  - `sql-editor-reset-session` · button · Roll back and close this tab's session on every destination
+- **TransactionModeLabel** · `features/sql-editor/components/TransactionModeLabel.tsx`
+  - `sql-editor-tx-mode` · span
 - **usePeekGridCrud** · `features/sql-editor/components/usePeekGridCrud.tsx`
   - `{testId('add')}` · button · Add row · passed in by the parent
   - `{testId('clone')}` · button · Clone selected row · passed in by the parent
@@ -1617,9 +1626,9 @@ Every control has a test ID: **1258** buttons, text boxes, selects and textareas
   - `{testId('crud')}` · div · passed in by the parent
   - `{testId('delete')}` · button · Delete selected row · passed in by the parent
   - `{testId('edit')}` · button · Edit selected row · passed in by the parent
+  - `{testId('tx-notice')}` · div · passed in by the parent
   - `{testId('write-error')}` · div · passed in by the parent
 - **WriteConfirmDialog** · `features/sql-editor/components/WriteConfirmDialog.tsx`
-  - `sql-readonly-write-warn` · div
   - `sql-safe-dml-warn` · div
   - `sql-safe-multi-table-warn` · div
   - `sql-safe-no-where-ack` · label
@@ -1728,6 +1737,7 @@ Every control has a test ID: **1258** buttons, text boxes, selects and textareas
   - `column-change-run-{id}` · button
   - `column-change-run-all` · button
   - `column-change-run-error` · p
+  - `column-change-run-note` · p
   - `column-change-run-status` · p
   - `column-change-step-{value}` · article
   - `column-change-step-{value}-copy` · button in CopyButton

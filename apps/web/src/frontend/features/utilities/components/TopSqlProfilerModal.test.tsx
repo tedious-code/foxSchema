@@ -17,6 +17,7 @@ const mockConnections = [
 
 const mockSetSql = vi.fn();
 const mockEnsureConnectionSelected = vi.fn().mockResolvedValue(undefined);
+const mockOpenSqlInNewTab = vi.fn();
 const mockSetActiveView = vi.fn();
 
 vi.mock('@/features/compare', () => ({
@@ -30,12 +31,16 @@ vi.mock('@/features/sql-editor/state', () => ({
     submitSessionPassword: (pw: string) => void;
     sessionPasswords: Record<string, string>;
     setSql: typeof mockSetSql;
+    openSqlInNewTab: typeof mockOpenSqlInNewTab;
+    unlockConnection: (id: string, pw: string) => void;
   }) => unknown) =>
     sel({
       ensureConnectionSelected: mockEnsureConnectionSelected,
       submitSessionPassword: vi.fn(),
       sessionPasswords: {},
       setSql: mockSetSql,
+      openSqlInNewTab: mockOpenSqlInNewTab,
+      unlockConnection: vi.fn(),
     }),
 }));
 
@@ -125,8 +130,12 @@ describe('TopSqlProfilerModal', () => {
 
     // Open in SQL Editor
     fireEvent.click(screen.getByTestId('top-sql-open-editor-q-1'));
-    expect(mockSetSql).toHaveBeenCalledWith('SELECT * FROM orders WHERE customer_id = $1');
-    expect(mockEnsureConnectionSelected).toHaveBeenCalledWith('pg1');
+    // A new tab on pg1 only; the reader's current tab and its destinations stay.
+    expect(mockOpenSqlInNewTab).toHaveBeenCalledWith('SELECT * FROM orders WHERE customer_id = $1', {
+      connectionId: 'pg1',
+    });
+    expect(mockSetSql).not.toHaveBeenCalled();
+    expect(mockEnsureConnectionSelected).not.toHaveBeenCalled();
     expect(mockSetActiveView).toHaveBeenCalledWith('sqlEditor');
   });
 

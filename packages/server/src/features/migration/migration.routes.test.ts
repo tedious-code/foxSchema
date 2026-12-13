@@ -79,3 +79,48 @@ describe('POST /migration/execute', () => {
     expect(resolveRef).toHaveBeenCalledOnce();
   });
 });
+
+/**
+ * O1 (2026-12-13): a continueOnError run with failed steps reported
+ * `done success: true`. It now reports `partial` — and what applied is still
+ * snapshotted and recorded as a partial success, not as a failure.
+ */
+describe('POST /migration/execute — a continueOnError run that partly failed', () => {
+  it('is recorded as PARTIAL_SUCCESS and its result snapshotted', async () => {
+    const finish = vi.fn(async () => undefined);
+    const captureLiveSchema = vi.fn(async () => ({ changed: true, versionNumber: 2, changeCount: 1 }));
+    const router = createMigrationRoutes({
+      resolveRef: vi.fn(async () => ({ dialect: 'sqlite', option: { database: ':memory:' }, schema: 'main' })),
+      migrationModule: {
+        execute: vi.fn(async (_d: string, _o: unknown, _s: string, _steps: unknown, send: (e: unknown) => void) => {
+          send({ type: 'start', total: 2 });
+          send({ type: 'object', objectName: 'a', objectType: 'TABLE', action: 'CREATE', status: 'FAILED', error: 'boom' });
+          send({ type: 'object', objectName: 'b', objectType: 'TABLE', action: 'CREATE', status: 'SUCCESS' });
+          send({ type: 'done', success: false, rolledBack: false, partial: true });
+        }),
+      } as never,
+      migrationHistory: { start: vi.fn(async () => 'run-1'), finish } as never,
+      connectionModule: { getProvider: () => ({}) } as never,
+      sqlGenerator: {} as never,
+      captureLiveSchema: captureLiveSchema as never,
+      normalizeTableSchemas: vi.fn(),
+      gitMigrations: { read: vi.fn(), recordApplied: vi.fn(), commitRequired: vi.fn(async () => false), canSee: vi.fn() },
+    });
+    app = Fastify();
+    app.addHook('onRequest', async (req) => {
+      const authed = req as unknown as AuthedRequest;
+      authed.userId = 'some-user';
+      authed.appRole = 'admin';
+      authed.permissions = new Set<Permission>(['schema.migrate']);
+    });
+    bindRoutes(app, router.flatten());
+    await app.ready();
+    await app.inject({
+      method: 'POST',
+      url: '/migration/execute',
+      payload: { connectionId: 'c1', continueOnError: true, steps: [] },
+    });
+    expect(finish).toHaveBeenCalledWith('run-1', expect.objectContaining({ status: 'PARTIAL_SUCCESS' }));
+    expect(captureLiveSchema).toHaveBeenCalled();
+  });
+});

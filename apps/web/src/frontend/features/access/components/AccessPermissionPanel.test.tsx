@@ -14,6 +14,7 @@ const loadSchema = vi.fn();
 const runAccessSql = vi.fn();
 const setSql = vi.fn();
 const ensureConnectionSelected = vi.fn();
+const openSqlInNewTab = vi.fn();
 const setActiveView = vi.fn();
 
 vi.mock('@/features/compare/state/useSyncStore', () => {
@@ -32,6 +33,7 @@ vi.mock('@/features/sql-editor/state/useSqlEditorStore', () => {
     sessionPasswords: {} as Record<string, string>,
     setSql: (...args: unknown[]) => setSql(...args),
     ensureConnectionSelected: (...args: unknown[]) => ensureConnectionSelected(...args),
+    openSqlInNewTab: (...args: unknown[]) => openSqlInNewTab(...args),
     schemaCache: { c1: { status: 'ready', tables: [] as [] } },
     ensureSchema: vi.fn(),
   };
@@ -102,6 +104,7 @@ beforeEach(() => {
   runAccessSql.mockReset();
   setSql.mockReset();
   ensureConnectionSelected.mockReset();
+  openSqlInNewTab.mockReset();
   setActiveView.mockReset();
   fetchDbAccess.mockResolvedValue(catalog);
   fetchSchemaList.mockResolvedValue(['public']);
@@ -256,8 +259,13 @@ describe('AccessPermissionPanel — one session', () => {
     // reader sees what is about to land there.
     fireEvent.click(await screen.findByTestId('access-permission-open-sql'));
 
-    expect(setSql).toHaveBeenCalledWith(expect.stringMatching(/GRANT/i));
-    expect(ensureConnectionSelected).toHaveBeenCalledWith('c1');
+    // A tab of its own on this connection only: replacing the reader's SQL
+    // and adding c1 to whatever the tab already targeted ran the GRANT there too.
+    expect(openSqlInNewTab).toHaveBeenCalledWith(expect.stringMatching(/GRANT/i), {
+      connectionId: 'c1',
+    });
+    expect(setSql).not.toHaveBeenCalled();
+    expect(ensureConnectionSelected).not.toHaveBeenCalled();
     expect(setActiveView).toHaveBeenCalledWith('sqlEditor');
     expect(runAccessSql).not.toHaveBeenCalled();
   });

@@ -19,6 +19,7 @@ vi.mock('@/features/compare', () => {
     connections: [
       { id: 'pg', name: 'Shop', dialect: 'postgres', schema: 'shop', hasPassword: true },
       { id: 'ora', name: 'Ledger', dialect: 'oracle', schema: 'shop', hasPassword: true },
+      { id: 'crdb', name: 'Cluster', dialect: 'cockroachdb', schema: 'shop', hasPassword: true },
     ],
   };
   const useSyncStore = (sel: (s: typeof state) => unknown) => sel(state);
@@ -66,6 +67,7 @@ describe('ColumnChangePanel', () => {
       schemaCache: {
         pg: { status: 'ready', tables: [orders, statusFn] },
         ora: { status: 'ready', tables: [orders] },
+        crdb: { status: 'ready', tables: [orders] },
       },
       ensureSchema: async () => undefined,
       ensureConnectionSelected: () => undefined,
@@ -236,6 +238,35 @@ describe('ColumnChangePanel', () => {
     expect(switchOver[1] as string[]).not.toContain('BEGIN;');
     expect(switchOver[1] as string[]).not.toContain('COMMIT;');
     expect(switchOver[5]).toEqual({ stopOnError: true, transaction: true });
+  });
+
+  it('switches over on CockroachDB without asking for one transaction, which the server refuses there (review B4)', async () => {
+    useSqlEditorStore.setState({ safeMode: false } as never);
+    const ok = { results: [{ ok: true, columns: [], rows: [], rowCount: 0, truncated: false, durationMs: 1 }] };
+    executeSql.mockImplementation((_opts: unknown, statements: string[], ...rest: unknown[]) => {
+      const options = rest[3] as { transaction?: boolean } | undefined;
+      // What the server's oneTransactionRefusal answers: CockroachDB commits DDL as it runs.
+      if (options?.transaction && statements.length > 1) return Promise.reject(new Error('400: can’t run as one transaction'));
+      const sql = statements.join('\n');
+      if (/COUNT\(\*\)/i.test(sql)) {
+        return Promise.resolve({ results: [{ ok: true, columns: ['n'], rows: [[0]], rowCount: 1, truncated: false, durationMs: 1 }] });
+      }
+      return Promise.resolve(ok);
+    });
+    render(<ColumnChangePanel lockedConnectionId="crdb" />);
+    pick('column-change-table', 'orders');
+    pick('column-change-column', 'status');
+    pick('column-change-new-type', 'varchar(40)');
+    fireEvent.click(screen.getByTestId('column-change-large-table'));
+    fireEvent.click(screen.getByTestId('column-change-run-all'));
+    await waitFor(() => expect(screen.getByTestId('column-change-run-status').textContent).toMatch(/All parts finished/));
+    expect(screen.queryByTestId('column-change-run-error')).toBeNull();
+    const switchOver = executeSql.mock.calls.find((c) => (c[1] as string[]).join('\n').includes('RENAME COLUMN "status__new"'))!;
+    expect(switchOver[1]).toEqual([
+      'ALTER TABLE "shop"."orders" RENAME COLUMN "status" TO "status__old";',
+      'ALTER TABLE "shop"."orders" RENAME COLUMN "status__new" TO "status";',
+    ]);
+    expect(switchOver[5]).toEqual({ stopOnError: true, transaction: false });
   });
 
   describe('a type change in place (the default)', () => {

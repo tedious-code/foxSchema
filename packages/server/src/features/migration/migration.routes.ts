@@ -171,14 +171,17 @@ export function createMigrationRoutes(deps: MigrationRouteDeps): Router {
           error: event.error,
         });
       } else if (event?.type === 'done') {
-        // continueOnError can commit successfully while individual objects failed
-        // and were skipped — distinguish that from a clean run for the history log.
+        // continueOnError reports a run whose steps partly failed as
+        // `partial` (not a success): the steps that applied are committed.
         const anyObjectFailed = Array.from(resultMap.values()).some((r) => r.status === 'FAILED');
-        finalStatus = event.success
-          ? (anyObjectFailed ? 'PARTIAL_SUCCESS' : 'SUCCESS')
-          : event.rolledBack ? 'ROLLED_BACK' : 'FAILED';
+        finalStatus = event.partial
+          ? 'PARTIAL_SUCCESS'
+          : event.success
+            ? (anyObjectFailed ? 'PARTIAL_SUCCESS' : 'SUCCESS')
+            : event.rolledBack ? 'ROLLED_BACK' : 'FAILED';
         finalError = event.error;
-        captureAfter = event.success === true;
+        // What applied is in the database either way: snapshot it.
+        captureAfter = event.success === true || event.partial === true;
       }
     };
 
@@ -242,7 +245,7 @@ export function createMigrationRoutes(deps: MigrationRouteDeps): Router {
 
     // A committed migration that ran cleanly is applied to this database for
     // good — recorded apart from run history, which is pruned. A run with
-    // failed steps (continueOnError reports it as a success) applied only part
+    // failed steps (continueOnError reports it as partial) applied only part
     // of it, so it stays incoming; its run history still names the commit.
     // Widened: finalStatus is set inside the stream callback, which TypeScript does not follow.
     const outcome = finalStatus as MigrationRunStatus;

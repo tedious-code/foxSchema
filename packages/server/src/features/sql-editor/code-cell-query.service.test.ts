@@ -425,3 +425,16 @@ describe('makeBeamCellQueryRunner', () => {
     );
   });
 });
+
+// P0-9 (2026-12-07): every sql`…` call borrows a pooled connection and
+// returns it. A cell's `BEGIN` therefore went back to the pool with its
+// transaction open, for the next caller, and its COMMIT ran somewhere else.
+describe('makeCellQueryRunner transaction control', () => {
+  it.each(['BEGIN', 'START TRANSACTION', 'COMMIT', 'ROLLBACK', 'BEGIN; UPDATE t SET a = 1'])(
+    'refuses %s before borrowing a connection',
+    async (sql) => {
+      await expect(runnerFor(editor)(sql, [])).rejects.toThrow(/own connection/);
+      expect(ConnectionFactory.create).not.toHaveBeenCalled();
+    },
+  );
+});

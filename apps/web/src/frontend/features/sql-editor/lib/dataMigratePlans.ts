@@ -66,6 +66,8 @@ function stripIgnoredColumns(
 export function buildDataMigratePlans(opts: {
   tableName: string;
   dialect: string;
+  /** Destination connection's schema — qualifies a bare `tableName` (see `qualifiedTableParts`). */
+  schema?: string;
   sourceColumns: string[];
   destColumns: string[];
   keyNames: string[];
@@ -96,6 +98,7 @@ export function buildDataMigratePlans(opts: {
     identityColumns,
     identityGeneration,
     ignoreColumns = [],
+    schema,
   } = opts;
 
   const ignoreLower = new Set(ignoreColumns.map((c) => c.toLowerCase()));
@@ -123,6 +126,7 @@ export function buildDataMigratePlans(opts: {
       const built = buildPeekInsert({
         tableName,
         dialect,
+        schema,
         values: rowToValues(stripped.columns, stripped.row),
         // Identity already stripped when !includeIdentity; when on, keep values
         // and let buildPeekInsert shape the statement for the engine.
@@ -151,6 +155,7 @@ export function buildDataMigratePlans(opts: {
       const built = buildPeekUpdate({
         tableName,
         dialect,
+        schema,
         columns: srcStripped.columns,
         originalRow: origStripped.row,
         draftRow: srcStripped.row,
@@ -172,6 +177,7 @@ export function buildDataMigratePlans(opts: {
     const built = buildPeekDelete({
       tableName,
       dialect,
+      schema,
       columns: destColumns,
       row: op.destRow,
       keyColumns: destKeys,
@@ -335,8 +341,11 @@ export function buildRestorePlansFromSnapshot(opts: {
   successfulOps: Array<{ op: ClassifiedRowDiff['op']; key: string }>;
   tableName?: string;
   dialect?: string;
+  /** Schema of the connection the restore writes to — qualifies a bare table name. */
+  schema?: string;
 }): { plans: DataMigratePlanItem[]; errors: string[] } {
   const parsed = parseSnapshot(opts.snapshotJson);
+  const schema = opts.schema;
   if ('error' in parsed) return { plans: [], errors: [parsed.error] };
 
   const tableName = (opts.tableName || parsed.tableName || '').trim();
@@ -375,6 +384,7 @@ export function buildRestorePlansFromSnapshot(opts: {
       const built = buildPeekDelete({
         tableName,
         dialect,
+        schema,
         columns,
         row,
         keyColumns,
@@ -401,6 +411,7 @@ export function buildRestorePlansFromSnapshot(opts: {
       const built = buildPeekUpdate({
         tableName,
         dialect,
+        schema,
         columns,
         originalRow: pretendCurrent,
         draftRow: destRow,
@@ -420,6 +431,7 @@ export function buildRestorePlansFromSnapshot(opts: {
     const built = buildPeekInsert({
       tableName,
       dialect,
+      schema,
       values,
       identityColumns: undefined,
       writeIdentityGeneration: 'BY DEFAULT',

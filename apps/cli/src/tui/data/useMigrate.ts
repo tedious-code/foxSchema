@@ -78,7 +78,7 @@ export function useMigrate(
           setResults([...resultsRef.current.values()]);
         } else if (e.type === 'done') {
           const failedCount = [...resultsRef.current.values()].filter((r) => r.status === 'FAILED').length;
-          finalStatus = e.success ? (failedCount > 0 ? 'PARTIAL_SUCCESS' : 'SUCCESS') : e.rolledBack ? 'ROLLED_BACK' : 'FAILED';
+          finalStatus = e.partial ? 'PARTIAL_SUCCESS' : e.success ? (failedCount > 0 ? 'PARTIAL_SUCCESS' : 'SUCCESS') : e.rolledBack ? 'ROLLED_BACK' : 'FAILED';
           finalError = e.error;
           setOutcome(
             finalStatus === 'SUCCESS'

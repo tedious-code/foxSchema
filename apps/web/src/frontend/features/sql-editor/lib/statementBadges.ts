@@ -33,12 +33,17 @@ export interface StatementBadge {
   dml: { badge: 'UPD' | 'DEL' | 'MRG'; noWhere: boolean } | null;
 }
 
-export function statementBadge(stmt: SplitStatement, safeMode: boolean): StatementBadge {
+/**
+ * `dialect` is the editor's engine: unnamed, SQL Server's batch rules apply,
+ * and `SELECT id, open, close FROM candles` reads as three statements.
+ */
+export function statementBadge(stmt: SplitStatement, safeMode: boolean, dialect?: string): StatementBadge {
   const codeKind = isCodeCellKind(stmt.kind) ? stmt.kind : null;
   if (codeKind || !safeMode) return { codeKind, dml: null };
-  const verb = statementVerb(stmt.text);
-  const badge = verb && isMutatingDmlStatement(stmt.text) ? DML_BADGE[verb] : undefined;
-  return { codeKind, dml: badge ? { badge, noWhere: dmlLacksWhere(stmt.text) } : null };
+  const engine = dialect || undefined;
+  const verb = statementVerb(stmt.text, engine);
+  const badge = verb && isMutatingDmlStatement(stmt.text, engine) ? DML_BADGE[verb] : undefined;
+  return { codeKind, dml: badge ? { badge, noWhere: dmlLacksWhere(stmt.text, engine) } : null };
 }
 
 /** The rail label's tooltip: which cell, what kind, and any Safe-mode warning. */

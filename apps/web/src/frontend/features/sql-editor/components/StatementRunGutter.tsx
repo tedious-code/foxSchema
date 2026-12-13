@@ -88,6 +88,8 @@ interface Props {
   sqlNeedsDestination?: boolean;
   /** Safe mode marks the writes it will ask to confirm. */
   safeMode?: boolean;
+  /** The editor's engine, for reading each statement's verb. */
+  dialect?: string;
   onToggle: (index: number) => void;
   onRunCell?: (index: number) => void;
   /** Select a statement in the editor (the number was clicked). */
@@ -111,6 +113,7 @@ export const StatementRunGutter: React.FC<Props> = ({
   running = false,
   sqlNeedsDestination = false,
   safeMode = false,
+  dialect,
   onToggle,
   onRunCell,
   onReveal,
@@ -151,8 +154,8 @@ export const StatementRunGutter: React.FC<Props> = ({
 
   const shown = new Map<string, StatementBadge>();
   const badgeOf = (stmt: SplitStatement): StatementBadge => {
-    const key = `${safeMode ? 1 : 0}|${stmt.kind}|${stmt.text}`;
-    const found = shown.get(key) ?? badgeCache.current.get(key) ?? statementBadge(stmt, safeMode);
+    const key = `${safeMode ? 1 : 0}|${dialect ?? ''}|${stmt.kind}|${stmt.text}`;
+    const found = shown.get(key) ?? badgeCache.current.get(key) ?? statementBadge(stmt, safeMode, dialect);
     shown.set(key, found);
     return found;
   };

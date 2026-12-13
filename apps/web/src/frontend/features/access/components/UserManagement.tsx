@@ -1533,11 +1533,19 @@ export const UserManagement: React.FC<{
                 <button
                   type="button"
                   data-testid="user-open-sql"
-                  disabled={!sqlText || !connectionId}
+                  disabled={!rawSqlText || !connectionId}
                   onClick={() => {
-                    if (!sqlText || !connectionId) return;
-                    useSqlEditorStore.getState().setSql(sqlText);
-                    useSqlEditorStore.getState().ensureConnectionSelected(connectionId);
+                    if (!rawSqlText || !connectionId) return;
+                    // The placeholder SQL, never the typed password: the editor
+                    // saves its tabs and its Runs list to localStorage, and the
+                    // Password field promises the value is kept nowhere.
+                    const note = sqlNeedsPassword(rawSqlText)
+                      ? `-- Replace ${PASSWORD_PLACEHOLDER} before you run this. The password typed in Access is not carried into the editor.\n`
+                      : '';
+                    useSqlEditorStore.getState().openSqlInNewTab(`${note}${rawSqlText}`, {
+                      connectionId,
+                      title: name.trim() || 'Account SQL',
+                    });
                     useUiStore.getState().setActiveView('sqlEditor');
                   }}
                   title="Open this SQL script in the SQL Editor without running it"

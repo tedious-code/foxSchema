@@ -1,0 +1,94 @@
+/**
+ * Fox Schema (foxschema)
+ * Copyright 2024-2026 Huy Phan <huyplb@gmail.com>
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * The outcome line under a failed migration. P0-6 (2026-12-07): a Db2 run
+ * failed after an in-plan ADMIN_CMD REORG had committed a DROP, a CREATE and
+ * an ALTER, and this panel said "All changes were rolled back — the target is
+ * unchanged". It must only say that when it is true, and name what stayed.
+ */
+import { describe, expect, it, vi, beforeEach } from 'vitest';
+import { render, screen } from '@testing-library/react';
+import { MigrationProgressPanel } from './MigrationProgressPanel';
+
+let state: Record<string, unknown> = {};
+
+vi.mock('@/features/compare/state/useSyncStore', () => ({
+  useSyncStore: (sel: (s: Record<string, unknown>) => unknown) => sel(state),
+}));
+
+const base = {
+  isMigrating: false,
+  migrationProgress: [
+    { objectName: 'ORDERS', objectType: 'TABLE', action: 'ALTER', status: 'SUCCESS' },
+    { objectName: 'BAD', objectType: 'TABLE', action: 'CREATE', status: 'FAILED', error: 'SQL0204N' },
+  ],
+  snapshotDdl: null,
+  migrationError: 'SQL0204N',
+  migrationRolledBack: false,
+  migrationCommittedSteps: [],
+  clearMigrationProgress: vi.fn(),
+  skipObjectAndRetry: vi.fn(),
+  setNonDestructive: vi.fn(),
+  targetConfig: { option: {}, schema: 'S' },
+};
+
+describe('MigrationProgressPanel outcome', () => {
+  beforeEach(() => {
+    state = { ...base };
+  });
+
+  it('says partly applied, and names the committed steps, when the server reports them', () => {
+    state = {
+      ...base,
+      migrationRolledBack: false,
+      migrationCommittedSteps: [
+        { objectName: 'GONE', objectType: 'TABLE', action: 'DROP' },
+        { objectName: 'ORDERS', objectType: 'TABLE', action: 'ALTER' },
+      ],
+    };
+    render(<MigrationProgressPanel />);
+    const outcome = screen.getByTestId('migration-outcome');
+    expect(outcome.textContent).toMatch(/Partly applied/);
+    expect(outcome.textContent).toContain('DROP GONE');
+    expect(outcome.textContent).toContain('ALTER ORDERS');
+    expect(outcome.textContent).not.toMatch(/rolled back/i);
+  });
+
+  it('claims the rollback only when the server confirmed it', () => {
+    state = { ...base, migrationRolledBack: true };
+    render(<MigrationProgressPanel />);
+    expect(screen.getByTestId('migration-outcome').textContent).toMatch(/All changes were rolled back/);
+  });
+
+  it('falls back to "could not be confirmed" when nothing is known', () => {
+    render(<MigrationProgressPanel />);
+    expect(screen.getByTestId('migration-outcome').textContent).toMatch(/Rollback could not be confirmed/);
+  });
+
+  it('does not say "left unchanged" in the dependent-view help unless the rollback was confirmed', () => {
+    state = {
+      ...base,
+      migrationError: 'cannot restore dependent view v_orders',
+      migrationRolledBack: false,
+    };
+    render(<MigrationProgressPanel />);
+    expect(document.body.textContent).not.toMatch(/left unchanged/);
+  });
+
+  it('shows a partial (Skip failures) run as completed with failures, never as a rollback (agent X follow-up 2)', () => {
+    state = {
+      ...base,
+      migrationPartial: true,
+      migrationError: 'Migration completed with 1 failure(s)',
+    };
+    render(<MigrationProgressPanel />);
+    expect(screen.getByTestId('migration-partial').textContent).toMatch(/Completed With Failures/);
+    expect(screen.queryByTestId('migration-failed')).toBeNull();
+    expect(screen.queryByTestId('migration-outcome')).toBeNull();
+    expect(screen.getByTestId('migration-summary').textContent).toMatch(/1 object\(s\) deployed and committed/);
+    expect(screen.getByTestId('migration-summary').textContent).toMatch(/1 failed and was skipped/);
+  });
+});
+

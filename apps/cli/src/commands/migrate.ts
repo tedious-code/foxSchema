@@ -28,6 +28,8 @@ interface MigrationEvent {
   error?: string;
   success?: boolean;
   rolledBack?: boolean;
+  /** continueOnError: some steps failed, the rest applied (with `success: false`). */
+  partial?: boolean;
 }
 
 /**
@@ -125,7 +127,7 @@ export async function runMigrate(opts: MigrateOptions): Promise<void> {
       // continueOnError can commit successfully while individual objects failed and
       // were skipped — distinguish that from a clean run (mirrors routes.ts's history log).
       const anyObjectFailed = [...results.values()].some((r) => r.status === 'FAILED');
-      finalStatus = e.success ? (anyObjectFailed ? 'PARTIAL_SUCCESS' : 'SUCCESS') : e.rolledBack ? 'ROLLED_BACK' : 'FAILED';
+      finalStatus = e.partial ? 'PARTIAL_SUCCESS' : e.success ? (anyObjectFailed ? 'PARTIAL_SUCCESS' : 'SUCCESS') : e.rolledBack ? 'ROLLED_BACK' : 'FAILED';
       finalError = e.error;
     }
   };

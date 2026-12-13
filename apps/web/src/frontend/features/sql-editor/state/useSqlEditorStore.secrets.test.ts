@@ -137,3 +137,37 @@ describe('Variable and secret interpolation', () => {
     expect(state.recentQueries[0]?.sql).toBe('SELECT ${{id}} WHERE t = ${{tok}}');
   });
 });
+
+describe('Account passwords in Recent', () => {
+  it('runs the statement as typed and saves it to Recent with the password hidden', async () => {
+    resolveAppSecrets.mockResolvedValue({ secrets: {}, errors: {} });
+    useAuthStore.setState({
+      user: { id: 'u', email: 'u@example.com', onboardingCompleted: true, role: 'editor', permissions: DEFAULT_ROLE_PERMISSIONS.editor },
+      status: 'ready',
+    } as never);
+    await useSqlEditorStore.persist.rehydrate();
+    const sql = "CREATE ROLE x WITH LOGIN PASSWORD 'secret'";
+    const tab = createTab({ id: 't1', title: 'Q', sql, selectedConnectionIds: ['c1'] });
+    useSyncStore.setState({ connections: [{ id: 'c1', name: 'PG', dialect: 'postgres', hasPassword: true } as never] });
+    useSqlEditorStore.setState({
+      tabs: [tab],
+      activeTabId: tab.id,
+      shareDestinations: false,
+      sharedConnectionIds: [],
+      runningTabId: null,
+      variables: [],
+      recentQueries: [],
+      resultsByTab: {},
+    });
+    // The write was confirmed in the dialog.
+    await useSqlEditorStore.getState().execute({ confirmedWrites: true });
+
+    // The engine gets the real password.
+    expect((executeSql.mock.calls[0]![1] as string[]).join('\n')).toContain("'secret'");
+    const state = useSqlEditorStore.getState();
+    expect(state.recentQueries[0]?.sql).toBe("CREATE ROLE x WITH LOGIN PASSWORD '***'");
+    // Nothing the store saves holds it.
+    const saved = useSqlEditorStore.persist.getOptions().partialize!(state) as { recentQueries: unknown };
+    expect(JSON.stringify(saved.recentQueries)).not.toContain('secret');
+  });
+});

@@ -115,7 +115,16 @@ export const GitBranchView: React.FC<{ open: boolean; onClose: () => void }> = (
       const file = await gitApi.file(ref.repoId, ref.commit, ref.path);
       if (!window.confirm(`Run "${file.header.note.split('\n')[0]}" (${file.steps.length} step(s)) against ${targetConfig.option.database ?? ''}.${targetConfig.schema}?`)) return;
       const ok = await runCommittedMigration(ref, file.steps);
-      toast({ tone: ok ? 'success' : 'warning', title: ok ? `Applied ${m.fileName}` : `${m.fileName} did not apply — see the migration progress` });
+      // Skip failures can apply part of the file: the target changed, so "did not apply" would be false.
+      const partial = !ok && useSyncStore.getState().migrationPartial;
+      toast({
+        tone: ok ? 'success' : 'warning',
+        title: ok
+          ? `Applied ${m.fileName}`
+          : partial
+            ? `${m.fileName} partly applied — some steps failed; see the migration progress`
+            : `${m.fileName} did not apply — see the migration progress`,
+      });
       await refreshRef.current();
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : `Could not run ${m.fileName}`);

@@ -128,8 +128,7 @@ export const ServerConfigModal: React.FC<Props> = ({
   lockedConnectionId,
 }) => {
   const connections = useSyncStore((s) => s.connections);
-  const ensureConnectionSelected = useSqlEditorStore((s) => s.ensureConnectionSelected);
-  const submitSessionPassword = useSqlEditorStore((s) => s.submitSessionPassword);
+  const unlockStoredConnection = useSqlEditorStore((s) => s.unlockConnection);
   const sessionPasswords = useSqlEditorStore((s) => s.sessionPasswords);
 
   const [mode, setMode] = useState<ModalMode>('inspect');
@@ -382,8 +381,7 @@ export const ServerConfigModal: React.FC<Props> = ({
   const unlockConnection = (targetId: string) => {
     const draft = (passwordDrafts[targetId] ?? '').trim();
     if (!targetId || !draft) return;
-    ensureConnectionSelected(targetId);
-    submitSessionPassword(draft);
+    unlockStoredConnection(targetId, draft);
     setPasswordDrafts((prev) => ({ ...prev, [targetId]: '' }));
     setError(null);
   };

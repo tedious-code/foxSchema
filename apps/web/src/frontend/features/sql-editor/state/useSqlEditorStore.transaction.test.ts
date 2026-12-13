@@ -82,7 +82,7 @@ describe('SQL editor one transaction', () => {
     expect(statements).toHaveLength(2);
     expect(statements.join('\n')).toMatch(/SELECT 1/);
     expect(statements.join('\n')).toMatch(/SELECT 2/);
-    expect(executeSql.mock.calls[0]![5]).toEqual({ transaction: true, stopOnError: true });
+    expect(executeSql.mock.calls[0]![5]).toMatchObject({ transaction: true, stopOnError: true });
     expect(useSqlEditorStore.getState().runningTabId).toBeNull();
     expect(useSqlEditorStore.getState().resultsByTab[tabId]?.runs[0]?.status).toBe('done');
   });
@@ -92,7 +92,7 @@ describe('SQL editor one transaction', () => {
     await arm('SELECT 1;', []);
     await useSqlEditorStore.getState().execute();
     expect(executeSql).toHaveBeenCalledTimes(1);
-    expect(executeSql.mock.calls[0]![5]).toBeUndefined();
+    expect((executeSql.mock.calls[0]![5] as { transaction?: boolean } | undefined)?.transaction).toBeUndefined();
   });
 
   it('keeps a code cell and an @set on the statement loop', async () => {
@@ -160,6 +160,41 @@ describe('SQL editor one transaction', () => {
     await arm('SAVEPOINT s1;\nINSERT INTO t VALUES (1);\nROLLBACK TO SAVEPOINT s1;', [0, 1, 2]);
     await useSqlEditorStore.getState().execute();
     expect(executeSql).toHaveBeenCalledTimes(1);
-    expect(executeSql.mock.calls[0]![5]).toEqual({ transaction: true, stopOnError: true });
+    expect(executeSql.mock.calls[0]![5]).toMatchObject({ transaction: true, stopOnError: true });
+  });
+
+  it.each([
+    ['mysql', 'CREATE TABLE t2 (id INT);\nINSERT INTO t2 VALUES (1);', /MySQL commits DDL immediately/],
+    ['oracle', 'INSERT INTO t VALUES (1);\nGRANT SELECT ON t TO app;', /Oracle commits DDL immediately/],
+    ['cockroachdb', 'ALTER TABLE t ADD COLUMN c INT;\nUPDATE t SET c = 1;', /autocommit_before_ddl/],
+    ['db2', "INSERT INTO t VALUES (1);\nCALL SYSPROC.ADMIN_CMD('REORG TABLE t');", /ADMIN_CMD/],
+  ])('runs a %s batch whose DDL would commit the rest statement by statement, and says why', async (dialect, sql, reason) => {
+    // The server refuses such a batch with a 400: the DDL would make the
+    // statements before it permanent while the status bar said "atomic".
+    executeSql.mockResolvedValue({ results: [ok(1)] });
+    const tabId = await arm(sql, [0, 1], dialect);
+    await useSqlEditorStore.getState().execute({ confirmedWrites: true });
+    expect(executeSql.mock.calls.length).toBe(2);
+    expect(executeSql.mock.calls.every((call) => !(call[5] as { transaction?: boolean } | undefined)?.transaction)).toBe(true);
+    const warnings = useSqlEditorStore.getState().resultsByTab[tabId]?.warnings?.join('\n') ?? '';
+    expect(warnings).toMatch(reason);
+    expect(warnings).toMatch(/Statement \d \([A-Z]+\) would commit the statements before it/);
+    expect(warnings).toMatch(/statement by statement/);
+  });
+
+  it('still batches DDL where the engine rolls it back', async () => {
+    executeSql.mockResolvedValue({ results: [ok(1), ok(2)] });
+    await arm('CREATE TABLE t2 (id INT);\nINSERT INTO t2 VALUES (1);', [0, 1], 'postgres');
+    await useSqlEditorStore.getState().execute({ confirmedWrites: true });
+    expect(executeSql).toHaveBeenCalledTimes(1);
+    expect(executeSql.mock.calls[0]![5]).toMatchObject({ transaction: true, stopOnError: true });
+  });
+
+  it('still batches plain DML on MySQL', async () => {
+    executeSql.mockResolvedValue({ results: [ok(1), ok(2)] });
+    await arm('INSERT INTO t VALUES (1);\nUPDATE t SET a = 2;', [0, 1], 'mysql');
+    await useSqlEditorStore.getState().execute({ confirmedWrites: true });
+    expect(executeSql).toHaveBeenCalledTimes(1);
+    expect(executeSql.mock.calls[0]![5]).toMatchObject({ transaction: true, stopOnError: true });
   });
 });

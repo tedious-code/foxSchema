@@ -53,8 +53,7 @@ export const CloneTableModal: React.FC<Props> = ({
 }) => {
   const connections = useSyncStore((s) => s.connections);
   const ensureSchema = useSqlEditorStore((s) => s.ensureSchema);
-  const ensureConnectionSelected = useSqlEditorStore((s) => s.ensureConnectionSelected);
-  const submitSessionPassword = useSqlEditorStore((s) => s.submitSessionPassword);
+  const unlockConnection = useSqlEditorStore((s) => s.unlockConnection);
   const sessionPasswords = useSqlEditorStore((s) => s.sessionPasswords);
   const schemaCache = useSqlEditorStore((s) => s.schemaCache);
   const safeMode = useSqlEditorStore((s) => s.safeMode);
@@ -183,7 +182,6 @@ export const CloneTableModal: React.FC<Props> = ({
     setError(null);
     setStatus(null);
     try {
-      ensureConnectionSelected(connectionId);
       await ensureSchema(connectionId, { force: true });
       const entry = useSqlEditorStore.getState().schemaCache[connectionId];
       if (entry?.status === 'error') {
@@ -204,7 +202,7 @@ export const CloneTableModal: React.FC<Props> = ({
     } finally {
       setLoadingSchema(false);
     }
-  }, [connectionId, ensureConnectionSelected, ensureSchema, initialTableName]);
+  }, [connectionId, ensureSchema, initialTableName]);
 
   useEffect(() => {
     if (!open || !connectionId) return;
@@ -389,9 +387,7 @@ export const CloneTableModal: React.FC<Props> = ({
                   type="button"
                   onClick={() => {
                     if (!connectionId || !passwordDraft.trim()) return;
-                    // ensureConnectionSelected sets pendingPassword; submit stores it.
-                    ensureConnectionSelected(connectionId);
-                    submitSessionPassword(passwordDraft);
+                    unlockConnection(connectionId, passwordDraft);
                     setPasswordDraft('');
                   }}
                   className="rounded-lg border border-slate-600 px-3 py-1.5 text-[12px] font-bold text-slate-200"
@@ -614,6 +610,7 @@ export const CloneTableModal: React.FC<Props> = ({
         <WriteConfirmDialog
           writeStatements={executable}
           credentialCount={1}
+          dialects={dialect ? [dialect] : undefined}
           onCancel={() => setConfirmApply(false)}
           onConfirm={() => {
             setConfirmApply(false);

@@ -54,4 +54,11 @@ describe('statementCopyText', () => {
   it('says why when a variable is not defined', () => {
     expect(statementCopyText('SELECT ${{missing}};', vars).error).toMatch(/Undefined variable: missing/);
   });
+
+  it('reads the statement as the editor’s engine does (review S2)', () => {
+    const stmt = splitSqlStatements('UPDATE t SET flags = flags # 4 WHERE id = 1;')[0]!;
+    expect(statementBadge(stmt, true, 'postgres').dml).toEqual({ badge: 'UPD', noWhere: false });
+    expect(statementBadge(stmt, true, 'mysql').dml).toEqual({ badge: 'UPD', noWhere: true });
+  });
 });
+

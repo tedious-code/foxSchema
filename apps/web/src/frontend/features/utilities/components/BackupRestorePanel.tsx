@@ -119,8 +119,7 @@ const CommandBlock: React.FC<{
 
 export const BackupRestorePanel: React.FC<{ lockedConnectionId?: string }> = ({ lockedConnectionId }) => {
   const connections = useSyncStore((s) => s.connections);
-  const setSql = useSqlEditorStore((s) => s.setSql);
-  const ensureConnectionSelected = useSqlEditorStore((s) => s.ensureConnectionSelected);
+  const openSqlInNewTab = useSqlEditorStore((s) => s.openSqlInNewTab);
   const setActiveView = useUiStore((s) => s.setActiveView);
 
   const conn = connections.find((c) => c.id === lockedConnectionId);
@@ -193,8 +192,8 @@ export const BackupRestorePanel: React.FC<{ lockedConnectionId?: string }> = ({ 
 
   const openInEditor = (sql: string) => {
     if (!lockedConnectionId) return;
-    setSql?.(sql);
-    ensureConnectionSelected?.(lockedConnectionId);
+    // A tab of its own on this connection only, not added to the current tab.
+    openSqlInNewTab?.(sql, { connectionId: lockedConnectionId });
     setActiveView('sqlEditor');
   };
 

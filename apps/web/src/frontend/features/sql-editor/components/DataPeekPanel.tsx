@@ -589,11 +589,9 @@ const PeekGrid: React.FC<{
     setOpenError(null);
     const finalSql = `${composed.sql.replace(/;+\s*$/, '')};`;
     const state = useSqlEditorStore.getState();
-    state.addTab();
-    const newTabId = useSqlEditorStore.getState().activeTabId;
-    state.renameTab(newTabId, entry.tableName);
-    state.ensureConnectionSelected(connectionId);
-    state.setSql(finalSql);
+    // Only this connection: adding it to the destinations (shared ones
+    // included) ran the next write on every database already checked.
+    state.openSqlInNewTab(finalSql, { connectionId, title: entry.tableName });
     state.closeDataPeek();
   }, [entry, connectionId, dialect]);
 

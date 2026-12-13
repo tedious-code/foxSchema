@@ -14,7 +14,7 @@ import type { RecentQuery } from './useSqlEditorStore';
 export { SQL_EDITOR_PERSIST_KEY };
 
 /** Where and in which shape the editor store saves itself (its `persist` options). */
-export const SQL_EDITOR_PERSIST_VERSION = 8;
+export const SQL_EDITOR_PERSIST_VERSION = 9;
 
 function savedRecentQueries(): RecentQuery[] {
   try {
@@ -40,16 +40,19 @@ export async function openRecentQuery(id: string): Promise<void> {
   (await editorStore()).openRecentQuery(id);
 }
 
-/** Make a saved connection a destination of the active SQL editor tab. */
+/**
+ * Point the active SQL editor tab at this saved connection, and only this one.
+ * Adding it to the tab's destinations sent the next write to the databases
+ * already checked as well, from a screen that never showed them.
+ */
 export async function selectEditorConnection(id: string): Promise<void> {
-  (await editorStore()).ensureConnectionSelected(id);
+  (await editorStore()).selectOnlyConnection(id);
 }
 
-/** Load a SQL script into the active SQL editor tab and optionally bind a destination connection. */
+/**
+ * Open a SQL script from another screen in a new editor tab, on `connectionId`
+ * only. The reader's current tab keeps its SQL and its destinations.
+ */
 export async function openSqlInEditor(sql: string, connectionId?: string | null): Promise<void> {
-  const store = await editorStore();
-  store.setSql(sql);
-  if (connectionId) {
-    store.ensureConnectionSelected(connectionId);
-  }
+  (await editorStore()).openSqlInNewTab(sql, { connectionId });
 }

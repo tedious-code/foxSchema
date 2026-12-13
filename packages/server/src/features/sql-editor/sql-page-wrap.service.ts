@@ -10,11 +10,23 @@
  * directive (SQL20521N). Keep a plain letter-led name for all dialects.
  */
 
-import { isPageableStatement } from '@foxschema/db';
+import { isPageableStatement as isPageableSql, sqlStatementCount } from '@foxschema/db';
 import { isSubsetDialect, isTsqlDialect, pageSubsetSelect, placeholderStyleFor, quoteSqlIdentifier, renderPlaceholder } from '@foxschema/sql';
 import { findTopLevelOrderByIndex, isSafeSeekColumn, parseTopLevelOrderBy } from '@foxschema/features';
 
-export { isPageableStatement };
+/**
+ * True when `sql` is one statement the wrappers below can page: a plain
+ * SELECT / VALUES (or WITH … SELECT) that writes nothing.
+ *
+ * One statement as the database splits it, not as `;` does. SQL Server needs
+ * no `;` between statements, so `SELECT 1 AS a DELETE FROM dbo.t SELECT 2 AS b
+ * ORDER BY 1` is three; appending OFFSET … FETCH to its ORDER BY ran all three
+ * — the DELETE included — for a role that may only read. The classifier
+ * refuses that too; this keeps the wrapper's own gate from depending on it.
+ */
+export function isPageableStatement(sql: string, dialect?: string): boolean {
+  return sqlStatementCount(sql, dialect) <= 1 && isPageableSql(sql, dialect);
+}
 
 /** Derived-table alias for page wraps (no leading underscore — see file header). */
 const PAGE_ALIAS = 'fox_page';

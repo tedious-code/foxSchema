@@ -19,6 +19,13 @@
  * handle is shared and costs nothing where each session gets its own. While a
  * session holds a transaction, the other sessions on that handle wait: for
  * their own `BEGIN`, and for any statement.
+ *
+ * Since the SQL editor needed sessions of its own (P0-9, 2026-12-07), a
+ * dedicated SQLite or DuckDB session does get its own handle. Two of them on
+ * one file are then two connections, and the second writer met SQLite's file
+ * lock ("database is locked" after the busy timeout) instead of queueing. So
+ * those sessions share a gate by target ({@link gateForTarget}): the queueing
+ * stays, and each session's transaction stays on its own handle.
  */
 
 /** Opaque identity of one session on a handle. */
@@ -28,6 +35,26 @@ export class SharedHandleGate {
   private owner: GateSession | undefined;
   private activeRuns = 0;
   private waiters: Array<() => void> = [];
+  /** Sessions holding this gate from {@link gateForTarget}; at none, it is forgotten. */
+  private users = 0;
+  private onUnused?: () => void;
+
+  /** @internal {@link gateForTarget}: one more session holds this gate. */
+  attach(onUnused: () => void): void {
+    this.users += 1;
+    this.onUnused = onUnused;
+  }
+
+  /**
+   * The session that took this gate is done with it (closed). A gate by
+   * target is forgotten when its last session lets go; a gate by handle has
+   * nothing to forget, and this is a no-op.
+   */
+  detach(): void {
+    if (this.users === 0) return;
+    this.users -= 1;
+    if (this.users === 0) this.onUnused?.();
+  }
 
   private taken(session: GateSession): boolean {
     return this.owner !== undefined && this.owner !== session;
@@ -93,6 +120,31 @@ export class SharedHandleGate {
 }
 
 const gates = new WeakMap<object, SharedHandleGate>();
+const targetGates = new Map<string, SharedHandleGate>();
+
+/**
+ * The gate for one database target (an embedded file), whatever handle each
+ * session holds on it. `key` must name the target exactly, e.g. dialect plus
+ * file path; it holds no secret for the file engines it is used for.
+ *
+ * Each call counts as one session holding the gate: call `detach()` when that
+ * session closes. Once none holds it the gate is forgotten, so the map does
+ * not grow with every file ever opened — and no session can still be queued
+ * on a gate a new one no longer finds.
+ */
+export function gateForTarget(key: string): SharedHandleGate {
+  let gate = targetGates.get(key);
+  if (!gate) {
+    const created = new SharedHandleGate();
+    targetGates.set(key, created);
+    gate = created;
+  }
+  const held = gate;
+  held.attach(() => {
+    if (targetGates.get(key) === held) targetGates.delete(key);
+  });
+  return held;
+}
 
 /**
  * The gate for a driver handle. Sessions that were handed the same object

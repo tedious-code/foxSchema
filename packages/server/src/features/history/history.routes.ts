@@ -321,11 +321,18 @@ export function createHistoryRoutes(deps: HistoryRouteDeps): Router {
 
       let failed = true;
       let executeError = 'Revert failed';
+      // Steps that stayed applied although the run failed: DDL that commits
+      // implicitly (Oracle, MySQL family) cannot be rolled back. The 2026-12-07
+      // Oracle walk failed on the 11th DROP with ten already committed and the
+      // client was told only "Revert failed" — the schema was half reverted and
+      // the next attempt was refused as drift with no hint why.
+      let committedSteps: Array<{ objectName: string; objectType: string; action: string }> = [];
       try {
         await deps.migrationModule.execute(dialect, option, schema, steps, (event) => {
           if (event.type === 'done') {
             failed = !event.success;
             if (event.error) executeError = event.error;
+            if (event.committedSteps) committedSteps = event.committedSteps;
           }
         });
       } catch (error: unknown) {
@@ -333,7 +340,13 @@ export function createHistoryRoutes(deps: HistoryRouteDeps): Router {
         executeError = error instanceof Error ? error.message : 'Revert failed';
       }
       if (failed) {
-        sendError(res, 'failed', executeError, { extra: published });
+        const partial = committedSteps.length > 0
+          ? ` ${committedSteps.length} step(s) had already been committed and stay applied — the schema is partly reverted. ` +
+            'Capture a snapshot, review the diff, and revert again from there.'
+          : '';
+        sendError(res, 'failed', `${executeError}${partial}`, {
+          extra: { ...published, ...(committedSteps.length > 0 ? { committedSteps } : {}) },
+        });
         return;
       }
 

@@ -47,7 +47,7 @@ import {
   sqlTemporal,
   type TemporalKind,
 } from './temporal-values.js';
-import { gateForHandle, type GateSession } from './shared-handle-gate.js';
+import { gateForHandle, gateForTarget, type GateSession, type SharedHandleGate } from './shared-handle-gate.js';
 
 /** A connection as a database credential resolves to it. */
 export interface SqlConnection {
@@ -112,6 +112,24 @@ function sqliteTargetFromOption(option: Record<string, unknown>): string {
   if (typeof conn === 'string' && conn.trim()) return conn.trim();
   const raw = option.database ?? option.filename ?? option.file;
   return typeof raw === 'string' && raw.trim() ? raw.trim() : ':memory:';
+}
+
+/**
+ * The gate a session on `handle` goes through. SQLite and DuckDB sessions on
+ * one file share a gate even when each holds its own handle (a dedicated
+ * session does), so a second transaction queues behind the first instead of
+ * meeting the file lock. Other engines' sessions — and in-memory databases,
+ * each its own database — share one only when they share a handle.
+ *
+ * Call the gate's `detach()` when the session closes.
+ */
+export function sessionGateFor(dialect: string, option: Record<string, unknown>, handle: unknown): SharedHandleGate {
+  const key = dialect.trim().toLowerCase();
+  if (key === 'sqlite' || key === 'duckdb') {
+    const target = sqliteTargetFromOption(option);
+    if (target !== ':memory:') return gateForTarget(`${key}\u0000${resolve(target)}`);
+  }
+  return gateForHandle(handle);
 }
 
 function assertSafeSqliteTarget(target: string): void {
@@ -315,10 +333,11 @@ export const foxSchemaDrivers: SqlRunner = async ({ dialect, schema, option, run
   }
   const canRollBack = db.dialectSupportsTransactionalRollback(dialect);
   const query = await faithfulQuery(db, adapter, handle);
-  // SQLite and DuckDB adapters share one handle per file even when asked for a
-  // dedicated one; the gate keeps sessions out of each other's transactions.
-  const gate = gateForHandle(handle);
+  // Sessions on one SQLite or DuckDB file, or on one shared handle, take turns
+  // with their transactions (sessionGateFor).
+  const gate = sessionGateFor(dialect, option as Record<string, unknown>, handle);
   const session: GateSession = Symbol('sql-session');
+  let gateDetached = false;
   return {
     query: (sql, params) => gate.run(session, () => query(sql, params)),
     async transaction(work) {
@@ -340,6 +359,10 @@ export const foxSchemaDrivers: SqlRunner = async ({ dialect, schema, option, run
       if (gate.holds(session)) {
         await adapter.rollbackTransaction(handle).catch(() => undefined);
         gate.release(session);
+      }
+      if (!gateDetached) {
+        gateDetached = true;
+        gate.detach();
       }
       await db.ConnectionFactory.close(dialect, handle);
     },

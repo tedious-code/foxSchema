@@ -50,9 +50,11 @@ describe('delegated SQLite sessions on one file', () => {
   setup.close();
 
   it('queues a second transaction until the first commits instead of nesting it', async () => {
-    // What two batches reaching one SQLite write pipe at once send. The adapter
-    // hands both "dedicated" sessions the same cached handle, so the second
-    // BEGIN used to fail with "cannot start a transaction within a transaction".
+    // What two batches reaching one SQLite write pipe at once send. On one
+    // shared handle the second BEGIN used to fail with "cannot start a
+    // transaction within a transaction"; on two dedicated handles (since the
+    // editor needed real sessions) it met the file lock instead. Sessions on
+    // one file now take turns through one gate (sessionGateFor).
     const { call } = harness();
     const open = { dialect: 'sqlite', option: { database: file }, dedicated: true };
     const a = (await call<{ sessionId: string }>('sqlOpen', open)).sessionId;

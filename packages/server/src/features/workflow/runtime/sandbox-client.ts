@@ -17,8 +17,8 @@ import {
   SandboxError,
   SandboxTimeoutError,
   decodeKey,
-  gateForHandle,
   runSandboxedWithLogs,
+  sessionGateFor,
   type CreateCredentialInput,
   type CredentialMeta,
   type FoxSchemaBridge,
@@ -553,11 +553,13 @@ export class WorkflowSandboxClient implements WorkflowEngineBackend {
       return timer;
     };
 
-    // The SQLite and DuckDB adapters hand every session on a file the same
-    // handle, `dedicated` or not. The gate keeps one session's statements and
-    // BEGIN out of another's open transaction on that handle.
-    const gate = gateForHandle(handle);
+    // Sessions on one SQLite or DuckDB file take turns with their
+    // transactions, whether they share the cached handle or each hold a
+    // dedicated one (sessionGateFor): a second BEGIN queues behind the first
+    // rather than nesting on a shared handle or meeting the file lock.
+    const gate = sessionGateFor(params.dialect, params.option as Record<string, unknown>, handle);
     const owner = Symbol(sessionId);
+    let gateDetached = false;
     this.sqlSessions.set(sessionId, {
       dialect: params.dialect,
       handle,
@@ -583,6 +585,11 @@ export class WorkflowSandboxClient implements WorkflowEngineBackend {
         if (gate.holds(owner)) {
           await adapter.rollbackTransaction(handle).catch(() => undefined);
           gate.release(owner);
+        }
+        // Once per session: the gate by file is forgotten when its last session lets go.
+        if (!gateDetached) {
+          gateDetached = true;
+          gate.detach();
         }
         await db.ConnectionFactory.close(params.dialect, handle);
       },

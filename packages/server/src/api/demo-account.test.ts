@@ -53,11 +53,17 @@ const REVIEWED_READS = [
   'POST /api/schema/index-fragmentation-batch',
   'POST /api/schema/list',
   'POST /api/schema/load',
+  'POST /api/schema/server-config',
   'POST /api/schema/session-locks',
   'POST /api/schema/table-health',
   'POST /api/schema/table-insight',
+  'POST /api/schema/top-sql',
   'POST /api/sql/code-cell/transpile',
   'POST /api/sql/execute',
+  // Rolls back and closes only the caller's own editor sessions: it changes
+  // nothing another visitor shares, and a read-only visitor's SELECTs open
+  // sessions too, so it must be able to end them.
+  'POST /api/sql/session/release',
   'POST /api/workspaces/:id/select',
   'PUT /api/user/preferences',
 ];

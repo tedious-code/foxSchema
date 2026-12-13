@@ -224,8 +224,7 @@ export const DatabaseAccessModal: React.FC<Props> = ({
   onOpenAppRoles,
 }) => {
   const connections = useSyncStore((s) => s.connections);
-  const ensureConnectionSelected = useSqlEditorStore((s) => s.ensureConnectionSelected);
-  const submitSessionPassword = useSqlEditorStore((s) => s.submitSessionPassword);
+  const unlockConnection = useSqlEditorStore((s) => s.unlockConnection);
   const sessionPasswords = useSqlEditorStore((s) => s.sessionPasswords);
   const canGrant = useAuthStore((s) => s.can('editor.grant'));
 
@@ -578,8 +577,7 @@ export const DatabaseAccessModal: React.FC<Props> = ({
                   className="px-2.5 py-1.5 text-xs font-bold rounded-md border border-amber-500/40 bg-amber-500/15 text-amber-100"
                   onClick={() => {
                     if (!connectionId || !passwordDraft) return;
-                    ensureConnectionSelected(connectionId);
-                    submitSessionPassword(passwordDraft);
+                    unlockConnection(connectionId, passwordDraft);
                     setPasswordDraft('');
                   }}
                 >

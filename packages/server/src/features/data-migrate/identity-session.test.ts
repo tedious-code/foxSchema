@@ -62,4 +62,22 @@ describe('identitySessionSql', () => {
     if (!out.ok) return;
     expect(out.sessionSql?.before).toBe('SET IDENTITY_INSERT [customers] ON');
   });
+
+  it('qualifies a bare table with the connection schema', () => {
+    // SQL Server has no session schema: an unqualified SET IDENTITY_INSERT
+    // categories looked in the login's default schema — "Cannot find the
+    // object 'categories'" in the 2026-12-07 walk, or dbo's table if it had one.
+    const out = identitySessionSql('sqlserver', 'categories', 'demo_b');
+    expect(out.ok).toBe(true);
+    if (!out.ok) return;
+    expect(out.sessionSql).toEqual({
+      before: 'SET IDENTITY_INSERT [demo_b].[categories] ON',
+      after: 'SET IDENTITY_INSERT [demo_b].[categories] OFF',
+    });
+  });
+
+  it('keeps a name the client already qualified', () => {
+    const out = identitySessionSql('sqlserver', 'sales.categories', 'demo_b');
+    expect(out.ok && out.sessionSql?.before).toBe('SET IDENTITY_INSERT [sales].[categories] ON');
+  });
 });

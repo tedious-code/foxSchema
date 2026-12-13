@@ -19,6 +19,8 @@ export const MigrationProgressPanel: React.FC = () => {
     snapshotDdl,
     migrationError,
     migrationRolledBack,
+    migrationPartial,
+    migrationCommittedSteps,
     clearMigrationProgress,
     skipObjectAndRetry,
     setNonDestructive,
@@ -30,6 +32,8 @@ export const MigrationProgressPanel: React.FC = () => {
       snapshotDdl: s.snapshotDdl,
       migrationError: s.migrationError,
       migrationRolledBack: s.migrationRolledBack,
+      migrationPartial: s.migrationPartial,
+      migrationCommittedSteps: s.migrationCommittedSteps,
       clearMigrationProgress: s.clearMigrationProgress,
       skipObjectAndRetry: s.skipObjectAndRetry,
       setNonDestructive: s.setNonDestructive,
@@ -43,6 +47,11 @@ export const MigrationProgressPanel: React.FC = () => {
   // while individual objects still failed and were skipped — distinguish that
   // from a clean run without treating it as the hard-failure/rollback case.
   const failedCount = migrationProgress.filter((i) => i.status === 'FAILED').length;
+  // A Skip-failures run that applied part of the plan reports `partial`: the
+  // target changed and nothing was rolled back, so it never reads as a
+  // failure-and-rollback, whatever error text comes with it.
+  const runError = migrationPartial ? null : migrationError;
+  const partial = migrationPartial || failedCount > 0;
 
   const downloadSnapshot = () => {
     if (!snapshotDdl) return;
@@ -59,14 +68,14 @@ export const MigrationProgressPanel: React.FC = () => {
     <div data-testid="migration-progress-panel" className="fixed bottom-6 right-6 w-[380px] max-h-[60vh] flex flex-col bg-slate-900/95 border border-slate-700 rounded-xl shadow-2xl backdrop-blur-md z-50 overflow-hidden">
       <div className="flex items-center justify-between px-4 py-3 border-b border-slate-800 bg-slate-950/60">
         <h4
-          data-testid={isMigrating ? 'migration-running' : migrationError ? 'migration-failed' : failedCount > 0 ? 'migration-partial' : 'migration-complete'}
+          data-testid={isMigrating ? 'migration-running' : runError ? 'migration-failed' : partial ? 'migration-partial' : 'migration-complete'}
           className="text-xs font-bold text-slate-100 flex items-center gap-2"
         >
           {isMigrating ? (
             <><RefreshCw className="w-4 h-4 animate-spin text-cyan-400" /> Migrating Target...</>
-          ) : migrationError ? (
+          ) : runError ? (
             <><XCircle className="w-4 h-4 text-rose-400" /> Migration Failed</>
-          ) : failedCount > 0 ? (
+          ) : partial ? (
             <><AlertCircle className="w-4 h-4 text-amber-400" /> Completed With Failures</>
           ) : (
             <><CheckCircle2 className="w-4 h-4 text-emerald-400" /> Migration Complete</>
@@ -139,13 +148,21 @@ export const MigrationProgressPanel: React.FC = () => {
         ))}
       </div>
 
-      {!isMigrating && migrationError && (
+      {!isMigrating && runError && (
         <div className="px-4 py-3 border-t border-slate-800 bg-rose-950/30 flex items-start gap-2">
           <Undo2 className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
-          <p className="text-[11px] text-slate-300">
+          {/* "Unchanged" only when the server confirmed it. A statement that
+              commits implicitly (DDL on MySQL/Oracle/CockroachDB, Db2's
+              ADMIN_CMD REORG) keeps what ran before it; the server names those
+              steps, and a vaguer warning is the fallback. */}
+          <p data-testid="migration-outcome" className="text-[11px] text-slate-300">
             {migrationRolledBack
               ? 'All changes were rolled back — the target is unchanged.'
-              : 'Rollback could not be confirmed — verify the target manually (snapshot available above).'}
+              : migrationCommittedSteps.length > 0
+                ? `Partly applied — these steps were committed: ${migrationCommittedSteps
+                    .map((s) => `${s.action} ${s.objectName}`)
+                    .join(', ')}. Verify the target before running again (snapshot available above).`
+                : 'Rollback could not be confirmed — verify the target manually (snapshot available above).'}
           </p>
         </div>
       )}
@@ -163,7 +180,7 @@ export const MigrationProgressPanel: React.FC = () => {
                 </p>
                 <p className="text-slate-400">
                   The migration drops or retypes a column that view uses, so it can&apos;t be rebuilt afterwards.
-                  The target was left unchanged. Choose how to proceed:
+                  {migrationRolledBack ? ' The target was left unchanged.' : ''} Choose how to proceed:
                 </p>
                 <ul className="space-y-2">
                   <li className="flex items-start gap-2">
@@ -188,12 +205,12 @@ export const MigrationProgressPanel: React.FC = () => {
         );
       })()}
 
-      {!isMigrating && !migrationError && (() => {
+      {!isMigrating && !runError && (() => {
         const skipped = migrationProgress.filter((i) => i.status === 'SKIPPED').length;
         const deployed = migrationProgress.length - skipped - failedCount;
         return (
-          <div className={`px-4 py-3 border-t border-slate-800 ${failedCount > 0 ? 'bg-amber-950/20' : 'bg-emerald-950/20'}`}>
-            <p className="text-[11px] text-slate-300">
+          <div className={`px-4 py-3 border-t border-slate-800 ${partial ? 'bg-amber-950/20' : 'bg-emerald-950/20'}`}>
+            <p data-testid="migration-summary" className="text-[11px] text-slate-300">
               {deployed} object(s) deployed and committed to the target.
               {failedCount > 0 && (
                 <span className="text-amber-400 ml-1">

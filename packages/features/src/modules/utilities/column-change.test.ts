@@ -261,6 +261,24 @@ describe('planColumnChange: engines without triggers', () => {
     );
     expect(splitSqlStatements(sql)).toHaveLength(2);
   });
+
+  it('CockroachDB switches with the two renames on their own: its DDL commits, so BEGIN … COMMIT holds nothing (review B4)', () => {
+    const step = ok(large({ dialect: 'cockroachdb', column: 'status', change: { newType: 'varchar(40)' } })).steps.find((s) =>
+      /^Switch/.test(s.title)
+    )!;
+    expect(step.sql).toBe(
+      [
+        'ALTER TABLE "shop"."orders" RENAME COLUMN "status" TO "status__old";',
+        'ALTER TABLE "shop"."orders" RENAME COLUMN "status__new" TO "status";',
+      ].join('\n')
+    );
+    expect(step.note).toMatch(/cannot share a transaction/);
+    expect(step.note).not.toMatch(/^One transaction/);
+    // PostgreSQL keeps its transaction.
+    const pg = sqlOf(large({ dialect: 'postgres', column: 'status', change: { newType: 'varchar(40)' } }), /^Switch/);
+    expect(pg.startsWith('BEGIN;')).toBe(true);
+    expect(pg.endsWith('COMMIT;')).toBe(true);
+  });
 });
 
 describe('planColumnChange: MySQL', () => {

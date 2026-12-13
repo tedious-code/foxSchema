@@ -31,6 +31,40 @@ export interface StatementResultErr {
 }
 export type StatementResult = StatementResultOk | StatementResultErr;
 
+/**
+ * A connection pinned to one editor tab and destination (editor-session.service).
+ *
+ * `runStatements` runs on it as is — it never acquires, releases or closes it —
+ * and reports each statement through the hooks, which track the session's
+ * transaction and notice a lost connection.
+ */
+export interface StatementSession {
+  readonly connection: unknown;
+  /** The saved schema is applied once, when the session opens — not on every request. */
+  schemaApplied: boolean;
+  /** Before a statement runs. A result returned here stands in for running it. */
+  before(sql: string): Promise<StatementResult | null>;
+  /**
+   * After a statement ran. `lost` replaces the statement's error, and nothing
+   * after it runs: the connection, and any transaction on it, is gone.
+   * `error` is what the driver threw, when it failed — its code says whether
+   * the connection was lost better than the message does.
+   */
+  after(sql: string, result: StatementResult, error?: unknown): Promise<{ lost?: string } | void>;
+}
+
+/** How `runStatements` gets its connection when the caller does not pass one. */
+export interface RunConnection {
+  /** Run on this pinned editor session. */
+  session?: StatementSession;
+  /**
+   * Open a connection of its own (`pooled: false`) and close it afterwards,
+   * rather than borrowing one from the shared pool: the batch steers a
+   * transaction, and a pooled connection must never go back mid-transaction.
+   */
+  dedicated?: boolean;
+}
+
 export const MAX_STATEMENTS = 25;
 export const MAX_STATEMENT_LENGTH = 100_000;
 
@@ -137,8 +171,9 @@ export async function runStatements(
   /**
    * BEGIN before the first statement and COMMIT only when every one succeeds.
    * A failure rolls the whole batch back and leaves later statements unrun.
-   * Engines that auto-commit DDL still report each statement; the rollback is
-   * best-effort there.
+   * The route refuses a batch with a statement that commits implicitly (DDL on
+   * MySQL/Oracle/CockroachDB, Db2's ADMIN_CMD — `oneTransactionRefusal`), so
+   * what reaches here can be rolled back as a whole.
    */
   transaction = false,
   /**
@@ -146,7 +181,9 @@ export async function runStatements(
    * A compare run reads both sides this way, so the same keys line up.
    * Ignored with `seek`, and by the SQL-subset stores (Redis, MongoDB).
    */
-  orderBy?: readonly string[]
+  orderBy?: readonly string[],
+  /** A pinned editor session, or a dedicated connection; the shared pool otherwise. */
+  run: RunConnection = {}
 ): Promise<StatementResult[]> {
   const schemaName = (schema ?? option.schema)?.trim() || '';
   const optionWithSchema: ConnectionOptions = schemaName
@@ -154,11 +191,17 @@ export async function runStatements(
     : option;
 
   const adapter = getAdapter(dialect);
-  const connection = await ConnectionFactory.create(dialect, optionWithSchema);
+  const { session } = run;
+  const connection = session
+    ? session.connection
+    : run.dedicated
+      ? await ConnectionFactory.create(dialect, optionWithSchema, { pooled: false })
+      : await ConnectionFactory.create(dialect, optionWithSchema);
   let inTransaction = false;
   try {
-    if (schemaName) {
+    if (schemaName && !session?.schemaApplied) {
       await adapter.setCurrentSchema(connection, schemaName);
+      if (session) session.schemaApplied = true;
     }
     if (transaction) {
       await adapter.beginTransaction(connection);
@@ -166,8 +209,36 @@ export async function runStatements(
     }
 
     const results: StatementResult[] = [];
+    /** What the driver threw for a failed result. */
+    const thrown = new WeakMap<StatementResult, unknown>();
     for (const [index, original] of statements.entries()) {
       if ((stopOnError || transaction) && results.at(-1)?.ok === false) break;
+      if (session) {
+        const stood = await session.before(original);
+        if (stood) {
+          results.push(stood);
+          continue;
+        }
+      }
+      const before = results.length;
+      await runOne(index, original);
+      if (session && results.length > before) {
+        const verdict = await session.after(original, results.at(-1)!, thrown.get(results.at(-1)!));
+        if (verdict?.lost) {
+          const last = results.at(-1)!;
+          results[results.length - 1] = { ok: false, error: verdict.lost, durationMs: last.durationMs };
+          break;
+        }
+      }
+    }
+    if (inTransaction) {
+      if (results.some((result) => !result.ok)) await adapter.rollbackTransaction(connection);
+      else await adapter.commitTransaction(connection);
+      inTransaction = false;
+    }
+    return results;
+
+    async function runOne(index: number, original: string): Promise<void> {
       const started = Date.now();
       // Name any SELECT expression the user left unaliased. The grid keys its
       // columns off the row object, and Postgres calls every unaliased
@@ -179,8 +250,10 @@ export async function runStatements(
       // Placeholders survive the paging wrap (it only nests the SQL in a
       // subquery), so the same positional params apply on either path.
       const params = [...(paramsList[index] ?? [])];
-      const pushErr = (message: string) => {
-        results.push({ ok: false, error: redactCredentials(message), durationMs: Date.now() - started });
+      const pushErr = (message: string, error?: unknown) => {
+        const result: StatementResult = { ok: false, error: redactCredentials(message), durationMs: Date.now() - started };
+        if (error !== undefined) thrown.set(result, error);
+        results.push(result);
       };
       const pushUnwrappedOk = async () => {
         // Positional first: it is the only path that survives a join whose
@@ -210,14 +283,14 @@ export async function runStatements(
       if (!isPageableStatement(sql, dialect)) {
         if (offset > 0) {
           pushErr('Cannot page a non-SELECT statement');
-          continue;
+          return;
         }
         try {
           await pushUnwrappedOk();
         } catch (error: unknown) {
-          pushErr(errorMessage(error));
+          pushErr(errorMessage(error), error);
         }
-        continue;
+        return;
       }
 
       let paged =
@@ -228,13 +301,13 @@ export async function runStatements(
         const keyed = wrapSqlForSeek(sql, dialect, seek, maxRows, params.length);
         if ('error' in keyed) {
           pushErr(keyed.error);
-          continue;
+          return;
         }
         paged = keyed.sql;
         params.push(...keyed.seekParams);
       } else if (seek && offset > 0) {
         pushErr('Last Id paging cannot skip to an unvisited page; walk Next or use OFFSET when ORDER BY is not unique');
-        continue;
+        return;
       }
       try {
         const positional = ConnectionFactory.executePositional(dialect, connection, paged, params);
@@ -265,14 +338,19 @@ export async function runStatements(
         // a wrapper, so their error is the statement's: "Paging failed" plus a
         // "Wrapped SQL" line would blame a page that never failed.
         if (isSubsetDialect(dialect)) {
-          pushErr(wrapMsg);
-          continue;
+          pushErr(wrapMsg, error);
+          return;
         }
         // A missing table fails inside the page wrapper (`SELECT * FROM (…) AS
         // fox_page`). EXPLAIN the statement itself so the error is the one the
         // reader can act on — planned, never run, so it reads no rows. Only
         // after the wrap fails, and only at the first page.
-        const probe = !seek && offset === 0 ? syntaxProbeSql(sql, dialect) : null;
+        // Not inside an aborted transaction (PostgreSQL family): the probe
+        // would fail with "current transaction is aborted" and hide the real error.
+        const probe =
+          !seek && offset === 0 && ConnectionFactory.transactionState(dialect, connection) !== 'failed'
+            ? syntaxProbeSql(sql, dialect)
+            : null;
         if (probe) {
           try {
             const positional = ConnectionFactory.executePositional(dialect, connection, probe, params);
@@ -286,27 +364,22 @@ export async function runStatements(
               );
             }
           } catch (probeError: unknown) {
-            pushErr(errorMessage(probeError));
-            continue;
+            pushErr(errorMessage(probeError), probeError);
+            return;
           }
         }
         // Fail closed for all pageable statements: raw fallback can materialize
         // an unbounded result set before shapeRows truncates, and ignores OFFSET.
         // Include the wrapped SQL so DB2 alias / dialect issues are diagnosable.
         const preview = paged.length > 240 ? `${paged.slice(0, 240)}…` : paged;
-        pushErr(`Paging failed: ${wrapMsg}\nWrapped SQL: ${preview}`);
+        pushErr(`Paging failed: ${wrapMsg}\nWrapped SQL: ${preview}`, error);
       }
     }
-    if (inTransaction) {
-      if (results.some((result) => !result.ok)) await adapter.rollbackTransaction(connection);
-      else await adapter.commitTransaction(connection);
-      inTransaction = false;
-    }
-    return results;
   } catch (error) {
     if (inTransaction) await adapter.rollbackTransaction(connection).catch(() => undefined);
     throw error;
   } finally {
-    await ConnectionFactory.close(dialect, connection);
+    // A pinned session outlives the request; its registry closes it.
+    if (!session) await ConnectionFactory.close(dialect, connection);
   }
 }

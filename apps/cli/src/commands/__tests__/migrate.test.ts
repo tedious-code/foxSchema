@@ -189,6 +189,31 @@ describe('CLI: migrate command', () => {
     expect(process.exitCode).not.toBe(1);
   });
 
+  it('reports PARTIAL_SUCCESS, not FAILED, when the engine reports the run as partial (O1)', async () => {
+    stubRefsAndCompare(ONE_ADDED);
+    vi.spyOn(engine.sqlGenerator, 'generateMigrationSql').mockReturnValue('CREATE TABLE users (id INT PRIMARY KEY);');
+    vi.spyOn(engine.sqlGenerator, 'generateMigrationPlan').mockReturnValue([{ sql: 'CREATE TABLE users ...' }] as any);
+    const finishSpy = vi.fn().mockResolvedValue(undefined);
+    vi.spyOn(store, 'getContext').mockResolvedValue({
+      userId: 'u1', scope: { userId: 'u1', workspaceId: 'w1' },
+      history: { start: vi.fn().mockResolvedValue('run1'), finish: finishSpy },
+    } as any);
+    vi.spyOn(engine.connectionModule, 'getProvider').mockReturnValue({ getTables: vi.fn().mockResolvedValue([]) } as any);
+    vi.spyOn(engine.migrationModule, 'execute').mockImplementation(async (_d, _o, _s, _steps, send: any) => {
+      send({ type: 'object', objectName: 'users', objectType: 'TABLE', action: 'CREATE', status: 'FAILED', error: 'boom' });
+      send({ type: 'done', success: false, rolledBack: false, partial: true });
+    });
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    process.exitCode = undefined;
+
+    await runMigrate({ source: 'demo_c', target: 'demo_d', execute: true, yes: true, continueOnError: true });
+
+    expect(finishSpy).toHaveBeenCalledWith('run1', expect.objectContaining({ status: 'PARTIAL_SUCCESS' }));
+    expect(log).toHaveBeenCalledWith(expect.stringContaining('1 failure(s)'));
+    expect(err).not.toHaveBeenCalledWith(expect.stringContaining('Migration failed'));
+  });
+
   it('threads both dialects through compare for a cross-dialect migration', async () => {
     const compareSpy = stubRefsAndCompare(
       { summary: { added: 0, removed: 0, modified: 0, unchanged: 5 }, tables: [] },

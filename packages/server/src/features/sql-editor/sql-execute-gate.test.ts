@@ -185,3 +185,90 @@ describe('POST /sql/execute as one transaction', () => {
     expect(ran).toBe(true);
   });
 });
+
+describe('POST /sql/execute as one transaction where DDL commits as it runs', () => {
+  // P0-5 (2026-12-07): on these engines a CREATE/ALTER/DROP commits the open
+  // transaction, so `UPDATE …; CREATE TABLE …` under One transaction kept the
+  // UPDATE however the batch ended, while the editor showed "1-Tx (atomic)".
+  const ALL = ['editor.run', 'editor.dml', 'editor.ddl'] as Permission[];
+
+  it.each([
+    ['mysql', 'MySQL'],
+    ['mariadb', 'MariaDB'],
+    ['tidb', 'TiDB'],
+    ['oracle', 'Oracle'],
+    ['cockroachdb', 'CockroachDB'],
+  ])('refuses DDL mixed with other statements on %s, before running anything', async (dialect, label) => {
+    const { sent, ran } = await execute(dialect, ALL, {
+      statements: ["UPDATE t SET a = 1 WHERE id = 1", 'CREATE TABLE t2 (id int)'],
+      transaction: true,
+    });
+    expect(sent.status).toBe(400);
+    expect(sent.body.error).toContain(`${label} commits DDL immediately`);
+    expect(sent.body.error).toMatch(/can't run as one transaction/);
+    // Which statement, so the reader knows what to move out.
+    expect(sent.body.error).toMatch(/statement 2/);
+    expect(ran).toBe(false);
+  });
+
+  it('refuses DDL that comes first too — it commits, and later statements autocommit', async () => {
+    const { sent, ran } = await execute('mysql', ALL, {
+      statements: ['ALTER TABLE t ADD c int', 'UPDATE t SET c = 1'],
+      transaction: true,
+    });
+    expect(sent.status).toBe(400);
+    expect(ran).toBe(false);
+  });
+
+  it('refuses a DDL statement hidden in one posted string with a DML statement', async () => {
+    const { sent, ran } = await execute('mysql', ALL, {
+      statements: ['UPDATE t SET a = 1; DROP TABLE t3'],
+      transaction: true,
+    });
+    expect(sent.status).toBe(400);
+    expect(ran).toBe(false);
+  });
+
+  it('keeps pure DML batches working on those engines', async () => {
+    const { ran } = await execute('mysql', ALL, {
+      statements: ['UPDATE t SET a = 1', "SET @x = 2", 'DELETE FROM t WHERE id = 3', 'SAVEPOINT s1'],
+      transaction: true,
+    });
+    expect(ran).toBe(true);
+  });
+
+  it('runs a single DDL statement — one statement is its own transaction', async () => {
+    const { ran } = await execute('oracle', ALL, {
+      statements: ['CREATE TABLE t2 (id int)'],
+      transaction: true,
+    });
+    expect(ran).toBe(true);
+  });
+
+  it('runs the same mixed batch without One transaction', async () => {
+    const { ran } = await execute('mysql', ALL, {
+      statements: ['UPDATE t SET a = 1', 'CREATE TABLE t2 (id int)'],
+    });
+    expect(ran).toBe(true);
+  });
+
+  it('keeps DDL inside one transaction where the engine rolls it back', async () => {
+    for (const dialect of ['postgres', 'sqlserver', 'sqlite', 'db2']) {
+      const { ran } = await execute(dialect, ALL, {
+        statements: ['UPDATE t SET a = 1', 'CREATE TABLE t2 (id int)'],
+        transaction: true,
+      });
+      expect(ran, dialect).toBe(true);
+    }
+  });
+
+  it('refuses a Db2 ADMIN_CMD in a batch — it commits the unit of work', async () => {
+    const { sent, ran } = await execute('db2', ALL, {
+      statements: ['UPDATE t SET a = 1', "CALL SYSPROC.ADMIN_CMD('REORG TABLE S.T')"],
+      transaction: true,
+    });
+    expect(sent.status).toBe(400);
+    expect(sent.body.error).toMatch(/ADMIN_CMD/);
+    expect(ran).toBe(false);
+  });
+});

@@ -25,13 +25,13 @@ describe('recent queries for the shell', () => {
   });
 
   it('reads the saved list without loading the SQL editor store', async () => {
-    saved(8, [query]);
+    saved(9, [query]);
     const { useRecentQueries } = await import('./recentQueries');
     expect(useRecentQueries.getState().recentQueries).toEqual([query]);
   });
 
   it('ignores a snapshot from an older version, which the editor store migrates', async () => {
-    saved(7, [{ sql: 'SELECT 1' }]);
+    saved(8, [{ sql: 'SELECT 1' }]);
     const { useRecentQueries } = await import('./recentQueries');
     expect(useRecentQueries.getState().recentQueries).toEqual([]);
   });
@@ -45,5 +45,25 @@ describe('recent queries for the shell', () => {
     const open = vi.spyOn(useSqlEditorStore.getState(), 'openRecentQuery');
     await openRecentQuery('r1');
     expect(open).toHaveBeenCalledWith('r1');
+  });
+
+  it('opens SQL from another screen in a new tab on that connection only', async () => {
+    const { openSqlInEditor } = await import('./recentQueries');
+    const { useSqlEditorStore } = await import('./useSqlEditorStore');
+    const { createTab } = await import('./sqlEditorTabLogic');
+    const mine = createTab({ id: 'mine', sql: 'SELECT 1;', selectedConnectionIds: ['a', 'b'] });
+    useSqlEditorStore.setState({ tabs: [mine], activeTabId: 'mine', shareDestinations: false });
+
+    await openSqlInEditor('ALTER TABLE t ADD c INT;', 'c');
+
+    const s = useSqlEditorStore.getState();
+    const opened = s.tabs.find((t) => t.id === s.activeTabId)!;
+    expect(opened.id).not.toBe('mine');
+    expect(opened.sql).toBe('ALTER TABLE t ADD c INT;');
+    expect(opened.selectedConnectionIds).toEqual(['c']);
+    expect(s.tabs.find((t) => t.id === 'mine')).toMatchObject({
+      sql: 'SELECT 1;',
+      selectedConnectionIds: ['a', 'b'],
+    });
   });
 });

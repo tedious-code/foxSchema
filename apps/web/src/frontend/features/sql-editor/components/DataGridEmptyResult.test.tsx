@@ -1,0 +1,29 @@
+/**
+ * Fox Schema (foxschema)
+ * Copyright 2024-2026 Huy Phan <huyplb@gmail.com>
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * An empty result says "0 rows" for a read and "Statement executed" for a
+ * write, read the way the destination's engine reads the statement. With no
+ * dialect the classifier reads SQL Server's batch rules, where `SELECT drop
+ * FROM t` holds a DROP; on PostgreSQL `drop` is a column name.
+ */
+import React from 'react';
+import { describe, expect, it } from 'vitest';
+import { render, screen } from '@testing-library/react';
+import { DataGrid } from './DataGrid';
+
+const EMPTY = { ok: true as const, columns: [], rows: [], rowCount: 0, truncated: false, durationMs: 1 };
+
+describe('an empty result, read as its engine reads it (review S2)', () => {
+  it('is 0 rows for a PostgreSQL read whose column is named like a T-SQL verb', () => {
+    render(<DataGrid result={EMPTY} statementSql="SELECT drop FROM t" dialect="postgres" />);
+    expect(screen.getByText(/column names unavailable for empty results/)).toBeTruthy();
+    expect(screen.queryByText('Statement executed successfully')).toBeNull();
+  });
+
+  it('is a statement that ran for a write', () => {
+    render(<DataGrid result={EMPTY} statementSql="DELETE FROM t WHERE id = 1" dialect="postgres" />);
+    expect(screen.getByText('Statement executed successfully')).toBeTruthy();
+  });
+});

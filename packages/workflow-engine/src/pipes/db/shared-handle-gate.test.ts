@@ -91,3 +91,33 @@ describe('SharedHandleGate', () => {
     expect(gateForHandle('conn')).not.toBe(gateForHandle('conn'));
   });
 });
+
+/**
+ * Review 2026-12-13: target gates were never evicted (one per file path ever
+ * used, for the life of the process), and every ':memory:' session shared one
+ * gate although each in-memory database is its own — unrelated sessions
+ * queued behind each other's transactions.
+ */
+describe('gates by target', () => {
+  it('keeps one gate while a session holds it, and forgets it once the last session lets go', async () => {
+    const { gateForTarget } = await import('./shared-handle-gate.js');
+    const a = gateForTarget('sqlite\u0000/tmp/evict.db');
+    const b = gateForTarget('sqlite\u0000/tmp/evict.db');
+    expect(b).toBe(a);
+    a.detach();
+    expect(gateForTarget('sqlite\u0000/tmp/evict.db')).toBe(a);
+    a.detach();
+    b.detach();
+    expect(gateForTarget('sqlite\u0000/tmp/evict.db')).not.toBe(a);
+  });
+
+  it('never shares a gate between two in-memory databases', async () => {
+    const { sessionGateFor } = await import('./sql.js');
+    const one = sessionGateFor('duckdb', { database: ':memory:' }, { handle: 1 });
+    const two = sessionGateFor('duckdb', { database: ':memory:' }, { handle: 2 });
+    expect(two).not.toBe(one);
+    // The same handle still shares its gate.
+    const handle = { handle: 3 };
+    expect(sessionGateFor('duckdb', { database: ':memory:' }, handle)).toBe(sessionGateFor('duckdb', { database: ':memory:' }, handle));
+  });
+});

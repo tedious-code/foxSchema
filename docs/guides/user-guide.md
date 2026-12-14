@@ -452,10 +452,13 @@ Tips:
   reads the text (MySQL `#` comments, `/*! … */` executable comments,
   PostgreSQL dollar quotes, and so on). The same statement can be a read on
   one engine and a schema change on another — a `viewer` is refused the write.
-  A `-- @js` / `-- @node` fence pasted as SQL that actually reaches the
-  database is two `--` comments; the SQL between them still runs and still
-  needs its permission. Closed code cells in the editor are run by Fox itself,
-  not posted as SQL.
+  On SQL Server / Azure SQL a batch needs no `;` between statements:
+  `SELECT 1 DROP TABLE dbo.t` is a write (and paging will not wrap it).
+  `EXPLAIN ANALYSE` / `EXPLAIN ANALYZE` / MySQL `DESC ANALYZE` of a write is
+  also a write — it runs the inner statement. A `-- @js` / `-- @node` fence
+  pasted as SQL that actually reaches the database is two `--` comments; the
+  SQL between them still runs and still needs its permission. Closed code
+  cells in the editor are run by Fox itself, not posted as SQL.
 - **Tabs** — open several buffers; rename with double-click. SQL text is remembered
   locally; result grids are not.
 - **Schema explorer** — browse objects on the left; click a name to insert it at the
@@ -1072,7 +1075,9 @@ Developer / ops runbook: [workflow.md](workflow.md). Env vars:
    Webhook**) or run any workflow in 1 click from the list. Re-clicking **Add
    samples** refreshes those same ids in place.
 5. **Designer**: drop a trigger (Manual, Schedule, Webhook, Parent Workflow) and
-   pipes. Besides SQL query / SQL write, the palette includes **DB watermark
+   pipes. Switching to Compare, Utils, or another rail item and back keeps the
+   loaded graph and unsaved edits; reloading the page does not. Besides SQL
+   query / SQL write, the palette includes **DB watermark
    poll**, **SQL lookup**, **Sort & Top-N**, **Switch router**, **Write JSON
    file**, **Send chat alert**, **Schema compare**, and **Capture snapshot**.
    Picking a saved connection on a SQL pipe **links** it — Fox Schema records
@@ -1370,6 +1375,26 @@ address” is the SSRF guard: it will not call loopback, cloud metadata, or
 private LAN unless you set `FOXFLOW_ALLOW_PRIVATE_HTTP=true` (loopback and
 metadata stay blocked). **Schema compare** / **Capture snapshot** only run
 inside Fox Schema (they need the host bridge). See [workflow.md](workflow.md).
+
+**“Your open transaction was lost” / “This tab's open transaction is gone”.**
+The tab's dedicated connection broke, the server restarted, the page was
+reloaded, or the session sat idle too long (10 minutes unused, 30 with a
+transaction open — `FOX_EDITOR_SESSION_IDLE_MS` /
+`FOX_EDITOR_TRANSACTION_IDLE_MS`). Nothing after that statement ran, so an
+`UPDATE` meant for the transaction never autocommits on a fresh connection.
+Run again to start a new session.
+
+**“There are already 20 editor sessions holding a transaction or session
+settings open on this database.”** At most 20 tabs (all users together) can
+hold their own connection to one database (`FOX_EDITOR_MAX_SESSIONS_PER_DATABASE`).
+Commit or roll back a transaction in another tab. Reads and autocommitted
+writes still run.
+
+**“This batch can't run as one transaction.”** A statement in the Run would
+commit mid-batch (DDL on MySQL / MariaDB / TiDB / Oracle / CockroachDB, Db2
+`ADMIN_CMD`, `SET autocommit`). Turn **One transaction** off, or run that
+statement on its own. The status bar already says **1-Tx off (…)** before you
+run.
 
 **Top-SQL Profiler empty / “not available”.** On PostgreSQL / YugabyteDB enable
 `pg_stat_statements` (`shared_preload_libraries` and `CREATE EXTENSION`). On

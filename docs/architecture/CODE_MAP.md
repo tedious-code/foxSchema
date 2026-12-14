@@ -108,10 +108,10 @@ modules/     One folder per domain, named to match the frontend feature
 | Folder | What it covers |
 |---|---|
 | `dialect` | The `SqlDialect` contract, the registry, type mapping, capability flags |
-| `sql-text` | Shared tokenizer (`sql-tokens.ts`), per-dialect readings (`sql-readings.ts`), statement splitting, and SQL templating. Classifiers (`sqlStatementCategories`, …) take the destination dialect and ask every way it can lex the text. Code fences that reach the database are `--` comments. CREATE / ALTER FUNCTION, PROCEDURE and TRIGGER bodies stay one statement (inner `;` do not split). |
+| `sql-text` | Shared tokenizer (`sql-tokens.ts`), per-dialect readings (`sql-readings.ts`), statement splitting, and SQL templating. Classifiers (`sqlStatementCategories`, …) take the destination dialect and ask every way it can lex the text. T-SQL batches with no `;` are split in `tsql-batch.ts` (fail-closed: a second statement's verb is never a hidden read). `EXPLAIN ANALYSE` / MySQL `EXPLAIN ANALYZE` of a write is a write (`sql-splitter.ts`). `implicit-commit.ts` names statements that make an open transaction permanent (DDL on MySQL / MariaDB / TiDB / Oracle / CockroachDB, Db2 `ADMIN_CMD`, `COMMIT` / `SET autocommit`). Code fences that reach the database are `--` comments. CREATE / ALTER FUNCTION, PROCEDURE and TRIGGER bodies stay one statement (inner `;` do not split). |
 | `schema-diff` | Comparing two schemas, and browsing one. `normalizeDefinitionText` is shared with Lokee |
-| `migrations` | Generating DDL, ordering drops, validating a plan |
-| `query-subset` | The fail-closed SQL subset Redis and MongoDB run (`query-subset.ts`) |
+| `migrations` | Generating DDL, ordering drops (cross-phase: dependents before parents; Oracle `DROP … CASCADE CONSTRAINTS`), validating a plan |
+| `query-subset` | The fail-closed SQL subset Redis and MongoDB run (`query-subset.ts`). MongoDB refuses `$`-prefixed field names and object/array filter values; Redis refuses non-scalars. |
 
 `dialect` and `sql-text` are the foundations: the other folders build on
 them, never the reverse.
@@ -209,9 +209,9 @@ database/    The metadata store and its migrations.
 | `files` | File uploads, querying an uploaded file, the import machinery (parsers, column detection, the parse worker pool) and the database-file picker |
 | `git` | Git repositories migrations are committed to: bare local copies through isomorphic-git, branches, fetch / pull / push, and the guarded HTTP client that refuses private addresses. Plan: [plans/2026-10-02-migrations-in-git.md](../plans/2026-10-02-migrations-in-git.md) |
 | `history` | Schema history and revert (Lokee Weave) |
-| `migration` | Applying DDL migrations, and their run history |
+| `migration` | Applying DDL migrations, and their run history. Skip-failures keeps plan order and holds later destructive steps once anything failed (`PARTIAL_SUCCESS`). `committedSteps` is listed when a statement committed on its own (MySQL-family / Oracle / CockroachDB DDL, Db2 `ADMIN_CMD`) instead of claiming a full rollback. |
 | `schema` | Reading a schema |
-| `sql-editor` | SQL editor, code cells, sandboxed execution. Node cells spawn `node --permission` (`code-cell-sandbox.service.ts`); `fetch` SSRF is `code-cell-fetch-guard.service.ts`. `sql-execute.service.ts` (`runStatements`) applies the saved schema (`adapter.setCurrentSchema`) then optionally `BEGIN`s one transaction for the batch; paging wrap is `sql-page-wrap.service.ts` (`wrapSqlForOrderedPage` for a compare window: outer ORDER BY, `limit + 1`). |
+| `sql-editor` | SQL editor, code cells, sandboxed execution. Node cells spawn `node --permission` (`code-cell-sandbox.service.ts`); `fetch` SSRF is `code-cell-fetch-guard.service.ts`. `sql-execute.service.ts` (`runStatements`) applies the saved schema (`adapter.setCurrentSchema`) then optionally `BEGIN`s one transaction for the batch; paging wrap is `sql-page-wrap.service.ts` (`wrapSqlForOrderedPage` for a compare window: outer ORDER BY, `limit + 1`; T-SQL multi-statement input is not pageable). Editor sessions (`editor-session.service.ts`): one dedicated connection per user, tab and destination while a transaction or session setting is open (`POST /sql/execute` `session` field; `POST /sql/session/release` rolls it back). Cap `FOX_EDITOR_MAX_SESSIONS_PER_DATABASE` (default 20). One-transaction batches that would commit mid-batch are refused (`oneTransactionRefusal` in `editor.routes.ts`, same rules as `implicit-commit.ts`). |
 | `sql-trace` | SQL Tracer sessions: start / events / stop. Live reads the engine's session list; Fox activity is statements this install ran on a saved connection (`platform/sql-activity`). Redacted; 15 min / 10,000 statements. |
 | `users` | Profile, preferences, first-run wizard |
 | `workspaces` | Shared workspaces: create, switch, members, invites, public or private (`/api/workspaces`). Which workspace a request acts in is `platform/workspaces`. A personal workspace's invites and memberships are capped at the account's role (`workspace-role-ceiling.test.ts`). Admins list every workspace (`GET /all`) and open one only by joining. |
@@ -294,6 +294,8 @@ Done so far:
 |---|---|
 | `state/sqlEditorTabLogic.ts` | Which statements a run executes, from the caret offset |
 | `state/sqlEditorDataPeek.ts` | Peek panel shape, the drill tree, limit clamping, run generations |
+| `lib/oneTransaction.ts` | Whether a batch can be One transaction (same rules as the server) |
+| `lib/editorSession.ts` | Per-page session ids, destination transaction flags, `POST /sql/session/release` |
 
 Next candidates, roughly in order of how tangled they are: results paging and
 the page-epoch guard, bookmarks and recents, SQL variables.
@@ -310,9 +312,9 @@ the page-epoch guard, bookmarks and recents, SQL variables.
 | `lokee-weave` | Schema history graph and version compare (Snapshots workspace) |
 | `migrations` | Migration run history (Applies on the rail): search, status filter, open script in the SQL Editor, bulk delete |
 | `schema-diff` | Diff rendering shared by compare and history |
-| `sql-editor` | SQL editor, its store (`oneTransaction`, `selectOnlyConnection` so the schema browser's connection is the one Run hits; opening a sample bookmark keeps checked Destinations), results grid, data peek, the shared Monaco setup (`monaco.ts`) (Index/Clone/Query files live in `utilities`). The run rail's **In [n]** selects only that statement. |
+| `sql-editor` | SQL editor, its store (`oneTransaction`, `selectOnlyConnection` so the schema browser's connection is the one Run hits; opening a sample bookmark keeps checked Destinations; Destinations are per-tab unless **Shared**), results grid, data peek, the shared Monaco setup (`monaco.ts`) (Index/Clone/Query files live in `utilities`). The run rail's **In [n]** selects only that statement. Session badge / End session: `TabSessionBadge`. |
 | `utilities` | Own workspace: clone table, Rename Column (`ColumnChangePanel` → `planColumnChange` in the browser; Run / Execute all use `/sql/execute`), Drop Type (`TypeDropPanel` → `planTypeDrop`), index management, backup & restore commands, server insights, SQL Tracer, query files, DB users & grants |
-| `workflow` | Workflow designer (canvas, inspector, triggers, SQL and script editors), **Add samples** (`lib/workflowSamples.ts`, 25 workflows), runs (`RunsPanel` cancel / answer a paused human gate, per-workflow log), variables, credentials and engine settings — through the engine proxy, plus linking saved connections to workflows |
+| `workflow` | Workflow designer (canvas, inspector, triggers, SQL and script editors; `workflowUiStore.designerDraft` keeps the graph across rail switches), **Add samples** (`lib/workflowSamples.ts`, 25 workflows), runs (`RunsPanel` cancel / answer a paused human gate, per-workflow log), variables, credentials and engine settings — through the engine proxy, plus linking saved connections to workflows |
 | `workspaces` | The rail's workspace button (`WorkspaceRailButton`) and the menu it opens: switch, invite, join public, members, settings. Admin → Workspaces lists every workspace; opening one is joining. Editor localStorage is keyed by workspace (`shared/lib/editorWorkspaceStorage.ts`). |
 
 ## Where does my change go?
@@ -337,9 +339,10 @@ the page-epoch guard, bookmarks and recents, SQL variables.
 | Home Drivers inventory | `packages/server/src/features/system/drivers.service.ts` (`GET /api/system/drivers`, install/update/remove). Types in `packages/shared/src/driver-inventory.ts`. The card is `apps/web/.../app/shell/DriverInventoryCard.tsx`. |
 | A dialect capability the app must branch on | `packages/features/src/modules/capabilities/` (`dialect-features.ts`) and `packages/sql/src/modules/dialect/` |
 | Guard or cross-cutting HTTP concern | `packages/server/src/platform/` |
-| How a dialect lexes SQL (permission gates, splitter) | `packages/sql/src/modules/sql-text/sql-readings.ts` + `sql-tokens.ts`. Do not add a second scanner. |
+| How a dialect lexes SQL (permission gates, splitter) | `packages/sql/src/modules/sql-text/sql-readings.ts` + `sql-tokens.ts`. T-SQL batches: `tsql-batch.ts`. Implicit commit / One transaction: `implicit-commit.ts`. Do not add a second scanner. |
+| Editor sessions (BEGIN then later ROLLBACK) | `packages/server/src/features/sql-editor/editor-session.service.ts`; web `lib/editorSession.ts`. Env: `FOX_EDITOR_MAX_SESSIONS_PER_DATABASE`, `FOX_EDITOR_SESSION_IDLE_MS`, `FOX_EDITOR_TRANSACTION_IDLE_MS`. |
 | Workspace membership, invites, public / private | `packages/server/src/features/workspaces/`; request scope is `platform/workspaces`. Services take `WorkspaceScope` (`scopeOf(req)`). |
-| Workflow pipe, runtime, or store | `packages/workflow-engine/` — in-process Fastify plugins in `packages/server/src/features/workflow/runtime/` ([workflow.md](../guides/workflow.md)). HTTP SSRF: `pipes/http/http-target.ts` (`FOXFLOW_ALLOW_PRIVATE_HTTP`). FoxSchema compare / snapshot: `packages/server/src/features/workflow/foxschema-bridge.service.ts`. |
+| Workflow pipe, runtime, or store | `packages/workflow-engine/` — in-process Fastify plugins in `packages/server/src/features/workflow/runtime/` ([workflow.md](../guides/workflow.md)). HTTP SSRF: `pipes/http/http-target.ts` (`FOXFLOW_ALLOW_PRIVATE_HTTP`). FoxSchema compare / snapshot: `packages/server/src/features/workflow/foxschema-bridge.service.ts`. SQLite / DuckDB shared-handle serialization: `pipes/db/shared-handle-gate.ts`. |
 | Node code-cell `fetch` SSRF | `packages/server/src/features/sql-editor/code-cell-fetch-guard.service.ts` (`FOX_CODE_CELL_ALLOW_PRIVATE_FETCH`) |
 | Top-SQL Profiler / Server Config | `packages/server/src/features/access/top-sql.service.ts`, `server-config.service.ts`; web `TopSqlProfilerModal`, `ServerConfigModal` |
 | Safe Index Advisor / Health Scorecard | web `features/utilities/lib/indexAdvisor.ts`, `dbaHealthScorecard.ts` (read-only; DDL runs through Index Management / execute) |

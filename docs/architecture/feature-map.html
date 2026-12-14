@@ -307,7 +307,7 @@ td.no { color: var(--muted); }
   end
   subgraph server["Fox server — packages/server (Fastify)"]
     PLAT["platform&lt;br/&gt;identity · RBAC · workspaces&lt;br/&gt;connections · guards"]
-    FEAT["18 feature modules&lt;br/&gt;176 pinned routes"]
+    FEAT["18 feature modules&lt;br/&gt;179 pinned routes"]
   end
   WFS["Workflow engine&lt;br/&gt;in-process&lt;br/&gt;packages/workflow-engine"]
   META[("Metadata store&lt;br/&gt;SQLite · 29 tables")]
@@ -668,7 +668,7 @@ td.no { color: var(--muted); }
 
 <script>
 // Reference data: the inventory of what Fox Schema ships, measured from the
-// codebase on main 446d9ec1 (2026-12-07, 0.3.65). Mirrors docs/architecture/FEATURE_MAP.md.
+// codebase on main d6584625 (2026-12-13, 0.3.68). Mirrors docs/architecture/FEATURE_MAP.md.
 // Work items are not here: they live in the page's shared store.
 const AREAS = [
   { id: 'platform', name: 'Platform' },
@@ -713,7 +713,7 @@ const FEATURES = [
     tables: 'app_settings', tests: 'server 2 · web 3 · e2e smoke, lazy-loading, send-feedback, auto-error-catch' },
 
   { id: 'schema.compare', area: 'schema', name: 'Compare & deploy',
-    subs: ['Connection pair', 'Browse bar', 'Schema tree', 'Object detail: DDL diff, blueprint, tabs', 'Diff briefing', 'Cross-dialect readiness', 'Dependency and validation warnings', 'Execute gate: missing FK, narrowing', 'Deploy confirm', 'Streamed migration progress'],
+    subs: ['Connection pair', 'Browse bar', 'Schema tree', 'Object detail: DDL diff, blueprint, tabs', 'Diff briefing', 'Cross-dialect readiness', 'Dependency and validation warnings', 'Execute gate: missing FK, narrowing', 'Deploy confirm', 'Streamed migration progress', 'Skip failures: plan order, hold destructive steps, PARTIAL_SUCCESS', 'Honest outcomes: committedSteps when DDL auto-committed'],
     ui: 'Compare (rail)', api: '/api/compare, /api/schema/load, /api/schema/list, /api/migration/execute',
     code: 'server compare, schema, migration · web compare, schema-diff · sql schema-diff, migrations, dialect', perms: 'schema.browse, schema.compare, schema.migrate',
     tables: 'migration_runs', tests: 'sql 12 · web 14 · e2e compare-flow, execute-gate, schema-browse, 14 dialect suites' },
@@ -734,10 +734,10 @@ const FEATURES = [
     tables: 'lokee_databases, lokee_versions, lokee_version_objects, lokee_objects, lokee_latest_objects, lokee_shapes', tests: 'sql 15 · server 3 · web 14 · e2e schema-history, schema-revert, schema-version-revert-edges, schema-force-migrate' },
 
   { id: 'editor.run', area: 'editor', name: 'Editor & run',
-    subs: ['Tabs, stored per workspace', 'Destinations', 'Run rail: In [n], ▶, include, Safe-mode marks, copy with values', 'Selection and caret run', 'Safe mode confirm', 'One transaction', 'Per-dialect write classification', 'Format SQL+JS', 'Clause-aware completions', 'Column picker', 'Shortcuts'],
-    ui: 'Editor (rail)', api: '/api/sql/execute',
-    code: 'server sql-editor (sql-execute, sql-page-wrap) · web sql-editor · sql sql-text, sql-editor', perms: 'editor.access, editor.run, editor.dml, editor.ddl, editor.grant',
-    tables: '—', tests: 'server 7 · web 59 (feature) · sql 16 · e2e sql-editor-smoke, -sqlite, -join-typing, -running-state' },
+    subs: ['Tabs, stored per workspace', 'Destinations: per-tab by default, Shared chip', 'Run rail: In [n], ▶, include, Safe-mode marks, copy with values', 'Selection and caret run', 'Safe mode confirm', 'One transaction (refused when a statement would commit mid-batch)', 'Editor sessions: one connection per tab and destination while needed', 'Per-dialect write classification (T-SQL batches, EXPLAIN ANALYZE of a write)', 'Format SQL+JS', 'Clause-aware completions', 'Column picker', 'Shortcuts'],
+    ui: 'Editor (rail)', api: '/api/sql/execute, /api/sql/session/release',
+    code: 'server sql-editor (sql-execute, sql-page-wrap, editor-session) · web sql-editor (editorSession, oneTransaction) · sql sql-text (implicit-commit, tsql-batch)', perms: 'editor.access, editor.run, editor.dml, editor.ddl, editor.grant',
+    tables: '—', tests: 'server 11 · web 81 (feature) · sql 16 · e2e sql-editor-smoke, -sqlite, -join-typing, -running-state' },
   { id: 'editor.code', area: 'editor', name: 'FoxScript code cells',
     subs: ['JS, TS, Node, Node-TS cells', 'Transpile', 'sql bridge: bound params, sql.list, sql.raw', '-- @set', 'Server Beam: sql.on(source / target)', 'faker, lodash, date-fns', 'Built-in samples', 'Node --permission child process (not a worker thread)', 'Node fetch SSRF guard (FOX_CODE_CELL_ALLOW_PRIVATE_FETCH)'],
     ui: 'Editor', api: '/api/sql/code-cell, /api/sql/code-cell/transpile',
@@ -831,9 +831,9 @@ const FEATURES = [
     tables: '—', tests: 'access tests' },
 
   { id: 'workflow.designer', area: 'workflow', name: 'Designer',
-    subs: ['Workflows list with category chips', 'Canvas: pipes and edges', 'Palette', 'Inspector', 'Triggers', 'SQL, script, HTTP and delimited editors', 'Dependencies', 'Add samples: 25 workflows (starters, DBA, ELT, cross-dialect, file sources)'],
+    subs: ['Workflows list with category chips', 'Canvas: pipes and edges (kept across rail switches)', 'Palette', 'Inspector', 'Triggers', 'SQL, script, HTTP and delimited editors', 'Dependencies', 'Add samples: 25 workflows (starters, DBA, ELT, cross-dialect, file sources)'],
     ui: 'Workflow (rail)', api: 'engine proxy under /api/workflow',
-    code: 'web workflow · workflow-engine definitions', perms: 'workflow.access, workflow.design',
+    code: 'web workflow (workflowUiStore.designerDraft) · workflow-engine definitions', perms: 'workflow.access, workflow.design',
     tables: "engine's own store", tests: 'web 14 · e2e workflow-designer-roundtrip' },
   { id: 'workflow.pipes', area: 'workflow', name: 'Pipes',
     subs: ['db: SQL on every dialect, Postgres and MySQL sources, DB watermark poll, SQL lookup', 'http: request, multi-http, transform, sink, cookies (SSRF guard)', 'notify: email, SMS, SMTP, Send chat alert', 'control: loop, split, merge, goto, Switch router, human gate, sub-workflow', 'utility: CSV, delimited, JSON / Write JSON file, script, text, transforms, dedupe, aggregate, redact, Sort & Top-N, verify, files', 'foxschema: Schema compare, Capture snapshot (host bridge)', 'trigger'],
@@ -858,7 +858,7 @@ const FEATURES = [
   { id: 'engines.dialects', area: 'tools', name: '16 database engines',
     subs: ['SQL generation', 'Schema compare', 'Statement splitting', 'Type mapping', 'Drivers and pooling', 'Capability flags'],
     ui: '—', api: '—', code: 'packages/sql/src/providers · packages/db/src/providers', perms: '—',
-    tables: '—', tests: 'sql 44 · features 55 · db 28 · 14 dialect e2e suites' },
+    tables: '—', tests: 'sql 47 · features 56 · db 33 · 14 dialect e2e suites' },
 ];
 
 const ENGINES = {
@@ -873,19 +873,18 @@ const ENGINES = {
   ],
 };
 
-// Routes per feature: 176 pinned in http-contract.test.ts (remeasured 2026-12-07).
-// Extra (not yet in that table): POST /api/schema/top-sql, POST /api/schema/server-config.
+// Routes per feature: 179 pinned in http-contract.test.ts (remeasured 2026-12-13).
 const ROUTES = [
   ['platform.admin', 23], ['platform.auth', 21], ['platform.workspaces', 21], ['platform.secrets', 15],
   ['schema.git', 15], ['platform.system', 13], ['schema.snapshots', 11], ['editor.files', 11],
-  ['utilities + access', 9], ['platform.connections', 8], ['workflow.engine', 6], ['editor.datacompare', 6],
-  ['schema.applies', 5], ['schema.compare', 4], ['editor.run + code', 3], ['utilities.trace', 3], ['utilities.backup', 2],
+  ['utilities + access', 10], ['platform.connections', 8], ['workflow.engine', 6], ['editor.datacompare', 6],
+  ['schema.applies', 5], ['schema.compare', 4], ['editor.run + code', 4], ['utilities.trace', 4], ['utilities.backup', 2],
 ];
 
 // Unit-test files per package.
 const TESTS = [
-  ['apps/web', 237], ['packages/server', 146], ['packages/workflow-engine', 101], ['packages/features', 55],
-  ['packages/sql', 44], ['packages/db', 28], ['apps/cli', 27], ['packages/shared', 15],
+  ['apps/web', 253], ['packages/server', 147], ['packages/workflow-engine', 101], ['packages/features', 56],
+  ['packages/sql', 47], ['packages/db', 33], ['apps/cli', 27], ['packages/shared', 15],
   ['packages/ui-shared', 1],
 ];
 
@@ -916,13 +915,13 @@ const DIALECTS = [
   ['db2', 'Db2', 'db2', 'dialects/db2', 'Fold the schema to uppercase, keep the table as SYSCAT stores it. REORG goes through SYSPROC.ADMIN_CMD. ibm_db needs a native build and has none for linux/arm64.'],
   ['sqlserver', 'SQL Server', 'sqlServer', 'dialects/mssql', 'Dropping a database user leaves the server login.'],
   ['azuresql', 'Azure SQL', 'azureSql', 'dialects/azuresql', 'TLS with certificate verification is on by default.'],
-  ['oracle', 'Oracle', 'oracle', 'dialects/oracle', 'DDL auto-commits. Quoted names keep their case. The seed grants SELECT_CATALOG_ROLE to demo_a / demo_b so seeded roles are listed; reseed if FOX_READER is missing.'],
+  ['oracle', 'Oracle', 'oracle', 'dialects/oracle', 'DDL auto-commits. In the editor each statement commits unless you start with SET TRANSACTION. Quoted names keep their case. The seed grants SELECT_CATALOG_ROLE to demo_a / demo_b so seeded roles are listed; reseed if FOX_READER is missing.'],
   ['redshift', 'Redshift', 'redshift', 'dialects/redshift', 'Renaming a user always clears its password.'],
   ['sqlite', 'SQLite', 'sqlLite', 'dialects/sqlite', 'A file, not a server. No grants. ALTER TABLE is limited, so some migrations rebuild the table.'],
   ['duckdb', 'DuckDB', 'duckDb', 'dialects/duckdb', 'A file, not a server. No grants.'],
   ['clickhouse', 'ClickHouse', 'clickHouse', 'dialects/clickhouse', 'No row editing and no transactions. GRANT exists, but Fox has no permission builder for it yet.'],
   ['redis', 'Redis', 'redis', 'redis-editor', 'Runs the SQL subset. Keys read as tables: prefixes, lists, sets, sorted sets, streams and JSON (#552). Needs a password only when the connection names a user; a requirepass-only Redis keeps its password on the connection. The dev container falls back to no AUTH.'],
-  ['mongodb', 'MongoDB', 'mongodb', 'mongodb-sql', 'Runs the SQL subset. SELECT returns only named columns; _id is text and a write with that hex matches the ObjectId. Auth is off in the dev container unless the live tests set it.'],
+  ['mongodb', 'MongoDB', 'mongodb', 'mongodb-sql', 'Runs the SQL subset. SELECT returns only named columns; _id is text and a write with that hex matches the ObjectId. Field names starting with $ and object/array filter values are refused. Auth is off in the dev container unless the live tests set it.'],
 ];
 for (const [id, name, dir, e2e, watch] of DIALECTS) {
   const row = ENGINES.rows.find((r) => r[0] === name) || [name, 0, 0, 0, 0, 0, 0];

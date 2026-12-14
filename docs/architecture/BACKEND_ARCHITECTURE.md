@@ -191,7 +191,8 @@ backend/
     history         schema history (Lokee), live capture, revert
     migration       DDL migration + run history
     data-migrate    data movement + run history
-    sql-editor      SQL editor, code cells, sandboxed execution
+    sql-editor      SQL editor, code cells, sandboxed execution,
+                    editor sessions (one connection per tab while needed)
     access          permissions inspector, DBA utilities, index maintenance
     git             migration repositories
     backup          backup defaults

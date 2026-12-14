@@ -160,6 +160,9 @@ docker compose -f docker-compose.app.yml up -d
 | `FOX_ALLOWED_ORIGINS` | — | Comma-separated browser origins allowed to call the API with cookies. When set, it is the entire allowlist. See [Origin policy](#origin-policy). |
 | `FOXFLOW_ALLOW_PRIVATE_HTTP` | off | `true` lets workflow HTTP pipes call RFC1918 / private LAN hosts. Loopback and cloud metadata stay blocked. Leave off on multi-user installs. |
 | `FOX_CODE_CELL_ALLOW_PRIVATE_FETCH` | off | `true` lets `-- @node` / `-- @nodets` `fetch` skip the private-IP filter (loopback, metadata, RFC1918). Lab / test only. |
+| `FOX_EDITOR_MAX_SESSIONS_PER_DATABASE` | `20` | Cap on dedicated SQL-editor sessions (open transaction or session settings: `SET`, `USE`, `ALTER SESSION`, a temporary table) per destination, all users together. A Run that would need one more is refused before anything runs. Reads and autocommitted writes still use the pool. |
+| `FOX_EDITOR_SESSION_IDLE_MS` | `600000` (10 min) | Unused pinned editor session is closed (rolled back first). |
+| `FOX_EDITOR_TRANSACTION_IDLE_MS` | `1800000` (30 min) | Pinned editor session that still holds a transaction is closed after this idle time (rolled back). |
 
 > **Team or multi-user install? Set `LOCAL_SINGLE_USER=false`.** The Docker
 > image defaults to `LOCAL_SINGLE_USER=true` (a personal install) so that

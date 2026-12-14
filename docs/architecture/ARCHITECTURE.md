@@ -419,7 +419,9 @@ SQL the way the destination database will.
 |---|---|
 | `sql-tokens.ts` | One tokenizer. Tokens cover the text exactly. Options are the engines’ disagreements (backslash escapes, `#` comments, dollar quotes, nested comments, `/*!` executable comments, `ANSI_QUOTES`, …). |
 | `sql-readings.ts` | Which option combinations each dialect can use. A session setting that we have not ruled out is a second reading. No dialect, or an unknown one, gets **every** reading. `canonicalSql` writes a form only that reading fits, so later scanners cannot disagree. |
-| `sql-splitter.ts` | Splits the editor buffer (`splitSqlStatements`, including `-- @js` / `-- @node` fences). Classifiers (`sqlStatementCategories`, `isWriteStatement`, `requiresWritePermission`, `statementVerb`, `sqlStatementCount`) take the dialect and ask **every** reading of it (`statementsAsSent`). |
+| `sql-splitter.ts` | Splits the editor buffer (`splitSqlStatements`, including `-- @js` / `-- @node` fences). Classifiers (`sqlStatementCategories`, `isWriteStatement`, `requiresWritePermission`, `statementVerb`, `sqlStatementCount`) take the dialect and ask **every** reading of it (`statementsAsSent`). `EXPLAIN ANALYSE` / option-list / MySQL `EXPLAIN ANALYZE` / `DESC ANALYZE` of a write is a write. |
+| `tsql-batch.ts` | The statements of a T-SQL batch that no `;` separates (`SELECT 1 DROP TABLE dbo.t` is two). Fail-closed: a word it cannot place cuts the statement so a hidden write never prices as a read. |
+| `implicit-commit.ts` | Which statements make an open transaction permanent (DDL on MySQL / MariaDB / TiDB / Oracle / CockroachDB, Db2 `ADMIN_CMD`, `COMMIT` / `SET autocommit`). The editor and the server ask the same question before One transaction. Re-exported from `@foxschema/db`. |
 
 Constraints:
 
@@ -427,7 +429,11 @@ Constraints:
   scrubbers and gates should read `sqlTokens` / `canonicalSql`.
 - **Pass the dialect.** The same text is a MySQL comment (`SELECT 1 # 2 INTO t`)
   and a PostgreSQL `SELECT … INTO` (DDL). Without a dialect the gate assumes
-  every reading.
+  every reading. SQL Server / Azure SQL also need the dialect so a batch with
+  no `;` is not priced as one SELECT.
+- **Page wrap is one statement as the database splits it.** `isPageableStatement`
+  refuses T-SQL that hides a second statement, so OFFSET/FETCH is never appended
+  to a batch that also runs a DELETE.
 - **Code fences that reach the database are comments.** The editor runs a closed
   `-- @node` … `-- @end` cell itself and never posts it to `/sql/execute`. A
   fence in text that does reach the database is two `--` lines around SQL, and

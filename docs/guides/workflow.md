@@ -69,6 +69,12 @@ sample (`WORKFLOW_SAMPLES` in
 **All**, **DBA & SQL**, **Samples**, **Scheduled / Webhook**. Health:
 `GET /api/workflow/engine/health` with a session.
 
+The designer canvas is kept in memory when you leave Workflow for Compare,
+Utils, or another rail item and come back (`designerDraft` in
+`apps/web/src/frontend/features/workflow/store/workflowUiStore.ts`): the loaded
+graph and unsaved edits survive. Reloading the page still starts empty unless
+you saved.
+
 What a Test run needs:
 
 | Group | Samples | Needs |

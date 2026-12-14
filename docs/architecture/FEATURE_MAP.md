@@ -12,15 +12,13 @@ an interactive page (open it in a browser), and
 [the test and fix plan](../testing/test-plans/2026-10-25-feature-and-dialect-test-plan.md) sets
 the order every feature and dialect is tested in.
 
-Measured on `main` at `446d9ec1` (2026-12-07, 0.3.65): 36 features, 18 server
-feature modules, 176 HTTP routes pinned by
+Measured on `main` at `d6584625` (2026-12-13, 0.3.68): 36 features, 18 server
+feature modules, 179 HTTP routes pinned by
 `packages/server/src/api/http-contract.test.ts` (designer and public trigger
-routes are in `workflow.routes.test.ts`; `POST /api/schema/top-sql` and
-`POST /api/schema/server-config` are in `access.routes.test.ts`, not yet in
-that table), 14 frontend features, 16 database engines, 29 metadata tables
-(32 migrations), 59 e2e specs in 35 groups. Unit-test files in this tree: web
-237, server 146, workflow-engine 101, CLI 27, shared 15, sql 44, features 55,
-db 28. Re-measure with the commands in
+routes are in `workflow.routes.test.ts`), 14 frontend features, 16 database
+engines, 29 metadata tables (32 migrations), 59 e2e specs in 35 groups.
+Unit-test files in this tree: web 253, server 147, workflow-engine 101, CLI 27,
+shared 15, sql 47, features 56, db 33. Re-measure with the commands in
 [Keeping this page true](#keeping-this-page-true).
 
 - [System](#system)
@@ -42,7 +40,7 @@ flowchart LR
   end
   subgraph server["Fox server — packages/server (Fastify)"]
     PLAT["platform<br/>identity · RBAC · workspaces<br/>connections · guards"]
-    FEAT["18 feature modules<br/>176 pinned routes"]
+    FEAT["18 feature modules<br/>179 pinned routes"]
   end
   WFS["Workflow engine<br/>in-process<br/>packages/workflow-engine"]
   META[("Metadata store<br/>SQLite · 29 tables")]
@@ -159,16 +157,16 @@ in its folders and its e2e specs (`apps/e2e/src/tests`).
 
 | ID | Feature and sub-features | UI | API | Code | Perms | Tables | Tests |
 |---|---|---|---|---|---|---|---|
-| `schema.compare` | Compare & deploy — connection pair (with pinned compare-pair presets), browse bar, schema tree (with search clear and filtered/total count), object detail (DDL diff, blueprint with Browse `CREATE TABLE` DDL + Copy DDL, detail tabs, Up/Down Rollback SQL preview, Download `.sql`, Open in SQL Editor), diff briefing (with direct Copy/Download/Open in SQL Editor), cross-dialect readiness, dependency and validation warnings, execute gate (missing-FK / narrowing review), deploy confirm, streamed migration progress | Compare (rail) | `/api/compare`, `/api/schema/load`, `/api/schema/list`, `/api/migration/execute` | server `compare`, `schema`, `migration`; web `compare`, `schema-diff`; sql `schema-diff`, `migrations`, `dialect` | `schema.browse`, `schema.compare`, `schema.migrate` | `migration_runs` | sql 12, web 15; e2e `compare-flow`, `execute-gate`, `schema-browse`, 14 dialect suites |
+| `schema.compare` | Compare & deploy — connection pair (with pinned compare-pair presets), browse bar, schema tree (with search clear and filtered/total count), object detail (DDL diff, blueprint with Browse `CREATE TABLE` DDL + Copy DDL, detail tabs, Up/Down Rollback SQL preview, Download `.sql`, Open in SQL Editor), diff briefing (with direct Copy/Download/Open in SQL Editor), cross-dialect readiness, dependency and validation warnings, execute gate (missing-FK / narrowing review), deploy confirm, streamed migration progress. **Skip failures** keeps plan order and holds later destructive steps once anything failed (`PARTIAL_SUCCESS` / Completed With Failures); a run that committed some steps (MySQL-family / Oracle / CockroachDB DDL, Db2 `ADMIN_CMD`) lists `committedSteps` instead of claiming a full rollback | Compare (rail) | `/api/compare`, `/api/schema/load`, `/api/schema/list`, `/api/migration/execute` | server `compare`, `schema`, `migration`; web `compare` (`MigrationProgressPanel`), `schema-diff`; sql `schema-diff`, `migrations`, `dialect`; db `migration.module` | `schema.browse`, `schema.compare`, `schema.migrate` | `migration_runs` | sql 12, web 15; e2e `compare-flow`, `execute-gate`, `schema-browse`, 14 dialect suites |
 | `schema.applies` | Migration history — runs, search / status filter, script, results, open in SQL Editor, bulk delete | Applies (rail) | `/api/migrations` (5) | server `migration`; web `migrations` | `schema.migrate` | `migration_runs` | server 3, web 1 |
 | `schema.git` | Migrations in Git — repositories (bare local copies), branches, fetch / pull / push, commit a migration, preview, applied tracking, activity | Compare → Git, Admin | `/api/git` (15) | server `git`; web `git` | `git.view`, `git.manage` | `git_repos`, `git_applied`, `git_activity`, `migration_runs.git_*` | server 4, web 1; e2e `git-migrations` |
-| `schema.snapshots` | Snapshots (Lokee Weave) — capture, databases, version timeline, graph, version compare, change chart, object inspector, revert (plan → run), force-migrate (plan → run), rename a version | Snapshots (rail) | `/api/lokee` (11) | server `history`; web `lokee-weave`; sql `lokee-weave` | `compare.history`, `schema.migrate.force` | `lokee_databases`, `lokee_versions`, `lokee_version_objects`, `lokee_objects`, `lokee_latest_objects`, `lokee_shapes` | sql 15, server 3, web 14; e2e `schema-history`, `schema-revert`, `schema-version-revert-edges`, `schema-force-migrate` |
+| `schema.snapshots` | Snapshots (Lokee Weave) — capture, databases, version timeline, graph, version compare, change chart, object inspector, revert (plan → run; cross-phase drop order, Oracle `CASCADE CONSTRAINTS`, revert errors shown), force-migrate (plan → run), rename a version | Snapshots (rail) | `/api/lokee` (11) | server `history`; web `lokee-weave`; sql `lokee-weave` | `compare.history`, `schema.migrate.force` | `lokee_databases`, `lokee_versions`, `lokee_version_objects`, `lokee_objects`, `lokee_latest_objects`, `lokee_shapes` | sql 15, server 3, web 14; e2e `schema-history`, `schema-revert`, `schema-version-revert-edges`, `schema-force-migrate` |
 
 ### SQL editor and data
 
 | ID | Feature and sub-features | UI | API | Code | Perms | Tables | Tests |
 |---|---|---|---|---|---|---|---|
-| `editor.run` | Editor & run — tabs (stored per workspace), Destinations, run rail (In [n], ▶, include checkbox, Safe-mode marks, copy with values), selection / caret run, Safe mode confirm (writes, DDL, no-WHERE acknowledgement, multi-table threshold), One transaction, per-dialect write classification, Format SQL+JS, clause-aware completions, column picker, shortcuts | Editor (rail) | `/api/sql/execute` | server `sql-editor` (`sql-execute.service`, `sql-page-wrap.service`); web `sql-editor`; sql `sql-text`, `sql-editor` | `editor.access`, `editor.run`, `editor.dml`, `editor.ddl`, `editor.grant` | — | server 7, web 59 (feature), sql 16; e2e `sql-editor-smoke`, `-sqlite`, `-join-typing`, `-running-state` |
+| `editor.run` | Editor & run — tabs (stored per workspace), Destinations (per-tab by default; **Shared** chip), run rail (In [n], ▶, include checkbox, Safe-mode marks, copy with values), selection / caret run, Safe mode confirm (writes, DDL, no-WHERE acknowledgement, multi-table threshold), One transaction (refused before run when a statement would commit mid-batch), editor sessions (one dedicated connection per tab and destination while a transaction or session setting is open; cap `FOX_EDITOR_MAX_SESSIONS_PER_DATABASE`), per-dialect write classification (T-SQL batches without `;`, `EXPLAIN ANALYSE` / MySQL `EXPLAIN ANALYZE` of a write), Format SQL+JS, clause-aware completions, column picker, shortcuts | Editor (rail) | `/api/sql/execute`, `/api/sql/session/release` | server `sql-editor` (`sql-execute.service`, `sql-page-wrap.service`, `editor-session.service`); web `sql-editor` (`lib/editorSession.ts`, `lib/oneTransaction.ts`); sql `sql-text` (`implicit-commit.ts`, `tsql-batch.ts`) | `editor.access`, `editor.run`, `editor.dml`, `editor.ddl`, `editor.grant` | — | server 11, web 81 (feature), sql 16; e2e `sql-editor-smoke`, `-sqlite`, `-join-typing`, `-running-state` |
 | `editor.code` | FoxScript code cells — JS / TS / Node / Node-TS cells, transpile, `sql` bridge (bound params, `sql.list`, `sql.raw`), `-- @set`, Server Beam (`sql.on('source' / 'target')`), faker / lodash / date-fns, built-in samples. Node cells run in a `node --permission` child process (not a worker thread). Node `fetch` refuses loopback / metadata / private LAN unless `FOX_CODE_CELL_ALLOW_PRIVATE_FETCH=true` | Editor | `/api/sql/code-cell`, `/api/sql/code-cell/transpile` | server `sql-editor` (`code-cell-sandbox.service.ts`, `code-cell-fetch-guard.service.ts`); web `sql-editor/lib` | `editor.advanced` (install-wide) | — | e2e `sql-editor-code-cell-faker`, `sql-editor-node-cell` |
 | `editor.results` | Results — by credential / side by side, grid paging (rows / page, Next / Prev, seek), cell and row edit, copy and CSV export, chart, maximize, runs drawer, warnings | Editor | (with `/api/sql/execute`) | web `ResultsPanel`, `DataGrid` | `editor.datagrid.insert/update/delete` | — | e2e `sql-editor-result-edit`, `-copy-export` |
 | `editor.datacompare` | Data compare & migrate — compare toggle, Source, **Compare 2,000 rows** (key-ordered window, in-memory filters and pages), diff cells, key columns, add / edit / delete, Sync column, apply up to 2,000 ops (one cap shared by the screen and the route), Transaction where the engine can roll back, stop / continue, backup snapshot, history, preview SQL, multi-target | Editor, side by side | `/api/data-migrate/execute`, `/api/data-migrations` (5) | server `data-migrate`; web `DataMigrateBar`, `useCompareWindow`, `compareView.ts` | `editor.dml` | `data_migrate_runs` | server 4; e2e `sql-editor-compare-multi-target`, `sql-editor-compare-window` |
@@ -198,12 +196,12 @@ in its folders and its e2e specs (`apps/e2e/src/tests`).
 
 | ID | Feature and sub-features | UI | API | Code | Perms | Tables | Tests |
 |---|---|---|---|---|---|---|---|
-| `workflow.designer` | Designer — workflows list (with category filter chips and 1-click Run), canvas (pipes, cycle-guarded edges, unsaved badge), palette (tag search), inspector (live pipe rename, visual editors for dedupe/aggregate/redact, script snippets), triggers, SQL / script / HTTP / delimited editors, dependencies. **Add samples** installs 25 workflows (`WORKFLOW_SAMPLES`: starters, DBA audits, ELT warehouse, cross-dialect data migration, file-source ingest, API / multi-DB ETL) | Workflow (rail) | `/api/workflow/engine` | web `workflow` (`workflowSamples.ts`); `packages/workflow-engine/src/definitions.ts` | `workflow.access`, `workflow.design` | engine's own store | web 14; e2e `workflow-designer-roundtrip` |
+| `workflow.designer` | Designer — workflows list (with category filter chips and 1-click Run), canvas (pipes, cycle-guarded edges, unsaved badge; `designerDraft` keeps the graph and unsaved edits across rail switches), palette (tag search), inspector (live pipe rename, visual editors for dedupe/aggregate/redact, script snippets), triggers, SQL / script / HTTP / delimited editors, dependencies. **Add samples** installs 25 workflows (`WORKFLOW_SAMPLES`: starters, DBA audits, ELT warehouse, cross-dialect data migration, file-source ingest, API / multi-DB ETL) | Workflow (rail) | `/api/workflow/engine` | web `workflow` (`workflowSamples.ts`, `store/workflowUiStore.ts`); `packages/workflow-engine/src/definitions.ts` | `workflow.access`, `workflow.design` | engine's own store | web 14; e2e `workflow-designer-roundtrip` |
 | `workflow.pipes` | Pipes — db (SQL on every dialect, Postgres / MySQL sources, **DB watermark poll**, **SQL lookup**), http (request, multi-http, transform, sink, cookies; SSRF: no loopback / metadata / private LAN unless `FOXFLOW_ALLOW_PRIVATE_HTTP=true`), notify (email, SMS, SMTP, **Send chat alert**), control (loop, split, merge, goto, **Switch router**, human gate, sub-workflow), utility (CSV, delimited, JSON / **Write JSON file**, script, text, transforms, dedupe, aggregate, redact, **Sort & Top-N**, verify, files), foxschema (**Schema compare**, **Capture snapshot** via sandboxed host bridge), trigger | Designer palette | (engine) | `packages/workflow-engine/src/pipes/*`; server `foxschema-bridge.service.ts` | `workflow.design` | — | workflow-engine 101 |
 | `workflow.runs` | Runs — execution panel, per-workflow log (what failed / what to check), cancel a live run, answer a human gate, variables, credentials | Workflow | `/api/workflow/engine` | web `RunsPanel`, `ExecutionPanel`, `VariablesPanel`, `CredentialsPanel` | `workflow.run` | engine's own store | (workflow tests) |
 | `workflow.engine` | Engine control plane — settings, health, saved-connection grants; Enable persists immediately, Drain / Disable confirm then persist; in-process Fastify plugins | Workflow → Engine | `/api/workflow`, `/api/hooks`, `/api/triggers` | server `workflow`; `packages/workflow-engine`; `packages/shared` (workflow types) | `workflow.admin` | `workflow_settings`, `workflow_connection_grants` | server + runtime tests; e2e `workflow-smoke` |
 | `cli` | `foxschema` — setup, open, compare, migrate, snapshot, history, connections, drivers (e.g. `drivers install db2`), doctor, search, shortcut, reset-password; TUI screens | Terminal | (packages + local server) | `apps/cli` | — | metadata store | cli 25 |
-| `engines.dialects` | 16 engines: SQL generation, compare, splitting, type mapping (`packages/sql/src/providers`) and drivers (`packages/db/src/providers`) | — | — | see [Engines and capabilities](#engines-and-capabilities) | — | — | sql 44, features 55, db 28; 14 dialect e2e suites |
+| `engines.dialects` | 16 engines: SQL generation, compare, splitting, type mapping (`packages/sql/src/providers`) and drivers (`packages/db/src/providers`) | — | — | see [Engines and capabilities](#engines-and-capabilities) | — | — | sql 47, features 56, db 33; 14 dialect e2e suites |
 
 ## Workflows
 
@@ -570,16 +568,16 @@ that value matches the ObjectId a SELECT showed.
 
 | Layer | Where | Count |
 |---|---|---|
-| Unit — dialect knowledge | `packages/sql` | 44 (sql-text, schema-diff, migrations, dialect; access / utilities / Lokee / editor helpers moved to features) |
-| Unit — product features | `packages/features` | 55 (access, utilities, lokee-weave, sql-editor helpers, capabilities) |
-| Unit — drivers | `packages/db` | 28 (live `*.it.test.ts` behind `FOX_IT_DB=1`) |
-| Unit — server | `packages/server` | 146 |
-| Unit — web | `apps/web` | 237 |
+| Unit — dialect knowledge | `packages/sql` | 47 (sql-text, schema-diff, migrations, dialect; access / utilities / Lokee / editor helpers moved to features) |
+| Unit — product features | `packages/features` | 56 (access, utilities, lokee-weave, sql-editor helpers, capabilities) |
+| Unit — drivers | `packages/db` | 33 (live `*.it.test.ts` behind `FOX_IT_DB=1`) |
+| Unit — server | `packages/server` | 147 |
+| Unit — web | `apps/web` | 253 |
 | Unit — workflow | `packages/workflow-engine`, `packages/server/src/features/workflow` | engine 101 + in-process runtime |
 | Unit — CLI | `apps/cli` | 27 |
 | E2E (Playwright) | `apps/e2e/src/tests` | 59 spec files (`npm run test:e2e:all`) |
 
-Known gaps and open work (2026-12-07, 0.3.65) — each belongs on the planning board:
+Known gaps and open work (2026-12-13, 0.3.68) — each belongs on the planning board:
 
 | Feature | Gap | Kind |
 |---|---|---|
@@ -592,8 +590,11 @@ Known gaps and open work (2026-12-07, 0.3.65) — each belongs on the planning b
 | `platform.system` | Home → Services is status only; start/stop the Workflow engine (`admin.services`) is later | feature |
 | `workflow.designer` | Engine must be enabled in Workflow settings before runs are accepted | feature |
 | `utilities.columns` | SQLite type change needs a table rebuild; DuckDB tables with an index are refused (no index columns in the model); Redshift only lengthens a VARCHAR; primary-key / inbound-FK / identity columns refused; large-table mode only on the 8 engines that have it | feature |
-| `utilities.trace` | Top-SQL: CockroachDB and Redshift digests not supported; Postgres needs `pg_stat_statements`; `POST /api/schema/top-sql` is not yet in `http-contract.test.ts` | feature |
-| `utilities.insights` | Server Config: DuckDB and Redshift not supported; `POST /api/schema/server-config` is not yet in `http-contract.test.ts` | feature |
+| `utilities.trace` | Top-SQL: CockroachDB and Redshift digests not supported; Postgres needs `pg_stat_statements` | feature |
+| `utilities.insights` | Server Config: DuckDB and Redshift not supported | feature |
+| `editor.run` | Pinned-connection cap is 20 per database (`FOX_EDITOR_MAX_SESSIONS_PER_DATABASE`); a shared demo user with many tabs can be locked out | feature |
+| `schema.compare` | `definition-text.ts` strips both schemas, so compare can hide view-body drift after a schema requalify | bug |
+| `schema.snapshots` | Oracle `DROP … CASCADE CONSTRAINTS` also drops FKs of tables left out of a selective revert (shown in preview) | feature |
 | `utilities.indexes` | Safe Index Advisor has no B-tree recommendations for Redshift (SORTKEY) or ClickHouse (MergeTree) | feature |
 
 ## Planning work
@@ -626,8 +627,7 @@ order listed.
 Re-measure after a feature lands or moves:
 
 ```bash
-# routes per area (the contract test pins every route; top-sql and
-# server-config are extra until added there — grep access.routes.ts too)
+# routes per area (the contract test pins every route)
 grep -oE "path: '/api/[a-z-]+" packages/server/src/api/http-contract.test.ts | sort | uniq -c
 # server feature modules
 ls packages/server/src/features

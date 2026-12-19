@@ -41,11 +41,13 @@ describe('createFoxSchemaBridge', () => {
           id === 'conn-a'
             ? {
                 scope: { userId: 'u1', workspaceId: 'ws-1' },
+                sqlCategories: ['read' as const],
                 dialect: 'sqlite',
                 option: { database: ':memory:' },
               }
             : {
                 scope: { userId: 'u2', workspaceId: 'ws-2' },
+                sqlCategories: ['read' as const],
                 dialect: 'sqlite',
                 option: { database: ':memory:' },
               },
@@ -74,6 +76,7 @@ describe('createFoxSchemaBridge', () => {
       grants: {
         resolveForEngineWithScope: vi.fn(async (id: string) => ({
           scope: { userId: 'u1', workspaceId: 'ws-1' },
+          sqlCategories: ['read' as const],
           dialect: 'sqlite',
           schema: '',
           option: { database: `/tmp/${id}.db` },
@@ -121,6 +124,7 @@ describe('createFoxSchemaBridge', () => {
       grants: {
         resolveForEngineWithScope: vi.fn(async () => ({
           scope: { userId: 'u1', workspaceId: 'ws-1' },
+          sqlCategories: ['read' as const],
           dialect: 'postgres',
           schema: 'public',
           option: { host: 'db.local', database: 'app' },
@@ -185,6 +189,7 @@ describe('createFoxSchemaBridge', () => {
       grants: {
         resolveForEngineWithScope: vi.fn(async () => ({
           scope: { userId: 'u1', workspaceId: 'ws-1' },
+          sqlCategories: ['read' as const],
           dialect: 'postgres',
           option: { host: 'db.internal', database: 'app' },
         })),

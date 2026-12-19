@@ -409,6 +409,11 @@ export interface SavedConnectionSummary {
   domain?: string;
   /** Whether a password is stored server-side (drives the "save password" checkbox on edit). */
   hasPassword?: boolean;
+  /**
+   * Stored TLS settings (never the client key). The edit form sends them back
+   * unchanged; weakening them makes the server ask for the password again.
+   */
+  ssl?: { enabled: boolean; rejectUnauthorized?: boolean; ca?: string };
   createdAt: string;
 }
 

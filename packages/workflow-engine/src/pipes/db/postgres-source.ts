@@ -19,6 +19,7 @@ import {
 } from '../../sdk/index.js';
 import type { PostgresClient, PostgresClientFactory } from './postgres.js';
 import { quoteSqlIdentifier } from '@foxschema/sql';
+import { assertSecretAllows, assertSecretAllowsSql, sqlConditionProbe } from './sql.js';
 
 const identifier = z.string().regex(/^[A-Za-z_][A-Za-z0-9_$]*$/);
 const configSchema = z.object({
@@ -131,6 +132,13 @@ async function defaultClient(context: PipeContext): Promise<PostgresClient> {
     context.pipe.credentialId,
   );
   if (!secret) throw new Error('PostgreSQL credential not found');
+  // A saved FoxSchema connection runs only what its lender may run.
+  assertSecretAllows(secret, ['read'], 'source.db.postgres');
+  // `where` is raw SQL the query carries: read it on its own as well.
+  const where = (context.pipe.config as { where?: unknown }).where;
+  if (typeof where === 'string' && where.trim()) {
+    assertSecretAllowsSql(secret, sqlConditionProbe(where.trim()), 'postgres', 'source.db.postgres');
+  }
   const pg = await import('pg');
   preserveTemporalPrecision(pg.types);
   return new pg.Client(secret as ClientConfig);

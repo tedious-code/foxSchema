@@ -17,6 +17,7 @@ import {
   type PipeMetadata,
 } from '../../sdk/index.js';
 import { quoteSqlIdentifier } from '@foxschema/sql';
+import { assertSecretAllows, assertSecretAllowsSql, sqlConditionProbe } from './sql.js';
 
 /**
  * MySQL identifiers are quoted with backticks, and a backtick inside one is
@@ -150,6 +151,13 @@ async function defaultClient(context: PipeContext): Promise<MysqlClient> {
     context.pipe.credentialId,
   );
   if (!secret) throw new Error('MySQL credential not found');
+  // A saved FoxSchema connection runs only what its lender may run.
+  assertSecretAllows(secret, ['read'], 'source.db.mysql');
+  // `where` is raw SQL the query carries: read it on its own as well.
+  const where = (context.pipe.config as { where?: unknown }).where;
+  if (typeof where === 'string' && where.trim()) {
+    assertSecretAllowsSql(secret, sqlConditionProbe(where.trim()), 'mysql', 'source.db.mysql');
+  }
   const mysql = await import('mysql2/promise');
   const connection = await mysql.createConnection({
     ...(secret as Record<string, unknown>),

@@ -82,11 +82,22 @@ What a Test run needs:
 | Starters | Hello records, Orders branch, Regions join, SQL Insert → Update → Select | Nothing |
 | DBA | Schema health / index / PK audit; staged archive & retention; data-quality verify & quarantine; PII redact, dedupe & aggregate | Nothing (SQLite in-memory) |
 | ELT / files / cross-dialect | Raw staging load & in-DB SQL warehouse transform; cross-dialect data migration (legacy types, composite upsert, audit); multi-delimiter CSV/text ingest with schema rules & rejects | Nothing (SQLite in-memory) |
-| API / multi-DB | City & country API → PostgreSQL; API enrich + verify → Postgres & SQLite; multi-pipeline API → CSV → DB; parallel / linear / merge multi-URL; cross-DB ETL Postgres ⇄ SQLite; multi-DB warehouse; CDC watermark sync; webhook ingest & aggregate; mapped composite upsert | Internet (Open-Meteo) and/or PostgreSQL. SQL steps with no credential use `POSTGRES_*` or the `docker compose` database in development (`connectionFor` in `packages/workflow-engine/src/pipes/db/sql.ts`). In production, pick a saved connection or set those vars. |
+| API / multi-DB | City & country API → PostgreSQL; API enrich + verify → Postgres & SQLite; multi-pipeline API → CSV → DB; parallel / linear / merge multi-URL; cross-DB ETL Postgres ⇄ SQLite; multi-DB warehouse; CDC watermark sync; webhook ingest & aggregate; mapped composite upsert | Internet (Open-Meteo) and/or PostgreSQL. SQL steps with no credential use the `docker compose` database in development (`connectionFor` in `packages/workflow-engine/src/pipes/db/sql.ts`). Anywhere else, pick a saved connection, or let them use the server's `POSTGRES_*` login with `FOXFLOW_AMBIENT_POSTGRES=1` (see below). |
 | Edge cases | Partial API failure & dead-letter; nulls / duplicates / Unicode quarantine; empty branch merge | Mix of the above |
 
 A SQLite step with no credential uses one in-memory database per run, so a table
-one step writes is there for the next. `packages/workflow-engine/src/workflow-samples.test.ts`
+one step writes is there for the next.
+
+A **PostgreSQL step with no credential** never borrows the server's `POSTGRES_*`
+login unless the operator lends it: set `FOXFLOW_AMBIENT_POSTGRES=1` (or
+`true`) on the server. Without it a set `POSTGRES_HOST` / `USER` / `PASSWORD`
+/ `PORT` / `DB` makes such a step fail, in any environment, and the
+sandboxed engine is not even given those variables (`buildSandboxEnv`). With
+nothing set, development (`NODE_ENV` not `production`) still connects to the
+`docker compose` database (`127.0.0.1:5432`, `foxuser` / `foxdb`); production
+needs the opt-in plus host, user and password. Every designer can write a step
+with no credential, which is why the login is the operator's to lend
+(`credentiallessPostgresOption`). `packages/workflow-engine/src/workflow-samples.test.ts`
 runs every sample; internet / PostgreSQL ones only with `FOXFLOW_IT_SAMPLES=1`.
 
 On first boot, if `FOXFLOW_ENCRYPTION_KEY` is not set separately, FoxSchema
@@ -108,9 +119,9 @@ Same four names on the activity rail, workspace tabs, and engine allowlist
 | Permission | Who (defaults) | What |
 |------------|----------------|------|
 | `workflow.access` | viewer+ | Open Workflow; list workflows/runs; read pipe catalog |
-| `workflow.design` | editor+ | Designer, variables, credentials list; grant a saved connection |
+| `workflow.design` | editor+ | Designer, variables, credentials list (this workspace's); grant a saved connection |
 | `workflow.run` | editor+ | Start, cancel, and resume runs (a start is refused unless engine state is `enabled`). The Runs panel answers a human gate |
-| `workflow.admin` | owner+ (not editor) | Engine control plane; create/delete engine credentials |
+| `workflow.admin` | owner+ (not editor) | Engine control plane; create/delete engine credentials (in this workspace) |
 
 A viewer who can open Workflow does not see Designer / Variables / Engine chrome
 that would only 403 (`WorkflowView.tsx`).
@@ -215,6 +226,59 @@ connection the caller is not a member of is **403** before the handler runs.
 A grant is also ignored once the granter leaves that workspace
 (`resolveForEngine`).
 
+**What a workflow may run through a saved connection** is what the SQL editor
+would let run, checked twice with the editor's classifier
+(`sqlStatementCategories` + `CATEGORY_PERMISSION`: `read` needs `editor.run`,
+`dml` `editor.dml`, `ddl` `editor.ddl`, `grant` `editor.grant`):
+
+- **The lender, on every statement at run time.** `resolveForEngine` hands the
+  engine `sqlCategories` — the kinds the granter may run in the connection's
+  workspace, from their permissions there today (a demoted or deactivated
+  granter lends less, or nothing). The SQL pipes refuse any other kind before
+  it reaches the database (`withSession` → `assertSqlAllowed` in
+  `pipes/db/sql.ts`; the Postgres / MySQL table sinks and sources check it up
+  front, `assertSecretAllows`). A viewer's grant lends reads only.
+- **Whoever saves or starts it.** Save, import, duplicate, extract pipeline,
+  run, resume and answering a human gate (`ENGINE_ROUTES[].savesOrStarts`)
+  classify the SQL the workflow sends through each saved connection
+  (`sqlUseIn`: SQL steps, lookups, polls, a SQL schedule's script; an insert
+  sink counts as `dml`, plus `ddl` on SQLite / PostgreSQL where it creates its
+  table; an upsert's `upsertCondition` and a PostgreSQL / MySQL table source's
+  `where` are raw SQL, so each is also read on its own as
+  `SELECT 1 WHERE (<condition>)` — `sqlConditionProbe` — here and by the engine
+  at run time) and refuse with **403** when the caller's own role in that
+  connection's workspace lacks a kind (`WorkflowConnectionGrants.sqlNotAllowedFor`).
+  A viewer member can still open the workflow and its runs, and save or run one
+  that only reads; they cannot make it write through an owner's grant.
+
+A scheduled or webhook run has nobody signed in, so only the lender's check
+applies to it — the save that put the SQL there was checked.
+
+**Engine credentials belong to a workspace too.** Workflows stay install-wide,
+but an API key, webhook secret or SMTP login stored in the engine is recorded
+in the workspace it was created in, with its creator
+(`workflow_credential_owners`, `WorkflowCredentialOwners`):
+
+- `GET /credentials` lists only the credentials of workspaces the caller is a
+  member of (and saved-connection links the caller may use).
+- Storing one under an existing id, or deleting one, is refused unless the
+  caller is a member of its workspace. Saved connections cannot be stored,
+  replaced or deleted through this route: `source: 'foxschema'` or any
+  `foxschema-…` id, whatever the source, is **403** (checked before the body is
+  validated). They are lent and taken back in Workflows → Connections, where
+  only the granter revokes.
+- Save / run / the other `savesOrStarts` routes refuse a workflow naming a
+  credential (`credentialIdsIn`: any `credentialId` or connection field, as
+  the engine's `credentialIdsFor` reads them) from another workspace.
+- **Install admins** (account role `admin`) list, use and delete every
+  credential, as they manage the whole engine.
+- **Credentials stored before this change** have no workspace (their author
+  is unknown). Only an install admin may list, use or delete them; until an
+  admin re-creates one in a workspace (or stores it again under the same id,
+  which moves it into the admin's current workspace), a non-admin cannot save
+  or run a workflow that names it. Scheduled runs of such workflows keep
+  running. An id no credential has is not refused.
+
 ### Schedule: SQL execute
 
 A Schedule trigger's **Execution type** can be **SQL execute**. On each fire the
@@ -237,7 +301,9 @@ whatever pipes follow the trigger.
 - **Retries** (the schedule's retry policy) cover connecting only. Once a
   statement has been sent, a failure is reported, never retried: running the
   script again could repeat writes that already happened.
-- The script may change data; the connection's account is the boundary.
+- The script may change data only as far as the connection's lender may in
+  the SQL editor, and only if whoever saves the workflow may too (see above);
+  past that, the connection's database account is the boundary.
 - It runs detached from the scheduler tick, and a fire that comes due while the
   previous one is still running is skipped and reported. With **catch-up: all**
   the occurrences one tick picks up run one after another.

@@ -13,10 +13,11 @@
  *   credential uses an in-memory database the whole run shares, so a table one
  *   step or pipeline writes is there for the next.
  * - The others: internet access (Open-Meteo APIs), PostgreSQL, or both. Their
- *   SQL steps carry no credential, so they use the POSTGRES_* variables, or in
- *   development the `docker compose` database (see `connectionFor` in
- *   packages/workflow-engine/src/pipes/db/sql.ts). In production, add a
- *   credential to those steps or set POSTGRES_HOST/USER/PASSWORD.
+ *   SQL steps carry no credential, so in development they use the `docker
+ *   compose` database (see `connectionFor` in
+ *   packages/workflow-engine/src/pipes/db/sql.ts). Elsewhere, add a credential
+ *   to those steps, or have the operator lend the server's POSTGRES_* login
+ *   with FOXFLOW_AMBIENT_POSTGRES=1 (and POSTGRES_HOST/USER/PASSWORD).
  *
  * packages/workflow-engine/src/workflow-samples.test.ts runs every sample;
  * the ones that need the internet or PostgreSQL only with FOXFLOW_IT_SAMPLES=1.

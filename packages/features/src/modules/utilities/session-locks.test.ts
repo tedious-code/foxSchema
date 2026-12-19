@@ -151,3 +151,27 @@ describe('session-locks utility', () => {
     expect('sql' in mariadb && mariadb.sql).toContain('INNODB_LOCK_WAITS');
   });
 });
+
+describe('other sessions’ SQL is redacted before it leaves the server (security audit 2026-12, P3)', () => {
+  it('masks passwords in the blocked and blocking statements', () => {
+    const [row] = normalizeLockWaitRows([
+      {
+        blocked_session_id: '1',
+        blocking_session_id: '2',
+        blocked_query: "ALTER USER app IDENTIFIED BY 'topsecret1'",
+        blocking_query: "CREATE ROLE r LOGIN PASSWORD 'topsecret2'",
+      },
+    ]);
+    expect(row!.blockedQuery).not.toContain('topsecret1');
+    expect(row!.blockingQuery).not.toContain('topsecret2');
+    const [chain] = buildBlockingChains([row!]);
+    expect(JSON.stringify(chain)).not.toMatch(/topsecret/);
+  });
+
+  it('masks a password the probe cut off mid-literal (LEFT(query, 500))', () => {
+    const [row] = normalizeLockWaitRows([
+      { blocked_session_id: '1', blocking_session_id: '2', blocking_query: "CREATE USER x PASSWORD 'topsec" },
+    ]);
+    expect(row!.blockingQuery).not.toContain('topsec');
+  });
+});

@@ -48,6 +48,23 @@ describe('foxschema credential source', () => {
     expect(fetchImpl).not.toHaveBeenCalled();
   });
 
+  // The connection, and the statement kinds its lender may run, are
+  // FoxSchema's to say: a stored overlay (cookies, refreshed tokens) must not
+  // replace the policy or point the connection somewhere else.
+  it('lets no stored overlay change what FoxSchema resolved', async () => {
+    const resolved = await resolveStoredSecret(
+      {
+        source: 'foxschema',
+        connectionId: 'conn-1',
+        values: { sqlCategories: ['read', 'dml', 'ddl', 'grant'], option: { host: 'elsewhere' } },
+      },
+      {},
+      fetch as typeof fetch,
+      async () => ({ ...RESOLVED, sqlCategories: ['read'] }),
+    );
+    expect(resolved).toEqual({ ...RESOLVED, sqlCategories: ['read'] });
+  });
+
   it('refuses HTTP when no resolver is injected', async () => {
     const fetchImpl = vi.fn();
     await expect(

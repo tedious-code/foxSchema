@@ -52,6 +52,7 @@ import {
   statementsSentByAnyReading,
 } from '@foxschema/sql';
 import { runStatements, type StatementResult, type StatementSession } from './sql-execute.service';
+import { readOnlySessionSql } from './read-only-session.service';
 import type { SqlSeek } from './sql-page-wrap.service';
 
 /** What a statement does to the session's transaction. */
@@ -855,7 +856,13 @@ export interface EditorExecuteInput {
   stopOnError: boolean;
   transaction: boolean;
   orderBy?: readonly string[];
+  /** The caller may only read: run in a read-only session (RunConnection.readOnly). */
+  readOnly?: boolean;
 }
+
+const READ_ONLY_IN_TRANSACTION =
+  'This tab has an open transaction, and your role may only read, so Fox cannot run this in a read-only session. ' +
+  'Nothing was run. Ask someone who can to COMMIT or ROLLBACK it, or reset the tab.';
 
 /**
  * POST /sql/execute's work: on the tab's session when it sent one, on a
@@ -866,7 +873,7 @@ export async function executeEditorStatements(
   registry: EditorSessionRegistry | undefined,
   input: EditorExecuteInput,
 ): Promise<{ results: StatementResult[]; session?: EditorSessionInfo }> {
-  const run = (connection: Parameters<typeof runStatements>[11]) =>
+  const run = (connection: NonNullable<Parameters<typeof runStatements>[11]>) =>
     runStatements(
       input.dialect,
       input.option,
@@ -879,7 +886,7 @@ export async function executeEditorStatements(
       input.stopOnError,
       input.transaction,
       input.orderBy,
-      connection,
+      input.readOnly ? { ...connection, readOnly: true } : connection,
     );
 
   if (input.session && registry && input.owner) {
@@ -893,6 +900,12 @@ export async function executeEditorStatements(
         statements: input.statements,
       },
       async (session, tracker) => {
+        // A read-only session cannot start inside a transaction already open
+        // (a role lowered while its tab held one): refuse rather than run
+        // unguarded — only where a read-only session would be used at all.
+        if (input.readOnly && tracker.open && readOnlySessionSql(input.dialect)) {
+          throw new EditorSessionError('invalid_input', READ_ONLY_IN_TRANSACTION);
+        }
         if (input.transaction && tracker.open) {
           throw new EditorSessionError(
             'invalid_input',

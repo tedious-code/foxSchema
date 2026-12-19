@@ -381,3 +381,14 @@ describe('DuckDB probes', () => {
     expect(info.details).toEqual([{ key: 'os_name', value: 'Linux' }]);
   });
 });
+
+describe('User sessions: other sessions’ SQL is redacted (security audit 2026-12, P3)', () => {
+  it('masks passwords in a session’s current statement', () => {
+    const rows = normalizeUserSessionRows([
+      { session_id: '7', user_name: 'dba', query: "ALTER LOGIN app WITH PASSWORD = 'topsecret'" },
+      { session_id: '8', info: "SET PASSWORD FOR 'x'@'%' = 'topsecret'" },
+    ]);
+    for (const row of rows) expect(row.queryText).not.toContain('topsecret');
+    expect(normalizeUserSessionRows([{ session_id: '9', query: 'SELECT * FROM t' }])[0]!.queryText).toBe('SELECT * FROM t');
+  });
+});

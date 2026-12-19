@@ -9,6 +9,8 @@
  * Browser-safe: pure string/data logic, no Node built-ins.
  */
 
+import { redactSqlText } from './sql-trace.js';
+
 export type SessionControlAction = 'cancel' | 'terminate';
 
 export interface SessionLocksSupport {
@@ -313,6 +315,12 @@ function textOrNull(v: unknown): string | null {
   return s.length > 0 ? s : null;
 }
 
+/** Another session's SQL, with its secrets masked before it leaves the server (`redactSqlText`). */
+function sqlTextOrNull(v: unknown): string | null {
+  const s = textOrNull(v);
+  return s === null ? null : redactSqlText(s);
+}
+
 function numOrNull(v: unknown): number | null {
   if (v == null || v === '') return null;
   const n = typeof v === 'number' ? v : Number(v);
@@ -330,8 +338,8 @@ export function normalizeLockWaitRows(rows: readonly Record<string, unknown>[]):
       lockMode: textOrNull(pickCol(row, 'lock_mode', 'lockMode')),
       lockedObject: textOrNull(pickCol(row, 'locked_object', 'lockedObject')),
       waitSeconds: numOrNull(pickCol(row, 'wait_seconds', 'waitSeconds')),
-      blockedQuery: textOrNull(pickCol(row, 'blocked_query', 'blockedQuery')),
-      blockingQuery: textOrNull(pickCol(row, 'blocking_query', 'blockingQuery')),
+      blockedQuery: sqlTextOrNull(pickCol(row, 'blocked_query', 'blockedQuery')),
+      blockingQuery: sqlTextOrNull(pickCol(row, 'blocking_query', 'blockingQuery')),
     }))
     .filter((r) => r.blockedSessionId.length > 0 && r.blockingSessionId.length > 0);
 }

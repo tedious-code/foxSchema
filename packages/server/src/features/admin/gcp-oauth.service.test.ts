@@ -354,3 +354,32 @@ describe('AppSecretsStore cloud refs with GCP OAuth', () => {
     expect(out.errors).toEqual({});
   });
 });
+
+describe('GcpOAuthService: the OAuth state cookie', () => {
+  /** What `setStateCookie` wrote, for a request that arrived over `protocol`. */
+  function stateCookieFor(protocol: 'http' | 'https'): string {
+    const headers: string[] = [];
+    const reply = {
+      request: { protocol },
+      header(name: string, value: string) {
+        if (name.toLowerCase() === 'set-cookie') headers.push(value);
+        return reply;
+      },
+    };
+    gcpOAuth.setStateCookie(reply as never, 'state.verifier');
+    return headers.join('\n');
+  }
+
+  it('is Secure when the request came over HTTPS, outside production too', () => {
+    const oldNodeEnv = process.env.NODE_ENV;
+    try {
+      process.env.NODE_ENV = 'development';
+      expect(stateCookieFor('https')).toMatch(/;\s*Secure/i);
+      expect(stateCookieFor('http')).not.toMatch(/;\s*Secure/i);
+    } finally {
+      if (oldNodeEnv === undefined) delete process.env.NODE_ENV;
+      else process.env.NODE_ENV = oldNodeEnv;
+    }
+  });
+});
+

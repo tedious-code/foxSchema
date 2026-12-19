@@ -35,7 +35,71 @@ export interface SavedConnectionSummary {
   domain?: string;
   /** Whether a password is stored (so the edit form can reflect the checkbox). */
   hasPassword: boolean;
+  /**
+   * TLS settings, so the edit form sends them back unchanged (a change that
+   * weakens them asks for the password again). Never the client key.
+   */
+  ssl?: PublicTls;
   createdAt: string;
+}
+
+/** The TLS settings that are not secret: on/off, verification, the trusted CA. */
+export interface PublicTls {
+  enabled: boolean;
+  rejectUnauthorized?: boolean;
+  ca?: string;
+}
+
+function publicTls(ssl: ConnectionOptions['ssl']): PublicTls | undefined {
+  if (!ssl || typeof ssl !== 'object') return undefined;
+  return {
+    enabled: ssl.enabled === true,
+    ...(typeof ssl.rejectUnauthorized === 'boolean' ? { rejectUnauthorized: ssl.rejectUnauthorized } : {}),
+    ...(typeof ssl.ca === 'string' && ssl.ca.trim() ? { ca: ssl.ca } : {}),
+  };
+}
+
+/**
+ * The TLS settings to store for an edit. The client certificate and key are
+ * never sent to the browser, so the edit form cannot send them back: one the
+ * edit leaves out is kept from the stored connection, while it still points at
+ * the same server. A value the edit does send replaces it (an empty one
+ * removes it).
+ */
+function mergeClientIdentity(
+  stored: ConnectionOptions['ssl'],
+  edited: ConnectionOptions['ssl'],
+  sameTarget: boolean
+): ConnectionOptions['ssl'] {
+  if (!edited || typeof edited !== 'object') return edited;
+  const out: NonNullable<ConnectionOptions['ssl']> = { ...edited };
+  for (const field of ['cert', 'key'] as const) {
+    const given = edited[field];
+    if (typeof given === 'string') {
+      if (given.trim()) out[field] = given;
+      else delete out[field];
+    } else if (sameTarget && typeof stored?.[field] === 'string' && stored[field]) {
+      out[field] = stored[field];
+    } else {
+      delete out[field];
+    }
+  }
+  return out;
+}
+
+/**
+ * Whether an edit makes the stored connection's TLS weaker: switches it off,
+ * loosens certificate verification, or changes the CA it trusts. Any of these
+ * lets whoever sits on the network path (or runs a host with a certificate the
+ * new CA signed) receive the stored password, just as re-pointing the host
+ * would. From plaintext, nothing is weaker.
+ */
+function tlsWeakened(before: ConnectionOptions['ssl'], after: ConnectionOptions['ssl']): boolean {
+  if (before?.enabled !== true) return false;
+  if (after?.enabled !== true) return true;
+  if (before.rejectUnauthorized !== after.rejectUnauthorized && after.rejectUnauthorized !== true) return true;
+  const ca = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
+  return ca(before.ca) !== ca(after.ca);
 }
 
 interface ConnectionRow {
@@ -104,7 +168,7 @@ export class ConnectionStore {
 
   private publicFields(opt: ConnectionOptions): Pick<
     SavedConnectionSummary,
-    'host' | 'port' | 'database' | 'username' | 'authMethod' | 'domain' | 'hasPassword'
+    'host' | 'port' | 'database' | 'username' | 'authMethod' | 'domain' | 'hasPassword' | 'ssl'
   > {
     const stored = typeof opt.authMethod === 'string' ? opt.authMethod.trim().toLowerCase() : '';
     return {
@@ -116,6 +180,7 @@ export class ConnectionStore {
       authMethod: stored === 'windows' || stored === 'ldap' || stored === 'none' || stored === 'password' ? stored : undefined,
       domain: typeof opt.domain === 'string' && opt.domain.trim() ? opt.domain.trim() : undefined,
       hasPassword: typeof opt.password === 'string' && opt.password.length > 0,
+      ...(publicTls(opt.ssl) ? { ssl: publicTls(opt.ssl) } : {}),
     };
   }
 
@@ -199,8 +264,10 @@ export class ConnectionStore {
     const existing = await this.resolve(scope, id);
     if (!existing) return null;
 
-    // Never carry a stored password onto a different host, port, dialect, or account:
-    // otherwise a member could edit host -> attacker listener and run connection/test to exfiltrate the secret.
+    // Never carry a stored password onto a different host, port, dialect, or account,
+    // nor onto weaker TLS: otherwise a member could edit host -> attacker listener (or
+    // turn TLS off / swap the trusted CA and listen on the path) and run connection/test
+    // to exfiltrate the secret.
     // Fail loudly with 400 instead of silently wiping the password and saving a broken connection.
     const norm = (v: unknown) => (typeof v === 'string' ? v.trim().toLowerCase() : '');
     const sameTarget =
@@ -208,7 +275,8 @@ export class ConnectionStore {
       norm(existing.option.host) === norm(input.option.host) &&
       Number(existing.option.port || 0) === Number(input.option.port || 0) &&
       norm(existing.option.username) === norm(input.option.username) &&
-      norm(existing.option.domain) === norm(input.option.domain);
+      norm(existing.option.domain) === norm(input.option.domain) &&
+      !tlsWeakened(existing.option.ssl, input.option.ssl);
     const incomingPassword = typeof input.option.password === 'string' ? input.option.password : '';
     const authMethod = resolveAuthMethod(input.dialect, input.option);
     if (
@@ -220,12 +288,16 @@ export class ConnectionStore {
     ) {
       throw new ServiceError(
         'invalid_input',
-        'Re-enter the password when changing the host, port, dialect, username, or domain of a saved connection.',
+        'Re-enter the password when changing the host, port, dialect, username, domain, or weakening the TLS settings of a saved connection.',
       );
     }
+    const edited: ConnectionOptions =
+      input.option.ssl === undefined
+        ? input.option
+        : { ...input.option, ssl: mergeClientIdentity(existing.option.ssl, input.option.ssl, sameTarget) };
     const merged = this.resolvePasswordOnSave(
       input.dialect,
-      input.option,
+      edited,
       input.savePassword,
       sameTarget ? existing.option.password : undefined
     );

@@ -14,6 +14,7 @@ import type {
   SinkPipe,
 } from '../../registry/index.js';
 import { definePipeMetadata, type PipeMetadata } from '../../sdk/index.js';
+import { assertSecretAllows } from './sql.js';
 
 const identifier = z.string().regex(/^[A-Za-z_][A-Za-z0-9_$]*$/);
 const configSchema = z.object({
@@ -154,6 +155,8 @@ async function defaultClient(
     context.pipe.credentialId,
   );
   if (!secret) throw new Error('PostgreSQL credential not found');
+  // A saved FoxSchema connection runs only what its lender may run.
+  assertSecretAllows(secret, ['dml', 'ddl'], 'sink.postgres');
   const { Client } = await import('pg');
   return new Client(secret as ClientConfig);
 }

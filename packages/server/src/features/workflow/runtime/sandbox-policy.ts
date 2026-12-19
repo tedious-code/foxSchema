@@ -41,6 +41,15 @@ const SAFE_SANDBOX_ENV_KEYS = [
   'FOXFLOW_PLUGINS_ALLOWLIST',
   'FOXFLOW_MAX_MEMORY_MB',
   'FOXFLOW_SANDBOX_MEMORY_MB',
+  'FOXFLOW_AMBIENT_POSTGRES',
+] as const;
+
+/**
+ * The operator's Postgres login, for credential-less Postgres steps. Passed to
+ * the engine only when the operator lends it (`FOXFLOW_AMBIENT_POSTGRES=1`);
+ * otherwise every workflow designer could sign in with it.
+ */
+const AMBIENT_POSTGRES_ENV_KEYS = [
   'POSTGRES_HOST',
   'POSTGRES_PORT',
   'POSTGRES_USER',
@@ -185,7 +194,8 @@ export function buildSandboxEnv(
 ): Record<string, string> {
   const env: Record<string, string> = {};
 
-  for (const key of SAFE_SANDBOX_ENV_KEYS) {
+  const ambientPostgres = /^(1|true|yes|on)$/i.test((parentEnv.FOXFLOW_AMBIENT_POSTGRES ?? '').trim());
+  for (const key of [...SAFE_SANDBOX_ENV_KEYS, ...(ambientPostgres ? AMBIENT_POSTGRES_ENV_KEYS : [])]) {
     const val = parentEnv[key];
     if (val !== undefined && val !== '') {
       env[key] = val;

@@ -49,3 +49,32 @@ describe('POST /api/workspaces/:id/invites — a new account’s code', () => {
     }
   });
 });
+
+describe('POST /api/workspaces/:id/invites — how often', () => {
+  it('is rate-limited per inviter: each invite can send an email', async () => {
+    const invites = { invite: vi.fn().mockResolvedValue({ invite, newAccount: madeAccount }) };
+    const mailer = { send: vi.fn().mockResolvedValue('email'), link: vi.fn() };
+    const route = createWorkspaceRoutes({} as WorkspaceDirectory, invites as never, mailer as never)
+      .flatten()
+      .find((r) => r.method === 'POST' && r.path === '/:id/invites')!;
+    /** Through the route's own guards, then its handler, as one caller. */
+    const post = async (userId: string) => {
+      const { reply, sent } = fakeReply();
+      const req = { params: { id: 'w1' }, body: { email: 'new@x.com', role: 'viewer' }, userId, ip: '10.0.0.9', appRole: 'editor', permissions: new Set() } as never;
+      for (const guard of route.middlewares) {
+        let passed = false;
+        await guard(req, reply, () => (passed = true));
+        if (!passed) return sent;
+      }
+      await route.handler(req, reply);
+      return sent;
+    };
+
+    const statuses: Array<number | undefined> = [];
+    for (let i = 0; i < 25; i++) statuses.push((await post('flooder')).status);
+    expect(statuses.filter((s) => s === 429).length).toBeGreaterThan(0);
+    expect(mailer.send.mock.calls.length).toBeLessThanOrEqual(20);
+    // Another inviter has an allowance of their own.
+    expect((await post('someone-else')).status).toBeUndefined();
+  });
+});

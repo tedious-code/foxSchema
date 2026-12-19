@@ -2,6 +2,7 @@ import { ConnectionFactory, getAdapter, type ConnectionOptions } from '@foxschem
 import { errorMessage, isSubsetDialect } from '@foxschema/sql';
 import { autoAliasSelectColumns } from '@foxschema/features';
 import { redactCredentials } from '../../platform/http/redact';
+import { discardConnection, enterReadOnly, leaveReadOnly, readOnlySessionSql } from './read-only-session.service';
 import { isPageableStatement, syntaxProbeSql, trimPageProbe, wrapSqlForOrderedPage, wrapSqlForPage, wrapSqlForSeek, type SqlSeek } from './sql-page-wrap.service';
 
 /**
@@ -63,7 +64,17 @@ export interface RunConnection {
    * transaction, and a pooled connection must never go back mid-transaction.
    */
   dedicated?: boolean;
+  /**
+   * The caller may only read: run the statements in a session the database
+   * keeps read-only (`readOnlySessionSql`, read-only-session.service), so a write the classifier
+   * did not see — inside a function body, or a side-effect function it has no
+   * name for — is refused by the database. The session is put back as it was
+   * before the connection is released. Engines with no such session run as
+   * before; the classifier is their only gate.
+   */
+  readOnly?: boolean;
 }
+
 
 export const MAX_STATEMENTS = 25;
 export const MAX_STATEMENT_LENGTH = 100_000;
@@ -198,11 +209,27 @@ export async function runStatements(
       ? await ConnectionFactory.create(dialect, optionWithSchema, { pooled: false })
       : await ConnectionFactory.create(dialect, optionWithSchema);
   let inTransaction = false;
+  const readOnly = run.readOnly ? readOnlySessionSql(dialect) : null;
+  /** The read-only session is on, and must be put back before the connection goes. */
+  let readOnlyOn = false;
   try {
     if (schemaName && !session?.schemaApplied) {
       await adapter.setCurrentSchema(connection, schemaName);
       if (session) session.schemaApplied = true;
     }
+    if (readOnly) {
+      readOnlyOn = true;
+      await enterReadOnly(dialect, connection, readOnly);
+    }
+    /**
+     * Said again before every statement after the first: a function the
+     * previous statement called can turn the session default back off
+     * (PostgreSQL `set_config('default_transaction_read_only', 'off', false)`
+     * runs fine inside a READ ONLY transaction), and the next statement would
+     * then run read-write. Not needed inside one transaction, whose access
+     * mode is fixed once it starts.
+     */
+    const reassertReadOnly = readOnly !== null && !readOnly.transaction && !transaction;
     if (transaction) {
       await adapter.beginTransaction(connection);
       inTransaction = true;
@@ -218,6 +245,16 @@ export async function runStatements(
         if (stood) {
           results.push(stood);
           continue;
+        }
+      }
+      if (reassertReadOnly && index > 0) {
+        const started = Date.now();
+        try {
+          await enterReadOnly(dialect, connection, readOnly!, false);
+        } catch (error: unknown) {
+          // Never run it read-write: stop here.
+          results.push({ ok: false, error: redactCredentials(errorMessage(error)), durationMs: Date.now() - started });
+          break;
         }
       }
       const before = results.length;
@@ -379,7 +416,16 @@ export async function runStatements(
     if (inTransaction) await adapter.rollbackTransaction(connection).catch(() => undefined);
     throw error;
   } finally {
+    // Put the read-only session back. A pooled connection that cannot be put
+    // back is discarded, never pooled. A pinned session's connection is the
+    // registry's; the next run on it sets the mode again.
+    const clean = readOnly && readOnlyOn ? await leaveReadOnly(dialect, connection, readOnly) : true;
     // A pinned session outlives the request; its registry closes it.
-    if (!session) await ConnectionFactory.close(dialect, connection);
+    if (!session) {
+      if (clean) await ConnectionFactory.close(dialect, connection);
+      else await discardConnection(dialect, connection);
+    }
   }
 }
+
+export { readOnlySessionSql } from './read-only-session.service';

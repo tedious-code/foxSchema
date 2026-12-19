@@ -77,8 +77,10 @@ your account** — the first account on this install is its administrator
 (email and password). From another machine — including through a reverse
 proxy — setup also asks for a first-run code (`XXXX-XXXX`) derived from the
 install encryption key and printed in the server log (`docker logs <container>`
-on Docker), or you can paste your `APP_ENCRYPTION_KEY` directly. After that,
-only an administrator can add people; there is no self-registration.
+on Docker), or you can paste your `APP_ENCRYPTION_KEY` directly. On the
+machine itself, the code is skipped only when the browser opened Fox as
+`localhost`, `127.0.0.1` or `[::1]`; any other name for it asks for the code.
+After that, only an administrator can add people; there is no self-registration.
 
 **Opened with `foxschema open`** on your own machine, Fox skips that page the
 first time: it opens straight into the workspace, signed in as the install's
@@ -171,7 +173,7 @@ workspace menu and join only when they **Accept** (14 days to accept;
 **Decline** drops it). Inviting an email with no account creates one as a
 viewer — only an admin can, unless **Workspace owners can invite new people**
 is on. Only an admin ever sees that new account’s one-time code; otherwise it
-is emailed.
+is emailed. Each person can send 20 invites per 15 minutes.
 
 ### Public vs private
 
@@ -226,6 +228,21 @@ admin**) or several. `FOX_ADMIN_POLICY` on the server overrides the switch.
    with no line breaks — saving an edit keeps the name as you left it.
    Passwords are encrypted — they're stored safely and never shown back to your
    browser.
+   Editing a saved connection keeps its stored password only while it points
+   at the same place over TLS that is at least as strict. Changing the host,
+   port, dialect, username or domain — or turning TLS off, loosening
+   certificate verification, or changing the trusted CA — asks you to type the
+   password again. Turning TLS on, or verification on, does not. A TLS client
+   certificate and key stored with the connection are never sent to the
+   browser; an edit keeps them unless it supplies new ones, and they do not
+   follow the connection to a different server.
+
+Who may enter connection details directly (host, port, file path) is who may
+save a connection in the workspace: an admin, the workspace's owners and
+editors, and a viewer account in its own personal workspace. Everyone else —
+the **Demo** role, a viewer in a shared workspace — picks one of the saved
+connections they were given; details typed in by hand (an unsaved connection
+in Compare, say) are refused with “Use a saved connection”.
 
 Do this for both the database you're comparing **from** (Original) and the one you're
 comparing **to** (Target).
@@ -1138,24 +1155,41 @@ publish a shared demo is in [DEPLOYMENT.md](DEPLOYMENT.md#publishing-a-demo).
 ### What a Fox role stops, and what it cannot
 
 Before the SQL editor runs a statement, Fox works out what kind it is. A read,
-a data change (`editor.write`), a schema change (`editor.ddl`) and a privilege
+a data change (`editor.dml`), a schema change (`editor.ddl`) and a privilege
 change (`editor.grant`) each need their permission, and the server checks the
 same before anything reaches the database. A statement Fox cannot prove is a
 read counts as a schema change. Fox reads MySQL's executable comments
 (`/*! … */`) as code, as MySQL does.
 
-What Fox cannot see is what a **function** does. A `SELECT` that calls one
-reads as a `SELECT`, whatever the function does inside. For example:
-- Postgres `lo_export` writes a file on the server.
-- `dblink_exec` runs SQL on another database.
-- `pg_terminate_backend` ends other sessions.
-- SQL Server `OPENROWSET` reaches other data sources.
-- Any user-defined function may write.
+Some functions act outside the rows a `SELECT` reads, so a `SELECT` that calls
+one needs **Change schema**, as `CALL` / `EXEC` / `DO` do. Viewer and Demo
+accounts cannot run these. Fox recognizes them by name per engine, including
+schema-qualified and quoted names. Examples:
+- PostgreSQL family: `pg_terminate_backend`, `pg_read_file`, `lo_export`,
+  `dblink`, `set_config`, `nextval` / `setval`, and functions that run SQL from
+  a string (`query_to_xml`, `ts_stat`, `crosstab`).
+- SQL Server: `OPENROWSET`, `OPENQUERY`, `OPENDATASOURCE`, `xp_*`.
+- Oracle and Db2: `UTL_*` packages and the `DBMS_*` packages that act (not
+  `DBMS_METADATA`, `DBMS_XPLAN`), and Db2 `ADMIN_CMD`.
+- MySQL `LOAD_FILE`; ClickHouse `url()`, `file()`, `s3()`, `remote()`,
+  `executable()`; DuckDB `read_csv`, `read_text`, `FROM 'file.csv'`.
 
-So a `viewer` is read-only only as far as the connection's database account
-allows. **To make a connection truly read-only, save it with a database account
-that has only read privileges.** Fox roles sit on top of database privileges;
-they do not replace them.
+Bulk loads and exports through a server file or a program also need **Change
+schema** on top of **Change data**: `COPY … PROGRAM`, `COPY … FROM / TO
+'<file>'`, `LOAD DATA [LOCAL] INFILE`, any `LOAD …`, and Redshift `UNLOAD`.
+`COPY … FROM STDIN` / `TO STDOUT` stay plain data changes.
+
+A Viewer's or Demo account's statements also run in a **read-only session** on
+PostgreSQL, CockroachDB, YugabyteDB, MySQL, MariaDB and Oracle, so the database
+itself refuses a write that Fox cannot see. This covers code cells as well as
+the editor. Other engines have no read-only session Fox can switch on and off.
+
+What Fox still cannot see is what a **user-defined function** does inside. A
+read-only session stops its writes on the engines above, but not its other side
+effects. So a `viewer` is read-only only as far as the connection's database
+account allows. **To make a connection truly read-only, save it with a database
+account that has only read privileges.** Fox roles sit on top of database
+privileges; they do not replace them.
 
 **Database** users and privileges have two entry points that share one catalog
 API (`POST /schema/db-access`):

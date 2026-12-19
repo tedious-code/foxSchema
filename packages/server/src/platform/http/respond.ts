@@ -14,7 +14,7 @@
  * has to decide what kind of failure occurred.
  */
 import { ERROR_STATUS, type ApiErrorBody, type ErrorCode, type FieldError } from '@foxschema/shared';
-import { toApiError } from '../contracts/actor';
+import { ServiceError, toApiError } from '../contracts/actor';
 import type { FastifyReply } from 'fastify';
 import { redactCredentials } from './redact';
 
@@ -73,4 +73,20 @@ export function sendThrown(
     ...details,
     ...(body.retryAfterSec !== undefined ? { retryAfterSec: body.retryAfterSec } : {}),
   });
+}
+
+/**
+ * Answer a connection lookup (`resolveRef`) that failed.
+ *
+ * Most failures are the caller's input — no connection named, one that does
+ * not resolve — and answer 400 as they always have. A refusal is not: inline
+ * details from a caller who may not send them are `forbidden`, and keep their
+ * 403 so a client can tell "not allowed" from "fix the form".
+ */
+export function sendConnectionRefError(res: FastifyReply, error: unknown): void {
+  if (error instanceof ServiceError && error.code === 'forbidden') {
+    sendError(res, 'forbidden', error.message);
+    return;
+  }
+  sendError(res, 'invalid_input', error instanceof Error ? error.message : 'Invalid connection');
 }

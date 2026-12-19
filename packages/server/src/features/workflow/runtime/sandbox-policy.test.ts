@@ -18,6 +18,21 @@ import {
 } from './sandbox-policy';
 
 describe('workflow sandbox policy', () => {
+  // The operator's POSTGRES_* login reaches the engine only when the operator
+  // lends it to credential-less Postgres steps (FOXFLOW_AMBIENT_POSTGRES).
+  it('keeps the POSTGRES_* login out of the sandbox unless FOXFLOW_AMBIENT_POSTGRES opts in', () => {
+    const paths = resolveSandboxPaths({ FOXFLOW_DB_PATH: '/data/workflow-engine.sqlite' }, { repoRoot: findRepoRoot() });
+    const login = { POSTGRES_HOST: 'db.internal', POSTGRES_USER: 'app', POSTGRES_PASSWORD: 'operator-pw' };
+
+    const closed = buildSandboxEnv({ NODE_ENV: 'production', ...login }, paths);
+    expect(closed.POSTGRES_PASSWORD).toBeUndefined();
+    expect(closed.POSTGRES_USER).toBeUndefined();
+
+    const lent = buildSandboxEnv({ NODE_ENV: 'production', FOXFLOW_AMBIENT_POSTGRES: '1', ...login }, paths);
+    expect(lent.FOXFLOW_AMBIENT_POSTGRES).toBe('1');
+    expect(lent.POSTGRES_PASSWORD).toBe('operator-pw');
+  });
+
   it('strips FoxSchema secrets and dangerous runtime flags from sandbox env', () => {
     const repoRoot = findRepoRoot();
     const paths = resolveSandboxPaths(

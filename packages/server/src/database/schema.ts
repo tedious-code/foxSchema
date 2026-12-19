@@ -758,6 +758,27 @@ const MIGRATIONS: Migration[] = [
       ];
     },
   },
+  {
+    id: 33,
+    name: 'workflow_credential_owners',
+    statements: (d) => {
+      const t = types(d);
+      return [
+        // The workspace an engine credential belongs to, and who stored it.
+        // The credential itself lives in the workflow engine's own database;
+        // FoxSchema lists, lets workflows use, and deletes it only for members
+        // of this workspace. A credential with no row here predates the table:
+        // only an install admin may list, use or delete it.
+        `CREATE TABLE IF NOT EXISTS workflow_credential_owners (
+           credential_id ${t.id} PRIMARY KEY,
+           workspace_id ${t.id} NOT NULL,
+           created_by ${t.id} NOT NULL,
+           created_at ${t.ts} NOT NULL
+         )`,
+        `CREATE INDEX idx_workflow_credential_owners_ws ON workflow_credential_owners(workspace_id)`,
+      ];
+    },
+  },
 ];
 
 const SIGNUP_WIZARD_SHOWN_KEY = 'signup.wizard_shown';

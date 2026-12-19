@@ -15,7 +15,7 @@ import { newToken } from '../../platform/crypto/crypto';
 import { newPkce } from '../../platform/identity/sso.service';
 import { SignInSettings } from '../../platform/identity/sign-in-settings.service';
 import { setCookie, clearCookie } from '../../platform/http/reply';
-import { readCookie } from '../../platform/identity/auth.guard';
+import { readCookie, secureCookie } from '../../platform/identity/auth.guard';
 import {
   CloudProviderCredentialsStore,
   isValidCloudCredentialName,
@@ -92,7 +92,7 @@ export class GcpOAuthService {
     setCookie(res, GCP_OAUTH_STATE_COOKIE, value, {
       httpOnly: true,
       sameSite: 'lax',
-      secure: process.env.NODE_ENV === 'production',
+      secure: secureCookie(res),
       maxAge: 10 * 60 * 1000,
       path: GCP_OAUTH_STATE_PATH,
     });

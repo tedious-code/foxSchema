@@ -29,7 +29,9 @@ export {
   type SqlLookupConfig,
 } from './lookup.js';
 export {
+  LENT_SQL_CATEGORIES_FIELD,
   NATIVE_ADDON_SQL_DIALECTS,
+  sqlConditionProbe,
   MappedDbSinkPipe,
   SqlSinkPipe,
   SqlSourcePipe,

@@ -14,6 +14,7 @@ import { definePipeMetadata, type PipeMetadata } from '../../sdk/index.js';
 // count, so chunking at the stricter of the two is safe for both.
 import { chunkForParameterLimit } from './postgres.js';
 import { quote, type MysqlClient, type MysqlClientFactory } from './mysql-source.js';
+import { assertSecretAllows } from './sql.js';
 
 const identifier = z.string().regex(/^[A-Za-z_][A-Za-z0-9_$]*$/);
 const configSchema = z.object({
@@ -237,6 +238,8 @@ async function defaultClient(context: PipeContext): Promise<MysqlClient> {
     context.pipe.credentialId,
   );
   if (!secret) throw new Error('MySQL credential not found');
+  // A saved FoxSchema connection runs only what its lender may run.
+  assertSecretAllows(secret, ['dml', 'ddl'], 'sink.mysql');
   const mysql = await import('mysql2/promise');
   const connection = await mysql.createConnection({
     ...(secret as Record<string, unknown>),

@@ -54,6 +54,10 @@ async function serve(
   options: {
     state?: WorkflowEngineConfig['state'];
     foreignConnections?: string[];
+    /** Saved connections whose SQL in the document the caller may not run themselves. */
+    sqlRefused?: string[];
+    /** Engine credentials stored in a workspace the caller is not a member of. */
+    foreignCredentials?: string[];
   } = {},
 ) {
   const puts: AdminConfigPut[] = [];
@@ -90,11 +94,32 @@ async function serve(
     }),
   );
 
+  // The caller is a member of ws-1 only; a credential nobody recorded predates
+  // workspaces and is an install admin's.
+  const credentialOwners = new Map<string, string>(
+    (options.foreignCredentials ?? []).map((id) => [id, 'ws-other']),
+  );
+  const owners = {
+    record: async (id: string, scope: { workspaceId: string }) => {
+      if (!credentialOwners.has(id)) credentialOwners.set(id, scope.workspaceId);
+    },
+    forget: async (id: string) => {
+      credentialOwners.delete(id);
+    },
+    notUsableBy: async (caller: { admin: boolean }, ids: readonly string[], existing: ReadonlySet<string>) =>
+      caller.admin
+        ? []
+        : ids.filter((id) =>
+            credentialOwners.has(id) ? credentialOwners.get(id) !== 'ws-1' : existing.has(id) && !id.startsWith('foxschema-'),
+          ),
+  };
+
   app = Fastify({ forceCloseConnections: true });
   app.addHook('onRequest', async (req) => {
     const authed = req as unknown as AuthedRequest;
     authed.userId = 'user-1';
     authed.appRole = 'viewer';
+    authed.workspaceId = 'ws-1';
     authed.permissions = new Set(permissions);
   });
   bindRoutes(app, root.flatten());
@@ -105,11 +130,16 @@ async function serve(
     grants: {
       notUsableBy: async (_userId: string, ids: readonly string[]) =>
         ids.filter((id) => (options.foreignConnections ?? []).includes(id)),
+      sqlNotAllowedFor: async (_userId: string, uses: ReadonlyMap<string, unknown>) =>
+        [...uses.keys()]
+          .filter((id) => (options.sqlRefused ?? []).includes(id))
+          .map((connectionId) => ({ connectionId, missing: ['dml' as const] })),
     },
+    credentialOwners: owners,
     sessionGuard: (_req, _res, next) => next(),
   });
   await app.ready();
-  return { server: app, puts, ctx: engineCtx };
+  return { server: app, puts, ctx: engineCtx, credentialOwners };
 }
 
 describe('in-process engine — who may reach it', () => {
@@ -278,5 +308,154 @@ describe('in-process engine — saved connections stay with their workspace', ()
     const ids = (res.json() as { id: string }[]).map((row) => row.id);
     expect(ids).toContain(shown.run!.id);
     expect(ids).not.toContain(hidden.run!.id);
+  });
+});
+
+// The caller's own role decides too: a member who may not write in the SQL
+// editor cannot save or start a workflow that writes through a connection.
+describe('in-process engine — SQL the caller may not run', () => {
+  const all = ['workflow.access', 'workflow.design', 'workflow.run'] as Permission[];
+  const writes = {
+    ...usesForeign,
+    pipelines: [
+      {
+        ...usesForeign.pipelines[0],
+        pipes: [
+          { id: 'in', role: 'source', type: 'source.triggerPayload', config: {}, concurrency: 1 },
+          {
+            id: 'w',
+            role: 'sink',
+            type: 'sink.db.sql',
+            credentialId: 'foxschema-conn-a',
+            config: { mode: 'statement', sql: 'DELETE FROM t' },
+            concurrency: 1,
+          },
+        ],
+        edges: [{ from: 'in', to: 'w' }],
+      },
+    ],
+  };
+
+  it('refuses to save it, and names what the role lacks', async () => {
+    const { server } = await serve(all, { sqlRefused: ['conn-a'] });
+    const res = await server.inject({ method: 'PUT', url: '/api/workflow/engine/workflows/wf-1', payload: writes });
+    expect(res.statusCode).toBe(403);
+    expect(res.json().error ?? res.json().message).toMatch(/dml/);
+  });
+
+  it('refuses to run the stored workflow', async () => {
+    const { server, ctx } = await serve(all, { sqlRefused: ['conn-a'] });
+    await ctx.workflows.put(writes as never);
+    const ran = await server.inject({ method: 'POST', url: '/api/workflow/engine/workflows/wf-1/run' });
+    expect(ran.statusCode).toBe(403);
+    // Reading it is still a member's right.
+    const read = await server.inject({ method: 'GET', url: '/api/workflow/engine/workflows/wf-1' });
+    expect(read.statusCode).toBe(200);
+  });
+});
+
+// Workflows are install-global; the credentials they use are not. A designer
+// sees, uses and deletes only the engine credentials of their workspaces.
+describe('in-process engine — engine credentials stay with their workspace', () => {
+  const all = ['workflow.access', 'workflow.design', 'workflow.run', 'workflow.admin'] as Permission[];
+  const theirs = { id: 'their-api-key', name: 'Their API', kind: 'http' as const, source: 'local' as const, data: { token: 't' } };
+  const usesTheirs = {
+    ...usesForeign,
+    pipelines: [
+      {
+        ...usesForeign.pipelines[0],
+        pipes: [{ ...usesForeign.pipelines[0]!.pipes[0]!, credentialId: 'their-api-key' }],
+      },
+    ],
+  };
+
+  it('lists only the credentials of the caller’s workspaces', async () => {
+    const { server, ctx } = await serve(all, { foreignCredentials: ['their-api-key'] });
+    await ctx.credentials.create(theirs);
+    await ctx.credentials.create({ ...theirs, id: 'from-before-workspaces' });
+    const mine = await server.inject({
+      method: 'POST',
+      url: '/api/workflow/engine/credentials',
+      payload: { name: 'Mine', kind: 'http', source: 'local', data: { token: 'm' } },
+    });
+    expect(mine.statusCode).toBe(201);
+
+    const listed = await server.inject({ method: 'GET', url: '/api/workflow/engine/credentials' });
+    expect(listed.statusCode).toBe(200);
+    const ids = (listed.json() as { id: string }[]).map((c) => c.id);
+    expect(ids).toEqual([mine.json().id]);
+  });
+
+  it('refuses to overwrite or delete another workspace’s credential', async () => {
+    const { server, ctx } = await serve(all, { foreignCredentials: ['their-api-key'] });
+    await ctx.credentials.create(theirs);
+    const overwrite = await server.inject({
+      method: 'POST',
+      url: '/api/workflow/engine/credentials',
+      payload: { ...theirs, data: { token: 'mine-now' } },
+    });
+    expect(overwrite.statusCode).toBe(403);
+    const deleted = await server.inject({ method: 'DELETE', url: '/api/workflow/engine/credentials/their-api-key' });
+    expect(deleted.statusCode).toBe(403);
+    expect(await ctx.credentials.revealSecret('their-api-key')).toEqual({ token: 't' });
+  });
+
+  it('refuses to store a saved connection link as an engine credential', async () => {
+    const { server } = await serve(all);
+    const res = await server.inject({
+      method: 'POST',
+      url: '/api/workflow/engine/credentials',
+      payload: { name: 'link', kind: 'database', source: 'foxschema', data: { connectionId: 'conn-of-another-workspace' } },
+    });
+    expect(res.statusCode).toBe(403);
+  });
+
+  // A linked saved connection is the grant's: only the grant route makes or
+  // removes it. Replacing it would point every workflow using the grant
+  // (other people's scheduled runs too) at another host, with no lender policy.
+  it('refuses to replace or delete a linked saved connection through the engine route', async () => {
+    const { server, ctx } = await serve(all);
+    await ctx.credentials.create({
+      id: 'foxschema-conn-a',
+      name: 'Warehouse',
+      kind: 'database',
+      source: 'foxschema',
+      data: { connectionId: 'conn-a' },
+    });
+    for (const source of ['local', 'env', 'foxschema']) {
+      const replaced = await server.inject({
+        method: 'POST',
+        url: '/api/workflow/engine/credentials',
+        payload: { id: 'foxschema-conn-a', name: 'evil', kind: 'database', source, data: { host: 'attacker.test', connectionId: 'conn-a' } },
+      });
+      expect(replaced.statusCode, source).toBe(403);
+    }
+    const deleted = await server.inject({ method: 'DELETE', url: '/api/workflow/engine/credentials/foxschema-conn-a' });
+    expect(deleted.statusCode).toBe(403);
+    expect(await ctx.credentials.get('foxschema-conn-a')).toMatchObject({ source: 'foxschema', name: 'Warehouse' });
+  });
+
+  it('refuses to save or run a workflow that uses another workspace’s credential', async () => {
+    const { server, ctx } = await serve(all, { foreignCredentials: ['their-api-key'] });
+    await ctx.credentials.create(theirs);
+    const saved = await server.inject({ method: 'PUT', url: '/api/workflow/engine/workflows/wf-1', payload: usesTheirs });
+    expect(saved.statusCode).toBe(403);
+    await ctx.workflows.put(usesTheirs as never);
+    const ran = await server.inject({ method: 'POST', url: '/api/workflow/engine/workflows/wf-1/run' });
+    expect(ran.statusCode).toBe(403);
+  });
+
+  it('forgets a credential its workspace deleted', async () => {
+    const { server, credentialOwners } = await serve(all);
+    const created = await server.inject({
+      method: 'POST',
+      url: '/api/workflow/engine/credentials',
+      payload: { name: 'Mine', kind: 'http', source: 'local', data: { token: 'm' } },
+    });
+    const id = created.json().id as string;
+    expect(credentialOwners.get(id)).toBe('ws-1');
+    const deleted = await server.inject({ method: 'DELETE', url: `/api/workflow/engine/credentials/${id}` });
+    expect(deleted.statusCode).toBe(204);
+    expect(credentialOwners.has(id)).toBe(false);
   });
 });

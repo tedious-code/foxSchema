@@ -20,7 +20,7 @@ import { LOKEE_FULL_SCOPE } from './lokee-scope';
 import type { ConnectionRef } from '../../platform/connections/resolve';
 import type { ConnectionOptions, MigrationModule } from '@foxschema/db';
 import { schemaCompareSupport } from '@foxschema/features';
-import { sendError, sendThrown } from '../../platform/http/respond';
+import { sendConnectionRefError, sendError, sendThrown } from '../../platform/http/respond';
 import type { ForceMigrateErrorCode, LokeeRevertErrorCode } from '@foxschema/shared';
 
 export interface HistoryRouteDeps {
@@ -88,7 +88,7 @@ export function createHistoryRoutes(deps: HistoryRouteDeps): Router {
       }
       return { versionId, dialect, option, schema };
     } catch (error: unknown) {
-      sendError(res, 'invalid_input', error instanceof Error ? error.message : 'Invalid connection');
+      sendConnectionRefError(res, error);
       return null;
     }
   }
@@ -209,7 +209,7 @@ export function createHistoryRoutes(deps: HistoryRouteDeps): Router {
       try {
         ({ dialect, option, schema } = await deps.resolveRef(scopeOf(req as AuthedRequest), body));
       } catch (error: unknown) {
-        sendError(res, 'invalid_input', error instanceof Error ? error.message : 'Invalid connection');
+        sendConnectionRefError(res, error);
         return;
       }
 

@@ -74,6 +74,33 @@ function onlyLoopbackForwarded(headers: AppRequest['headers'] | undefined): bool
   return allLoopback(headers['x-forwarded-for']) && allLoopback(headers['x-real-ip']);
 }
 
+/** The host part of a `Host` / `X-Forwarded-Host` value: `[::1]:3210` → `[::1]`, `localhost:5173` → `localhost`. */
+function hostName(raw: string | string[] | undefined): string {
+  const first = (Array.isArray(raw) ? raw[0] : raw)?.split(',')[0]?.trim().toLowerCase() ?? '';
+  if (first.startsWith('[')) {
+    const end = first.indexOf(']');
+    return end === -1 ? '' : first.slice(0, end + 1);
+  }
+  const colon = first.indexOf(':');
+  return colon === -1 ? first : first.slice(0, colon);
+}
+
+/**
+ * Whether the browser addressed this server by a loopback name.
+ *
+ * A loopback socket alone does not prove someone at this machine asked: DNS
+ * rebinding points `evil.example` at 127.0.0.1, and the victim's browser then
+ * calls this server as `evil.example` — same-origin to the attacker's page, so
+ * Origin matches Host and the origin policy lets it through. The name it used
+ * is the tell: a page can only rebind a name it controls, never `localhost` or
+ * a literal address.
+ */
+function addressedAsLoopback(headers: AppRequest['headers']): boolean {
+  if (!isLoopbackHost(hostName(headers.host))) return false;
+  const forwardedHost = headers['x-forwarded-host'];
+  return forwardedHost === undefined || isLoopbackHost(hostName(forwardedHost));
+}
+
 /**
  * True when the request comes from this machine directly.
  *
@@ -81,6 +108,8 @@ function onlyLoopbackForwarded(headers: AppRequest['headers'] | undefined): bool
  * `req.ip` is whatever `X-Forwarded-For` says. And a request that carries
  * non-loopback forwarding headers is not treated as local even from a loopback
  * socket: a reverse proxy on the same host makes every visitor look local.
+ * The Host it was addressed to must be a loopback name too (DNS rebinding,
+ * see `addressedAsLoopback`).
  */
 export function isDirectLocalRequest(req: AppRequest): boolean {
   // A reverse proxy on this machine is also a loopback peer. Without a
@@ -96,6 +125,7 @@ export function isDirectLocalRequest(req: AppRequest): boolean {
   const address = req.raw?.socket?.remoteAddress ?? '';
   if (!LOOPBACK.has(address)) return false;
   const headers = req.headers ?? {};
+  if (!addressedAsLoopback(headers)) return false;
   // Only relax forwarding-header rejection when explicitly opted in for a local
   // dev proxy (e.g. `npm run dev` Vite proxy sets FOX_TRUST_LOCAL_DEV_PROXY=true).
   // Bare-metal installs often omit NODE_ENV and must still treat forwarded

@@ -28,7 +28,7 @@ import type {
   DataMigrateOpResult,
   DataMigrateRunStatus,
 } from './data-migrate-history.service';
-import { sendError, sendThrown } from '../../platform/http/respond';
+import { sendConnectionRefError, sendError, sendThrown } from '../../platform/http/respond';
 
 export interface DataMigrateRouteDeps {
   resolveRef: ConnectionResolver['resolveRef'];
@@ -63,7 +63,7 @@ export function createDataMigrateRoutes(deps: DataMigrateRouteDeps): Router {
       try {
         resolved = await deps.resolveRef(scopeOf(authed), body);
       } catch (error: unknown) {
-        sendError(res, 'invalid_input', error instanceof Error ? error.message : 'Invalid connection');
+        sendConnectionRefError(res, error);
         return;
       }
       const { dialect } = resolved;

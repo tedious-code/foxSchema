@@ -19,6 +19,7 @@ import {
   CATEGORY_PERMISSION,
   DATAGRID_ACTION_PERMISSION,
   isDatagridAction,
+  permissionSatisfied,
   type Permission,
 } from '@foxschema/shared';
 import { dialectHasTransactions, errorMessage, firstKeyword, isTransactionControl, sqlStatementCategories, sqlStatementCount, statementVerb } from '@foxschema/sql';
@@ -41,7 +42,7 @@ import {
 } from './editor-session.service';
 import type { SqlActivityFeed } from '../../platform/sql-activity/sql-activity';
 import { MAX_CODE_CELL_LENGTH, runCodeCellOnServer, transpileTs } from './code-cell-execute.service';
-import { sendError, sendThrown } from '../../platform/http/respond';
+import { sendConnectionRefError, sendError, sendThrown } from '../../platform/http/respond';
 
 export interface EditorRouteDeps {
   resolveRef: ConnectionResolver['resolveRef'];
@@ -66,6 +67,22 @@ export interface EditorRouteDeps {
    * pooled connection.
    */
   editorSessions?: EditorSessionRegistry;
+}
+
+/**
+ * True when the caller may only read in the editor: no permission to change
+ * data, schema or privileges. Their statements then run in a read-only
+ * session (sql-execute.service `readOnlySessionSql`), so a write the
+ * classifier cannot see — inside a function body — is refused by the
+ * database too.
+ *
+ * Mirrors rbac.guard's admin bypass: an admin acting without a narrower
+ * workspace role passes every check, so is not read-only.
+ */
+export function mayOnlyRead(req: AuthedRequest): boolean {
+  if (req.appRole === 'admin' && (!req.workspaceRole || req.workspaceRole === 'owner')) return false;
+  const have = req.permissions ?? new Set<Permission>();
+  return !(['editor.dml', 'editor.ddl', 'editor.grant'] as const).some((p) => permissionSatisfied(have, p));
 }
 
 /** The `session` field of POST /sql/execute, or an error sentence. */
@@ -230,7 +247,8 @@ export function createEditorRoutes(deps: EditorRouteDeps): Router {
     try {
       resolved = await deps.resolveRef(scopeOf(authed), ref);
     } catch (error: unknown) {
-      sendError(res, 'invalid_input', error instanceof Error ? error.message : 'Invalid connection');
+      // A refusal (inline details from a caller who may not send them) stays a 403.
+      sendConnectionRefError(res, error);
       return;
     }
     const { dialect } = resolved;
@@ -342,6 +360,7 @@ export function createEditorRoutes(deps: EditorRouteDeps): Router {
         stopOnError: stopOnError === true,
         transaction: transaction === true,
         orderBy: parsedOrder.value,
+        readOnly: mayOnlyRead(authed),
       });
       reportActivity(deps.sqlActivity, ref.connectionId, resolved.option, statements as string[], outcome.results);
       res.send(outcome.session ? { results: outcome.results, session: outcome.session } : { results: outcome.results });
@@ -431,6 +450,8 @@ export function createEditorRoutes(deps: EditorRouteDeps): Router {
         allowWrites: body.allowWrites === true,
         // The one definition of "can this caller do X" (platform/http/actor-of).
         can: actorOf(req).can,
+        // A caller who may only read runs the cell's SQL in a read-only session too.
+        readOnly: mayOnlyRead(authed),
       };
 
       if (beamParsed.value.length > 0) {

@@ -127,3 +127,25 @@ describe('POST /data-migrate/execute', () => {
     });
   });
 });
+
+describe('POST /data-migrate/execute, when the connection lookup is refused', () => {
+  it('answers 403, not 400: inline details from a caller who may not use them', async () => {
+    const { ServiceError } = await import('../../platform/contracts/actor');
+    const { INLINE_CONNECTION_REFUSED } = await import('../../platform/authorization/connection-access');
+    const handler = routeHandler(
+      createDataMigrateRoutes({
+        resolveRef: vi.fn().mockRejectedValue(new ServiceError('forbidden', INLINE_CONNECTION_REFUSED)),
+        dataMigrateHistory: {} as never,
+      }),
+      'POST',
+      '/data-migrate/execute'
+    );
+    const { reply, sent } = fakeReply();
+    const op = { op: 'insert', key: 'k1', sql: 'INSERT INTO t VALUES (1)' };
+    await handler({ body: { dialect: 'postgres', option: { host: '10.0.0.5' }, ops: [op] }, userId: 'u1' } as never, reply as never);
+    expect(sent.status).toBe(403);
+    expect(sent.body).toMatchObject({ code: 'forbidden', error: INLINE_CONNECTION_REFUSED });
+    expect(executeDataMigrateOps).not.toHaveBeenCalled();
+  });
+});
+

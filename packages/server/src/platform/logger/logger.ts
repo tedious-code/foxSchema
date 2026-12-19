@@ -26,6 +26,7 @@ import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import pino, { type Logger } from 'pino';
 import type { AppLogger } from '@foxschema/db';
+import { redactCredentials } from '../http/redact';
 
 /**
  * Values that must never reach a log line.
@@ -121,6 +122,40 @@ function serializeRequest(req: LoggedRequest) {
   };
 }
 
+/**
+ * Credentials taken out of every string in a value bound for the log.
+ *
+ * `REDACT_PATHS` covers fields named `password`; it cannot reach a password
+ * inside a sentence. Driver errors put one there — a DSN quoted back
+ * (`Password=…;`), or Node's URL parser keeping the whole connection URL on the
+ * error as `input` — and a 5xx is logged with its error, so the same rewrite
+ * `sendError` applies to replies applies here.
+ *
+ * Descends plain objects and arrays only (`all` also descends other objects,
+ * for a serializer's own output): a request or socket in a log call is left
+ * for its serializer. Bounded, and safe on cycles.
+ */
+function redactStrings(value: unknown, all = false, depth = 0, seen = new WeakSet<object>()): unknown {
+  if (typeof value === 'string') return redactCredentials(value);
+  if (!value || typeof value !== 'object' || depth > 6 || seen.has(value)) return value;
+  if (Array.isArray(value)) {
+    seen.add(value);
+    return value.map((v) => redactStrings(v, all, depth + 1, seen));
+  }
+  const proto = Object.getPrototypeOf(value);
+  const plain = proto === Object.prototype || proto === null;
+  if (!plain && (!all || value instanceof Error || Buffer.isBuffer(value) || value instanceof Date)) return value;
+  seen.add(value);
+  const out: Record<string, unknown> = {};
+  for (const [key, v] of Object.entries(value)) out[key] = redactStrings(v, all, depth + 1, seen);
+  return out;
+}
+
+/** Pino's error serializer, with credentials taken out of the message, stack and every property. */
+function serializeError(err: Error): unknown {
+  return redactStrings(pino.stdSerializers.err(err), true);
+}
+
 export interface LoggerOptions {
   level?: string;
   /** Write JSON to this path instead of stdout. */
@@ -148,7 +183,18 @@ export function loggerConfig(options: LoggerOptions = {}): pino.LoggerOptions {
   const base: pino.LoggerOptions = {
     level,
     redact: { paths: REDACT_PATHS, censor: '[REDACTED]' },
-    serializers: { req: serializeRequest },
+    serializers: { req: serializeRequest, err: serializeError },
+    hooks: {
+      // Messages are often built from an error (`Could not connect: ${message}`),
+      // and a bare `log.error(err)` makes the error's message the line's msg.
+      logMethod(args, method) {
+        const redacted = args.map((arg) => redactStrings(arg)) as typeof args;
+        if (redacted.length === 1 && redacted[0] instanceof Error) {
+          redacted.push(redactCredentials(redacted[0].message));
+        }
+        return method.apply(this, redacted);
+      },
+    },
     // A request id per line is what makes a failure traceable across the
     // handler, the service and the driver.
     base: { service: 'foxschema-api' },

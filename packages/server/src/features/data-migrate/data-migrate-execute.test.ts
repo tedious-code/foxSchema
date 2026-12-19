@@ -7,6 +7,7 @@ import { describe, expect, it, beforeEach, afterEach, vi } from 'vitest';
 import { rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
+import { inspect } from 'node:util';
 import { ConnectionFactory } from '@foxschema/db';
 import { executeDataMigrateOps } from './data-migrate-execute';
 import { getAdapter } from '@foxschema/db';
@@ -283,3 +284,40 @@ describe('executeDataMigrateOps session SQL', () => {
     expect(await rows(`SELECT id FROM customers WHERE id = 3`)).toEqual([]);
   });
 });
+
+describe('executeDataMigrateOps: what it writes to the console', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it('logs a failed rollback or session restore without the driver’s password', async () => {
+    const leak = () => new Error('connection lost: Server=db;User Id=sa;Password=RollbackSecret7; and postgres://u:UrlSecret8@db/x');
+    const adapter = {
+      setCurrentSchema: vi.fn(async () => {}),
+      beginTransaction: vi.fn(async () => {}),
+      commitTransaction: vi.fn(async () => {}),
+      rollbackTransaction: vi.fn(async () => {
+        throw leak();
+      }),
+      query: vi.fn(async (_c: unknown, sql: string) => {
+        if (sql.includes('missing') || sql.startsWith('RESET')) throw leak();
+        return [];
+      }),
+    };
+    vi.spyOn(db, 'getAdapter').mockReturnValue(adapter as never);
+    vi.spyOn(ConnectionFactory, 'create').mockResolvedValue({});
+    vi.spyOn(ConnectionFactory, 'close').mockResolvedValue(undefined);
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const ops = [{ op: 'delete' as const, key: 'id=2', sql: 'DELETE FROM missing WHERE id = 2' }];
+    const sessionSql = { before: 'SET IDENTITY_INSERT t ON', after: 'RESET IDENTITY_INSERT t' };
+
+    // One transaction rolled back; then per-op rollbacks (continue on error).
+    await executeDataMigrateOps('sqlserver', {}, 'dbo', ops, { useTransaction: true, continueOnError: false, sessionSql });
+    await executeDataMigrateOps('sqlserver', {}, 'dbo', ops, { useTransaction: false, continueOnError: true });
+
+    const out = logged.mock.calls.map((args) => args.map((a) => (typeof a === 'string' ? a : inspect(a))).join(' ')).join('\n');
+    expect(logged).toHaveBeenCalledTimes(3);
+    expect(out).toContain('connection lost');
+    expect(out).not.toContain('RollbackSecret7');
+    expect(out).not.toContain('UrlSecret8');
+  });
+});
+

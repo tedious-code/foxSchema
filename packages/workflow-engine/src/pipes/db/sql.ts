@@ -27,8 +27,10 @@ import {
   quoteQualifiedName,
   renderSqlQuery,
   splitSqlStatements,
+  sqlStatementCategories,
   sqlTag,
   type RenderedSql,
+  type SqlStatementCategory,
 } from '@foxschema/sql';
 import { getPath } from '../../common/index.js';
 import type { PipeContext, RecordBatch, SinkPipe, SourcePipe } from '../../registry/index.js';
@@ -59,6 +61,108 @@ export interface SqlConnection {
    * shared by the run's steps; without a run, each session gets its own.
    */
   runId?: string;
+  /**
+   * The kinds of statement this connection may run, when it is a saved
+   * FoxSchema connection lent to workflows: what its lender may run in the
+   * SQL editor. Absent for a credential entered in the engine, which an
+   * engine admin stored for exactly this use.
+   */
+  sqlCategories?: readonly SqlStatementCategory[];
+}
+
+/**
+ * The field of a resolved FoxSchema connection that lists the statement kinds
+ * (`read`, `dml`, `ddl`, `grant`) its lender may run. FoxSchema sets it on
+ * every saved connection it lends; anything but an array of those refuses all.
+ */
+export const LENT_SQL_CATEGORIES_FIELD = 'sqlCategories';
+
+const SQL_CATEGORIES: readonly SqlStatementCategory[] = ['read', 'dml', 'ddl', 'grant'];
+
+function lentCategoriesOf(secret: Record<string, unknown>): SqlStatementCategory[] | undefined {
+  if (!(LENT_SQL_CATEGORIES_FIELD in secret)) return undefined;
+  const raw = secret[LENT_SQL_CATEGORIES_FIELD];
+  if (!Array.isArray(raw)) return [];
+  return SQL_CATEGORIES.filter((category) => raw.includes(category));
+}
+
+/**
+ * Refuse `sql` when it holds a statement kind the connection's lender may not
+ * run. The SQL editor's classifier, read as this connection's database reads
+ * the text, and fail-closed: a verb it does not know is `ddl`.
+ */
+export function assertSqlAllowed(connection: SqlConnection, sql: string): void {
+  const allowed = connection.sqlCategories;
+  if (!allowed) return;
+  for (const category of sqlStatementCategories(sql, connection.dialect)) {
+    if (!allowed.includes(category)) {
+      throw new Error(
+        `This saved connection's lender may not run ${category} statements, so a workflow may not run them through it.`,
+      );
+    }
+  }
+}
+
+/**
+ * For pipes that drive their own client: refuse a lent connection whose
+ * lender may not run every statement kind the pipe needs.
+ */
+export function assertSecretAllows(
+  secret: Record<string, unknown>,
+  needed: readonly SqlStatementCategory[],
+  pipeType: string,
+): void {
+  const allowed = lentCategoriesOf(secret);
+  if (!allowed) return;
+  const missing = needed.filter((category) => !allowed.includes(category));
+  if (missing.length > 0) {
+    throw new Error(
+      `${pipeType} needs ${missing.join(', ')} statements, which this saved connection's lender may not run.`,
+    );
+  }
+}
+
+/**
+ * A raw SQL condition from a step's config (an upsert's `upsertCondition`, a
+ * table source's `where`) as a statement of its own, wrapped the way the
+ * pipes wrap it, so the classifier reads what it holds: inside the statement
+ * it joins, it would pass as that statement's verb.
+ */
+export function sqlConditionProbe(condition: string): string {
+  return `SELECT 1 WHERE (${condition})`;
+}
+
+/**
+ * For pipes that drive their own client: refuse SQL text holding a statement
+ * kind a lent connection's lender may not run.
+ */
+export function assertSecretAllowsSql(
+  secret: Record<string, unknown>,
+  sql: string,
+  dialect: string,
+  pipeType: string,
+): void {
+  const allowed = lentCategoriesOf(secret);
+  if (!allowed) return;
+  const missing = sqlStatementCategories(sql, dialect).filter((category) => !allowed.includes(category));
+  if (missing.length > 0) {
+    throw new Error(
+      `${pipeType}'s SQL holds ${[...new Set(missing)].join(', ')} statements, which this saved connection's lender may not run.`,
+    );
+  }
+}
+
+/** Every statement the session runs goes past {@link assertSqlAllowed} first. */
+function guardedSession(session: SqlSession, connection: SqlConnection): SqlSession {
+  if (!connection.sqlCategories) return session;
+  return {
+    query: (sql, params) => {
+      assertSqlAllowed(connection, sql);
+      return session.query(sql, params);
+    },
+    transaction: (work) => session.transaction(work),
+    close: () => session.close(),
+  };
 }
 
 /** One open database session. */
@@ -455,16 +559,43 @@ const DEV_POSTGRES = {
   POSTGRES_DB: 'foxdb',
 } as const;
 
+/** The operator lets credential-less Postgres steps sign in with the server's `POSTGRES_*` login. */
+export const AMBIENT_POSTGRES_ENV = 'FOXFLOW_AMBIENT_POSTGRES';
+
+const AMBIENT_POSTGRES_VARS = ['POSTGRES_HOST', 'POSTGRES_PORT', 'POSTGRES_USER', 'POSTGRES_PASSWORD', 'POSTGRES_DB'] as const;
+
+function ambientPostgresAllowed(env: NodeJS.ProcessEnv): boolean {
+  return /^(1|true|yes|on)$/i.test((env[AMBIENT_POSTGRES_ENV] ?? '').trim());
+}
+
 /**
  * Where a Postgres step with no credential connects: the `POSTGRES_*`
  * variables, falling back to the development container's defaults.
  *
+ * The `POSTGRES_*` login is the operator's, and every workflow designer can
+ * write a step with no credential, so it is lent only when the operator sets
+ * `FOXFLOW_AMBIENT_POSTGRES=1`. Without it a set `POSTGRES_*` variable makes
+ * the step fail rather than sign in as the operator.
+ *
  * The defaults are development-only. In production a step without a
  * credential would otherwise try a database on this host with well-known
- * credentials, so there it connects only when the operator has named the
- * host, user and password; otherwise the step fails and says what to set.
+ * credentials, so there it connects only when the operator has opted in and
+ * named the host, user and password; otherwise the step fails and says what
+ * to set.
  */
 export function credentiallessPostgresOption(env: NodeJS.ProcessEnv): Record<string, unknown> {
+  if (!ambientPostgresAllowed(env)) {
+    const production = env.NODE_ENV === 'production';
+    const named = AMBIENT_POSTGRES_VARS.filter((name) => env[name]);
+    if (production || named.length > 0) {
+      throw new Error(
+        `This SQL step has no database credential. Add one to the step; the server's ${
+          named.length > 0 ? named.join(', ') : 'POSTGRES_*'
+        } login is lent to such steps only when the operator sets ${AMBIENT_POSTGRES_ENV}=1.`,
+      );
+    }
+    // Development with nothing set: the `docker compose` database below.
+  }
   if (env.NODE_ENV === 'production') {
     const missing = (['POSTGRES_HOST', 'POSTGRES_USER', 'POSTGRES_PASSWORD'] as const).filter((name) => !env[name]);
     if (missing.length > 0) {
@@ -531,7 +662,13 @@ export function connectionFromSecret(
   credentialId: string,
   config: { dialect?: string; schema?: string },
 ): SqlConnection {
-  const { dialect: secretDialect, schema: secretSchema, option, ...rest } = secret;
+  const {
+    dialect: secretDialect,
+    schema: secretSchema,
+    option,
+    [LENT_SQL_CATEGORIES_FIELD]: _lent,
+    ...rest
+  } = secret;
   const dialect = typeof secretDialect === 'string' && secretDialect ? secretDialect : config.dialect;
   if (!dialect) {
     throw new Error(
@@ -539,10 +676,12 @@ export function connectionFromSecret(
     );
   }
   const schema = config.schema ?? (typeof secretSchema === 'string' ? secretSchema : undefined);
+  const sqlCategories = lentCategoriesOf(secret);
   return {
     dialect,
     ...(schema ? { schema } : {}),
     option: option && typeof option === 'object' ? (option as Record<string, unknown>) : rest,
+    ...(sqlCategories ? { sqlCategories } : {}),
   };
 }
 
@@ -621,7 +760,10 @@ export async function withSession<T>(
   work: (session: SqlSession) => Promise<T>,
   connect: <S>(opening: () => Promise<S>) => Promise<S> = (opening) => opening(),
 ): Promise<T> {
-  const session = await connect(() => open(connection, { dedicated: transactional }));
+  const session = guardedSession(
+    await connect(() => open(connection, { dedicated: transactional })),
+    connection,
+  );
   try {
     return transactional ? await session.transaction(() => work(session)) : await work(session);
   } finally {
@@ -1290,6 +1432,10 @@ export class SqlSinkPipe implements SinkPipe {
           `upsertKey is supported on PostgreSQL and SQLite only, but connection uses ${connection.dialect}`,
         );
       }
+    }
+    // The condition is SQL text the upsert carries; read it on its own too.
+    if (upsertKeys && config.upsertCondition?.trim()) {
+      assertSqlAllowed(connection, sqlConditionProbe(config.upsertCondition.trim()));
     }
     const records = upsertKeys ? lastPerKey(mappedRecords, upsertKeys) : mappedRecords;
 

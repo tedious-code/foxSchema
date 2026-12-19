@@ -43,16 +43,28 @@ export const TRACE_MAX_EVENTS = 10_000;
 /** Statement text past this many characters is cut, so 10,000 events stay small. */
 export const TRACE_MAX_TEXT_CHARS = 8_000;
 
-/** A quoted literal, a double-quoted name, or a bare word (never one already masked). */
-const VALUE = String.raw`(?:'(?:[^']|'')*'|"[^"]*"|[^\s;,)*'"][^\s;,)]*)`;
-const QUOTED = String.raw`'(?:[^']|'')*'`;
+/**
+ * A quoted literal, a double-quoted name, or a bare word (never one already masked).
+ * A literal may run to the end of the text unclosed: the Sessions and Locks
+ * probes cut other sessions' SQL at 500 characters, sometimes mid-password.
+ */
+const VALUE = String.raw`(?:'(?:[^']|'')*(?:'|$)|"[^"]*"|[^\s;,)*'"][^\s;,)]*)`;
+const QUOTED = String.raw`'(?:[^']|'')*(?:'|$)`;
 /** A string literal as JavaScript writes it (MongoDB shell): single, double or backtick quotes, backslash escapes. */
 const JS_STRING = String.raw`(?:'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|\`(?:[^\`\\]|\\.)*\`)`;
 const MASK = "'***'";
 
 const RULES: Array<{ pattern: RegExp; replace: string }> = [
-  // password=…; pwd=… inside a connection string (first, so the keyword rules below skip it).
-  { pattern: /\b(password|pwd)=[^;'"\s]+/gi, replace: '$1=***' },
+  // password=…; pwd=… inside a connection string (first, so the keyword rules below skip it):
+  // ODBC's {braced} value, a "quoted" one, a libpq value quoted inside a SQL literal
+  // (''…''), or a bare one.
+  {
+    pattern: /\b(password|pwd)(\s*=\s*)(?:\{(?:[^}]|\}\})*(?:\}|$)|"(?:[^"]|"")*(?:"|$)|''(?:[^']|'(?!'))*''|[^;'"\s]+)/gi,
+    replace: '$1$2***',
+  },
+  // ADO / ODBC values run to the next `;` and may hold spaces: `…;Password=top secret;…`.
+  // Only right after a `;` or the literal's opening quote, where a key=value list is.
+  { pattern: /([;'"]\s*)(password|pwd)(\s*=\s*)[^;'"\r\n]+/gi, replace: '$1$2$3***' },
   // scheme://user:password@host
   { pattern: /(:\/\/[^:/@\s'"]+):[^@\s'"]+@/g, replace: '$1:***@' },
   // CREATE/ALTER USER … IDENTIFIED BY x (Oracle, MySQL, Db2, ClickHouse); IDENTIFIED WITH plugin BY|AS 'x'

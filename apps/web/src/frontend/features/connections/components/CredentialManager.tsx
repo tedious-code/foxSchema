@@ -101,6 +101,11 @@ export const CredentialManager: React.FC<Props> = ({ open, onClose }) => {
     authMethod: editingAuthMethod,
     domain: editingDomain,
   } = editing ?? {};
+  const {
+    enabled: editingSslEnabled,
+    rejectUnauthorized: editingSslVerify,
+    ca: editingSslCa,
+  } = editing?.ssl ?? {};
   const editingInitialOptions = useMemo(
     () =>
       editingId === undefined
@@ -113,6 +118,12 @@ export const CredentialManager: React.FC<Props> = ({ open, onClose }) => {
             schema: editingSchema,
             authMethod: editingAuthMethod as ConnectionOptions['authMethod'],
             domain: editingDomain,
+            // Sent back as stored: an edit that drops them would turn TLS off.
+            ssl: {
+              enabled: editingSslEnabled === true,
+              rejectUnauthorized: editingSslVerify,
+              ca: editingSslCa,
+            },
           },
     [
       editingId,
@@ -123,6 +134,9 @@ export const CredentialManager: React.FC<Props> = ({ open, onClose }) => {
       editingSchema,
       editingAuthMethod,
       editingDomain,
+      editingSslEnabled,
+      editingSslVerify,
+      editingSslCa,
     ]
   );
 

@@ -61,6 +61,8 @@ export interface AuthedRequest extends AppRequest {
   workspaceId?: string;
   /** The member's role in that workspace. */
   workspaceRole?: WorkspaceRole;
+  /** That workspace is the caller's own personal one. */
+  workspacePersonal?: boolean;
 }
 
 export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'DELETE' | 'PATCH';

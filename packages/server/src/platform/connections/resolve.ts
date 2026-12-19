@@ -19,6 +19,7 @@ import {
 } from '@foxschema/db';
 import type { ConnectionStore } from './connection-store.service';
 import { ServiceError } from '../contracts/actor';
+import { INLINE_CONNECTION_REFUSED } from '../authorization/connection-access';
 import type { WorkspaceScope } from '../http/scope';
 import { getMetadataDbConfig } from '../../database/config';
 
@@ -126,6 +127,11 @@ export function makeConnectionResolver(
         'invalid_input',
         'A connectionId or (dialect + option) is required'
       );
+    }
+    // Inline details point the server at any host and port. Only a caller who
+    // may save a connection may do that; the rest use the saved ones they have.
+    if (scope?.inlineConnections !== true) {
+      throw new ServiceError('forbidden', INLINE_CONNECTION_REFUSED);
     }
     assertSafeUserDatabasePath(ref.dialect, ref.option);
     return { dialect: ref.dialect, option: ref.option, schema: ref.schema ?? '' };

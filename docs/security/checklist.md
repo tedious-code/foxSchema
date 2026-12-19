@@ -59,7 +59,9 @@ The full logging contract is in
 
 - [ ] Nothing logs SQL text, query parameters or result rows.
 - [ ] Nothing logs a connection string or options object that holds a password;
-      log `host:port/database`.
+      log `host:port/database`. (The logger also strips URL passwords and
+      `password=` pairs from messages and logged errors, as a backstop for
+      driver errors that quote their DSN — not a licence to log one.)
 - [ ] Error messages sent to the browser do not include absolute file paths,
       stack traces or raw npm output.
 
@@ -70,6 +72,9 @@ The full logging contract is in
       the refused case.
 - [ ] Anything that sends mail, issues a code or tries a password is rate
       limited.
+- [ ] A route that connects to a database resolves its target through
+      `resolveRef`: inline details (dialect + host/port) are refused there to
+      anyone who may not save connections in the workspace.
 - [ ] A permission enforced only by the UI is not a permission: the server checks
       it too.
 - [ ] Bodyless requests use the shared API client. Fastify rejects an empty body

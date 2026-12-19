@@ -11,13 +11,74 @@
  * owner, per run — and no other. Revoking the grant stops the next run.
  */
 import {
+  CATEGORY_PERMISSION,
   linkedConnectionId,
+  permissionSatisfied,
+  type Permission,
   type ResolvedWorkflowConnection,
   type WorkflowConnectionSummary,
 } from '@foxschema/shared';
+import { sqlStatementCategories, type SqlStatementCategory } from '@foxschema/sql';
 import { getStore } from '../../database/store';
 import { ConnectionStore } from '../../platform/connections/connection-store.service';
+import { ServiceError } from '../../platform/contracts/actor';
 import type { WorkspaceScope } from '../../platform/http/scope';
+import type { SqlUse } from './engine-routes';
+import { RbacModule, toAppRole } from '../../platform/authorization/rbac.service';
+import { AuthModule, type AuthUser } from '../../platform/identity/auth.service';
+
+/** A saved connection as the engine receives it, with what its lender may run through it. */
+export type LentWorkflowConnection = ResolvedWorkflowConnection & {
+  /** The statement kinds the lender may run in the SQL editor of the connection's workspace. */
+  sqlCategories: SqlStatementCategory[];
+};
+
+const WRITE_CATEGORIES = ['dml', 'ddl', 'grant'] as const;
+const SQL_CATEGORY_ORDER: readonly SqlStatementCategory[] = ['read', ...WRITE_CATEGORIES];
+/** Where an insert sink creates its table before inserting (`ensureAutoTable` in the engine). */
+const AUTO_TABLE_DIALECTS = new Set(['sqlite', 'postgres']);
+
+/**
+ * The statement kinds a holder of `permissions` may run in the SQL editor:
+ * none without `editor.run`, then reads, plus each write kind whose
+ * permission is held — the same CATEGORY_PERMISSION map the editor's
+ * execute gate asks for.
+ */
+export function sqlCategoriesOf(permissions: Iterable<Permission>): SqlStatementCategory[] {
+  const held = new Set(permissions);
+  if (!permissionSatisfied(held, 'editor.run')) return [];
+  return ['read', ...WRITE_CATEGORIES.filter((category) => permissionSatisfied(held, CATEGORY_PERMISSION[category]!))];
+}
+
+/**
+ * What `userId` may run in the SQL editor of `workspaceId`, as statement
+ * kinds: the permissions a request of theirs in that workspace would carry
+ * (AuthModule.inWorkspace). Nothing for an unknown or deactivated account, or
+ * one that is no longer a member.
+ */
+export async function sqlCategoriesIn(userId: string, workspaceId: string): Promise<SqlStatementCategory[]> {
+  const store = await getStore();
+  const row = await store.get<{ id: string; email: string; app_role: string | null; active: number | null }>(
+    'SELECT id, email, app_role, active FROM users WHERE id = ?',
+    [userId],
+  );
+  if (!row || (row.active !== null && row.active !== undefined && Number(row.active) === 0)) return [];
+  const role = toAppRole(row.app_role);
+  const user: AuthUser = {
+    id: row.id,
+    email: row.email,
+    onboardingCompleted: true,
+    role,
+    permissions: await new RbacModule().permissionsForRole(role),
+  };
+  try {
+    const { permissions } = await new AuthModule().inWorkspace(user, workspaceId);
+    return sqlCategoriesOf(permissions);
+  } catch (error) {
+    if (error instanceof ServiceError) return [];
+    throw error;
+  }
+}
 
 export class WorkflowConnectionGrants {
   constructor(
@@ -101,12 +162,50 @@ export class WorkflowConnectionGrants {
   }
 
   /**
+   * Of the SQL a workflow runs through saved connections (`sqlUseIn`), what
+   * `userId` may not run themselves, per connection: the statement kinds
+   * their role in the connection's workspace lacks, read with the
+   * connection's dialect by the SQL editor's classifier.
+   *
+   * Checked where a workflow is saved or started. The engine enforces the
+   * lender's own kinds on every statement at run time; this stops a member
+   * whose role cannot write from making a workflow write through a
+   * connection someone else lent. An id no connection has is skipped, as in
+   * {@link notUsableBy}.
+   */
+  async sqlNotAllowedFor(
+    userId: string,
+    uses: ReadonlyMap<string, SqlUse>,
+  ): Promise<Array<{ connectionId: string; missing: SqlStatementCategory[] }>> {
+    const refused: Array<{ connectionId: string; missing: SqlStatementCategory[] }> = [];
+    if (uses.size === 0) return refused;
+    const store = await getStore();
+    for (const [connectionId, use] of uses) {
+      const connection = await store.get<{ workspace_id: string; dialect: string }>(
+        'SELECT workspace_id, dialect FROM connections WHERE id = ?',
+        [connectionId],
+      );
+      if (!connection) continue;
+      const needed = new Set<SqlStatementCategory>(use.kinds);
+      for (const sql of use.statements) {
+        for (const category of sqlStatementCategories(sql, connection.dialect)) needed.add(category);
+      }
+      if (use.autoTable && AUTO_TABLE_DIALECTS.has(connection.dialect.trim().toLowerCase())) needed.add('ddl');
+      if (needed.size === 0) continue;
+      const allowed = await sqlCategoriesIn(userId, connection.workspace_id);
+      const missing = SQL_CATEGORY_ORDER.filter((category) => needed.has(category) && !allowed.includes(category));
+      if (missing.length > 0) refused.push({ connectionId, missing });
+    }
+    return refused;
+  }
+
+  /**
    * The decrypted connection together with its workspace scope, when granted
    * and its owner is still a member of that workspace.
    */
   async resolveForEngineWithScope(
     connectionId: string,
-  ): Promise<(ResolvedWorkflowConnection & { scope: WorkspaceScope }) | undefined> {
+  ): Promise<(LentWorkflowConnection & { scope: WorkspaceScope }) | undefined> {
     const rawId = linkedConnectionId(connectionId) ?? connectionId;
     const store = await getStore();
     // The granter must still be a member of the connection's workspace: one
@@ -128,6 +227,8 @@ export class WorkflowConnectionGrants {
       dialect: resolved.dialect,
       ...(resolved.schema ? { schema: resolved.schema } : {}),
       option: { ...resolved.option } as Record<string, unknown>,
+      // Per run, so a lender demoted or deactivated since the grant lends less.
+      sqlCategories: await sqlCategoriesIn(scope.userId, scope.workspaceId),
     };
   }
 
@@ -135,13 +236,14 @@ export class WorkflowConnectionGrants {
    * The decrypted connection, when it is granted and its owner still has it.
    * Only the engine's token-guarded route calls this.
    */
-  async resolveForEngine(connectionId: string): Promise<ResolvedWorkflowConnection | undefined> {
+  async resolveForEngine(connectionId: string): Promise<LentWorkflowConnection | undefined> {
     const resolved = await this.resolveForEngineWithScope(connectionId);
     if (!resolved) return undefined;
     return {
       dialect: resolved.dialect,
       ...(resolved.schema ? { schema: resolved.schema } : {}),
       option: resolved.option,
+      sqlCategories: resolved.sqlCategories,
     };
   }
 }

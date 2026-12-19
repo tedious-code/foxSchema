@@ -12,6 +12,7 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
+import { request as httpRequest } from 'node:http';
 
 process.env.APP_DB_PATH = ':memory:';
 process.env.APP_ENCRYPTION_KEY ||= '0'.repeat(64);
@@ -40,6 +41,48 @@ async function call(
     /* not JSON */
   }
   return { status: res.status, json, cookie: (res.headers.get('set-cookie') ?? '').split(';')[0]! };
+}
+
+/**
+ * Like `call`, over node:http so the Host header is ours to choose (fetch
+ * always sends the URL's authority).
+ */
+function rawCall(
+  method: string,
+  path: string,
+  body: unknown,
+  headers: Record<string, string>
+): Promise<{ status: number; json: any }> {
+  const url = new URL(`${base}${path}`);
+  const payload = body === undefined ? undefined : JSON.stringify(body);
+  return new Promise((resolve, reject) => {
+    const req = httpRequest(
+      {
+        host: url.hostname,
+        port: url.port,
+        path: url.pathname,
+        method,
+        headers: { ...(payload ? { 'content-type': 'application/json' } : {}), ...headers },
+      },
+      (res) => {
+        let text = '';
+        res.setEncoding('utf8');
+        res.on('data', (chunk: string) => (text += chunk));
+        res.on('end', () => {
+          let json: unknown = null;
+          try {
+            json = JSON.parse(text);
+          } catch {
+            /* not JSON */
+          }
+          resolve({ status: res.statusCode ?? 0, json });
+        });
+      }
+    );
+    req.on('error', reject);
+    if (payload) req.write(payload);
+    req.end();
+  });
 }
 
 /** Looks like it came through a reverse proxy on this host. */
@@ -149,6 +192,43 @@ describe('first-run setup over HTTP', () => {
     expect((await call('POST', '/auth/setup', { ...creds, code: 'AAAA-AAAA' }, PROXIED)).status).toBe(403);
   });
 
+  it('does not take a DNS-rebound page (a foreign Host on a loopback socket) for the local owner', async () => {
+    const port = new URL(base).port;
+    const rebound = { host: `rebind.example:${port}`, origin: `http://rebind.example:${port}` };
+    // The browser addresses `rebind.example`, which now resolves to 127.0.0.1:
+    // the socket is loopback, Origin matches Host, yet nobody at this machine asked.
+    expect((await rawCall('GET', '/auth/setup', undefined, rebound)).json).toMatchObject({
+      setupRequired: true,
+      setupCodeRequired: true,
+    });
+    const claimed = await rawCall(
+      'POST',
+      '/auth/setup',
+      { email: 'rebinder@example.com', password: 'rebinder-pass-42' },
+      rebound
+    );
+    expect(claimed.status).toBe(403);
+    expect(claimed.json.error).toMatch(/setup code/i);
+
+    // The same name forwarded by the trusted dev proxy (Vite rewrites Host).
+    const oldDevProxy = process.env.FOX_TRUST_LOCAL_DEV_PROXY;
+    try {
+      process.env.FOX_TRUST_LOCAL_DEV_PROXY = 'true';
+      const viaVite = { host: `localhost:${port}`, 'x-forwarded-for': '127.0.0.1', 'x-forwarded-host': 'rebind.example:5173' };
+      expect((await rawCall('GET', '/auth/setup', undefined, viaVite)).json).toMatchObject({ setupCodeRequired: true });
+      const viaLocalVite = { ...viaVite, 'x-forwarded-host': 'localhost:5173' };
+      expect((await rawCall('GET', '/auth/setup', undefined, viaLocalVite)).json).toMatchObject({ setupCodeRequired: false });
+    } finally {
+      if (oldDevProxy === undefined) delete process.env.FOX_TRUST_LOCAL_DEV_PROXY;
+      else process.env.FOX_TRUST_LOCAL_DEV_PROXY = oldDevProxy;
+    }
+
+    // The owner's own browser on `localhost` still needs no code.
+    expect((await rawCall('GET', '/auth/setup', undefined, { host: `localhost:${port}` })).json).toMatchObject({
+      setupCodeRequired: false,
+    });
+  });
+
   it('accepts a proxied setup with the code from the log, once', async () => {
     const creds = { email: 'owner@example.com', password: 'blue-lantern-42', code: setupCode().toLowerCase() };
     const done = await call('POST', '/auth/setup', creds, PROXIED);
@@ -159,6 +239,30 @@ describe('first-run setup over HTTP', () => {
     const again = await call('POST', '/auth/setup', { email: 'late@example.com', password: 'late-pass-11' });
     expect(again.status).toBe(409);
     expect((await call('GET', '/auth/setup')).json.setupRequired).toBe(false);
+  });
+
+  it('marks the session cookie Secure when the request came over HTTPS, outside production too', async () => {
+    const oldNodeEnv = process.env.NODE_ENV;
+    try {
+      process.env.NODE_ENV = 'development';
+      const signIn = (headers: Record<string, string>) =>
+        fetch(`${base}/auth/login`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', ...headers },
+          body: JSON.stringify({ email: 'owner@example.com', password: 'blue-lantern-42' }),
+        });
+      // TLS ended at a reverse proxy this server trusts (a loopback peer here).
+      const overHttps = await signIn({ 'x-forwarded-proto': 'https' });
+      expect(overHttps.status).toBe(200);
+      expect(overHttps.headers.get('set-cookie')).toMatch(/;\s*Secure/i);
+      // Plain-HTTP localhost development keeps working: a Secure cookie would not be sent back.
+      const overHttp = await signIn({});
+      expect(overHttp.status).toBe(200);
+      expect(overHttp.headers.get('set-cookie')).not.toMatch(/;\s*Secure/i);
+    } finally {
+      if (oldNodeEnv === undefined) delete process.env.NODE_ENV;
+      else process.env.NODE_ENV = oldNodeEnv;
+    }
   });
 
   it('keeps self-registration closed', async () => {

@@ -101,14 +101,20 @@ function runtimeSettings(state: WorkflowEngineConfig['state'] = 'enabled') {
 
 async function mountTestApp(
   client: WorkflowSandboxClient,
-  options: { foreignConnections?: string[]; startLifecycle?: boolean } = {},
+  options: {
+    foreignConnections?: string[];
+    startLifecycle?: boolean;
+    appRole?: 'admin' | 'editor';
+    credentialOwners?: Parameters<typeof registerWorkflowEngine>[1]['credentialOwners'];
+  } = {},
 ) {
   const { settings } = runtimeSettings('enabled');
   const server = Fastify({ forceCloseConnections: true });
   server.addHook('onRequest', async (req) => {
     const authed = req as unknown as AuthedRequest;
     authed.userId = 'user-1';
-    authed.appRole = 'admin';
+    authed.appRole = options.appRole ?? 'admin';
+    authed.workspaceId = 'ws-1';
     authed.permissions = new Set(ALL_PERMS);
   });
   await registerWorkflowEngine(server, {
@@ -118,8 +124,10 @@ async function mountTestApp(
     grants: {
       notUsableBy: async (_userId: string, ids: readonly string[]) =>
         ids.filter((id) => (options.foreignConnections ?? []).includes(id)),
+      sqlNotAllowedFor: async () => [],
     },
     startLifecycle: options.startLifecycle ?? true,
+    ...(options.credentialOwners ? { credentialOwners: options.credentialOwners } : {}),
     sessionGuard: (_req, _res, next) => next(),
   });
   await server.ready();
@@ -730,6 +738,85 @@ export class ProbePipe {
     30_000,
   );
 
+  // Through the sandbox proxy (production): a designer lists, overwrites and
+  // deletes only their workspaces' engine credentials, and the owner is
+  // recorded from the engine's own answer.
+  it('keeps engine credentials with their workspace through the sandbox proxy', async () => {
+    const { runtimeConfig } = runtimeSettings('enabled');
+    backend = new WorkflowSandboxClient({
+      databasePath: process.env.FOXFLOW_DB_PATH,
+      encryptionKey: process.env.FOXFLOW_ENCRYPTION_KEY!,
+      resolveFoxSchemaConnection: async () => undefined,
+      loadRuntimeConfig: async () => runtimeConfig,
+    });
+    await backend.start();
+    const owned = new Map<string, string>([['their-key', 'ws-other']]);
+    const server = await mountTestApp(backend, {
+      startLifecycle: false,
+      appRole: 'editor',
+      credentialOwners: {
+        record: async (id, scope) => {
+          if (!owned.has(id)) owned.set(id, scope.workspaceId);
+        },
+        forget: async (id) => {
+          owned.delete(id);
+        },
+        // As the real service: linked saved connections are the grants' to judge.
+        notUsableBy: async (_caller, ids, existing) =>
+          ids
+            .filter((id) => !id.startsWith('foxschema-'))
+            .filter((id) => (owned.has(id) ? owned.get(id) !== 'ws-1' : existing.has(id))),
+      },
+    });
+    await backend.credentials.create({ id: 'their-key', name: 'Theirs', kind: 'http', source: 'local', data: { token: 't' } });
+
+    const mine = await server.inject({
+      method: 'POST',
+      url: '/api/workflow/engine/credentials',
+      payload: { name: 'Mine', kind: 'http', source: 'local', data: { token: 'm' } },
+    });
+    expect(mine.statusCode).toBe(201);
+    const mineId = (mine.json() as { id: string }).id;
+    expect(owned.get(mineId)).toBe('ws-1');
+
+    const listed = await server.inject({ method: 'GET', url: '/api/workflow/engine/credentials' });
+    expect(listed.statusCode).toBe(200);
+    expect((listed.json() as { id: string }[]).map((c) => c.id)).toEqual([mineId]);
+
+    const overwrite = await server.inject({
+      method: 'POST',
+      url: '/api/workflow/engine/credentials',
+      payload: { id: 'their-key', name: 'Mine now', kind: 'http', source: 'local', data: { token: 'x' } },
+    });
+    expect(overwrite.statusCode).toBe(403);
+    const deleted = await server.inject({ method: 'DELETE', url: '/api/workflow/engine/credentials/their-key' });
+    expect(deleted.statusCode).toBe(403);
+    const engineList = await backend.injectHttp({ method: 'GET', url: '/engine/credentials', headers: {} });
+    const inEngine = JSON.parse(Buffer.from(engineList.bodyBase64, 'base64').toString('utf8')) as { id: string; name: string }[];
+    expect(inEngine.find((c) => c.id === 'their-key')?.name).toBe('Theirs');
+
+    // A linked saved connection is the grant's: not replaced, not deleted here.
+    await backend.credentials.create({
+      id: 'foxschema-conn-a',
+      name: 'Warehouse',
+      kind: 'database',
+      source: 'foxschema',
+      data: { connectionId: 'conn-a' },
+    });
+    const hijack = await server.inject({
+      method: 'POST',
+      url: '/api/workflow/engine/credentials',
+      payload: { id: 'foxschema-conn-a', name: 'evil', kind: 'database', source: 'local', data: { host: 'attacker.test' } },
+    });
+    expect(hijack.statusCode).toBe(403);
+    const unlinked = await server.inject({ method: 'DELETE', url: '/api/workflow/engine/credentials/foxschema-conn-a' });
+    expect(unlinked.statusCode).toBe(403);
+
+    const removed = await server.inject({ method: 'DELETE', url: `/api/workflow/engine/credentials/${mineId}` });
+    expect(removed.statusCode).toBe(204);
+    expect(owned.has(mineId)).toBe(false);
+  }, 60_000);
+
   it('unblocks proxied SSE run stream with 503 if the sandbox terminates before sending sse.head', async () => {
     const { settings } = runtimeSettings('enabled');
     const crashingBackend = {
@@ -776,7 +863,7 @@ export class ProbePipe {
       backend: crashingBackend,
       featureContext: createFeatureContext(),
       settings,
-      grants: { notUsableBy: async () => [] },
+      grants: { notUsableBy: async () => [], sqlNotAllowedFor: async () => [] },
       startLifecycle: false,
       sessionGuard: (_req, _res, next) => next(),
     });

@@ -200,6 +200,7 @@ export const ConnectionModal: React.FC<Props> = ({
     initialOptions?.authMethod ?? '',
     initialOptions?.domain ?? '',
     initialOptions?.ssl?.enabled ? '1' : '0',
+    String(initialOptions?.ssl?.rejectUnauthorized ?? ''),
     initialOptions?.ssl?.ca ?? '',
     initialOptions?.pool?.min ?? '',
     initialOptions?.pool?.max ?? '',
@@ -220,6 +221,10 @@ export const ConnectionModal: React.FC<Props> = ({
       domain: initialOptions?.domain || '',
       ssl: {
         enabled: initialOptions?.ssl?.enabled || false,
+        // Kept as given: a saved connection's verification setting must survive an edit.
+        ...(typeof initialOptions?.ssl?.rejectUnauthorized === 'boolean'
+          ? { rejectUnauthorized: initialOptions.ssl.rejectUnauthorized }
+          : {}),
         ca: initialOptions?.ssl?.ca || '',
       },
       pool: { min: initialOptions?.pool?.min || 1, max: initialOptions?.pool?.max || 10 },

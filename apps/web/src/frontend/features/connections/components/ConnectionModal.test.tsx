@@ -105,6 +105,26 @@ describe('ConnectionModal', () => {
     expect((screen.getByTestId('conn-name-input') as HTMLInputElement).value).toBe('127.0.0.1/foxdb (staging)');
   });
 
+  it('saves an edited connection with the TLS settings it was opened with', async () => {
+    const onSaveCredential = vi.fn().mockResolvedValue(undefined);
+    const ssl = { enabled: true, rejectUnauthorized: true, ca: 'PINNED-CA' };
+    render(
+      <ConnectionModal
+        open
+        mode="credential"
+        dialect="postgres"
+        initialName="TLS PG"
+        initialHasPassword
+        initialOptions={{ host: 'db.local', port: 5432, database: 'app', username: 'fox', schema: 'public', ssl }}
+        onClose={() => undefined}
+        onSaveCredential={onSaveCredential}
+      />
+    );
+    fireEvent.click(screen.getByTestId('conn-save-btn'));
+    await waitFor(() => expect(onSaveCredential).toHaveBeenCalledOnce());
+    expect(onSaveCredential.mock.calls[0][0].option.ssl).toMatchObject(ssl);
+  });
+
   it('provides quick-fill paths for SQLite and DuckDB file dialects', () => {
     render(<ConnectionModal open dialect="sqlite" onClose={() => undefined} onSave={() => undefined} />);
     fireEvent.click(screen.getByTestId('conn-quick-path-demo-a'));

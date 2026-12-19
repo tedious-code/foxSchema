@@ -21,7 +21,7 @@ export function attachAuthUser(
   user: AuthUser,
   req: AuthedRequest,
   launchSession = false,
-  workspace?: { id: string; role: WorkspaceRole; permissions: Permission[] }
+  workspace?: { id: string; role: WorkspaceRole; permissions: Permission[]; personal?: boolean }
 ): void {
   req.userId = user.id;
   req.appRole = user.role;
@@ -29,6 +29,7 @@ export function attachAuthUser(
   req.launchSession = launchSession;
   req.workspaceId = workspace?.id;
   req.workspaceRole = workspace?.role;
+  req.workspacePersonal = workspace?.personal === true;
 }
 
 /** The workspace a request asks for, by id; empty means "the default one". */
@@ -61,11 +62,21 @@ export function readCookie(req: AppRequest, name: string): string | undefined {
   return undefined;
 }
 
+/**
+ * Whether a cookie set on this reply should be `Secure`: always in production,
+ * and whenever the request arrived over HTTPS — directly, or through a proxy
+ * this server trusts (`FOX_TRUST_PROXY`; Fastify reads `X-Forwarded-Proto` only
+ * from those). Plain-HTTP development on localhost keeps a cookie it can send back.
+ */
+export function secureCookie(res: FastifyReply): boolean {
+  return process.env.NODE_ENV === 'production' || res.request?.protocol === 'https';
+}
+
 export function setSessionCookie(res: FastifyReply, token: string): void {
   setCookie(res, SESSION_COOKIE, token, {
     httpOnly: true,
     sameSite: 'lax',
-    secure: process.env.NODE_ENV === 'production',
+    secure: secureCookie(res),
     maxAge: SESSION_MAX_AGE_MS,
     path: '/',
   });
@@ -112,7 +123,12 @@ export function authGuard(auth: AuthModule) {
         throw err;
       }
       const { workspace, permissions } = inWorkspace;
-      attachAuthUser(session.user, req, session.launch, { id: workspace.id, role: workspace.role, permissions });
+      attachAuthUser(session.user, req, session.launch, {
+        id: workspace.id,
+        role: workspace.role,
+        permissions,
+        personal: workspace.personal,
+      });
       next();
     } catch (err) {
       next(err);

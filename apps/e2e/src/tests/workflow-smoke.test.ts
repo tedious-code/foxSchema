@@ -51,7 +51,19 @@ describe.skipIf(!WORKFLOW_ON_RAIL)('Workflow workspace', () => {
     const workflow = new WorkflowPage(driver);
     await workflow.openTab('engine');
     await driver.waitForSelector('[data-testid="workflow-engine-health"]', { timeout: 15_000 });
-    const health = await driver.locator('[data-testid="workflow-engine-health"]').textContent();
-    expect(health?.toLowerCase()).toMatch(/ready|ok|enabled|not taking runs/);
+    // The badge reads "Checking engine status…" until the health probe answers.
+    await driver.waitForFunction(
+      () => !document.querySelector('[data-testid="workflow-engine-health"]')?.textContent?.includes('Checking'),
+      undefined,
+      { timeout: 15_000 },
+    );
+    const health = (await driver.locator('[data-testid="workflow-engine-health"]').textContent())?.trim();
+    // A reachable engine shows its admission state (EnginePanel.tsx); an
+    // unreachable one says "Engine offline", which must fail this test.
+    expect([
+      'Running — accepting new runs',
+      'Draining — finishing active runs, blocking new ones',
+      'Disabled — not accepting new runs',
+    ]).toContain(health);
   });
 });

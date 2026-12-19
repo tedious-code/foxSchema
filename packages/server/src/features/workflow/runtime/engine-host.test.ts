@@ -13,6 +13,7 @@ import { AppSettingsStore } from '../../../platform/settings/app-settings.servic
 import { workflowFeature } from '../index';
 import { WORKFLOW_ENGINE_CONFIG_KEY } from '../workflow-settings.service';
 import {
+  engineConnectionResolver,
   getProductionWorkflowEngine,
   startProductionWorkflowEngine,
   stopProductionWorkflowEngine,
@@ -85,5 +86,20 @@ describe('production workflow engine host', () => {
         await settings.set(WORKFLOW_ENGINE_CONFIG_KEY, previous);
       }
     }
+  });
+});
+
+// The engine enforces what a lent connection may run from the field FoxSchema
+// sets; a resolver that dropped it would leave every statement allowed.
+describe('the connection resolver the engine is given', () => {
+  it('hands over what the lender may run with the connection', async () => {
+    const resolve = engineConnectionResolver({
+      resolveForEngine: async (id: string) =>
+        id === 'conn-1'
+          ? { dialect: 'postgres', option: { host: 'db' }, sqlCategories: ['read' as const] }
+          : undefined,
+    });
+    expect(await resolve('conn-1')).toEqual({ dialect: 'postgres', option: { host: 'db' }, sqlCategories: ['read'] });
+    expect(await resolve('conn-2')).toBeUndefined();
   });
 });

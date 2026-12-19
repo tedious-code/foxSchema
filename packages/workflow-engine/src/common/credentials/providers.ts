@@ -297,8 +297,10 @@ export async function resolveStoredSecret(
     }
   }
 
-  // Local overlay (cookie sessions / token refresh) wins over remote values.
-  if (payload.values && payload.source !== 'local') {
+  // Local overlay (cookie sessions / token refresh) wins over remote values —
+  // except on a saved FoxSchema connection: where it points and which
+  // statements its lender may run are FoxSchema's to say, per run.
+  if (payload.values && payload.source !== 'local' && payload.source !== 'foxschema') {
     return { ...resolved, ...payload.values };
   }
   return resolved;

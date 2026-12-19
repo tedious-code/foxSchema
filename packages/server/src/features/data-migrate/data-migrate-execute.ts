@@ -13,6 +13,10 @@ import {
   type ConnectionOptions,
 } from '@foxschema/db';
 import { errorMessage } from '@foxschema/sql';
+import { redactCredentials } from '../../platform/http/redact';
+
+/** A driver error as one log line: its message, without a password it may quote back. */
+const loggable = (err: unknown): string => redactCredentials(errorMessage(err));
 
 export type DataMigrateOpKind = 'insert' | 'update' | 'delete';
 
@@ -180,7 +184,7 @@ export async function executeDataMigrateOps(
           // the dialect can actually undo committed writes.
           rolledBack = canRollback;
         } catch (rollbackErr) {
-          console.error('Data migrate rollback failed:', rollbackErr);
+          console.error('Data migrate rollback failed:', loggable(rollbackErr));
           rolledBack = false;
         }
         emit({
@@ -216,7 +220,7 @@ export async function executeDataMigrateOps(
           try {
             await adapter.rollbackTransaction(conn);
           } catch (rollbackErr) {
-            console.error(`Data migrate rollback of ${item.key} failed:`, rollbackErr);
+            console.error(`Data migrate rollback of ${item.key} failed:`, loggable(rollbackErr));
           }
         }
         results.push({ op: item.op, key: item.key, status: 'FAILED', error: message });
@@ -272,7 +276,7 @@ export async function executeDataMigrateOps(
         await adapter.query(conn, opts.sessionSql.after, []);
       } catch (err) {
         // The connection is closed next, so this only matters as a signal.
-        console.error('Data migrate could not restore the destination session:', err);
+        console.error('Data migrate could not restore the destination session:', loggable(err));
       }
     }
     await ConnectionFactory.close(dialect, conn);

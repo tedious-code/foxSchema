@@ -282,6 +282,91 @@ describe('ConnectionStore', () => {
     expect((await store.resolve(alice, id))?.option.password).toBe('new-host-password');
   });
 
+  it('refuses update() that weakens TLS or swaps its trust root without re-entering the password', async () => {
+    const ssl = { enabled: true, rejectUnauthorized: true, ca: '-----BEGIN CERTIFICATE-----\nPINNED\n-----END CERTIFICATE-----' };
+    const pgOption = { host: 'db.example.com', port: 5432, database: 'proddb', username: 'admin', password: 'tls-secret', ssl };
+    const id = (await store.create(alice, { name: 'pg-tls', dialect: 'postgres', schema: 'public', option: pgOption, savePassword: true })).id;
+    const edit = (sslEdit: Record<string, unknown>, password = '') =>
+      store.update(alice, id, {
+        name: 'pg-tls',
+        dialect: 'postgres',
+        schema: 'public',
+        option: { ...pgOption, password, ssl: sslEdit as typeof ssl },
+        savePassword: true,
+      });
+
+    // Each of these would hand the stored password to whoever sits on the path.
+    for (const weaker of [
+      { enabled: false },
+      { ...ssl, rejectUnauthorized: false },
+      { enabled: true, ca: ssl.ca },
+      { ...ssl, ca: '-----BEGIN CERTIFICATE-----\nATTACKER\n-----END CERTIFICATE-----' },
+      { ...ssl, ca: '' },
+    ]) {
+      await expect(edit(weaker), JSON.stringify(weaker)).rejects.toMatchObject({ code: 'invalid_input' });
+    }
+    const kept = (await store.resolve(alice, id))!.option;
+    expect(kept.ssl).toEqual(ssl);
+    expect(kept.password).toBe('tls-secret');
+
+    // The edit form sends the stored TLS settings back: an unrelated edit keeps the password.
+    expect((await store.list(alice)).find((c) => c.id === id)?.ssl).toEqual(ssl);
+    await edit({ ...ssl });
+    expect((await store.resolve(alice, id))!.option.password).toBe('tls-secret');
+
+    // With the password typed again, the change is the owner's to make.
+    await edit({ enabled: false }, 'retyped-secret');
+    expect((await store.resolve(alice, id))!.option).toMatchObject({ ssl: { enabled: false }, password: 'retyped-secret' });
+
+    // Turning verification on needs no password: it only narrows who can listen.
+    await edit({ ...ssl });
+    expect((await store.resolve(alice, id))!.option.password).toBe('retyped-secret');
+  });
+
+  it('keeps the TLS client certificate and key across an edit that does not replace them', async () => {
+    const pinned = { enabled: true, rejectUnauthorized: true, ca: 'CA-PEM' };
+    const ssl = { ...pinned, cert: 'CLIENT-CERT', key: 'CLIENT-PRIVATE-KEY' };
+    const option = { host: 'db.example.com', port: 5432, database: 'proddb', username: 'admin', password: 'mtls-secret', ssl };
+    const id = (await store.create(alice, { name: 'pg-mtls', dialect: 'postgres', schema: 'public', option })).id;
+    const edit = (opt: Record<string, unknown>) =>
+      store.update(alice, id, { name: 'pg-mtls-renamed', dialect: 'postgres', schema: 'public', option: { ...option, ...opt } as typeof option });
+
+    // What the edit form sends back: the listed TLS settings, no cert or key, no password.
+    await edit({ password: '', ssl: pinned });
+    const kept = (await store.resolve(alice, id))!.option;
+    expect(kept.ssl).toEqual(ssl);
+    expect(kept.password).toBe('mtls-secret');
+    expect(JSON.stringify(await store.list(alice))).not.toContain('CLIENT-PRIVATE-KEY');
+
+    // A new certificate and key replace the stored ones.
+    await edit({ password: '', ssl: { ...pinned, cert: 'NEW-CERT', key: 'NEW-KEY' } });
+    expect((await store.resolve(alice, id))!.option.ssl).toMatchObject({ cert: 'NEW-CERT', key: 'NEW-KEY' });
+
+    // An explicit empty value removes them.
+    await edit({ password: '', ssl: { ...pinned, cert: '', key: '' } });
+    const removed = (await store.resolve(alice, id))!.option.ssl!;
+    expect(removed.cert).toBeUndefined();
+    expect(removed.key).toBeUndefined();
+
+    // Moved to another server, the old client identity does not follow it.
+    await edit({ password: '', ssl: { ...pinned, cert: 'NEW-CERT', key: 'NEW-KEY' } });
+    await edit({ host: 'other-db.example.com', password: 'other-secret', ssl: pinned });
+    const moved = (await store.resolve(alice, id))!.option.ssl!;
+    expect(moved.cert).toBeUndefined();
+    expect(moved.key).toBeUndefined();
+  });
+
+  it('lists the TLS settings the edit form needs, but never the client key', async () => {
+    const ssl = { enabled: true, rejectUnauthorized: false, ca: 'CA-PEM', cert: 'CLIENT-CERT', key: 'CLIENT-PRIVATE-KEY' };
+    const made = await store.create(bob, {
+      name: 'mysql-tls',
+      dialect: 'mysql',
+      option: { host: 'db.example.com', port: 3306, username: 'app', password: 'x', ssl },
+    });
+    expect(made.ssl).toEqual({ enabled: true, rejectUnauthorized: false, ca: 'CA-PEM' });
+    expect(JSON.stringify(await store.list(bob))).not.toContain('CLIENT-PRIVATE-KEY');
+  });
+
   it('rejects saving a SQLite or DuckDB connection targeting foxschema.db, workflow-engine.sqlite, .app_encryption_key, symlinks, or hard links', async () => {
     await expect(
       store.create(alice, { name: 'meta', dialect: 'sqlite', option: { database: '/tmp/foxschema.db' } })

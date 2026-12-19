@@ -27,7 +27,11 @@ Every install requires sign-in with an email and password — Docker and the CLI
   **setup code** (`XXXX-XXXX`), deterministically derived from the install's
   encryption key and printed in the Fox server log when someone opens the setup
   screen remotely (you can also paste the raw `APP_ENCRYPTION_KEY` directly).
-  From the machine itself no code is needed. Behind a reverse proxy every
+  From the machine itself no code is needed, when the browser addresses Fox as
+  `localhost`, `127.0.0.1` or `[::1]`; opened by any other name (a hostname
+  alias, a LAN address) it asks for the code too. A web page can point a name
+  it controls at 127.0.0.1 (DNS rebinding), so a connection from this machine
+  alone does not prove that someone at it asked. Behind a reverse proxy every
   visitor counts as remote.
 - **No self-registration.** Admins invite people under **Profile → Access
   control → App users**: an invite sends a one-time code, and the person chooses
@@ -46,6 +50,8 @@ Every install requires sign-in with an email and password — Docker and the CLI
   locked for everyone. Emails with and without an account are counted alike,
   and a guesser from one address cannot lock the account's owner out. New passwords need 10+ characters and must not be a common
   password or contain the email name.
+- **Workspace invites are rate-limited** per inviter (20 per 15 minutes): an
+  invite can create an account and email it a code.
 - First UI open can still show the **email subscriber wizard** (public; before sign-in).
 - Admins configure role permissions and assign users under **Profile → Access control**.
   **Admins: One / Several** lives there (`FOX_ADMIN_POLICY` overrides it). Saved
@@ -138,7 +144,7 @@ docker compose -f docker-compose.app.yml up -d
 | `FOX_GCP_WIF_TOKEN_URLS` | none | Comma-separated URLs (exact match) a pasted Workload Identity Federation config may fetch its subject token from. Unset: no pasted config may fetch one. |
 | `LISTEN_HOST` | `0.0.0.0` with `NODE_ENV=production`, else `127.0.0.1` | Address the server listens on. Outside production, a network address is refused at startup unless `FOX_INSECURE_DEV=1`. |
 | `FOX_DUCKDB_BACKUP_DIR` | `./backups` (under the server's working directory) | The one folder DuckDB SQL may write to or read from, so **Run backup now** can `EXPORT DATABASE` there. Every other file is off limits to DuckDB SQL. It must exist; Fox does not create it. |
-| `FOX_INSECURE_DEV` | off | `1` lets a development server (no `NODE_ENV=production`) listen on a network address. Such a server encrypts saved credentials with a development key when `APP_ENCRYPTION_KEY` is unset and sends its session cookie without the Secure flag, so use it only on a network you trust. |
+| `FOX_INSECURE_DEV` | off | `1` lets a development server (no `NODE_ENV=production`) listen on a network address. Such a server encrypts saved credentials with a development key when `APP_ENCRYPTION_KEY` is unset and sends its session cookie without the Secure flag (unless the request came over HTTPS), so use it only on a network you trust. |
 | `FOX_SESSION_IDLE_HOURS` | `8` | A session unused this long ends, whatever its 7-day expiry. `0` turns the idle limit off. People can also end their other sessions from the profile menu (**Sign out other sessions**). |
 | `SSO_*` | — | OAuth for Google / Microsoft / GitHub (see below). Can also be set under Access control → Sign-in. |
 | `GCP_OAUTH_CLIENT_ID`, `GCP_OAUTH_CLIENT_SECRET` | — | A Google OAuth client just for **Connect Google Cloud** (Secret Manager). Unset: it uses the Google sign-in client. Its only redirect URI is `{APP_PUBLIC_URL}/api/app-secrets/providers/gcp/oauth/callback`. |
@@ -155,8 +161,8 @@ docker compose -f docker-compose.app.yml up -d
 | `FOX_REGISTRATION_GRACE_DAYS` | `7` | How long the owner of a personal install may use Fox through the `foxschema open` launch link before creating an account. `0` asks for the account straight away. See [Using Fox before creating an account](#using-fox-before-creating-an-account). |
 | `FOX_VERIFY_MAIL_URL` | `https://foxschema.com/wp-json/foxschema/v1/verify-email` | Where email-verification codes go when the install has no SMTP relay. `off` sends them nowhere: a new account then stays unverified until email is set up. See [Fox mail service](#fox-mail-service). |
 | `FOX_ACCOUNT_MAIL_URL` | `https://foxschema.com/wp-json/foxschema/v1/account-email` | Where password-reset and invite emails go when the install has no SMTP relay. `off` (or `FOX_VERIFY_MAIL_URL=off`) writes those codes to the server log instead. See [Fox mail service](#fox-mail-service). |
-| `FOX_SETUP_ALLOW_LOCAL_WITHOUT_CODE` | off | Skip the first-run setup code for a direct loopback request. The `foxschema open` launcher sets this because it binds only to loopback. Never enable it behind a reverse proxy: an unlabelled proxy request is indistinguishable from a local one. |
-| `NODE_ENV` | `production` | Set in the image; enables production security defaults (HSTS, Secure cookies, loopback proxy protection). |
+| `FOX_SETUP_ALLOW_LOCAL_WITHOUT_CODE` | off | Skip the first-run setup code for a direct loopback request. The `foxschema open` launcher sets this because it binds only to loopback. Never enable it behind a reverse proxy: an unlabelled proxy request is indistinguishable from a local one. Applies only to a request addressed to `localhost`, `127.0.0.1` or `[::1]` (Host, and `X-Forwarded-Host` when present). |
+| `NODE_ENV` | `production` | Set in the image; enables production security defaults (HSTS, Secure cookies, loopback proxy protection). Outside production the session cookie is still Secure whenever the request came over HTTPS, directly or through a proxy in `FOX_TRUST_PROXY` that sends `X-Forwarded-Proto: https`. |
 | `FOX_ALLOWED_ORIGINS` | — | Comma-separated browser origins allowed to call the API with cookies. When set, it is the entire allowlist. See [Origin policy](#origin-policy). |
 | `FOXFLOW_ALLOW_PRIVATE_HTTP` | off | `true` lets workflow HTTP pipes call RFC1918 / private LAN hosts. Loopback and cloud metadata stay blocked. Leave off on multi-user installs. |
 | `FOX_CODE_CELL_ALLOW_PRIVATE_FETCH` | off | `true` lets `-- @node` / `-- @nodets` `fetch` skip the private-IP filter (loopback, metadata, RFC1918). Lab / test only. |

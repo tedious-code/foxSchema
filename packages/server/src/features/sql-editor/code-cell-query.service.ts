@@ -18,6 +18,7 @@ import {
   type ConnectionOptions,
 } from '@foxschema/db';
 import { MAX_CELL_QUERY_ROWS } from './code-cell-bridge.service';
+import { discardConnection, enterReadOnly, leaveReadOnly, readOnlySessionSql } from './read-only-session.service';
 import type { CellQueryRunner } from './code-cell-execute.service';
 import { CATEGORY_PERMISSION, type Permission } from '@foxschema/shared';
 
@@ -30,6 +31,11 @@ export interface CellQueryPolicy {
    * will INSERT a row or GRANT a privilege.
    */
   can: (permission: Permission) => boolean;
+  /**
+   * The caller may only read: run each statement in a read-only session
+   * (read-only-session.service), as POST /sql/execute does.
+   */
+  readOnly?: boolean;
 }
 
 /**
@@ -288,9 +294,16 @@ export function makeCellQueryRunner(
 
     let closed = false;
     let inFlightQuery: Promise<unknown> | undefined;
+    const readOnly = policy.readOnly ? readOnlySessionSql(resolved.dialect) : null;
+    let readOnlyOn = false;
     const closeOnce = async () => {
       if (closed) return;
       closed = true;
+      // Put the read-only session back; a connection that cannot be is discarded, never pooled.
+      if (readOnly && readOnlyOn && !(await leaveReadOnly(resolved.dialect, connection, readOnly))) {
+        await discardConnection(resolved.dialect, connection);
+        return;
+      }
       await ConnectionFactory.close(resolved.dialect, connection);
     };
 
@@ -306,6 +319,10 @@ export function makeCellQueryRunner(
       if (signal?.aborted) {
         onAbort();
         throw abortErrorFor(signal);
+      }
+      if (readOnly) {
+        readOnlyOn = true;
+        await enterReadOnly(resolved.dialect, connection, readOnly);
       }
       const positional = ConnectionFactory.executePositional(
         resolved.dialect,

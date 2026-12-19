@@ -8,6 +8,7 @@
  * explicit `FOXFLOW_SANDBOX_MODE=in-process` fallback for debugging/tests.
  */
 import type { EngineRuntimeConfig, WorkflowEngineConfig } from '@foxschema/shared';
+import { LENT_SQL_CATEGORIES_FIELD } from '@foxschema/workflow-engine';
 import type { FeatureContext } from '../../../platform/feature-module';
 import { AppSettingsStore } from '../../../platform/settings/app-settings.service';
 import { createProductionFoxSchemaBridge } from '../foxschema-bridge.service';
@@ -81,6 +82,26 @@ export async function startProductionWorkflowEngine(
   }
 }
 
+/**
+ * How the engine resolves a granted saved connection: the decrypted
+ * connection, and the statement kinds its lender may run — the engine runs no
+ * other kind through it (`LENT_SQL_CATEGORIES_FIELD`).
+ */
+export function engineConnectionResolver(
+  grants: Pick<WorkflowConnectionGrants, 'resolveForEngine'>,
+): (connectionId: string) => Promise<Record<string, unknown> | undefined> {
+  return async (connectionId) => {
+    const resolved = await grants.resolveForEngine(connectionId);
+    if (!resolved) return undefined;
+    return {
+      dialect: resolved.dialect,
+      ...(resolved.schema ? { schema: resolved.schema } : {}),
+      option: resolved.option,
+      [LENT_SQL_CATEGORIES_FIELD]: resolved.sqlCategories,
+    };
+  };
+}
+
 function toRuntimeConfig(config: WorkflowEngineConfig): EngineRuntimeConfig {
   return {
     state: config.state,
@@ -94,15 +115,7 @@ async function openProductionHost(featureContext?: FeatureContext): Promise<Work
   const foxschema = featureContext
     ? createProductionFoxSchemaBridge(featureContext, grants)
     : undefined;
-  const resolveFoxSchemaConnection = async (connectionId: string) => {
-    const resolved = await grants.resolveForEngine(connectionId);
-    if (!resolved) return undefined;
-    return {
-      dialect: resolved.dialect,
-      ...(resolved.schema ? { schema: resolved.schema } : {}),
-      option: resolved.option,
-    };
-  };
+  const resolveFoxSchemaConnection = engineConnectionResolver(grants);
 
   if (process.env.FOXFLOW_SANDBOX_MODE === 'in-process') {
     const ctx = createContext({

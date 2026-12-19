@@ -13,9 +13,12 @@ process.env.APP_DB_PATH = ':memory:';
 process.env.APP_ENCRYPTION_KEY = '0'.repeat(64);
 
 import { AuthModule, type AuthUser } from '../../platform/identity/auth.service';
+import { RbacModule } from '../../platform/authorization/rbac.service';
 import type { WorkspaceScope } from '../../platform/http/scope';
 import { ConnectionStore } from '../../platform/connections/connection-store.service';
 import { WorkflowConnectionGrants } from './workflow-connection-grants.service';
+import { sqlUseIn, type SqlUse } from './engine-routes';
+import { getStore } from '../../database/store';
 
 const auth = new AuthModule();
 
@@ -124,6 +127,77 @@ describe('WorkflowConnectionGrants', () => {
     expect(sessions).toMatchObject({ dialect: 'redis', authMethod: 'password', hasPassword: false });
     expect(sessions).not.toHaveProperty('username');
     expect(JSON.stringify(listed)).not.toContain('dir-pw');
+  });
+});
+
+// The engine runs through a lent connection only the statement kinds its
+// lender may run in the SQL editor of the connection's workspace.
+describe('what a lent connection may run', () => {
+  it('a viewer lends reads only; an editor lends data and schema changes, not GRANT', async () => {
+    const { id: viewers } = await connections.create(alice, saved('s3cret'));
+    await grants.grant(alice, viewers);
+    expect((await grants.resolveForEngine(viewers))?.sqlCategories).toEqual(['read']);
+
+    const carol = await scopeFor(await auth.createUser('grant-carol@example.com', 'correct-horse-9', 'editor'));
+    const { id: editors } = await connections.create(carol, saved('s3cret'));
+    await grants.grant(carol, editors);
+    expect((await grants.resolveForEngine(editors))?.sqlCategories).toEqual(['read', 'dml', 'ddl']);
+  });
+
+  it('lends nothing once the lender’s account is deactivated', async () => {
+    const dave = await scopeFor(await auth.createUser('grant-dave@example.com', 'correct-horse-9', 'editor'));
+    const { id } = await connections.create(dave, saved('s3cret'));
+    await grants.grant(dave, id);
+    await new RbacModule().setUserActive(dave.userId, false);
+    expect((await grants.resolveForEngine(id))?.sqlCategories).toEqual([]);
+  });
+});
+
+// A member who may not write in the editor cannot make a workflow write
+// through a connection someone else lent: saving or starting it is refused.
+describe('who may run SQL through a lent connection', () => {
+  it('a viewer member may read through the owner’s connection, not write', async () => {
+    const owner = await scopeFor(await auth.createUser('sql-owner@example.com', 'correct-horse-9', 'owner'));
+    const viewer = await scopeFor(await auth.createUser('sql-viewer@example.com', 'correct-horse-9', 'owner'));
+    const store = await getStore();
+    await store.run('INSERT INTO workspace_members (workspace_id, user_id, role, created_at) VALUES (?, ?, ?, ?)', [
+      owner.workspaceId,
+      viewer.userId,
+      'viewer',
+      new Date().toISOString(),
+    ]);
+    const { id } = await connections.create(owner, saved('s3cret'));
+    await grants.grant(owner, id);
+    const use = (statements: string[], extra: Partial<SqlUse> = {}) =>
+      new Map<string, SqlUse>([[id, { statements, kinds: [], autoTable: false, ...extra }]]);
+
+    expect(await grants.sqlNotAllowedFor(viewer.userId, use(['SELECT * FROM t']))).toEqual([]);
+    expect(await grants.sqlNotAllowedFor(viewer.userId, use(['SELECT 1; DELETE FROM t']))).toEqual([
+      { connectionId: id, missing: ['dml'] },
+    ]);
+    // An insert sink on PostgreSQL also creates its table.
+    expect(await grants.sqlNotAllowedFor(viewer.userId, use([], { kinds: ['dml'], autoTable: true }))).toEqual([
+      { connectionId: id, missing: ['dml', 'ddl'] },
+    ]);
+    expect(await grants.sqlNotAllowedFor(owner.userId, use(['DELETE FROM t'], { autoTable: true }))).toEqual([]);
+    // A where clause that smuggles a statement is read as what it is.
+    expect(
+      await grants.sqlNotAllowedFor(
+        viewer.userId,
+        sqlUseIn({
+          pipelines: [
+            {
+              pipes: [
+                { type: 'source.db.postgres', credentialId: `foxschema-${id}`, config: { where: 'id > 0) ; DROP TABLE t; --' } },
+              ],
+            },
+          ],
+        }),
+      ),
+    ).toEqual([{ connectionId: id, missing: ['ddl'] }]);
+
+    // A connection that does not exist has nothing behind it to protect.
+    expect(await grants.sqlNotAllowedFor(viewer.userId, new Map([['no-such', { statements: ['DROP TABLE t'], kinds: [], autoTable: false }]]))).toEqual([]);
   });
 });
 

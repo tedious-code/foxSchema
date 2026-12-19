@@ -16,6 +16,7 @@ import {
 } from '../utility/transforms.js';
 import {
   MappedDbSinkPipe,
+  assertSecretAllows,
   credentiallessPostgresOption,
   openRunMemoryDatabases,
   releaseRunMemoryDatabase,
@@ -31,6 +32,8 @@ import {
   type SqlRunner,
   type SqlSession,
 } from './sql.js';
+import { MysqlSourcePipe } from './mysql-source.js';
+import { PostgresSourcePipe } from './postgres-source.js';
 
 class RecordingSession implements SqlSession {
   readonly queries: Array<{ sql: string; params: unknown[] }> = [];
@@ -393,6 +396,95 @@ describe('sink.db.sql', () => {
   });
 });
 
+// A saved FoxSchema connection is lent by a member of its workspace, and a
+// workflow runs no statement through it that the lender could not run in the
+// SQL editor. The parent says which kinds those are (`sqlCategories`).
+describe('a lent connection runs only what its lender may run', () => {
+  const lent = (categories: string[]) => ({ ...saved('postgres'), sqlCategories: categories });
+
+  it('refuses a write a read-only lender could not run, before it reaches the database', async () => {
+    const session = new RecordingSession();
+    const { open } = runner(session);
+    const ctx = context('source.db.sql', 'source', { sql: 'SELECT 1; DELETE FROM orders' }, lent(['read']));
+
+    await expect(collect(new SqlSourcePipe(open), ctx)).rejects.toThrow(/dml/);
+    expect(session.queries.map((q) => q.sql)).toEqual(['SELECT 1']);
+  });
+
+  it('refuses a sink’s inserts and statements when the lender may not change data', async () => {
+    const insert = new RecordingSession();
+    await expect(
+      new SqlSinkPipe(runner(insert).open).write(
+        batchOf([{ id: 1 }]),
+        context('sink.db.sql', 'sink', { table: 'orders' }, lent(['read'])),
+      ),
+    ).rejects.toThrow(/dml/);
+    expect(insert.queries).toEqual([]);
+
+    const grant = new RecordingSession();
+    await expect(
+      new SqlSinkPipe(runner(grant).open).write(
+        batchOf([{ id: 1 }]),
+        context('sink.db.sql', 'sink', { mode: 'statement', sql: 'GRANT ALL ON orders TO public' }, lent(['read', 'dml', 'ddl'])),
+      ),
+    ).rejects.toThrow(/grant/);
+    expect(grant.queries).toEqual([]);
+  });
+
+  it('runs what the lender may run', async () => {
+    const session = new RecordingSession();
+    await new SqlSinkPipe(runner(session).open).write(
+      batchOf([{ id: 1 }]),
+      context('sink.db.sql', 'sink', { mode: 'statement', sql: 'DELETE FROM orders WHERE id = {{record.id}}' }, lent(['read', 'dml'])),
+    );
+    expect(session.queries).toHaveLength(1);
+  });
+
+  it('refuses a pipe that drives its own client when the lender lacks what it needs', () => {
+    expect(() => assertSecretAllows(lent(['read', 'dml']), ['dml', 'ddl'], 'sink.postgres')).toThrow(/sink.postgres needs ddl/);
+    expect(() => assertSecretAllows(lent(['read']), ['read'], 'source.db.postgres')).not.toThrow();
+    // A credential entered in the engine carries no lender policy.
+    expect(() => assertSecretAllows({ host: 'db' }, ['dml', 'ddl'], 'sink.postgres')).not.toThrow();
+  });
+
+  // A raw SQL condition in a step's config is text the database runs, so it
+  // is read on its own as well: inside the upsert it would pass as the
+  // INSERT's dml, whatever it holds.
+  it('reads an upsert condition on its own, as the statement it would be', async () => {
+    const session = new RecordingSession();
+    await expect(
+      new SqlSinkPipe(runner(session).open).write(
+        batchOf([{ id: 1, v: 2 }]),
+        context(
+          'sink.db.sql',
+          'sink',
+          { table: 'orders', upsertKey: 'id', upsertCondition: 'EXISTS (SELECT 1 INTO evil FROM orders)' },
+          lent(['read', 'dml']),
+        ),
+      ),
+    ).rejects.toThrow(/ddl/);
+    expect(session.queries).toEqual([]);
+  });
+
+  it('reads a PostgreSQL or MySQL source’s where clause before connecting', async () => {
+    const where = 'id > 0) ; DROP TABLE orders; --';
+    for (const source of [new PostgresSourcePipe(), new MysqlSourcePipe()]) {
+      const ctx = context(source.type, 'source', { table: 'orders', keyColumn: 'id', where }, lent(['read']));
+      const read = async () => {
+        for await (const _batch of source.read(ctx)) break;
+      };
+      await expect(read(), source.type).rejects.toThrow(/ddl/);
+    }
+  });
+
+  it('refuses everything when the policy is malformed', async () => {
+    const session = new RecordingSession();
+    const ctx = context('source.db.sql', 'source', { sql: 'SELECT 1' }, { ...saved('postgres'), sqlCategories: 'all' });
+    await expect(collect(new SqlSourcePipe(runner(session).open), ctx)).rejects.toThrow(/read/);
+    expect(session.queries).toEqual([]);
+  });
+});
+
 describe('a Postgres step without a credential', () => {
   it('uses the development database when nothing is set', () => {
     expect(credentiallessPostgresOption({})).toMatchObject({
@@ -404,16 +496,43 @@ describe('a Postgres step without a credential', () => {
   });
 
   it('refuses the development defaults in production', () => {
-    expect(() => credentiallessPostgresOption({ NODE_ENV: 'production' })).toThrow(
+    expect(() => credentiallessPostgresOption({ NODE_ENV: 'production', FOXFLOW_AMBIENT_POSTGRES: '1' })).toThrow(
       /no database credential.*POSTGRES_HOST, POSTGRES_USER, POSTGRES_PASSWORD/,
     );
     expect(() =>
-      credentiallessPostgresOption({ NODE_ENV: 'production', POSTGRES_HOST: 'db', POSTGRES_USER: 'app' }),
+      credentiallessPostgresOption({
+        NODE_ENV: 'production',
+        FOXFLOW_AMBIENT_POSTGRES: '1',
+        POSTGRES_HOST: 'db',
+        POSTGRES_USER: 'app',
+      }),
     ).toThrow(/set POSTGRES_PASSWORD on the server/);
+    expect(() => credentiallessPostgresOption({ NODE_ENV: 'production' })).toThrow(/no database credential/);
+  });
+
+  // The POSTGRES_* login is the operator's, not the designer's: a step with no
+  // credential may borrow it only when the operator says so.
+  it('does not borrow the operator’s POSTGRES_* login unless FOXFLOW_AMBIENT_POSTGRES opts in', () => {
+    const operator = {
+      NODE_ENV: 'production',
+      POSTGRES_HOST: 'db.internal',
+      POSTGRES_USER: 'app',
+      POSTGRES_PASSWORD: 'secret',
+    };
+    expect(() => credentiallessPostgresOption(operator)).toThrow(/FOXFLOW_AMBIENT_POSTGRES/);
+    // Outside production too: a set POSTGRES_* is still someone's login.
+    expect(() =>
+      credentiallessPostgresOption({ POSTGRES_HOST: 'db.internal', POSTGRES_USER: 'app', POSTGRES_PASSWORD: 'x' }),
+    ).toThrow(/FOXFLOW_AMBIENT_POSTGRES/);
+    expect(credentiallessPostgresOption({ ...operator, FOXFLOW_AMBIENT_POSTGRES: '1' })).toMatchObject({
+      host: 'db.internal',
+      user: 'app',
+    });
   });
 
   it('connects in production when the operator names the database', () => {
     const option = credentiallessPostgresOption({
+      FOXFLOW_AMBIENT_POSTGRES: '1',
       NODE_ENV: 'production',
       POSTGRES_HOST: 'db.internal',
       POSTGRES_USER: 'app',

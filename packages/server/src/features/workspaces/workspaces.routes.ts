@@ -15,6 +15,7 @@ import { WorkspaceDirectory, type WorkspaceActor } from './workspace-directory.s
 import { WorkspaceInvites } from './workspace-invites.service';
 import { WorkspaceScripts } from './workspace-scripts.service';
 import { AuthMailer } from '../../platform/identity/auth-mail';
+import { rateLimit } from '../../platform/guards/rate-limit';
 
 function actorOf(req: AuthedRequest): WorkspaceActor {
   return { userId: req.userId!, appRole: req.appRole ?? 'viewer', permissions: req.permissions ?? new Set() };
@@ -39,6 +40,9 @@ export function createWorkspaceRoutes(
 ): Router {
   const router = Router();
   const id = (req: AuthedRequest) => String(req.params.id ?? '');
+  // An invite can make an account and email it a code, so it is limited like
+  // the other routes that send mail (sign-in, password reset): per inviter.
+  const inviteLimiter = rateLimit({ name: 'workspace-invite', windowMs: 15 * 60 * 1000, max: 20 });
 
   // Invites waiting for the caller. Declared before /:id routes so "invites"
   // is never read as a workspace id.
@@ -215,7 +219,7 @@ export function createWorkspaceRoutes(
    * emailed. Only an admin also gets the code back to pass on: anyone else
    * holding it could claim an account under someone else's address.
    */
-  router.post('/:id/invites', async (req: AuthedRequest, res: FastifyReply) => {
+  router.post('/:id/invites', inviteLimiter, async (req: AuthedRequest, res: FastifyReply) => {
     const body = (req.body ?? {}) as { email?: unknown; role?: unknown };
     try {
       const actor = actorOf(req);

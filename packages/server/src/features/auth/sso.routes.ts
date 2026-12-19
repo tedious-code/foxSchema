@@ -4,7 +4,7 @@ import type { AppRequest } from '../../platform/http/types';
 import { Router } from '../../platform/http/router';
 import { AuthModule } from '../../platform/identity/auth.service';
 import { newToken } from '../../platform/crypto/crypto';
-import { readCookie, setSessionCookie } from '../../platform/identity/auth.guard';
+import { readCookie, secureCookie, setSessionCookie } from '../../platform/identity/auth.guard';
 import { authorizeUrl, exchangeSignInCode, newPkce, redirectUri } from '../../platform/identity/sso.service';
 import type { AuthUser } from '../../platform/identity/auth.service';
 import { SignInSettings } from '../../platform/identity/sign-in-settings.service';
@@ -81,12 +81,11 @@ export function createSsoRoutes(
 
   const router = Router();
   const ssoLimiter = rateLimit({ name: 'sso', windowMs: 15 * 60 * 1000, max: 60 });
-  const secure = process.env.NODE_ENV === 'production';
   const stateCookie = (res: FastifyReply, value: string) =>
     setCookie(res, STATE_COOKIE, value, {
       httpOnly: true,
       sameSite: 'lax',
-      secure,
+      secure: secureCookie(res),
       maxAge: 10 * 60 * 1000,
       path: STATE_PATH,
     });

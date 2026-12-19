@@ -32,7 +32,7 @@ import type {
   MigrationObjectResult,
   MigrationRunStatus,
 } from './migration-history.service';
-import { sendError } from '../../platform/http/respond';
+import { sendConnectionRefError, sendError } from '../../platform/http/respond';
 
 export interface MigrationRouteDeps {
   resolveRef: ConnectionResolver['resolveRef'];
@@ -71,7 +71,7 @@ export function createMigrationRoutes(deps: MigrationRouteDeps): Router {
     try {
       ({ dialect, option, schema } = await deps.resolveRef(scopeOf(req as AuthedRequest), ref));
     } catch (error: unknown) {
-      sendError(res, 'invalid_input', error instanceof Error ? error.message : 'Invalid connection');
+      sendConnectionRefError(res, error);
       return;
     }
 

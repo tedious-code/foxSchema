@@ -555,3 +555,48 @@ describe('One transaction refusal wording', () => {
     );
   });
 });
+
+describe('a read-only caller runs in a read-only session (security audit 2026-12, P1)', () => {
+  async function postAs(permissions: Permission[], dialect: string, body: Record<string, unknown>) {
+    const handler = routeHandler(routes(dialect), 'POST', '/sql/execute');
+    const { reply, sent } = fakeReply();
+    await handler(
+      { body: { connectionId: 'demo_a', ...body }, userId: 'u1', appRole: 'member', permissions: new Set(permissions) } as never,
+      reply as never,
+    );
+    return sent;
+  }
+
+  it('a Viewer tab reads on the pool inside a read-only session, and the connection goes back read-write', async () => {
+    const sent = await postAs(['editor.run'], 'postgres', { statements: ['SELECT a FROM t'], session: { id: 'tab-v' } });
+    expect(sent.body.results[0]).toMatchObject({ ok: true });
+    const sqls = state.log.map((e) => e.sql);
+    expect(sqls[0]).toBe('SET default_transaction_read_only = on');
+    expect(sqls.at(-1)).toBe('RESET default_transaction_read_only');
+    expect(new Set(state.log.map((e) => e.conn)).size).toBe(1);
+    expect(state.pooledInTx).toEqual([]);
+  });
+
+  it('refuses to read-only run inside a transaction the tab opened with more rights', async () => {
+    await postAs(PERMISSIONS, 'postgres', { statements: ['BEGIN'], session: { id: 'tab-d' } });
+    state.log.length = 0;
+    const sent = await postAs(['editor.run'], 'postgres', { statements: ['SELECT a FROM t'], session: { id: 'tab-d' } });
+    expect(sent.status).toBe(400);
+    expect(sent.body.error).toMatch(/read-only/i);
+    expect(state.log).toEqual([]);
+  });
+});
+
+describe('the read-only refusal only where a read-only session is used (review nit)', () => {
+  it('a SQL Server tab with an open transaction still runs a Viewer’s read: SQL Server has no read-only session', async () => {
+    await post('sqlserver', { statements: ['BEGIN TRAN'], session: { id: 'tab-s' } });
+    const handler = routeHandler(routes('sqlserver'), 'POST', '/sql/execute');
+    const { reply, sent } = fakeReply();
+    await handler(
+      { body: { connectionId: 'demo_a', statements: ['SELECT a FROM t'], session: { id: 'tab-s' } }, userId: 'u1', appRole: 'member', permissions: new Set(['editor.run']) } as never,
+      reply as never,
+    );
+    expect(sent.status).toBeUndefined();
+    expect(sent.body.results[0]).toMatchObject({ ok: true });
+  });
+});

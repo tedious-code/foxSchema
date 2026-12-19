@@ -122,3 +122,36 @@ describe('redactSqlText', () => {
   });
 });
 
+
+describe('passwords in ODBC / ADO / libpq connection strings (security audit 2026-12)', () => {
+  it.each([
+    "SELECT * FROM OPENROWSET('SQLNCLI','Server=x;Uid=sa;Pwd=topsecret;','SELECT 1')",
+    "SELECT * FROM OPENROWSET('SQLNCLI','Server=x;Uid=sa;Pwd=\"topsecret\";','SELECT 1')",
+    "SELECT * FROM OPENROWSET('MSDASQL','Driver={SQL Server};Server=x;UID=sa;PWD={top;secret};','SELECT 1')",
+    "SELECT * FROM OPENROWSET('MSDASQL','DRIVER=x;UID=sa;PWD = topsecret;','SELECT 1')",
+    "SELECT * FROM OPENDATASOURCE('SQLNCLI','Data Source=x;User ID=sa;Password=top secret').db.dbo.t",
+    "SELECT * FROM OPENDATASOURCE('SQLNCLI','Data Source=x;User ID=sa;Password=\"topsecret\"').db.dbo.t",
+    "SELECT * FROM OPENROWSET('SQLNCLI','Server=x;Uid=sa;Pwd=''topsecret'';','SELECT 1')",
+    "SELECT dblink_connect('host=x password=''top secret''')",
+  ])('hides the password in %s', (sql) => {
+    const out = redactSqlText(sql);
+    expect(out).not.toContain('topsecret');
+    expect(out).not.toContain('secret');
+  });
+
+  it('stays linear on hostile connection strings', () => {
+    const t0 = Date.now();
+    redactSqlText(';password='.repeat(30000));
+    redactSqlText('pwd={' + 'a'.repeat(200000));
+    redactSqlText("pwd=''" + "a'".repeat(100000));
+    redactSqlText('pwd="' + '""'.repeat(100000));
+    redactSqlText("'" + ' '.repeat(200000) + 'x');
+    expect(Date.now() - t0).toBeLessThan(1000);
+  });
+
+  it('keeps the rest of the connection string', () => {
+    expect(redactSqlText("OPENROWSET('SQLNCLI','Server=x;Uid=sa;Pwd=p w;Database=d','q')")).toBe(
+      "OPENROWSET('SQLNCLI','Server=x;Uid=sa;Pwd=***;Database=d','q')",
+    );
+  });
+});

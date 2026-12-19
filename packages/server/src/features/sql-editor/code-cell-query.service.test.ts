@@ -438,3 +438,32 @@ describe('makeCellQueryRunner transaction control', () => {
     },
   );
 });
+
+describe('code cells of a caller who may only read run in a read-only session (security audit 2026-12)', () => {
+  const readOnlyRunner = (dialect = 'postgres') =>
+    makeCellQueryRunner({ dialect, option: {} as never }, { allowWrites: false, can: () => false, readOnly: true });
+  const sent = () => vi.mocked(ConnectionFactory.executeOnConnection).mock.calls.map((c) => c[2]);
+
+  it('sets the session read-only around the cell’s statement and puts it back', async () => {
+    await readOnlyRunner()('SELECT 1', []);
+    expect(sent()).toEqual(['SET default_transaction_read_only = on', 'SELECT 1', 'RESET default_transaction_read_only']);
+    expect(ConnectionFactory.close).toHaveBeenCalledTimes(1);
+  });
+
+  it('discards the connection instead of pooling it when the reset fails', async () => {
+    const release = vi.fn();
+    vi.mocked(ConnectionFactory.create).mockResolvedValue({ release } as never);
+    vi.mocked(ConnectionFactory.executeOnConnection).mockImplementation(async (_d, _c, sql) => {
+      if (/^RESET/.test(sql)) throw new Error('reset failed');
+      return [{ ok: 1 }] as never;
+    });
+    await readOnlyRunner()('SELECT 1', []);
+    expect(release).toHaveBeenCalledWith(true);
+    expect(ConnectionFactory.close).not.toHaveBeenCalled();
+  });
+
+  it('sends nothing extra for a caller who may write', async () => {
+    await runnerFor(editor)('SELECT 1', []);
+    expect(sent()).toEqual(['SELECT 1']);
+  });
+});

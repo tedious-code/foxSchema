@@ -15,9 +15,14 @@ window.matchMedia ??= ((media: string) => ({
   dispatchEvent: () => false,
 })) as unknown as typeof window.matchMedia;
 
-// The credential form is its own layer; a stand-in is enough to open it.
+// The credential form is its own layer; a stand-in is enough to open it, and
+// it remembers what it was opened with.
+const form = vi.hoisted(() => ({ props: undefined as undefined | Record<string, any> }));
 vi.mock('./ConnectionModal', () => ({
-  ConnectionModal: ({ open }: { open: boolean }) => (open ? <div data-testid="connection-form" /> : null),
+  ConnectionModal: (props: { open: boolean }) => {
+    if (props.open) form.props = props;
+    return props.open ? <div data-testid="connection-form" /> : null;
+  },
 }));
 
 import { useSyncStore } from '@/features/compare';
@@ -64,5 +69,17 @@ describe('CredentialManager', () => {
     fireEvent.click(screen.getByTestId('cred-delete-c-1'));
     fireEvent.click(screen.getByTestId('cred-delete-confirm-c-1'));
     expect(removeConnection).toHaveBeenCalledWith('c-1');
+  });
+
+  it('opens the edit form with the stored TLS settings, so saving an edit keeps them', () => {
+    const ssl = { enabled: true, rejectUnauthorized: true, ca: 'PINNED-CA' };
+    useSyncStore.setState({
+      connections: [
+        { id: 'c-2', name: 'TLS PG', dialect: 'postgres', host: 'db.local', port: 5432, database: 'app', hasPassword: true, ssl, createdAt: '' },
+      ],
+    });
+    render(<CredentialManager open onClose={() => undefined} />);
+    fireEvent.click(screen.getByTestId('cred-edit-c-2'));
+    expect(form.props?.initialOptions?.ssl).toEqual(ssl);
   });
 });

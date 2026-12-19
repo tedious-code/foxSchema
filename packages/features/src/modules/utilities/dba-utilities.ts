@@ -31,6 +31,7 @@ export type {
   SystemInfoMetric,
   ObjectSizeRow,
 } from './dba-utilities.types.js';
+import { redactSqlText } from './sql-trace.js';
 import type {
   DbaUtilityKind,
   DbaUtilityQuery,
@@ -81,6 +82,12 @@ function str(v: unknown): string | null {
   if (v == null) return null;
   const s = String(v).trim();
   return s.length ? s : null;
+}
+
+/** Another session's SQL, with its secrets masked before it leaves the server (`redactSqlText`). */
+function sqlText(v: unknown): string | null {
+  const s = str(v);
+  return s === null ? null : redactSqlText(s);
 }
 
 function pick(row: Record<string, unknown>, ...keys: string[]): unknown {
@@ -143,7 +150,7 @@ export function normalizeUserSessionRows(
     databaseName: str(pick(row, 'database_name', 'databaseName', 'datname', 'db')),
     state: str(pick(row, 'state', 'status', 'command')),
     waitEvent: str(pick(row, 'wait_event', 'waitEvent', 'wait_type', 'event')),
-    queryText: str(pick(row, 'query_text', 'queryText', 'query', 'info', 'text')),
+    queryText: sqlText(pick(row, 'query_text', 'queryText', 'query', 'info', 'text')),
     connectedAt: str(pick(row, 'connected_at', 'connectedAt', 'backend_start', 'login_time')),
     applicationName: str(pick(row, 'application_name', 'applicationName', 'program_name', 'program')),
   }));

@@ -154,7 +154,10 @@ describe('workspaces', () => {
 
   it('an invited account accepts from its own menu, joins with the invited role, and sees the shared connection', async () => {
     const teamId = created[0]!;
-    const added = await api('POST', '/admin/users', { email: GUEST_EMAIL, password: GUEST_PASSWORD, role: 'viewer' });
+    // An editor account: a workspace role never rises above the member's own
+    // account role (memberRoleCeiling), so a viewer account invited as editor
+    // would act as a viewer and the invited role would go untested.
+    const added = await api('POST', '/admin/users', { email: GUEST_EMAIL, password: GUEST_PASSWORD, role: 'editor' });
     expect(added.status, JSON.stringify(added.json)).toBe(200);
     guestId = added.json.user.id;
 

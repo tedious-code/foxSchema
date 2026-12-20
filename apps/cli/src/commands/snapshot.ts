@@ -10,7 +10,7 @@ export async function runSnapshot(opts: RefFlags & { scope?: string; out?: strin
   const header =
     `-- Fox snapshot · ${ref.dialect} · schema ${ref.schema || '(default)'} · ${new Date().toISOString()}\n` +
     `-- ${tables.length} object(s)\n\n`;
-  const ddl = header + tables.map((t) => sqlGenerator.generateObjectDdl(t)).join('\n\n') + '\n';
+  const ddl = header + tables.map((t) => sqlGenerator.generateObjectDdl(t, ref.dialect)).join('\n\n') + '\n';
 
   if (opts.out) {
     writeFileSync(opts.out, ddl);

@@ -80,6 +80,11 @@ import { resolvePeekKeyColumns } from '@/features/sql-editor/lib/rowDml';
 import { buildSampleBookmarks } from '@/features/sql-editor/lib/sqlEditorSamples';
 import { downloadMultiGridCsv } from '@/features/sql-editor/utils/exportCsv';
 import { DataMigrateBar } from './DataMigrateBar';
+import { defaultDataComparePair } from '@/features/sql-editor/lib/dataComparePair';
+import {
+  DEFAULT_DATA_MIGRATE_OPS,
+  type DataMigrateOpsEnabled,
+} from '@/features/sql-editor/lib/dataMigratePlans';
 import { usePeekGridCrud } from './usePeekGridCrud';
 import { SQL_ICON_STROKE } from '@/shared/lib/iconStyle';
 
@@ -180,6 +185,18 @@ function comparePaneRole(
   const idx = targets.findIndex((g) => g.connectionId === connectionId);
   if (idx < 0) return 'Target';
   return `Target ${String.fromCharCode(65 + idx)}`;
+}
+
+/**
+ * The one section where an errored run's message is shown beside the grids,
+ * when every section already has a result for that run (otherwise the message
+ * shows in the sections without one): the first failed statement, else the last.
+ */
+function runErrorSectionFor(run: CredentialRun, sectionCount: number): number {
+  const results = run.results ?? [];
+  if (results.length < sectionCount) return -1;
+  const firstFailed = results.findIndex((r) => !r.ok);
+  return firstFailed >= 0 ? firstFailed : sectionCount - 1;
 }
 
 /** Source first, then destination, then any other panes. */
@@ -1022,6 +1039,11 @@ const SideBySideStatementSection: React.FC<{
   const [keyNames, setKeyNames] = useState<string[]>([]);
   /** Row Sync checkboxes — which differing keys to include in migrate. */
   const [selectedSyncKeys, setSelectedSyncKeys] = useState<Set<string>>(() => new Set());
+  /**
+   * Data migrate's Add / Edit / Delete. Held here, not in the bar: Apply
+   * refreshes the destination, which unmounts the bar until the grid is back.
+   */
+  const [migrateOps, setMigrateOps] = useState<DataMigrateOpsEnabled>(DEFAULT_DATA_MIGRATE_OPS);
   /** Full-window modal for more grid space (compare or plain results). */
   const [maximized, setMaximized] = useState(false);
   /** When Compare is on: sync vertical scroll + hover across all grids (default on). */
@@ -1029,13 +1051,30 @@ const SideBySideStatementSection: React.FC<{
 
   const schemaCache = useSqlEditorStore((s) => s.schemaCache);
   const connections = useSyncStore((s) => s.connections);
+  // Which way round the user means, where they have said so already: Compare
+  // Schema's Source / Target, then the order the Destinations were ticked in.
+  // The grid order is the saved-connection list's, newest first, so taking the
+  // first grid as Source made the newest connection the Source.
+  const compareSourceId = useSyncStore((s) => s.selectedSourceConnectionId);
+  const compareTargetId = useSyncStore((s) => s.selectedTargetConnectionId);
+  const pickOrder = useSqlEditorStore((s) =>
+    s.shareDestinations
+      ? s.sharedConnectionIds
+      : s.tabs.find((t) => t.id === s.activeTabId)?.selectedConnectionIds
+  );
 
   useEffect(() => {
     if (!canCompare) return;
     if (!baselineId || !okGrids.some((g) => g.connectionId === baselineId)) {
-      setBaselineId(okGrids[0]!.connectionId);
+      const pair = defaultDataComparePair(
+        okGrids.map((g) => g.connectionId),
+        { compareSourceId, compareTargetId, pickOrder }
+      );
+      if (!pair) return;
+      setBaselineId(pair.sourceId);
+      if (pair.destId) setDestId(pair.destId);
     }
-  }, [canCompare, okGrids, baselineId]);
+  }, [canCompare, okGrids, baselineId, compareSourceId, compareTargetId, pickOrder]);
 
   const compareActive = canCompare && compareOn && Boolean(baselineId);
 
@@ -1601,6 +1640,8 @@ const SideBySideStatementSection: React.FC<{
         onKeyNamesChange={setKeyNames}
         selectedSyncKeys={selectedSyncKeys}
         onSelectedSyncKeysChange={setSelectedSyncKeys}
+        opsEnabled={migrateOps}
+        onOpsEnabledChange={setMigrateOps}
         onAfterMigrate={() => onRefresh?.(destGrid.connectionId)}
         onOpenServerBeamSample={insertServerBeamSample}
       />
@@ -1770,7 +1811,7 @@ const SideBySideStatementSection: React.FC<{
       <span className="text-sky-400/90">Sync</span> column (on by default for differing rows).{' '}
       <span className="text-sky-400/90">Sync scroll</span> keeps all grids aligned;{' '}
       <span className="text-sky-400/90">CSV all</span> downloads every grid in one file. Migrate
-      needs Add / Edit / Delete checked (enabled when diffs exist) plus Sync rows. Cap: {DATA_MIGRATE_ROW_CAP.toLocaleString()} ops —
+      needs Add / Edit / Delete checked (Add and Edit start on; Delete starts off) plus Sync rows. Cap: {DATA_MIGRATE_ROW_CAP.toLocaleString()} ops —
       larger sets use Server Beam.
     </p>
   ) : null;
@@ -2377,18 +2418,26 @@ const ResultsPanelView: React.FC<Props> = ({
                   });
                   continue;
                 }
+                const result = run.results?.[i];
                 if (run.status === 'error') {
-                  items.push({
+                  // A run can end in an error after some statements ran (a 429
+                  // stops it and keeps what ran). Those keep their grids; the
+                  // run error stands in only where a statement has no result,
+                  // and is shown once beside the grids when every one has.
+                  const errorItem: PaneItem = {
                     key: `${run.connectionId}-err`,
                     kind: 'error',
                     label: credentialLabel(run),
                     error: run.error ?? 'Error',
                     connectionId: run.connectionId,
                     dialect: run.dialect,
-                  });
-                  continue;
+                  };
+                  if (!result) {
+                    items.push(errorItem);
+                    continue;
+                  }
+                  if (i === runErrorSectionFor(run, stmtCount)) items.push(errorItem);
                 }
-                const result = run.results?.[i];
                 if (!result) continue;
                 items.push({
                   key: `${run.connectionId}-q${i}`,

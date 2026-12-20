@@ -10,11 +10,30 @@ import {
   buildPeekDelete,
   buildPeekInsert,
   buildPeekUpdate,
+  type PeekColumnType,
   type PeekKeyColumn,
   type PeekWritePlan,
 } from './rowDml';
 import type { ClassifiedRowDiff } from './resultRowDiff';
 import { keyColumnsForGrid } from './resultRowDiff';
+
+/** Which row ops Data migrate applies: Add / Edit / Delete. */
+export interface DataMigrateOpsEnabled {
+  insert: boolean;
+  update: boolean;
+  delete: boolean;
+}
+
+/**
+ * What the Ops checkboxes start as. Delete is off: it removes destination rows
+ * the source does not have, and it was pre-ticked — one Apply after a Sync all
+ * deleted them. Add and Edit are the point of a migrate, so they start on.
+ */
+export const DEFAULT_DATA_MIGRATE_OPS: Readonly<DataMigrateOpsEnabled> = Object.freeze({
+  insert: true,
+  update: true,
+  delete: false,
+});
 
 export interface DataMigratePlanItem {
   op: ClassifiedRowDiff['op'];
@@ -86,6 +105,12 @@ export function buildDataMigratePlans(opts: {
    * Destination triggers can populate them.
    */
   ignoreColumns?: string[];
+  /**
+   * Destination column types (its TableSchema columns). Oracle DATE /
+   * TIMESTAMP values are then written through TO_DATE / TO_TIMESTAMP, since
+   * Fox leaves the session's NLS date format to the user (rowDml `boundValue`).
+   */
+  columnTypes?: readonly PeekColumnType[];
 }): { plans: DataMigratePlanItem[]; errors: string[] } {
   const {
     tableName,
@@ -127,6 +152,7 @@ export function buildDataMigratePlans(opts: {
         tableName,
         dialect,
         schema,
+        columnTypes: opts.columnTypes,
         values: rowToValues(stripped.columns, stripped.row),
         // Identity already stripped when !includeIdentity; when on, keep values
         // and let buildPeekInsert shape the statement for the engine.
@@ -156,6 +182,7 @@ export function buildDataMigratePlans(opts: {
         tableName,
         dialect,
         schema,
+        columnTypes: opts.columnTypes,
         columns: srcStripped.columns,
         originalRow: origStripped.row,
         draftRow: srcStripped.row,
@@ -178,6 +205,7 @@ export function buildDataMigratePlans(opts: {
       tableName,
       dialect,
       schema,
+      columnTypes: opts.columnTypes,
       columns: destColumns,
       row: op.destRow,
       keyColumns: destKeys,
@@ -190,6 +218,35 @@ export function buildDataMigratePlans(opts: {
   }
 
   return { plans, errors };
+}
+
+/**
+ * Destination columns whose value comes from a sequence and that the migrate's
+ * INSERTs write explicitly — the server advances their sequences afterwards
+ * (packages/server/.../sequence-resync.ts).
+ *
+ * Sequence-backed means an identity column, or a `nextval(…)` default: a
+ * Postgres SERIAL is the latter, not an identity, so it is never stripped by
+ * Include identity off and its id is always written. That is what left the
+ * sequence behind and made the destination's next plain INSERT a duplicate key.
+ */
+export function sequenceColumnsWritten(opts: {
+  tableColumns: ReadonlyArray<{ name: string; identity?: boolean; identityGeneration?: string; defaultValue?: string }>;
+  sourceColumns: string[];
+  ignoreColumns: string[];
+  includeIdentity: boolean;
+  identityColumns: Set<string>;
+}): string[] {
+  const written = new Set(opts.sourceColumns.map((c) => c.toLowerCase()));
+  for (const c of opts.ignoreColumns) written.delete(c.toLowerCase());
+  if (!opts.includeIdentity) for (const c of opts.identityColumns) written.delete(c.toLowerCase());
+  return opts.tableColumns
+    .filter(
+      (c) =>
+        written.has(c.name.toLowerCase()) &&
+        (c.identity || Boolean(c.identityGeneration) || /\bnextval\s*\(/i.test(c.defaultValue ?? ''))
+    )
+    .map((c) => c.name);
 }
 
 /** One row in a pre-apply backup snapshot (used to reverse successful ops). */
@@ -343,6 +400,12 @@ export function buildRestorePlansFromSnapshot(opts: {
   dialect?: string;
   /** Schema of the connection the restore writes to — qualifies a bare table name. */
   schema?: string;
+  /**
+   * Destination column types (its TableSchema columns). Oracle DATE /
+   * TIMESTAMP values are then written through TO_DATE / TO_TIMESTAMP, since
+   * Fox leaves the session's NLS date format to the user (rowDml `boundValue`).
+   */
+  columnTypes?: readonly PeekColumnType[];
 }): { plans: DataMigratePlanItem[]; errors: string[] } {
   const parsed = parseSnapshot(opts.snapshotJson);
   const schema = opts.schema;
@@ -385,6 +448,7 @@ export function buildRestorePlansFromSnapshot(opts: {
         tableName,
         dialect,
         schema,
+        columnTypes: opts.columnTypes,
         columns,
         row,
         keyColumns,
@@ -412,6 +476,7 @@ export function buildRestorePlansFromSnapshot(opts: {
         tableName,
         dialect,
         schema,
+        columnTypes: opts.columnTypes,
         columns,
         originalRow: pretendCurrent,
         draftRow: destRow,
@@ -432,6 +497,7 @@ export function buildRestorePlansFromSnapshot(opts: {
       tableName,
       dialect,
       schema,
+      columnTypes: opts.columnTypes,
       values,
       identityColumns: undefined,
       writeIdentityGeneration: 'BY DEFAULT',

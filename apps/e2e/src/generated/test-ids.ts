@@ -2183,6 +2183,8 @@ export const TestIds = {
       sqlDataMigrateRestore: (statementIndex: string | number) => `sql-data-migrate-restore-${statementIndex}`,
       /** span */
       sqlDataMigrateRoute: (statementIndex: string | number) => `sql-data-migrate-route-${statementIndex}`,
+      /** p */
+      sqlDataMigrateRowEditOff: (statementIndex: string | number) => `sql-data-migrate-row-edit-off-${statementIndex}`,
       /** button · Cancel */
       sqlDataMigrateSafeCancel: 'sql-data-migrate-safe-cancel',
       /** span · SQL Editor Safe mode is on — Apply will ask for confirmation */
@@ -6305,6 +6307,7 @@ export type TestId =
   | 'sql-data-migrate-progress-close'
   | `sql-data-migrate-restore-${string}`
   | `sql-data-migrate-route-${string}`
+  | `sql-data-migrate-row-edit-off-${string}`
   | 'sql-data-migrate-safe-cancel'
   | `sql-data-migrate-safe-chip-${string}`
   | 'sql-data-migrate-safe-confirm'

@@ -441,7 +441,7 @@ describe.skipIf(!redisReachable())('SQL Editor · Redis', () => {
       await waitFor(driver, byTestId('sql-result-compare-toggle-0'), 20_000);
       if (!(await sql.compareToggle(0).isChecked())) await sql.compareToggle(0).click();
       await waitFor(driver, byTestId('sql-data-migrate-bar-0'), 20_000);
-      // Source defaults to whichever Destination is listed first; make it A.
+      // Source defaults to the first Destination ticked (A here); pin it anyway.
       await chooseSource(CONN.a);
       const direction = async () => {
         const bar = await driver.locator(byTestId('sql-data-migrate-bar-0')).innerText();
@@ -467,6 +467,9 @@ describe.skipIf(!redisReachable())('SQL Editor · Redis', () => {
     }, 90_000);
 
     it('applies the migrate to B, after which B holds exactly what A does', async () => {
+      // Delete starts off; B's extra key 6 only goes if it is ticked.
+      const del = driver.locator(byTestId('sql-data-migrate-delete-0'));
+      if (!(await del.isChecked())) await del.click();
       await clickWhen(driver, byTestId('sql-data-migrate-apply-0'));
       // Data migrate asks through its own Safe mode dialog, not the editor's.
       await clickWhen(driver, byTestId('sql-data-migrate-safe-confirm-apply'));

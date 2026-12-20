@@ -127,7 +127,7 @@ describe('SQL editor one transaction', () => {
     // failure would roll back nothing — while the panel reported a rollback.
     executeSql.mockResolvedValue({ results: [ok(1)] });
     const tabId = await arm('INSERT INTO t VALUES (1);\nCOMMIT;\nINSERT INTO t VALUES (2);', [0, 1, 2]);
-    await useSqlEditorStore.getState().execute();
+    await useSqlEditorStore.getState().execute({ confirmedWrites: true });
     expect(executeSql.mock.calls.length).toBe(3);
     expect(executeSql.mock.calls.every((call) => !(call[5] as { transaction?: boolean } | undefined)?.transaction)).toBe(true);
     expect(useSqlEditorStore.getState().resultsByTab[tabId]?.warnings?.join('\n')).toMatch(/BEGIN, COMMIT or ROLLBACK/);
@@ -138,7 +138,7 @@ describe('SQL editor one transaction', () => {
     // leave the earlier ones in place while the panel reported a rollback.
     executeSql.mockResolvedValue({ results: [ok(1)] });
     const tabId = await arm('INSERT INTO t VALUES (1);\nINSERT INTO t VALUES (2);', [0, 1], 'clickhouse');
-    await useSqlEditorStore.getState().execute();
+    await useSqlEditorStore.getState().execute({ confirmedWrites: true });
     expect(executeSql.mock.calls.length).toBe(2);
     expect(executeSql.mock.calls.every((call) => !(call[5] as { transaction?: boolean } | undefined)?.transaction)).toBe(true);
     expect(useSqlEditorStore.getState().resultsByTab[tabId]?.warnings?.join('\n')).toMatch(/ClickHouse transactions are experimental/);
@@ -149,7 +149,7 @@ describe('SQL editor one transaction', () => {
     // "MongoDB has no transactions" sent readers to the wrong place.
     executeSql.mockResolvedValue({ results: [ok(1)] });
     const tabId = await arm('INSERT INTO t VALUES (1);\nINSERT INTO t VALUES (2);', [0, 1], 'mongodb');
-    await useSqlEditorStore.getState().execute();
+    await useSqlEditorStore.getState().execute({ confirmedWrites: true });
     const warnings = useSqlEditorStore.getState().resultsByTab[tabId]?.warnings?.join('\n') ?? '';
     expect(warnings).toMatch(/Fox Schema writes to MongoDB without a transaction/);
     expect(warnings).not.toMatch(/MongoDB has no transactions/);
@@ -158,7 +158,7 @@ describe('SQL editor one transaction', () => {
   it('still batches savepoints, which stay inside the transaction', async () => {
     executeSql.mockResolvedValue({ results: [ok(1), ok(2), ok(3)] });
     await arm('SAVEPOINT s1;\nINSERT INTO t VALUES (1);\nROLLBACK TO SAVEPOINT s1;', [0, 1, 2]);
-    await useSqlEditorStore.getState().execute();
+    await useSqlEditorStore.getState().execute({ confirmedWrites: true });
     expect(executeSql).toHaveBeenCalledTimes(1);
     expect(executeSql.mock.calls[0]![5]).toMatchObject({ transaction: true, stopOnError: true });
   });

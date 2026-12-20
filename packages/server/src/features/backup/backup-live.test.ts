@@ -205,10 +205,19 @@ describe.runIf(RUN)('backups on the real engines', () => {
   });
 
   it('duckdb: EXPORT DATABASE, then IMPORT DATABASE into an empty file, keeps every row', async () => {
-    const dir = await mkdtemp(path.join(os.tmpdir(), 'fx-duckdb-backup-'));
-    cleanups.push(() => rm(dir, { recursive: true, force: true }));
-    const source = path.join(dir, 'source.duckdb');
-    const target = path.join(dir, 'target.duckdb');
+    const root = await mkdtemp(path.join(os.tmpdir(), 'fx-duckdb-backup-'));
+    cleanups.push(() => rm(root, { recursive: true, force: true }));
+    // DuckDB may only touch the server's backups folder, read when a file is
+    // first opened: point it here before either file opens. Fox creates it.
+    const dir = path.join(root, 'backups');
+    const previous = process.env.FOX_DUCKDB_BACKUP_DIR;
+    process.env.FOX_DUCKDB_BACKUP_DIR = dir;
+    cleanups.push(async () => {
+      if (previous === undefined) delete process.env.FOX_DUCKDB_BACKUP_DIR;
+      else process.env.FOX_DUCKDB_BACKUP_DIR = previous;
+    });
+    const source = path.join(root, 'source.duckdb');
+    const target = path.join(root, 'target.duckdb');
     await exec('duckdb', { database: source }, [
       'CREATE TABLE orders (id INTEGER, note VARCHAR)',
       "INSERT INTO orders SELECT range, 'n' || range FROM range(40)",

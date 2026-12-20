@@ -42,7 +42,7 @@ describe('session-locks utility', () => {
     expect('sql' in ora && ora.sql).toContain('V$SESSION');
 
     const db2 = buildLockWaitProbeQuery('db2');
-    expect('sql' in db2 && db2.sql).toContain('MON_GET_APPL_LOCKWAIT');
+    expect('sql' in db2 && db2.sql).toContain('SYSIBMADM.MON_LOCKWAITS');
 
     expect('error' in buildLockWaitProbeQuery('sqlite')).toBe(true);
   });
@@ -173,5 +173,29 @@ describe('other sessions’ SQL is redacted before it leaves the server (securit
       { blocked_session_id: '1', blocking_session_id: '2', blocking_query: "CREATE USER x PASSWORD 'topsec" },
     ]);
     expect(row!.blockingQuery).not.toContain('topsec');
+  });
+});
+
+/**
+ * 2026-12-07: Db2 Session Locks always answered 500 — SQL0206N "REQ_USERID" is
+ * not valid. The probe read the SYSIBMADM.MON_LOCKWAITS columns (user ids,
+ * wait time) from the MON_GET_APPL_LOCKWAIT table function, which has none of
+ * them. Column lists below are from Db2 12.1.6 (SYSCAT.FUNCPARMS / SYSCAT.COLUMNS).
+ */
+describe('Db2 lock wait probe', () => {
+  const MON_LOCKWAITS = new Set(
+    ('LOCK_NAME,LOCK_OBJECT_TYPE,LOCK_WAIT_ELAPSED_TIME,TABSCHEMA,TABNAME,DATA_PARTITION_ID,TBSPACEID,TABLEID,' +
+      'LOCK_MODE,LOCK_CURRENT_MODE,LOCK_MODE_REQUESTED,REQ_APPLICATION_HANDLE,REQ_AGENT_TID,REQ_MEMBER,' +
+      'REQ_APPLICATION_NAME,REQ_USERID,REQ_STMT_TEXT,HLD_APPLICATION_HANDLE,HLD_MEMBER,HLD_APPLICATION_NAME,' +
+      'HLD_USERID,HLD_CURRENT_STMT_TEXT,REQ_IS_SYSTEM_APPL,HLD_IS_SYSTEM_APPL').split(','),
+  );
+
+  it('reads only columns its source has', () => {
+    const probe = buildLockWaitProbeQuery('db2');
+    if (!('sql' in probe)) throw new Error('db2 probe missing');
+    const from = /FROM\s+([A-Z_.()\-0-9, ]+?)\s*(?:\n|ORDER|WHERE|$)/i.exec(probe.sql)?.[1]?.trim();
+    expect(from).toBe('SYSIBMADM.MON_LOCKWAITS');
+    const columns = (probe.sql.match(/\b(?:REQ|HLD|LOCK|TAB)[A-Z_]*\b/g) ?? []);
+    expect(columns.filter((c) => !MON_LOCKWAITS.has(c))).toEqual([]);
   });
 });

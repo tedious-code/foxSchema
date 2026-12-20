@@ -24,6 +24,7 @@ import { formatEditorSql } from '@/shared/utils/formatSql';
 import {
   effectiveConnectionIds,
   canExecuteWithoutDestination,
+  destinationDialects,
   indicesToRun,
   resolveRunStatements,
 } from '@/features/sql-editor/state/sqlEditorTabLogic';
@@ -176,7 +177,11 @@ export const SqlEditorView: React.FC = () => {
     sharedConnectionIds
   ).filter((id) => connections.some((c) => c.id === id));
 
-  const statements = useMemo(() => splitSqlStatements(tab.sql), [tab.sql]);
+  // Split for the destinations' engines (executable comments run on the MySQL
+  // family only); the store splits with the same list, so run checks line up.
+  const splitDialectsKey = destinationDialects(liveSelectedIds, connections).join('\n');
+  const splitDialects = useMemo(() => (splitDialectsKey ? splitDialectsKey.split('\n') : []), [splitDialectsKey]);
+  const statements = useMemo(() => splitSqlStatements(tab.sql, splitDialects), [tab.sql, splitDialects]);
   const results = resultsByTab[tab.id];
   const running = runningTabId === tab.id;
 
@@ -341,8 +346,8 @@ export const SqlEditorView: React.FC = () => {
   // title have to follow it — otherwise the label disagrees with what runs.
   const runStatements = useMemo(
     () =>
-      resolveRunStatements(tab.sql, tab.checkedStatements, selectedSqlForRun, caretOffset, statements),
-    [tab.sql, tab.checkedStatements, selectedSqlForRun, caretOffset, statements]
+      resolveRunStatements(tab.sql, tab.checkedStatements, selectedSqlForRun, caretOffset, statements, splitDialects),
+    [tab.sql, tab.checkedStatements, selectedSqlForRun, caretOffset, statements, splitDialects]
   );
   const canRunLocal = useMemo(
     () => canExecuteWithoutDestination(runStatements),

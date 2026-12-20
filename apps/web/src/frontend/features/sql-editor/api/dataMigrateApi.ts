@@ -91,6 +91,8 @@ export interface DataMigrateExecOutcome {
   results: DataMigrateOpResult[];
   rolledBack: boolean;
   failCount: number;
+  /** Not row failures: e.g. a destination sequence that could not be advanced. */
+  warnings?: string[];
 }
 
 /** Apply row ops on the destination with optional transaction / continue-on-error. */
@@ -112,6 +114,12 @@ export async function apiExecuteDataMigrate(
      * statements from its own capability table.
      */
     identityInsertTable?: string;
+    /**
+     * Sequence-backed columns the INSERTs write explicitly. The server advances
+     * their sequences afterwards where the engine leaves them behind (the
+     * Postgres family); again only names travel.
+     */
+    sequenceResync?: { table: string; columns: string[] };
   }
 ): Promise<DataMigrateExecOutcome> {
   return api.post<DataMigrateExecOutcome>('/data-migrate/execute', {
@@ -120,5 +128,6 @@ export async function apiExecuteDataMigrate(
     useTransaction: opts.useTransaction,
     continueOnError: opts.continueOnError,
     identityInsertTable: opts.identityInsertTable,
+    sequenceResync: opts.sequenceResync,
   });
 }

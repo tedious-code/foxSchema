@@ -307,6 +307,14 @@ export async function runStatements(
               ),
               maxRows
             );
+        // A write returns no result set; its rowCount is what the driver says
+        // it changed (pg rowCount, mysql2 affectedRows, mssql / oracledb
+        // rowsAffected, better-sqlite3 changes), not the empty set's 0.
+        // Optional call: ConnectionFactory doubles in the session tests predate it.
+        if (shaped.columns.length === 0 && shaped.rows.length === 0) {
+          const affected = ConnectionFactory.affectedRows?.(dialect, connection);
+          if (affected !== undefined) shaped.rowCount = affected;
+        }
         results.push({
           ok: true,
           ...shaped,

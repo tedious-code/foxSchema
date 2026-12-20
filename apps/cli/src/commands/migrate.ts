@@ -138,7 +138,7 @@ export async function runMigrate(opts: MigrateOptions): Promise<void> {
       const objs = normalizeTableSchemas(await provider.getTables(tgt.option, tgt.schema));
       snapshotDdl =
         `-- Target snapshot (pre-migration) · ${new Date().toISOString()}\n\n` +
-        objs.map((o) => sqlGenerator.generateObjectDdl(o)).join('\n');
+        objs.map((o) => sqlGenerator.generateObjectDdl(o, tgt.dialect)).join('\n');
     }
     await migrationModule.execute(tgt.dialect, tgt.option, tgt.schema, steps, send, { continueOnError: !!opts.continueOnError });
   } catch (err) {

@@ -88,6 +88,25 @@ describe('top-sql.service', () => {
       expect(plan.sql).toContain('INFORMATION_SCHEMA.STATEMENTS_SUMMARY');
       expect(plan.sql).not.toContain('performance_schema');
     });
+
+    // 2026-12-07: TiDB Top-SQL answered 500. STATEMENTS_SUMMARY has per-execution
+    // averages (AVG_AFFECTED_ROWS, AVG_PROCESSED_KEYS), not MySQL's SUM_* counters;
+    // checked on TiDB v8.5.0.
+    it.each(['totalTime', 'meanTime', 'calls', 'rows'] as const)(
+      'reads only columns TiDB STATEMENTS_SUMMARY has (sort %s)',
+      (sortBy) => {
+        const plan = buildTopSqlQuery('tidb', sortBy, 25);
+        expect(plan.supported).toBe(true);
+        if (!plan.supported) return;
+        const tidbColumns = new Set([
+          'DIGEST_TEXT', 'EXEC_COUNT', 'SUM_LATENCY', 'AVG_LATENCY',
+          'AVG_AFFECTED_ROWS', 'AVG_PROCESSED_KEYS',
+        ]);
+        const upperIdents = plan.sql.match(/\b[A-Z][A-Z0-9]*_[A-Z0-9_]+\b/g) ?? [];
+        const unknown = upperIdents.filter((id) => id !== 'INFORMATION_SCHEMA' && id !== 'STATEMENTS_SUMMARY' && !tidbColumns.has(id));
+        expect(unknown).toEqual([]);
+      },
+    );
   });
 
   describe('probeTopSql', () => {

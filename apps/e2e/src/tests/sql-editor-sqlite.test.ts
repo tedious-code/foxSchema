@@ -143,7 +143,8 @@ describe.skipIf(!ready)('SQL Editor · SQLite multi-credential', () => {
     expect(results).toMatch(/original|baseline|source/i);
     expect(results).toMatch(/aligned by|edit|match/i);
 
-    // Data migrate bar: Add / Edit / Delete (ops default on when diffs exist).
+    // Data migrate bar: Add / Edit start on; Delete starts off (it removes
+    // destination rows, so it is never pre-ticked).
     await driver.waitForSelector('[data-testid="sql-data-migrate-bar-0"]', {
       timeout: 10_000,
     });
@@ -157,7 +158,7 @@ describe.skipIf(!ready)('SQL Editor · SQLite multi-credential', () => {
       true
     );
     expect(await driver.locator('[data-testid="sql-data-migrate-delete-0"]').isChecked()).toBe(
-      true
+      false
     );
     expect(await driver.locator('[data-testid="sql-data-migrate-tx-0"]').isVisible()).toBe(true);
     expect(await driver.locator('[data-testid="sql-data-migrate-identity-0"]').isVisible()).toBe(

@@ -13,7 +13,7 @@
  * server for what it would refuse.
  */
 import React, { useState } from 'react';
-import { describe, expect, it, vi, beforeEach } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { TableSchema } from '@/shared/lib/types';
 
@@ -232,5 +232,332 @@ describe('Restore backup on a destination that cannot roll back', () => {
     const body = vi.mocked(toast).mock.calls.at(-1)![0].body as string;
     expect(body).toMatch(/Reversed 0 of 1 ops before stopping/);
     expect(body).not.toMatch(/rolled back|Reversed successful/i);
+  });
+});
+
+describe('Data migrate Ops defaults', () => {
+  const box = (op: 'insert' | 'update' | 'delete') =>
+    screen.getByTestId(`sql-data-migrate-${op}-0`) as HTMLInputElement;
+
+  it('starts with Delete off, Add and Edit on', () => {
+    // Delete was pre-ticked: Sync all + Apply removed every destination-only row.
+    render(<Harness destDialect="postgres" />);
+    expect(box('insert').checked).toBe(true);
+    expect(box('update').checked).toBe(true);
+    expect(box('delete').checked).toBe(false);
+  });
+
+  it('reads and writes the ops through the controlled props', () => {
+    const onChange = vi.fn();
+    render(
+      <DataMigrateBar
+        statementIndex={0}
+        source={grid('src', 'postgres', [[1, 'a']])}
+        dest={grid('dest', 'postgres', [[1, 'a']])}
+        keyNames={['id']}
+        opsEnabled={{ insert: false, update: true, delete: true }}
+        onOpsEnabledChange={onChange}
+      />
+    );
+    expect(box('insert').checked).toBe(false);
+    expect(box('delete').checked).toBe(true);
+    fireEvent.click(box('delete'));
+    expect(onChange).toHaveBeenCalledWith({ insert: false, update: true, delete: false });
+  });
+});
+
+describe('Data migrate destination-column check', () => {
+  const table = (name: string, columns: string[], pk: string[]): TableSchema => ({
+    name,
+    objectType: 'TABLE',
+    columns: columns.map((c) => ({ name: c, type: 'text', nullable: true, primaryKey: pk.includes(c) })),
+    indices: [],
+    foreignKeys: [],
+    primaryKey: pk.length ? { columns: pk } : undefined,
+  });
+
+  /** Source rows 1 and 2; the destination has neither, so both are Adds. */
+  function AddHarness(props: { sourceDialect: string; destDialect: string; sourceColumns: string[] }) {
+    const [keyNames, setKeyNames] = useState(['id']);
+    const [synced, setSynced] = useState<Set<string>>(new Set());
+    const row = (id: number) => props.sourceColumns.map((c) => (c === 'id' ? id : `${c}${id}`));
+    return (
+      <DataMigrateBar
+        statementIndex={0}
+        source={{
+          connectionId: 'src',
+          dialect: props.sourceDialect,
+          label: 'src',
+          columns: props.sourceColumns,
+          rows: [row(1), row(2)],
+          statementSql: 'SELECT * FROM users',
+        }}
+        dest={{
+          connectionId: 'dest',
+          dialect: props.destDialect,
+          label: 'dest',
+          columns: ['id', 'name'],
+          rows: [],
+          statementSql: 'SELECT * FROM users',
+        }}
+        keyNames={keyNames}
+        onKeyNamesChange={setKeyNames}
+        selectedSyncKeys={synced}
+        onSelectedSyncKeysChange={setSynced}
+      />
+    );
+  }
+
+  const original = { ...editorState };
+  beforeEach(async () => {
+    apiExecuteDataMigrate.mockReset();
+    apiExecuteDataMigrate.mockImplementation(async (_t: unknown, ops: Array<{ op: string; key: string }>) => ({
+      results: ops.map((o) => ({ op: o.op, key: o.key, status: 'SUCCESS' })),
+      rolledBack: false,
+      failCount: 0,
+    }));
+    const { toast } = await import('@/platform/toastStore');
+    vi.mocked(toast).mockClear();
+  });
+  afterEach(() => {
+    Object.assign(editorState, original);
+  });
+
+  const warnings = async () => {
+    const { toast } = await import('@/platform/toastStore');
+    return vi.mocked(toast).mock.calls.map((c) => c[0]).filter((t) => t.tone === 'warning');
+  };
+
+  it('does not refuse a Redis destination for fields its sampled keyspace has not shown yet', async () => {
+    // A Redis hash takes any field; the "columns" are a SCAN sample. MongoDB →
+    // Redis was refused with "1 column(s) not in the destination table".
+    editorState.schemaCache = { dest: { status: 'ready', tables: [table('users', ['id', 'name'], ['id'])] } };
+    render(<AddHarness sourceDialect="mongodb" destDialect="redis" sourceColumns={['id', 'name', 'email']} />);
+    fireEvent.click(screen.getByTestId('sql-data-migrate-apply-0'));
+
+    await waitFor(() => expect(apiExecuteDataMigrate).toHaveBeenCalledTimes(1));
+    expect((await warnings()).map((t) => t.title)).not.toContainEqual(
+      expect.stringMatching(/not in the destination/)
+    );
+  });
+
+  it('does not refuse Add-only into a table with no primary key when every column exists', async () => {
+    // The check read the row-editing columns, which are empty whenever the
+    // table cannot be edited row by row — so every column looked missing.
+    editorState.schemaCache = { dest: { status: 'ready', tables: [table('users', ['id', 'name'], [])] } };
+    render(<AddHarness sourceDialect="postgres" destDialect="postgres" sourceColumns={['id', 'name']} />);
+    fireEvent.click(screen.getByTestId('sql-data-migrate-apply-0'));
+
+    await waitFor(() => expect(apiExecuteDataMigrate).toHaveBeenCalledTimes(1));
+  });
+
+  it('still refuses a real missing column, and says so before the Safe mode confirm', async () => {
+    editorState.safeMode = true;
+    editorState.schemaCache = { dest: { status: 'ready', tables: [table('users', ['id', 'name'], ['id'])] } };
+    render(<AddHarness sourceDialect="postgres" destDialect="postgres" sourceColumns={['id', 'name', 'email']} />);
+    fireEvent.click(screen.getByTestId('sql-data-migrate-apply-0'));
+
+    await waitFor(async () =>
+      expect((await warnings()).map((t) => t.title)).toContain('1 column(s) not in the destination table')
+    );
+    // The refusal came instead of the confirm, not after the user confirmed.
+    expect(screen.queryByTestId('sql-data-migrate-safe-confirm')).toBeNull();
+    expect(apiExecuteDataMigrate).not.toHaveBeenCalled();
+  });
+
+  it('opens the Safe mode confirm when nothing is refused, and applies on confirm', async () => {
+    editorState.safeMode = true;
+    editorState.schemaCache = { dest: { status: 'ready', tables: [table('users', ['id', 'name'], ['id'])] } };
+    render(<AddHarness sourceDialect="postgres" destDialect="postgres" sourceColumns={['id', 'name']} />);
+    fireEvent.click(screen.getByTestId('sql-data-migrate-apply-0'));
+
+    await screen.findByTestId('sql-data-migrate-safe-confirm');
+    expect(apiExecuteDataMigrate).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId('sql-data-migrate-safe-confirm-apply'));
+    await waitFor(() => expect(apiExecuteDataMigrate).toHaveBeenCalledTimes(1));
+  });
+});
+
+describe('Data migrate sequence resync', () => {
+  const serialUsers: TableSchema = {
+    ...users,
+    columns: [
+      { name: 'id', type: 'integer', nullable: false, primaryKey: true, defaultValue: "nextval('users_id_seq'::regclass)" },
+      { name: 'name', type: 'text', nullable: true, primaryKey: false },
+    ],
+  };
+  const original = { ...editorState };
+  afterEach(() => {
+    Object.assign(editorState, original);
+  });
+
+  it('asks the server to advance the sequence behind a SERIAL id the inserts write', async () => {
+    editorState.schemaCache = { dest: { status: 'ready', tables: [serialUsers] } };
+    apiExecuteDataMigrate.mockReset();
+    apiExecuteDataMigrate.mockResolvedValue({
+      results: [{ op: 'insert', key: 'id=2', status: 'SUCCESS' }],
+      rolledBack: false,
+      failCount: 0,
+      warnings: ['Could not advance the sequence behind id: permission denied.'],
+    });
+    const { toast } = await import('@/platform/toastStore');
+    vi.mocked(toast).mockClear();
+
+    render(<Harness destDialect="postgres" />);
+    fireEvent.click(screen.getByTestId('sql-data-migrate-apply-0'));
+
+    await waitFor(() => expect(apiExecuteDataMigrate).toHaveBeenCalledTimes(1));
+    expect(apiExecuteDataMigrate.mock.calls[0]![2]).toMatchObject({
+      sequenceResync: { table: 'users', columns: ['id'] },
+    });
+    // What the server could not do reaches the user.
+    await waitFor(() =>
+      expect(vi.mocked(toast).mock.calls.map((c) => c[0].body)).toContainEqual(
+        expect.stringMatching(/permission denied/)
+      )
+    );
+  });
+
+  it('sends nothing when no insert writes a sequence-backed column', async () => {
+    editorState.schemaCache = { dest: { status: 'ready', tables: [users] } };
+    apiExecuteDataMigrate.mockReset();
+    apiExecuteDataMigrate.mockResolvedValue({ results: [], rolledBack: false, failCount: 0 });
+    render(<Harness destDialect="postgres" />);
+    fireEvent.click(screen.getByTestId('sql-data-migrate-apply-0'));
+    await waitFor(() => expect(apiExecuteDataMigrate).toHaveBeenCalledTimes(1));
+    expect(apiExecuteDataMigrate.mock.calls[0]![2].sequenceResync).toBeUndefined();
+  });
+});
+
+describe('Data migrate into ClickHouse', () => {
+  const original = { ...editorState };
+  afterEach(() => {
+    Object.assign(editorState, original);
+  });
+
+  /** id 1 differs (edit), 2 is source-only (add), 3 is destination-only (delete). */
+  function ChHarness() {
+    const [keyNames, setKeyNames] = useState(['id']);
+    const [synced, setSynced] = useState<Set<string>>(new Set());
+    const [ops, setOps] = useState({ insert: true, update: true, delete: true });
+    return (
+      <DataMigrateBar
+        statementIndex={0}
+        source={grid('src', 'clickhouse', [
+          [1, 'a2'],
+          [2, 'b'],
+        ])}
+        dest={grid('dest', 'clickhouse', [
+          [1, 'a'],
+          [3, 'c'],
+        ])}
+        keyNames={keyNames}
+        onKeyNamesChange={setKeyNames}
+        selectedSyncKeys={synced}
+        onSelectedSyncKeysChange={setSynced}
+        opsEnabled={ops}
+        onOpsEnabledChange={setOps}
+      />
+    );
+  }
+
+  it('turns Edit and Delete off with the reason, and applies Add', async () => {
+    // Every Apply was refused with "2 column(s) not in the destination table"
+    // (the check read row-editing columns, empty on ClickHouse), and Edit or
+    // Delete with a misleading "need a unique key". ClickHouse changes rows by
+    // mutation, which Fox deliberately does not do row by row.
+    editorState.schemaCache = { dest: { status: 'ready', tables: [users] } };
+    apiExecuteDataMigrate.mockReset();
+    apiExecuteDataMigrate.mockImplementation(async (_t: unknown, ops: Array<{ op: string; key: string }>) => ({
+      results: ops.map((o) => ({ op: o.op, key: o.key, status: 'SUCCESS' })),
+      rolledBack: false,
+      failCount: 0,
+    }));
+    render(<ChHarness />);
+
+    for (const op of ['update', 'delete']) {
+      const box = screen.getByTestId(`sql-data-migrate-${op}-0`) as HTMLInputElement;
+      expect(box.checked, op).toBe(false);
+      expect(box.disabled, op).toBe(true);
+      expect(box.closest('label')!.getAttribute('title')).toMatch(/mutations/);
+    }
+    expect(screen.getByTestId('sql-data-migrate-row-edit-off-0').textContent).toMatch(/Add only/);
+
+    fireEvent.click(screen.getByTestId('sql-data-migrate-apply-0'));
+    await waitFor(() => expect(apiExecuteDataMigrate).toHaveBeenCalledTimes(1));
+    const sent = apiExecuteDataMigrate.mock.calls[0]![1] as Array<{ op: string; sql: string }>;
+    expect(sent.map((o) => o.op)).toEqual(['insert']);
+  });
+});
+
+/**
+ * Oracle "Migrate fails on DATE" (2026-12-07): Fox reads Oracle DATE /
+ * TIMESTAMP as `2024-01-15 10:20:30` and leaves the session's NLS date format
+ * alone, so the statements Apply sends must name the format themselves.
+ */
+describe('Data migrate into Oracle', () => {
+  const original = { ...editorState };
+  afterEach(() => {
+    Object.assign(editorState, original);
+  });
+
+  const emp: TableSchema = {
+    name: 'EMP',
+    objectType: 'TABLE',
+    columns: [
+      { name: 'ID', type: 'NUMBER(10)', nullable: false, primaryKey: true },
+      { name: 'HIRED', type: 'DATE', nullable: true, primaryKey: false },
+      { name: 'SEEN', type: 'TIMESTAMP(6)', nullable: true, primaryKey: false },
+    ],
+    indices: [],
+    foreignKeys: [],
+    primaryKey: { columns: ['ID'] },
+  };
+  const oraGrid = (connectionId: string, rows: unknown[][]): DataMigrateGrid => ({
+    connectionId,
+    dialect: 'oracle',
+    label: connectionId,
+    columns: ['ID', 'HIRED', 'SEEN'],
+    rows,
+    statementSql: 'SELECT ID, HIRED, SEEN FROM EMP',
+  });
+
+  function OraHarness() {
+    const [keyNames, setKeyNames] = useState(['ID']);
+    const [synced, setSynced] = useState<Set<string>>(new Set());
+    return (
+      <DataMigrateBar
+        statementIndex={0}
+        source={oraGrid('src', [
+          [1, '2024-02-01 08:00:00', '2024-02-01 08:00:00.5'],
+          [2, '2024-03-01 00:00:00', '2024-03-01 09:30:00'],
+        ])}
+        dest={oraGrid('dest', [[1, '2024-01-15 00:00:00', '2024-01-15 10:20:30.123']])}
+        keyNames={keyNames}
+        onKeyNamesChange={setKeyNames}
+        selectedSyncKeys={synced}
+        onSelectedSyncKeysChange={setSynced}
+      />
+    );
+  }
+
+  it('writes DATE through TO_DATE and TIMESTAMP through TO_TIMESTAMP', async () => {
+    editorState.schemaCache = { dest: { status: 'ready', tables: [emp] } };
+    apiExecuteDataMigrate.mockReset();
+    apiExecuteDataMigrate.mockImplementation(async (_t: unknown, ops: Array<{ op: string; key: string }>) => ({
+      results: ops.map((o) => ({ op: o.op, key: o.key, status: 'SUCCESS' })),
+      rolledBack: false,
+      failCount: 0,
+    }));
+    render(<OraHarness />);
+    fireEvent.click(screen.getByTestId('sql-data-migrate-apply-0'));
+    await waitFor(() => expect(apiExecuteDataMigrate).toHaveBeenCalledTimes(1));
+    const sent = apiExecuteDataMigrate.mock.calls[0]![1] as Array<{ op: string; sql: string }>;
+    expect(sent.map((o) => o.op).sort()).toEqual(['insert', 'update']);
+    for (const o of sent) {
+      expect(o.sql, o.op).toContain("TO_DATE(:");
+      expect(o.sql, o.op).toContain("'YYYY-MM-DD HH24:MI:SS')");
+      expect(o.sql, o.op).toContain("TO_TIMESTAMP(:");
+    }
   });
 });

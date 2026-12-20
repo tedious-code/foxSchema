@@ -96,7 +96,7 @@ export function useMigrate(
         const provider = connectionModule.getProvider(target.dialect);
         if (provider.getTables) {
           const objs = normalizeTableSchemas(await provider.getTables(target.option, target.schema));
-          snapshotDdl = `-- Target snapshot (pre-migration) · ${new Date().toISOString()}\n\n` + objs.map((o) => sqlGenerator.generateObjectDdl(o)).join('\n');
+          snapshotDdl = `-- Target snapshot (pre-migration) · ${new Date().toISOString()}\n\n` + objs.map((o) => sqlGenerator.generateObjectDdl(o, target.dialect)).join('\n');
         }
         await migrationModule.execute(target.dialect, target.option, target.schema, steps, send, { continueOnError });
       } catch (err) {

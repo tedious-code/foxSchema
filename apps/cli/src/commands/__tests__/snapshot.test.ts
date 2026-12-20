@@ -39,6 +39,15 @@ describe('CLI: snapshot command', () => {
     expect(written).toContain('CREATE TABLE users (id INT);');
   });
 
+  it('renders each object in the connection\'s own dialect (no Db2 default)', async () => {
+    stubRef('mysql', 'demo_a');
+    vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+
+    await runSnapshot({ connection: 'demo_a' });
+
+    expect(engine.sqlGenerator.generateObjectDdl).toHaveBeenCalledWith(TABLE, 'mysql');
+  });
+
   it('writes to a file with --out instead of stdout', async () => {
     stubRef();
     const stdout = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);

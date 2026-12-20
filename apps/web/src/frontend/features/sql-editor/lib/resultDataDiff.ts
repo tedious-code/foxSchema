@@ -7,7 +7,7 @@
  * Used by SQL Editor side-by-side results to color differences.
  */
 
-import { normalizeResultValue } from '@/features/sql-editor/lib/resultValueKey';
+import { resultCellsEqual } from '@/features/sql-editor/lib/resultValueKey';
 
 export type CellDiffKind = 'modified' | 'missing' | 'extra';
 
@@ -45,7 +45,9 @@ export interface ResultPairDiff {
 export function resultValuesEqual(a: unknown, b: unknown): boolean {
   if (Object.is(a, b)) return true;
   // null === null covers NULL == NULL; a null on one side only never matches.
-  return normalizeResultValue(a) === normalizeResultValue(b);
+  // Zoneless dates and times compare by value, so one engine's text form
+  // ('2024-01-15 10:20:30') matches another's ('2024-01-15T10:20:30.000Z').
+  return resultCellsEqual(a, b);
 }
 
 export function emptySummary(): GridDiffSummary {

@@ -116,3 +116,15 @@ describe('compareResultGrids', () => {
   });
 });
 
+
+describe('resultValuesEqual — dates from different engines', () => {
+  it('treats the same wall-clock value in each engine\'s text form as equal', () => {
+    expect(resultValuesEqual('2024-01-15 10:20:30', '2024-01-15T10:20:30.000Z')).toBe(true);
+    expect(resultValuesEqual('2024-01-15', '2024-01-15 00:00:00')).toBe(true);
+    expect(resultValuesEqual('2024-01-15 10:20:30.123', '2024-01-15 10:20:30.123456')).toBe(true);
+  });
+  it('still sees a real difference', () => {
+    expect(resultValuesEqual('2024-01-15 10:20:30', '2024-01-15 10:20:31')).toBe(false);
+    expect(resultValuesEqual('2024-01-15', '2024-01-16')).toBe(false);
+  });
+});

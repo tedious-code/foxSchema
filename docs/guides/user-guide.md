@@ -271,7 +271,11 @@ Results are grouped by object type with a summary at the top:
 - **= Unchanged** (dim) — identical.
 
 Click any object to drill in and see the exact column, index, foreign-key, and
-trigger differences. Use the search box (with its `×` clear button and
+trigger differences. Index changes are opt-in: tick each one you want in the
+script. Unticking a table takes all of its changes out of the script, its
+index opt-ins included (they are cleared). A table that is unchanged apart
+from its indexes (an index rename) has no table box, so ticking its index
+changes is what puts them in the script. Use the search box (with its `×` clear button and
 `filtered / total objects` counter) to jump to a specific name. In **Browse**
 mode, selecting any table, view, or routine also displays its formatted `CREATE`
 DDL script with a **Copy DDL** button.
@@ -319,6 +323,18 @@ look (view/function bodies, for instance, aren't auto-translated).
    the table. The note gives the `ALTER TABLE … UPDATE … WHERE … IS NULL` to fill
    the NULLs first and the `MODIFY COLUMN` to run once that mutation finishes.
    A retyped column that stays nullable keeps its `Nullable(…)` wrapper.
+
+   Other notes you may see instead of DDL:
+   - A sequence whose **START** differs: PostgreSQL, CockroachDB and MariaDB
+     change only the declared start (the next value is not reset); SQL Server,
+     Db2 and Oracle can only change it by resetting the live sequence, so Fox
+     leaves that to you.
+   - On MySQL, MariaDB and TiDB, an index a **foreign key needs** (on either
+     table) that the source no longer has: Fox keeps it rather than fail with
+     error 1553 or weaken the key. A changed index under a foreign key is
+     rebuilt in place, and the key is never dropped and re-added.
+   - Across engines, a column **default** that is not a plain number, string or
+     NULL (`nextval(…)`, `getdate()`): set it by hand on the target.
 
 You can always just copy the generated SQL and run it yourself instead of applying it
 through Fox Schema.
@@ -413,6 +429,23 @@ compare / migrate). It lives in the same local web UI you open with `foxschema`.
    a statement (or any SQL) in the editor — Run becomes **Run selection** and only
    that text is executed (variables still expand).
 5. Click **Run**. Results appear below, grouped by connection (stack or side-by-side).
+   A write (INSERT, UPDATE, DELETE, MERGE) says how many rows it changed, as the
+   database reported it (all engines except Db2, ClickHouse, Redis and MongoDB,
+   which report none; DuckDB returns a `Count` row instead). On SQL Server that
+   is the statement's own count — rows a trigger wrote are not added — and a
+   batch of several writes reports the last one's. Dates and zoneless
+   timestamps show the database's own value, never shifted by the Fox server's
+   time zone: `2024-01-15`, `2024-01-15 10:20:30.123456` (PostgreSQL family,
+   MySQL / MariaDB / TiDB, SQL Server — whose `time` shows as `10:11:12.5000000`).
+   Oracle `DATE` shows date and time (`2024-01-15 00:00:00`) and `TIMESTAMP`
+   keeps milliseconds only (the driver drops the rest), so a grid edit keyed on
+   a `TIMESTAMP(6)` value with microseconds finds no row. Fox leaves Oracle's
+   session date format (`NLS_DATE_FORMAT`) alone, so your own `'01-JAN-24'`
+   literals keep working; grid Save, Data Peek, data migrate and its Restore
+   write Oracle dates through `TO_DATE` / `TO_TIMESTAMP` with that format (the
+   row form's Preview shows them). Zoned timestamps
+   (`timestamptz`, Oracle `WITH TIME ZONE`, SQL Server `datetimeoffset`) show in
+   UTC.
 
 6. **Compare data across servers** — switch the results layout to **Side-by-side**
    and check two or more Destinations. **Compare data** is off by default so grids
@@ -420,7 +453,12 @@ compare / migrate). It lives in the same local web UI you open with `foxschema`.
    **Keys** checkboxes in Data migrate — same set for Compare and migrate), so
    matching IDs share a row instead of comparing by ORDER BY index. Differing cells
    are colored: amber (modified), rose (missing / only in original), emerald (extra /
-   only in dest). Pick **Original server** (and **Destination** when more than two).
+   only in dest). Pick **Source** (and **Destination** when more than two). The
+   default follows what you already chose: Compare Schema's Source and Target
+   when both are among the grids, otherwise the order you ticked the
+   Destinations (first ticked is the Source). It no longer follows the
+   saved-connection list, which is newest first and made the newest connection
+   the Source.
    **Skip trigger cols** (on by default) ignores audit fields such as `createdAt` /
    `updatedBy`. The destination grid shows a **Sync** column (on by default for all
    differing rows) so you can include or exclude individual rows before migrate.
@@ -450,10 +488,26 @@ compare / migrate). It lives in the same local web UI you open with `foxschema`.
    when **both** grids show the **full** result on **page 1** (no next page) —
    otherwise “missing on this page” is not “missing from the table” and Delete could
    remove real destination rows. The same rule applies to a compare window that
-   says “more follow”. You choose **Add / Edit / Delete** (none selected
-   until you check them); only rows still checked in **Sync** are applied. Safety
+   says “more follow”. You choose **Add / Edit / Delete**: Add and Edit start
+   on, **Delete starts off** (it removes destination rows the source does not
+   have), and your choice is kept when Apply refreshes the destination. Only
+   rows still checked in **Sync** are applied. On a **ClickHouse** destination
+   Edit and Delete are off and greyed (ClickHouse changes rows by background
+   mutation, so Fox does not write it row by row); Add still runs. Refusals —
+   a source column the destination table does not have, missing keys,
+   duplicate keys — show **before** the Safe mode confirm, not after it. Redis
+   and MongoDB destinations are not checked for columns: a hash or a document
+   takes any field. Safety
    assists: **Transaction** (all-or-nothing when Stop is on) and **Stop on error** /
-   **Continue on error**. Optional **Include identity / IDs**. With **Skip trigger
+   **Continue on error**. Optional **Include identity / IDs**. When the INSERTs
+   write an id that a sequence hands out (a PostgreSQL `SERIAL`, which is
+   written even with Include identity off, or an identity column with it on),
+   Fox advances the sequence past the highest id after the run on PostgreSQL,
+   YugabyteDB and CockroachDB, so the destination's next plain INSERT does not
+   hit a duplicate key. It never moves a sequence back: one that is already
+   ahead, or a fresh one starting above the copied ids, is left alone. On Oracle and Db2 it tells you to advance it yourself;
+   MySQL, MariaDB, TiDB, SQLite and SQL Server move their counter on their own.
+   With **Skip trigger
    cols**, migrate does not treat audit columns as edits and omits them from
    INSERT/UPDATE so destination triggers can fill them. Progress lists each row;
    failures show the key and error. Fox snapshots affected destination rows and
@@ -734,10 +788,25 @@ Tips:
   -- @end
   ```
 
-- **Safe mode** — when on, UPDATE / DELETE / MERGE, upserts that can overwrite
-  rows (`ON CONFLICT DO UPDATE`, `ON DUPLICATE KEY UPDATE`, `INSERT OR REPLACE`),
-  and DDL need an extra confirmation before run. Plain INSERT (including insert
-  CTEs and `ON CONFLICT DO NOTHING`) does not.
+- **Safe mode** — when on, every statement that changes something needs an
+  extra confirmation before run: INSERT, UPDATE, DELETE, MERGE, REPLACE and
+  upserts (`ON CONFLICT`, `ON DUPLICATE KEY UPDATE`, CockroachDB `UPSERT`), DDL,
+  GRANT / REVOKE / DENY, statements that act on other sessions or the server
+  (`KILL`, CockroachDB `CANCEL` / `PAUSE` / `RESUME`, `FLUSH`, `SHUTDOWN`,
+  `BACKUP` / `RESTORE`, ClickHouse `SYSTEM`, `ATTACH` …), and a SELECT that calls
+  a function with side effects (`pg_terminate_backend`, `pg_read_file`,
+  `LOAD_FILE`, `OPENROWSET` …) — the same functions the server refuses to a
+  read-only role. MariaDB's `SET STATEMENT … FOR <statement>` is judged by the
+  statement after `FOR`, and the content of a MySQL / MariaDB / TiDB executable
+  comment (`/*!50000 DROP TABLE t */`, `/*M! … */`, `/*T! … */`) is judged as the
+  server runs it. A statement written only as such a comment is sent as written
+  when every checked Destination runs it (MySQL `/*!`; MariaDB also `/*M!`;
+  TiDB also `/*T!`); anywhere else it is a comment and is not sent.
+  Reads, `BEGIN` / `COMMIT` / `ROLLBACK`, `SET` and `USE` run without asking.
+- **Request limit** — each statement is one request to the server, which allows
+  60 SQL requests a minute per user. A long script that reaches the limit stops at
+  the refused statement: the statements before it keep their results, and the run
+  says which statement was refused and how many after it did not run.
 - **One transaction** — when on, every SQL statement in that Run is one
   transaction **per destination**. A failure rolls the batch back and leaves
   later statements unrun (the result row says so). Code cells and `-- @set`
@@ -833,7 +902,10 @@ saved credential at the top, then a tool:
 
 - **Index Management** — indexes grouped by table; filter by name or minimum
   fragmentation %; fetch fragmentation in batch (`POST /schema/index-fragmentation-batch`);
-  defragment selected indexes or all filtered rows. Custom probe SQL is the
+  defragment one index, the selected ones or all filtered rows. Every defragment
+  (a row's button too) first shows the SQL it will run — REINDEX, ALTER INDEX …
+  REBUILD, OPTIMIZE TABLE … — and warns it can lock the table and take a long
+  time; nothing runs until you confirm. Custom probe SQL is the
   same read-only rule as Edit table (one `SELECT`). **Db2** cannot reorg a
   single index: defrag runs `REORG INDEXES ALL FOR TABLE` plus `RUNSTATS`
   through `SYSPROC.ADMIN_CMD`, quoting names the way `SYSCAT` stores them.
@@ -961,7 +1033,8 @@ saved credential at the top, then a tool:
     ClickHouse, CockroachDB, DuckDB `EXPORT DATABASE`) — the folder is a path,
     DIRECTORY object, or allowed disk *on that server*. DuckDB runs inside Fox's
     own server and may only write inside its backups folder
-    (`FOX_DUCKDB_BACKUP_DIR`, `./backups` by default).
+    (`FOX_DUCKDB_BACKUP_DIR`, `./backups` by default), which Fox creates the
+    first time a backup runs.
   - **Cloud** (Redshift snapshots) — there is no file to place.
 
   Commands never contain the password (the notes say how the tool asks for it).
@@ -1283,6 +1356,12 @@ bottom of the rail.
    reason stays in the dialog until you dismiss it. On engines whose DDL commits
    as it runs (Oracle, the MySQL family), the message says how many steps were
    already applied: snapshot, review the diff, and revert again from there.
+
+   Versions taken before December 2026 can show a few columns as changed once
+   against the live database: SQLite expression defaults (now read back with
+   their parentheses) and UNIQUE constraints, and Oracle `CHAR`-length,
+   `NVARCHAR2` and `BY DEFAULT` identity columns (now read exactly as
+   declared). Take a new snapshot to clear it.
 6. **Force migrate…** applies a stored version to a **different** database. It
    picks its own version and target (not whatever the graph is showing). You must
    confirm “this is not the history’s database”; if the plan destroys data you

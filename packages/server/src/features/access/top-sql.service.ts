@@ -94,11 +94,19 @@ const MYSQL_ORDER: Record<TopSqlSortBy, string> = {
   rows: '(SUM_ROWS_SENT + SUM_ROWS_EXAMINED)',
 };
 
+/**
+ * TiDB's STATEMENTS_SUMMARY keeps per-execution averages, not MySQL's SUM_*
+ * row counters (there is no SUM_AFFECTED_ROWS). Rows processed is the
+ * MySQL-family "examined + written" total: keys the coprocessor processed plus
+ * rows affected, times executions.
+ */
+const TIDB_ROWS = 'ROUND((AVG_PROCESSED_KEYS + AVG_AFFECTED_ROWS) * EXEC_COUNT)';
+
 const TIDB_ORDER: Record<TopSqlSortBy, string> = {
   totalTime: 'SUM_LATENCY',
   meanTime: 'AVG_LATENCY',
   calls: 'EXEC_COUNT',
-  rows: 'SUM_AFFECTED_ROWS',
+  rows: TIDB_ROWS,
 };
 
 const MSSQL_ORDER: Record<TopSqlSortBy, string> = {
@@ -206,7 +214,7 @@ LIMIT ${limit}`,
   EXEC_COUNT AS calls,
   ROUND(SUM_LATENCY / 1000000, 3) AS total_time_ms,
   ROUND(AVG_LATENCY / 1000000, 3) AS mean_time_ms,
-  SUM_AFFECTED_ROWS AS rows_processed,
+  ${TIDB_ROWS} AS rows_processed,
   NULL AS shared_blks_read,
   NULL AS temp_blks_written
 FROM INFORMATION_SCHEMA.STATEMENTS_SUMMARY

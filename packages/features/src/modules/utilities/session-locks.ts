@@ -279,7 +279,9 @@ ORDER BY w.SECONDS_IN_WAIT DESC`.trim(),
     };
   }
 
-  // DB2
+  // DB2: the SYSIBMADM.MON_LOCKWAITS view. The MON_GET_APPL_LOCKWAIT table
+  // function under it has no user ids, wait time or statement text, and
+  // naming them there failed every probe (SQL0206N "REQ_USERID").
   return {
     sql: `
 SELECT
@@ -288,11 +290,11 @@ SELECT
   REQ_USERID AS blocked_user,
   HLD_USERID AS blocking_user,
   LOCK_MODE AS lock_mode,
-  LOCK_OBJECT_TYPE AS locked_object,
+  COALESCE(RTRIM(TABSCHEMA) || '.' || TABNAME, LOCK_OBJECT_TYPE) AS locked_object,
   LOCK_WAIT_ELAPSED_TIME AS wait_seconds,
-  NULL AS blocked_query,
-  NULL AS blocking_query
-FROM TABLE(MON_GET_APPL_LOCKWAIT(NULL, -2))
+  SUBSTR(REQ_STMT_TEXT, 1, 500) AS blocked_query,
+  SUBSTR(HLD_CURRENT_STMT_TEXT, 1, 500) AS blocking_query
+FROM SYSIBMADM.MON_LOCKWAITS
 ORDER BY wait_seconds DESC`.trim(),
     params: [],
   };

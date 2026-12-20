@@ -23,6 +23,7 @@ import { dialectFeatures } from '@foxschema/features';
 import { isSingleSqlStatement } from '../../platform/statements/single-statement';
 import { executeDataMigrateOps, type DataMigrateExecOp } from './data-migrate-execute';
 import { identitySessionSql } from './identity-session';
+import { sequenceResyncSql, type DataMigrateSequenceResync } from './sequence-resync';
 import type {
   DataMigrateHistoryStore,
   DataMigrateOpResult,
@@ -48,6 +49,7 @@ export function createDataMigrateRoutes(deps: DataMigrateRouteDeps): Router {
         useTransaction?: unknown;
         continueOnError?: unknown;
         identityInsertTable?: unknown;
+        sequenceResync?: unknown;
       };
       const authed = req as AuthedRequest;
       if (!Array.isArray(body.ops) || body.ops.length === 0) {
@@ -149,6 +151,31 @@ export function createDataMigrateRoutes(deps: DataMigrateRouteDeps): Router {
       }
       const sessionSql = session.sessionSql;
 
+      // Inserts that write an id themselves leave a Postgres-family sequence
+      // behind. The client names the table and columns; the statement is built
+      // here (sequence-resync.ts), for the same reason as the session above.
+      let sequenceResync: DataMigrateSequenceResync | undefined;
+      if (body.sequenceResync !== undefined && body.sequenceResync !== null) {
+        const raw = body.sequenceResync as { table?: unknown; columns?: unknown };
+        if (
+          typeof raw !== 'object' ||
+          typeof raw.table !== 'string' ||
+          !Array.isArray(raw.columns) ||
+          raw.columns.some((c) => typeof c !== 'string')
+        ) {
+          sendError(res, 'invalid_input', 'sequenceResync needs table and columns[].');
+          return;
+        }
+        const built = sequenceResyncSql(resolved.dialect, raw.table, raw.columns as string[], resolved.schema);
+        if (!built.ok) {
+          sendError(res, 'invalid_input', built.error);
+          return;
+        }
+        if (built.statements || built.manual) {
+          sequenceResync = { statements: built.statements, manual: built.manual };
+        }
+      }
+
       try {
         const out = await executeDataMigrateOps(
           resolved.dialect,
@@ -159,6 +186,7 @@ export function createDataMigrateRoutes(deps: DataMigrateRouteDeps): Router {
             useTransaction: body.useTransaction !== false && transactions.supported,
             continueOnError: Boolean(body.continueOnError),
             sessionSql,
+            sequenceResync,
           }
         );
         res.send(out);

@@ -128,6 +128,40 @@ describe('POST /data-migrate/execute', () => {
   });
 });
 
+describe('POST /data-migrate/execute sequence resync', () => {
+  beforeEach(() => vi.mocked(executeDataMigrateOps).mockClear());
+  const run = async (dialect: string, sequenceResync: unknown) => {
+    const handler = routeHandler(
+      createDataMigrateRoutes({
+        resolveRef: vi.fn().mockResolvedValue({ dialect, option: {}, schema: 'demo_b' }),
+        dataMigrateHistory: {} as never,
+      }),
+      'POST',
+      '/data-migrate/execute'
+    );
+    const { reply, sent } = fakeReply();
+    const op = { op: 'insert', key: 'id=1', sql: "INSERT INTO items (id, name) VALUES (1, 'a')" };
+    await handler({ body: { connectionId: 'c1', ops: [op], sequenceResync }, userId: 'u1', appRole: 'admin' } as never, reply as never);
+    return sent;
+  };
+
+  it('builds the Postgres resync from the table and columns the client names', async () => {
+    await run('postgres', { table: 'items', columns: ['id'] });
+    const opts = vi.mocked(executeDataMigrateOps).mock.calls[0]?.[4];
+    expect(opts?.sequenceResync?.statements?.[0]?.params).toEqual(['"demo_b"."items"', 'id']);
+  });
+
+  it('asks for nothing on MySQL, and refuses a malformed request', async () => {
+    await run('mysql', { table: 'items', columns: ['id'] });
+    expect(vi.mocked(executeDataMigrateOps).mock.calls[0]?.[4]?.sequenceResync).toBeUndefined();
+
+    vi.mocked(executeDataMigrateOps).mockClear();
+    const sent = await run('postgres', { table: 'items', columns: 'id' });
+    expect(sent.status).toBe(400);
+    expect(executeDataMigrateOps).not.toHaveBeenCalled();
+  });
+});
+
 describe('POST /data-migrate/execute, when the connection lookup is refused', () => {
   it('answers 403, not 400: inline details from a caller who may not use them', async () => {
     const { ServiceError } = await import('../../platform/contracts/actor');

@@ -167,7 +167,10 @@ export function createFoxSchemaBridge(deps: FoxSchemaBridgeDeps): FoxSchemaBridg
           const plan = sqlGenerator.generateMigrationPlan(
             changedTables,
             tgt.dialect,
-            { sourceSchema, targetSchema },
+            // Both dialects: the generator translates types across engines
+            // and decides identifier case from them (a PostgreSQL `orders`
+            // must not become Oracle's quoted "orders").
+            { sourceSchema, targetSchema, sourceDialect: src.dialect, targetDialect: tgt.dialect },
             compared.tables,
           );
           statements = [];

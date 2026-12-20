@@ -9,6 +9,7 @@ import {
   buildDestSnapshotJson,
   buildRestorePlansFromSnapshot,
   isUsableDataMigrateSnapshot,
+  sequenceColumnsWritten,
   snapshotTargetConnectionId,
 } from '@/features/sql-editor/lib/dataMigratePlans';
 import type { ClassifiedRowDiff } from '@/features/sql-editor/lib/resultRowDiff';
@@ -392,5 +393,113 @@ describe('data migrate across every dialect', () => {
     const oracle = build('oracle', false).plans[0]!.plan.sql;
     expect(oracle).toContain('"customers"');
     expect(oracle).toContain(':1');
+  });
+});
+
+describe('sequenceColumnsWritten', () => {
+  const col = (name: string, extra: Record<string, unknown> = {}) => ({
+    name,
+    type: 'integer',
+    nullable: false,
+    primaryKey: name === 'id',
+    ...extra,
+  });
+
+  it('names a SERIAL id the inserts write, though it is not an identity column', () => {
+    // Postgres reports SERIAL as a nextval() default, not an identity, so the
+    // id is written even with Include identity off and the sequence stays put.
+    expect(
+      sequenceColumnsWritten({
+        tableColumns: [col('id', { defaultValue: "nextval('items_id_seq'::regclass)" }), col('name')],
+        sourceColumns: ['id', 'name'],
+        ignoreColumns: [],
+        includeIdentity: false,
+        identityColumns: new Set(),
+      })
+    ).toEqual(['id']);
+  });
+
+  it('names an identity column only when Include identity writes it', () => {
+    const base = {
+      tableColumns: [col('id', { identity: true, identityGeneration: 'BY DEFAULT' }), col('name')],
+      sourceColumns: ['ID', 'name'],
+      ignoreColumns: [],
+      identityColumns: new Set(['id']),
+    };
+    expect(sequenceColumnsWritten({ ...base, includeIdentity: true })).toEqual(['id']);
+    expect(sequenceColumnsWritten({ ...base, includeIdentity: false })).toEqual([]);
+  });
+
+  it('leaves out ignored columns, columns the source lacks, and plain columns', () => {
+    expect(
+      sequenceColumnsWritten({
+        tableColumns: [
+          col('id', { defaultValue: "nextval('a')" }),
+          col('seq_no', { defaultValue: "nextval('b')" }),
+          col('other', { defaultValue: "nextval('c')" }),
+          col('name', { defaultValue: "'x'" }),
+        ],
+        sourceColumns: ['id', 'seq_no', 'name'],
+        ignoreColumns: ['seq_no'],
+        includeIdentity: false,
+        identityColumns: new Set(),
+      })
+    ).toEqual(['id']);
+  });
+});
+
+/**
+ * 2026-12-07 (Oracle "Migrate fails on DATE"), second pass: Fox no longer sets
+ * the session's NLS date format, so the plans say it — TO_DATE / TO_TIMESTAMP
+ * around Oracle DATE / TIMESTAMP values, keys included, when the destination
+ * column types are passed.
+ */
+describe('data migrate plans · Oracle dates', () => {
+  const cols = ['ID', 'HIRED'];
+  const columnTypes = [
+    { name: 'ID', type: 'NUMBER(10)' },
+    { name: 'HIRED', type: 'DATE' },
+  ];
+  const ops: ClassifiedRowDiff[] = [
+    { op: 'insert', keyLabel: 'ID=3', sourceRow: [3, '2024-01-15 00:00:00'] },
+    { op: 'update', keyLabel: 'ID=1', sourceRow: [1, '2024-02-01 08:00:00'], destRow: [1, '2024-01-15 00:00:00'] },
+    { op: 'delete', keyLabel: 'ID=4', destRow: [4, '2024-03-01 00:00:00'] },
+  ];
+
+  it('wraps DATE values in TO_DATE on insert and update', () => {
+    const { plans, errors } = buildDataMigratePlans({
+      tableName: 'EMP',
+      dialect: 'oracle',
+      sourceColumns: cols,
+      destColumns: cols,
+      keyNames: ['ID'],
+      ops,
+      includeIdentity: true,
+      identityColumns: new Set(),
+      columnTypes,
+    });
+    expect(errors).toEqual([]);
+    expect(plans[0]!.plan.sql).toContain("TO_DATE(:2, 'YYYY-MM-DD HH24:MI:SS')");
+    expect(plans[1]!.plan.sql).toContain(`"HIRED" = TO_DATE(:1, 'YYYY-MM-DD HH24:MI:SS')`);
+  });
+
+  it('wraps a DATE key when restoring from the snapshot', () => {
+    const snapshotJson = buildDestSnapshotJson({
+      tableName: 'EMP',
+      dialect: 'oracle',
+      connectionId: 'c1',
+      destColumns: cols,
+      sourceColumns: cols,
+      keyNames: ['HIRED'],
+      includeIdentity: true,
+      ops: [{ op: 'update', keyLabel: 'HIRED=2024-01-15 00:00:00', sourceRow: [1, '2024-02-01 08:00:00'], destRow: [1, '2024-01-15 00:00:00'] }],
+    });
+    const { plans, errors } = buildRestorePlansFromSnapshot({
+      snapshotJson,
+      successfulOps: [{ op: 'update', key: 'HIRED=2024-01-15 00:00:00' }],
+      columnTypes,
+    });
+    expect(errors).toEqual([]);
+    expect(plans[0]!.plan.sql).toMatch(/WHERE "HIRED" = TO_DATE\(:\d+, 'YYYY-MM-DD HH24:MI:SS'\)/);
   });
 });

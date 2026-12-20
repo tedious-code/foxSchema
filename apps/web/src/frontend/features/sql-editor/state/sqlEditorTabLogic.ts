@@ -205,10 +205,10 @@ export function indicesToRun(
  * All statements inside an editor selection (selection wins over the rail's run checks).
  * Falls back to the trimmed selection text when the splitter finds nothing.
  */
-export function statementsFromSelection(selectedSql: string): string[] {
+export function statementsFromSelection(selectedSql: string, dialects: readonly string[] = []): string[] {
   const trimmed = selectedSql.trim();
   if (!trimmed) return [];
-  const all = splitSqlStatements(trimmed);
+  const all = splitSqlStatements(trimmed, dialects);
   if (all.length === 0) return [trimmed];
   return reattachSetComments(trimmed, all);
 }
@@ -230,9 +230,10 @@ export function resolveRunStatements(
   checkedStatements: number[],
   selectedSql: string | null | undefined,
   caretOffset?: number | null,
-  split?: Split
+  split?: Split,
+  dialects: readonly string[] = []
 ): string[] {
-  if (selectedSql?.trim()) return statementsFromSelection(selectedSql);
+  if (selectedSql?.trim()) return statementsFromSelection(selectedSql, dialects);
   return statementsToRun(sql, checkedStatements, caretOffset, split);
 }
 
@@ -250,6 +251,19 @@ export function effectiveConnectionIds(
   sharedConnectionIds: string[]
 ): string[] {
   return shareDestinations ? sharedConnectionIds : tab.selectedConnectionIds;
+}
+
+/**
+ * The engines of a tab's destinations, de-duplicated and sorted: what the
+ * editor splits its buffer for. The rail, Run and the store all split with
+ * this list, so a run check means the same cell everywhere. Destinations that
+ * mix engines get the rule every one of them agrees on.
+ */
+export function destinationDialects(
+  ids: readonly string[],
+  connections: readonly { id: string; dialect: string }[]
+): string[] {
+  return [...new Set(connections.filter((c) => ids.includes(c.id)).map((c) => c.dialect))].sort();
 }
 
 /** Shared-vs-per-tab destination write used by toggle / ensure / password submit. */

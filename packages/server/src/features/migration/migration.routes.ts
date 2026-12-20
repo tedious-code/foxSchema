@@ -194,7 +194,7 @@ export function createMigrationRoutes(deps: MigrationRouteDeps): Router {
         snapshot += `-- Target schema snapshot (pre-migration)\n`;
         snapshot += `-- Schema: ${schema}  |  Taken At: ${new Date().toISOString()}\n`;
         snapshot += `-- =========================================================================\n\n`;
-        snapshot += targetObjects.map((t) => deps.sqlGenerator.generateObjectDdl(t)).join('\n');
+        snapshot += targetObjects.map((t) => deps.sqlGenerator.generateObjectDdl(t, dialect)).join('\n');
         send({ type: 'snapshot', ddl: snapshot });
       }
 

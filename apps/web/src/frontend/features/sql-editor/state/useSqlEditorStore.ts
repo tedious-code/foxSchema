@@ -47,8 +47,6 @@ import { useAuthStore } from '@/platform/authStore';
 import { loadSchema } from '@/shared/api/schemaApi';
 import {
   collectMultiTableWriteWarnings,
-  isInsertWriteStatement,
-  isMutatingDmlStatement,
   isPageableStatement,
   isWriteStatement,
   splitSqlStatements,
@@ -124,6 +122,7 @@ import {
   nextTabTitle,
   persistableTabs,
   canExecuteWithoutDestination,
+  destinationDialects,
   indicesToRun,
   resolveRunStatements,
   statementsToRun,
@@ -668,7 +667,8 @@ export const useSqlEditorStore = create<SqlEditorState>()(
           tabs: tabs.map((t) => {
             if (t.id !== activeTabId) return t;
             // One split of the new buffer; previous count is cached on the tab.
-            const statementCount = splitSqlStatements(sql).length;
+            const ids = effectiveConnectionIds(t, get().shareDestinations, get().sharedConnectionIds);
+            const statementCount = splitSqlStatements(sql, destinationDialects(ids, useSyncStore.getState().connections)).length;
             return {
               ...t,
               sql,
@@ -1140,10 +1140,14 @@ export const useSqlEditorStore = create<SqlEditorState>()(
         const caretOffset = getCaretOffset();
         const fromSelection =
           !(statementIndices && statementIndices.length > 0) && Boolean(selectedSql?.trim());
+        // Split as the rail does (SqlEditorView): for every destination of the
+        // tab, not only the ones this run targets, so indices name the same cells.
+        const splitDialects = destinationDialects(destIds, useSyncStore.getState().connections);
+        const split = splitSqlStatements(tab.sql, splitDialects);
         const rawStatements =
           statementIndices && statementIndices.length > 0
-            ? statementsToRun(tab.sql, statementIndices)
-            : resolveRunStatements(tab.sql, tab.checkedStatements, selectedSql, caretOffset);
+            ? statementsToRun(tab.sql, statementIndices, undefined, split)
+            : resolveRunStatements(tab.sql, tab.checkedStatements, selectedSql, caretOffset, split, splitDialects);
         // Align Out [n] with In [n] when running from run checks / Play (not selection).
         const sourceIndices = fromSelection
           ? null
@@ -1152,7 +1156,8 @@ export const useSqlEditorStore = create<SqlEditorState>()(
               statementIndices && statementIndices.length > 0
                 ? statementIndices
                 : tab.checkedStatements,
-              caretOffset
+              caretOffset,
+              split
             );
 
         // Code cells (JS/TS/Node) can run with no Destination; SQL still needs one.
@@ -1197,21 +1202,17 @@ export const useSqlEditorStore = create<SqlEditorState>()(
         // Safe mode: confirm on stripped SQL (ignore @set lines; vars may resolve mid-run).
         const strippedForConfirm = rawStatements.map((s) => parseSetDirectives(s).sql);
         // Read each statement as every target's database reads it: a write to
-        // any one of them is a write.
+        // any one of them is a write. Every write confirms — INSERT and upserts
+        // too (2026-12-07 walks: rows added in Safe mode with no prompt).
         const dialects = [...new Set(connections.map((c) => c.dialect))];
-        const writeStatements = strippedForConfirm.filter((s) => dialects.some((d) => isWriteStatement(s, d)));
-        // Insert-only writes skip Safe Mode; UPDATE/DELETE/MERGE and DDL still confirm.
-        const confirmWrites = writeStatements.filter((s) => !dialects.every((d) => isInsertWriteStatement(s, d)));
-        const mutatingDml = confirmWrites.filter((s) => dialects.some((d) => isMutatingDmlStatement(s, d)));
+        const confirmWrites = strippedForConfirm.filter((s) => dialects.some((d) => isWriteStatement(s, d)));
         const multiTableStatements = safeMode
           ? collectMultiTableWriteWarnings(strippedForConfirm, multiTableConfirmThreshold)
           : [];
         const needsConfirm =
           safeMode &&
           !confirmedWrites &&
-          (mutatingDml.length > 0 ||
-            confirmWrites.length > 0 ||
-            multiTableStatements.length > 0);
+          (confirmWrites.length > 0 || multiTableStatements.length > 0);
         if (needsConfirm) {
           set({
             pendingWriteConfirm: {
@@ -1349,6 +1350,21 @@ export const useSqlEditorStore = create<SqlEditorState>()(
         };
         /** Destinations whose session ended mid-run: nothing more runs there in this run. */
         const sessionEnded = new Map<string, string>();
+        /**
+         * Destinations where the server's request limit refused a statement (429),
+         * by that statement's index. Every later request would be refused too, so
+         * nothing more is sent there; what ran keeps its results.
+         */
+        const rateLimited = new Map<string, number>();
+        const rateLimitMessage = (si: number) => {
+          const rest = rawStatements.length - si - 1;
+          return (
+            `Statement ${si + 1} hit the server's limit on SQL requests per minute: it and the ${rest} ` +
+            `statement${rest === 1 ? '' : 's'} after it did not run. ` +
+            (si > 0 ? `The ${si} before it ran (results below). ` : '') +
+            'Run the rest again in a minute.'
+          );
+        };
         const warnedAborted = new Set<string>();
         const nameOf = (c: ExecutionTarget) => c.name || c.dialect;
         const noteSession = (c: ExecutionTarget, info: EditorSessionInfo | undefined, results: SqlStatementResult[]) => {
@@ -1708,6 +1724,13 @@ export const useSqlEditorStore = create<SqlEditorState>()(
                 });
                 return;
               }
+              const refusedAt = rateLimited.get(c.id);
+              if (refusedAt !== undefined) {
+                prev.push({ ok: false, error: "Not run: an earlier statement hit the server's request limit.", durationMs: 0 });
+                resultsByConn.set(c.id, prev);
+                patchRun(c.id, { status: 'error', error: rateLimitMessage(refusedAt), results: [...prev] });
+                return;
+              }
               const ended = sessionEnded.get(c.id);
               if (ended !== undefined) {
                 // Sent now, it would run on a new connection, outside the
@@ -1746,6 +1769,14 @@ export const useSqlEditorStore = create<SqlEditorState>()(
                   error: ended,
                 });
               } catch (error: unknown) {
+                if (error instanceof ApiError && error.status === 429) {
+                  // Refused before it ran. Keep the results so far; send nothing more here.
+                  rateLimited.set(c.id, si);
+                  prev.push({ ok: false, error: `Not run: the server's request limit refused it (${error.message}).`, durationMs: 0 });
+                  resultsByConn.set(c.id, prev);
+                  patchRun(c.id, { status: 'error', error: rateLimitMessage(si), results: [...prev] });
+                  return;
+                }
                 noteSessionError(c, error);
                 const msg = error instanceof Error ? error.message : String(error);
                 prev.push({ ok: false, error: msg, durationMs: 0 });

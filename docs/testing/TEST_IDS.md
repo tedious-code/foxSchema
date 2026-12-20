@@ -1173,6 +1173,7 @@ Every control has a test ID: **1260** buttons, text boxes, selects and textareas
   - `sql-data-migrate-progress-close` · button
   - `sql-data-migrate-restore-{statementIndex}` · button · Reverse successful ops from the last Backup snapshot
   - `sql-data-migrate-route-{statementIndex}` · span
+  - `sql-data-migrate-row-edit-off-{statementIndex}` · p
   - `sql-data-migrate-safe-cancel` · button · Cancel
   - `sql-data-migrate-safe-chip-{statementIndex}` · span · SQL Editor Safe mode is on — Apply will ask for confirmation
   - `sql-data-migrate-safe-confirm` · div · Safe mode is on

@@ -108,6 +108,35 @@ describe('createFoxSchemaBridge', () => {
     expect(result.statements?.length).toBeGreaterThan(0);
   });
 
+  it('passes both dialects to the generator: a PostgreSQL table lands on Oracle unquoted, with translated types', async () => {
+    const loadScopedTables = vi
+      .fn()
+      .mockResolvedValueOnce({ tables: [tableUsers, tableOrders], warnings: [] })
+      .mockResolvedValueOnce({ tables: [], warnings: [] });
+    const bridge = createFoxSchemaBridge({
+      grants: {
+        resolveForEngineWithScope: vi.fn(async (id: string) => ({
+          scope: { userId: 'u1', workspaceId: 'ws-1' },
+          sqlCategories: ['read' as const],
+          dialect: id === 'conn-src' ? 'postgres' : 'oracle',
+          schema: id === 'conn-src' ? 'public' : 'APP',
+          option: { host: 'db.local', database: 'app' },
+        })),
+      },
+      resolver: { loadScopedTables },
+      captureLiveSchema: vi.fn(),
+      lokee: { updateVersionMeta: vi.fn() },
+    });
+
+    const result = await bridge.compareSchemas({ sourceConnectionId: 'conn-src', targetConnectionId: 'conn-tgt', includeStatements: true });
+
+    const create = result.statements?.find((s) => s.startsWith('CREATE TABLE APP.orders'));
+    expect(create, result.statements?.join('\n')).toBeDefined();
+    expect(result.statements?.some((s) => s.includes('"orders"'))).toBe(false);
+    // INTEGER → Oracle NUMBER(10): only translated when the source dialect is known.
+    expect(create).toContain('NUMBER(10)');
+  });
+
   it('captures a workspace-scoped Lokee snapshot and applies label and note', async () => {
     const captureLiveSchema = vi.fn(async () => ({
       databaseId: 'db-1',

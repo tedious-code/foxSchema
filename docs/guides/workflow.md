@@ -420,6 +420,18 @@ them on save and re-reads them every **30 seconds**.
   milliseconds, rounded `9007199254740995` to `…996`, and stored `03:04 UTC`
   as `20:04` on a host seven hours behind. Writing to any other database
   still gets millisecond precision.
+- **Oracle and SQL Server dates arrive as text.** Those steps read through the
+  `@foxschema/db` adapters, which return zoneless dates and times as the
+  database's wall-clock text: Oracle `DATE` / `TIMESTAMP` as
+  `2024-01-15 10:20:30[.123]` (milliseconds only — thin mode drops the rest),
+  SQL Server `date` as `2024-03-05`, `datetime` / `datetime2` /
+  `smalldatetime` as `2024-03-05 10:11:12[.1234567]`, `time` as
+  `10:11:12.5000000`. Zoned types (Oracle `WITH TIME ZONE`, SQL Server
+  `datetimeoffset`) are still a `Date`. Db2 already returned text; PostgreSQL
+  and the MySQL family keep the `SqlTemporal` values above. A script or
+  transform that calls `Date` methods on such a value must parse it first
+  (`new Date(value.replace(' ', 'T'))` reads it in the engine host's zone; add
+  `Z` to read it as UTC).
 - **Sink batch claims are per run.** Postgres/MySQL write pipes scope the
   idempotency claim to `[workflowRunId, batch.id]` so a retry inside one run
   dedupes, but the next scheduled run is not suppressed.

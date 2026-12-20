@@ -12,6 +12,7 @@ import type { AppRequest, AuthedRequest } from '../../platform/http/types';
 import { Router } from '../../platform/http/router';
 import { scopeOf } from '../../platform/http/scope';
 import { sendError, sendThrown } from '../../platform/http/respond';
+import { toApiError } from '../../platform/contracts/actor';
 import { requireAnyPermission, requirePermissions } from '../../platform/authorization/rbac.guard';
 import type { ConnectionRef, ConnectionResolver } from '../../platform/connections/resolve';
 
@@ -120,12 +121,26 @@ export function createConnectionToolRoutes(deps: {
     '/connection/test',
     requireAnyPermission('schema.browse', 'schema.compare', 'editor.run', 'utility.access'),
     async (req: AppRequest, res: FastifyReply) => {
+      let resolved: Awaited<ReturnType<typeof resolveRef>>;
       try {
-        const { dialect, option } = await resolveRef(scopeOf(req as AuthedRequest), req.body as ConnectionRef);
-        const { success, version } = await connectionModule.testConnection(dialect, option);
-        res.send({ success, version, error: success ? undefined : 'Connection test returned false' });
+        resolved = await resolveRef(scopeOf(req as AuthedRequest), req.body as ConnectionRef);
       } catch (error: unknown) {
         sendThrown(res, error, 'Connection failed', { extra: { success: false } });
+        return;
+      }
+      try {
+        const { success, version } = await connectionModule.testConnection(resolved.dialect, resolved.option);
+        res.send({ success, version, error: success ? undefined : 'Connection test returned false' });
+      } catch (error: unknown) {
+        // A refused login or an unreachable host is the answer to the test, not
+        // a fault in Fox: it came back as a 500. It is the form's details that
+        // need fixing, so it answers 400 with the driver's (redacted) message.
+        const body = toApiError(error, 'Connection failed');
+        if (body.code === 'failed') {
+          sendError(res, 'invalid_input', body.error, { extra: { success: false } });
+        } else {
+          sendThrown(res, error, 'Connection failed', { extra: { success: false } });
+        }
       }
     }
   );

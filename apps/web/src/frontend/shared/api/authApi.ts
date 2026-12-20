@@ -414,6 +414,8 @@ export interface SavedConnectionSummary {
    * unchanged; weakening them makes the server ask for the password again.
    */
   ssl?: { enabled: boolean; rejectUnauthorized?: boolean; ca?: string };
+  /** MongoDB: the database the user is defined in (connection-string authSource). */
+  authSource?: string;
   createdAt: string;
 }
 

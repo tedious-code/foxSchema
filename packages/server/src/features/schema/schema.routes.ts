@@ -15,6 +15,7 @@ import type { AuthedRequest } from '../../platform/http/types';
 import type { ConnectionRef } from '../../platform/connections/resolve';
 import { getProviderSettings, type DbObjectType } from '@foxschema/db';
 import { sendError, sendThrown } from '../../platform/http/respond';
+import { toApiError } from '../../platform/contracts/actor';
 import { rateLimit } from '../../platform/guards/rate-limit';
 import { probeTableInsight } from './table-insight.service';
 
@@ -27,16 +28,29 @@ export interface SchemaRouteDeps {
 export function createSchemaRoutes(deps: SchemaRouteDeps): Router {
   const router = Router();
   router.post('/schema/list', reads, requirePermissions('schema.browse'), async (req: AppRequest, res: FastifyReply) => {
+    let resolved: Awaited<ReturnType<SchemaRouteDeps['resolveRef']>>;
     try {
-      const { dialect, option } = await deps.resolveRef(scopeOf(req as AuthedRequest), req.body as ConnectionRef);
-      const provider = deps.connectionModule.getProvider(dialect);
-      if (!provider.listSchemas) {
-        throw new Error(`Provider for dialect "${dialect}" does not support schema listing`);
-      }
+      resolved = await deps.resolveRef(scopeOf(req as AuthedRequest), req.body as ConnectionRef);
+    } catch (error: unknown) {
+      sendThrown(res, error, 'Failed to list schemas');
+      return;
+    }
+    const { dialect, option } = resolved;
+    const provider = deps.connectionModule.getProvider(dialect);
+    if (!provider.listSchemas) {
+      sendError(res, 'invalid_input', `Provider for dialect "${dialect}" does not support schema listing`);
+      return;
+    }
+    try {
       const schemas = await provider.listSchemas(option);
       res.send({ schemas });
     } catch (error: unknown) {
-      sendThrown(res, error, 'Failed to list schemas');
+      // A refused login or an unreachable server is the answer, not a fault in
+      // Fox: the form's details need fixing, as on /connection/test (400 with
+      // the driver's redacted message, never a 500).
+      const body = toApiError(error, 'Failed to list schemas');
+      if (body.code === 'failed') sendError(res, 'invalid_input', body.error);
+      else sendThrown(res, error, 'Failed to list schemas');
     }
   });
 

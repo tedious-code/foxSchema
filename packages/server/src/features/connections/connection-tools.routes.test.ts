@@ -106,4 +106,49 @@ describe('POST /connection/test', () => {
     expect(String(sent.body.error)).not.toContain('OtherSecret99');
     expect(String(sent.body.error)).toContain('***');
   });
+
+  /** Run /connection/test with a resolver and a driver that behave as given. */
+  async function runTest(
+    resolveRef: () => Promise<unknown>,
+    testConnection: () => Promise<unknown>
+  ) {
+    const toolRoutes = createConnectionToolRoutes({
+      connectionModule: { testConnection } as unknown as ConnectionModule,
+      resolveRef: resolveRef as unknown as ConnectionResolver['resolveRef'],
+    }).flatten();
+    const testRoute = toolRoutes.find((r) => r.method === 'POST' && r.path === '/connection/test')!;
+    const { reply, sent } = fakeReply();
+    await testRoute.handler(
+      { userId: 'u1', appRole: 'editor', workspaceId: 'w1', body: {} } as unknown as AuthedRequest,
+      reply
+    );
+    return sent;
+  }
+
+  it('answers a failed login or unreachable server as a connection error (4xx), never a 500', async () => {
+    const resolved = async () => ({ dialect: 'sqlserver', option: {}, schema: '' });
+    for (const driverError of [
+      new Error("Login failed for user 'sa'."),
+      new Error('Failed to connect to localhost:1433 - Could not connect (sequence)'),
+    ]) {
+      const sent = await runTest(resolved, async () => {
+        throw driverError;
+      });
+      expect(sent.status, driverError.message).toBe(400);
+      expect(sent.body).toMatchObject({ success: false, code: 'invalid_input' });
+      expect(String(sent.body.error)).toContain(driverError.message.slice(0, 12));
+    }
+  });
+
+  it('keeps the status of a refused or missing saved connection', async () => {
+    const { ServiceError } = await import('../../platform/contracts/actor');
+    const missing = await runTest(async () => {
+      throw new ServiceError('not_found', 'Saved connection not found');
+    }, async () => ({ success: true }));
+    expect(missing.status).toBe(404);
+    const refused = await runTest(async () => {
+      throw new ServiceError('forbidden', 'no');
+    }, async () => ({ success: true }));
+    expect(refused.status).toBe(403);
+  });
 });

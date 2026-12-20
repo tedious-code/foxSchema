@@ -489,6 +489,38 @@ function unavailableHintForError(
   return null;
 }
 
+export const MYSQL_DIGEST_STATE_SQL =
+  "SELECT @@performance_schema AS ps, (SELECT ENABLED FROM performance_schema.setup_consumers WHERE NAME = 'statements_digest') AS digest";
+
+/**
+ * Why a MySQL / MariaDB digest table is empty, as a hint naming what to turn
+ * on, or null when recording is on (the server simply has no digests yet).
+ */
+async function mysqlDigestOffHint(dialect: string, option: ConnectionOptions): Promise<string | null> {
+  let state: Record<string, unknown> | undefined;
+  try {
+    [state] = await ConnectionFactory.executeQuery<Record<string, unknown>>(
+      dialect,
+      option,
+      MYSQL_DIGEST_STATE_SQL,
+      [],
+    );
+  } catch {
+    return null;
+  }
+  if (!state) return null;
+  const engine = dialect.trim().toLowerCase() === 'mariadb' ? 'MariaDB' : 'MySQL';
+  const ps = String(getColumn(state, 'ps') ?? '').trim().toLowerCase();
+  if (ps === '0' || ps === 'off') {
+    return `performance_schema is OFF on this ${engine} server${engine === 'MariaDB' ? ' (the MariaDB default)' : ''}, so no statement digests are recorded. Add performance_schema = ON under [mysqld] in the server config and restart ${engine} — it cannot be turned on at runtime.`;
+  }
+  const digest = String(getColumn(state, 'digest') ?? '').trim().toUpperCase();
+  if (digest === 'NO') {
+    return "The statements_digest consumer is disabled, so no statement digests are recorded. Enable it with UPDATE performance_schema.setup_consumers SET ENABLED = 'YES' WHERE NAME = 'statements_digest';";
+  }
+  return null;
+}
+
 export async function probeTopSql(opts: {
   dialect: string;
   option: ConnectionOptions;
@@ -540,6 +572,29 @@ export async function probeTopSql(opts: {
       }
     }
 
+    const rows = normalizeTopSqlRows(raw);
+    // An empty digest table is not "no queries yet" when nothing is recording:
+    // MariaDB ships with performance_schema OFF, and the table is still there,
+    // just empty — so the panel said nothing about why it was blank.
+    const offHint =
+      plan.family === 'mysql' && rows.length === 0
+        ? await mysqlDigestOffHint(opts.dialect, opts.option)
+        : null;
+    if (offHint) {
+      return {
+        ok: true,
+        value: {
+          dialect: opts.dialect,
+          supported: true,
+          available: false,
+          hint: offHint,
+          sortBy,
+          limit,
+          rows: [],
+        },
+      };
+    }
+
     return {
       ok: true,
       value: {
@@ -548,7 +603,7 @@ export async function probeTopSql(opts: {
         available: true,
         sortBy,
         limit,
-        rows: normalizeTopSqlRows(raw),
+        rows,
       },
     };
   } catch (error: unknown) {

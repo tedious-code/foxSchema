@@ -7,7 +7,7 @@ import { Play, RefreshCw, FileText, FileCode2, CheckCircle2, Copy, Download, Ale
 import { CommitMigrationDialog, commitRequirement, useGitStore } from '@/features/git';
 import { executeClick, executeGate } from '../lib/executeGate';
 import { SqlGeneratorModule } from '@/shared/lib/sql-generator';
-import { findDropDependencies } from '@foxschema/ui-shared';
+import { findDropDependencies, isSubsetDialect } from '@foxschema/ui-shared';
 import { findMissingFkTargets, findNarrowingTypeChanges, extractReviewNotices, resolveDialect } from '@/shared/lib/migration-validation';
 import { buildIncludedDiffs, applySelectionsForScan, invertTableDiff } from '@/features/compare/state/syncHelpers';
 import { useSqlFormat, type SqlFormat } from '@/shared/utils/useSqlFormat';
@@ -283,8 +283,15 @@ export const ObjectDetailPanel: React.FC = () => {
   // Blueprint definition viewer — memoize so re-renders (search, checkboxes) don't reformat.
   // In Browse mode, synthesize CREATE TABLE DDL for tables as well so the reader can inspect
   // and copy the table's CREATE statement right below the column/index blueprint.
+  // Browsing Redis or MongoDB: the "tables" are a sampled keyspace or
+  // collection, not a schema. Nothing is compared, there is no target, and no
+  // CREATE script exists to show (resolveDialect would write Db2 DDL for one).
+  const browsedDialect = browseSide === 'target' ? targetConfig.dialect : sourceConfig.dialect;
+  const browsingStore = browseMode && isSubsetDialect(browsedDialect);
+
   const blueprintDefinitionSql = useMemo(() => {
     if (!selectedTable) return '';
+    if (browsingStore) return '';
     if (selectedTable.objectType === 'TABLE') {
       if (!browseMode) return '';
       const tableObj = selectedTable.sourceTable ?? selectedTable.targetTable;
@@ -297,7 +304,7 @@ export const ObjectDetailPanel: React.FC = () => {
     if (src) return formatSqlBounded(format, src, sourceConfig.dialect);
     if (tgt) return formatSqlBounded(format, tgt ?? '', targetConfig.dialect);
     return '';
-  }, [format, selectedTable, browseMode, sourceConfig.dialect, targetConfig.dialect]);
+  }, [format, selectedTable, browseMode, browsingStore, sourceConfig.dialect, targetConfig.dialect]);
 
   // Non-table DDL Diff sides — only when that tab is open.
   const ddlDiffSides = useMemo(() => {
@@ -569,11 +576,28 @@ export const ObjectDetailPanel: React.FC = () => {
         <div className="flex items-center justify-between border-b border-slate-800 pb-4">
           <div>
             <div className="flex items-center gap-2.5">
-              <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700/50 tracking-wider">
-                {selectedTable.objectType}
-              </span>
+              {browsingStore ? (
+                <span
+                  data-testid="browse-store-type"
+                  className="text-[10px] font-bold px-2 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700/50 tracking-wider"
+                >
+                  {(browsedDialect === 'redis' ? 'Redis ' : '') +
+                    (selectedTable.sourceTable?.storeType ?? selectedTable.targetTable?.storeType ?? 'collection')}
+                </span>
+              ) : (
+                <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700/50 tracking-wider">
+                  {selectedTable.objectType}
+                </span>
+              )}
               <h3 className="text-xl font-extrabold text-slate-50 tracking-tight">{selectedTable.tableName}</h3>
             </div>
+            {browsingStore ? (
+              <p className="text-xs text-slate-500 mt-2 max-w-xl leading-relaxed">
+                {browsedDialect === 'redis'
+                  ? 'Read from a sample of the keyspace. Redis has no schema: these fields are what the sampled keys hold, nothing here is compared, and there is no CREATE script.'
+                  : 'Read from a sample of the collection. This store has no schema: these fields are what the sampled documents hold, nothing here is compared, and there is no CREATE script.'}
+              </p>
+            ) : (
             <p className="text-xs text-slate-500 mt-2 flex items-center gap-1.5">
               Status:
               <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full border ${
@@ -585,6 +609,7 @@ export const ObjectDetailPanel: React.FC = () => {
                 {selectedTable.status}
               </span>
             </p>
+            )}
           </div>
           <div className="flex items-center gap-3">
             {!browseMode && (
@@ -620,10 +645,12 @@ export const ObjectDetailPanel: React.FC = () => {
                 </div>
               ) : null;
             })()}
+            {!browsingStore && (
             <div className="text-[10px] text-slate-500 font-mono bg-slate-900 border border-slate-800 px-3 py-1 rounded">
               Target Dialect: {targetConfig.dialect.toUpperCase()}
             </div>
-            {sourceConfig.dialect !== targetConfig.dialect && (
+            )}
+            {!browsingStore && sourceConfig.dialect !== targetConfig.dialect && (
               <button data-testid="migrate-cross-dialect-migration"
                 onClick={() => setShowReadinessDialog(true)}
                 className="text-[10px] text-amber-300 font-mono bg-amber-950/40 border border-amber-500/30 px-3 py-1 rounded hover:bg-amber-900/40 transition cursor-pointer"

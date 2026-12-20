@@ -1049,6 +1049,7 @@ export const SqlEditorView: React.FC = () => {
               oneTransaction={oneTransaction}
               statements={runStatements}
               dialects={runDialects}
+              inTransaction={Object.values(tabSession ?? {}).some((st) => st.inTransaction)}
             />
             <TabSessionBadge
               states={tabSession}

@@ -71,10 +71,21 @@ describe('workspaces', () => {
     const KEY = 'foxschema-active-workspace';
     await driver.goto(BASE_URL);
     await driver.evaluate((key) => localStorage.setItem(key, '00000000-0000-4000-8000-000000000000'), KEY);
-    await driver.goto(BASE_URL);
-    await driver.waitForFunction(([key, id]) => localStorage.getItem(key!) === id, [KEY, personalId] as const, {
-      timeout: 15_000,
+    // The app finds the stored id gone and stores the account's own
+    // (authStore followSessionWorkspace). When that path also reloads, the
+    // reload can land while goto is still waiting, aborting it with
+    // net::ERR_ABORTED — expected here, so only that error is tolerated.
+    await driver.goto(BASE_URL).catch((error: unknown) => {
+      if (!String((error as Error)?.message ?? error).includes('net::ERR_ABORTED')) throw error;
     });
+    await expect
+      .poll(
+        // A navigation mid-read destroys the context: read again next poll.
+        () => driver.evaluate((key) => localStorage.getItem(key), KEY).catch(() => null),
+        { timeout: 15_000, interval: 250 }
+      )
+      .toBe(personalId);
+    await driver.waitForLoadState('load');
     await waitFor(driver, byTestId('workspace-rail-btn'), 15_000);
     const status = await driver.evaluate(async (key) => {
       const res = await fetch('/api/connections', {

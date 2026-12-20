@@ -8,10 +8,12 @@ import { ConnectionFactory } from '@foxschema/db';
 import {
   buildServerConfigQuery,
   classifyConfigCategory,
+  configValuesEqual,
   isSensitiveConfigParamName,
   normalizeServerConfigRows,
   probeServerConfig,
   REDACTED_VALUE,
+  SERVER_CONFIG_CATEGORIES,
   SQLITE_CONFIG_PRAGMAS,
 } from './server-config.service';
 
@@ -63,7 +65,7 @@ describe('server-config.service', () => {
       expect(classifyConfigCategory('wal_level')).toBe('WAL & Replication');
       expect(classifyConfigCategory('journal_mode')).toBe('WAL & Replication');
       expect(classifyConfigCategory('ssl_min_protocol_version')).toBe('Security & TLS');
-      expect(classifyConfigCategory('autovacuum_naptime')).toBe('Autovacuum & Maintenance');
+      expect(classifyConfigCategory('autovacuum_naptime')).toBe('Maintenance');
       expect(classifyConfigCategory('log_min_duration_statement')).toBe('Logging & Audit');
       expect(classifyConfigCategory('random_page_cost')).toBe('Query & Planner');
       expect(classifyConfigCategory('timezone')).toBe('Other');
@@ -75,8 +77,8 @@ describe('server-config.service', () => {
       ['postgres', 'pg_settings', 'LIMIT 2000'],
       ['yugabytedb', 'pg_settings', 'LIMIT 2000'],
       ['cockroachdb', 'pg_settings', 'LIMIT 2000'],
-      ['mysql', 'SHOW GLOBAL VARIABLES', 'SHOW GLOBAL VARIABLES'],
-      ['mariadb', 'SHOW GLOBAL VARIABLES', 'SHOW GLOBAL VARIABLES'],
+      ['mysql', 'performance_schema.variables_info', 'LIMIT 2000'],
+      ['mariadb', 'information_schema.SYSTEM_VARIABLES', 'LIMIT 2000'],
       ['tidb', 'SHOW GLOBAL VARIABLES', 'SHOW GLOBAL VARIABLES'],
       ['sqlserver', 'sys.configurations', 'TOP (2000)'],
       ['azuresql', 'sys.configurations', 'TOP (2000)'],
@@ -337,6 +339,118 @@ describe('server-config.service', () => {
         nonDefault: false,
         category: 'Memory',
       });
+    });
+  });
+
+  describe('P2 server-config wording', () => {
+    it('names the maintenance category for no single engine (no "Autovacuum" on MySQL, SQL Server, Db2)', () => {
+      expect(SERVER_CONFIG_CATEGORIES.some((c) => /vacuum/i.test(c))).toBe(false);
+      expect(classifyConfigCategory('innodb_purge_threads')).toBe('Maintenance');
+    });
+  });
+
+  describe('P2 server-config defaults (unit-aware, MySQL family)', () => {
+    it('reads CockroachDB unit formats as equal to their defaults (0 ms vs 0s, 2 vs 2ms)', () => {
+      expect(configValuesEqual('0', '0s', 'ms')).toBe(true);
+      expect(configValuesEqual('2', '2ms', null)).toBe(true);
+      expect(configValuesEqual('16384', '16384', '8kB')).toBe(true);
+      expect(configValuesEqual('1024', '8MB', '8kB')).toBe(true);
+      expect(configValuesEqual('30000', '30s', 'ms')).toBe(true);
+      expect(configValuesEqual('5000', '0s', 'ms')).toBe(false);
+      expect(configValuesEqual('on', 'off')).toBe(false);
+    });
+
+    it('does not flag CockroachDB pg_settings rows whose only difference is the unit format', () => {
+      const rows = normalizeServerConfigRows('postgres', [
+        { name: 'statement_timeout', setting: '0', unit: 'ms', boot_val: '0s', source: null },
+        { name: 'initial_retry_backoff_for_read_committed', setting: '2', unit: null, boot_val: '2ms', source: null },
+        { name: 'lock_timeout', setting: '5000', unit: 'ms', boot_val: '0s', source: null },
+      ]);
+      const byName = new Map(rows.map((r) => [r.name, r]));
+      expect(byName.get('statement_timeout')!.nonDefault).toBe(false);
+      expect(byName.get('initial_retry_backoff_for_read_committed')!.nonDefault).toBe(false);
+      expect(byName.get('lock_timeout')!.nonDefault).toBe(true);
+    });
+
+    it('shows the MySQL default for COMPILED variables and flags only changed ones', () => {
+      const rows = normalizeServerConfigRows('mysql', [
+        { Variable_name: 'back_log', Value: '151', source: 'COMPILED' },
+        { Variable_name: 'skip_name_resolve', Value: 'ON', source: 'GLOBAL' },
+      ]);
+      const byName = new Map(rows.map((r) => [r.name, r]));
+      expect(byName.get('back_log')).toMatchObject({ defaultValue: '151', nonDefault: false });
+      expect(byName.get('skip_name_resolve')).toMatchObject({ nonDefault: true, source: 'global' });
+    });
+
+    it('P2 second pass: a runtime SET to the built-in value is not a MySQL non-default', () => {
+      const rows = normalizeServerConfigRows('mysql', [
+        { Variable_name: 'autocommit', Value: 'ON', source: 'DYNAMIC' },
+        { Variable_name: 'foreign_key_checks', Value: 'ON', source: 'DYNAMIC' },
+        { Variable_name: 'transaction_read_only', Value: 'OFF', source: 'DYNAMIC' },
+        { Variable_name: 'cte_max_recursion_depth', Value: '1000', source: 'DYNAMIC' },
+        // Real changes stay flagged.
+        { Variable_name: 'max_connections', Value: '500', source: 'DYNAMIC' },
+        { Variable_name: 'skip_name_resolve', Value: 'ON', source: 'GLOBAL' },
+        { Variable_name: 'datadir', Value: '/var/lib/mysql/', source: 'GLOBAL' },
+        // Runtime SET of a variable with no known default: no claim either way.
+        { Variable_name: 'some_unlisted_var', Value: '7', source: 'DYNAMIC' },
+      ]);
+      const byName = new Map(rows.map((r) => [r.name, r]));
+      for (const n of ['autocommit', 'foreign_key_checks', 'transaction_read_only', 'cte_max_recursion_depth']) {
+        expect(byName.get(n)!.nonDefault, n).toBe(false);
+        expect(byName.get(n)!.defaultValue, n).not.toBeNull();
+      }
+      expect(byName.get('max_connections')).toMatchObject({ nonDefault: true, defaultValue: '151' });
+      expect(byName.get('skip_name_resolve')).toMatchObject({ nonDefault: true, defaultValue: 'OFF' });
+      expect(byName.get('datadir')!.nonDefault).toBe(true);
+      expect(byName.get('some_unlisted_var')!.nonDefault).toBe(false);
+    });
+
+    it('shows MariaDB DEFAULT_VALUE and flags CONFIG origins, not COMPILE-TIME or AUTO', () => {
+      const rows = normalizeServerConfigRows('mysql', [
+        { Variable_name: 'host_cache_size', Value: '0', default_value: '128', source: 'CONFIG' },
+        { Variable_name: 'back_log', Value: '80', default_value: '150', source: 'AUTO' },
+        { Variable_name: 'max_connections', Value: '151', default_value: '151', source: 'COMPILE-TIME' },
+      ]);
+      const byName = new Map(rows.map((r) => [r.name, r]));
+      expect(byName.get('host_cache_size')).toMatchObject({ defaultValue: '128', nonDefault: true });
+      expect(byName.get('back_log')).toMatchObject({ defaultValue: '150', nonDefault: false });
+      expect(byName.get('max_connections')).toMatchObject({ defaultValue: '151', nonDefault: false });
+    });
+
+    it('merges TiDB defaults from variables_info into SHOW GLOBAL VARIABLES', async () => {
+      vi.spyOn(ConnectionFactory, 'executeQuery').mockImplementation(async (_d, _o, sql) => {
+        if (/variables_info/.test(sql)) {
+          return [
+            { name: 'tidb_mem_quota_query', default_value: '1073741824' },
+            { name: 'collation_connection', default_value: 'utf8mb4_bin' },
+            { name: 'tidb_stmt_summary_file_max_days', default_value: '' },
+          ];
+        }
+        return [
+          { Variable_name: 'tidb_mem_quota_query', Value: '1073741824' },
+          { Variable_name: 'collation_connection', Value: 'utf8mb4_general_ci' },
+          { Variable_name: 'tidb_stmt_summary_file_max_days', Value: '3' },
+        ];
+      });
+      const res = await probeServerConfig({ dialect: 'tidb', option: {} });
+      expect(res.ok).toBe(true);
+      if (!res.ok) return;
+      const byName = new Map(res.value.parameters.map((p) => [p.name, p]));
+      expect(byName.get('tidb_mem_quota_query')).toMatchObject({ defaultValue: '1073741824', nonDefault: false });
+      expect(byName.get('collation_connection')).toMatchObject({ defaultValue: 'utf8mb4_bin', nonDefault: true });
+      // An empty TiDB default is unknown, not a change.
+      expect(byName.get('tidb_stmt_summary_file_max_days')).toMatchObject({ defaultValue: null, nonDefault: false });
+    });
+
+    it('falls back to SHOW GLOBAL VARIABLES when the MySQL catalog read is refused', async () => {
+      const execSpy = vi
+        .spyOn(ConnectionFactory, 'executeQuery')
+        .mockRejectedValueOnce(new Error("Table 'performance_schema.variables_info' doesn't exist"))
+        .mockResolvedValueOnce([{ Variable_name: 'max_connections', Value: '151' }]);
+      const res = await probeServerConfig({ dialect: 'mysql', option: {} });
+      expect(execSpy.mock.calls[1]![2]).toBe('SHOW GLOBAL VARIABLES');
+      expect(res.ok && res.value.parameters[0]!.name).toBe('max_connections');
     });
   });
 

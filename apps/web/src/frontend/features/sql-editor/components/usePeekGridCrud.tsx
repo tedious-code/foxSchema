@@ -4,8 +4,9 @@
  * SPDX-License-Identifier: Apache-2.0
  *
  * Shared add / edit / clone / delete wiring for Data Peek and SQL Editor
- * query-result grids. Safe mode confirms UPDATE/DELETE; INSERT runs without
- * the extra prompt.
+ * query-result grids. Safe mode confirms every write: Add / Clone / Edit in the
+ * row editor's own preview step (inline, the SQL shown is the SQL that runs),
+ * Delete — which has no form open — in WriteConfirmDialog.
  */
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { CopyPlus, FileCode2, FileJson, Pencil, Plus, Trash2 } from 'lucide-react';
@@ -222,13 +223,15 @@ export function usePeekGridCrud(args: PeekGridCrudArgs): PeekGridCrud {
     [writing, connectionId, sessionPasswords, conn?.schema, onAfterWrite, tableName]
   );
 
+  /**
+   * Delete: Safe mode asks in WriteConfirmDialog. Writes from the row editor
+   * pass `confirmed` — the editor's preview step is their Safe-mode confirm
+   * (it says so when Safe mode is on), so no second modal is stacked on it.
+   */
   const queueOrRun = useCallback(
-    (plan: PeekWritePlan) => {
+    (plan: PeekWritePlan, confirmed = false) => {
       setWriteError(null);
-      // Safe mode confirms UPDATE/DELETE; INSERT runs without the extra prompt.
-      if (safeMode && plan.kind !== 'insert') {
-        // Keep the row form mounted under WriteConfirmDialog (Data Peek behaviour):
-        // cancel returns to the draft; only a successful write clears the editor.
+      if (safeMode && !confirmed) {
         setPendingWrite(plan);
         return;
       }
@@ -315,7 +318,7 @@ export function usePeekGridCrud(args: PeekGridCrudArgs): PeekGridCrud {
         setWriteError(plan.error);
         return;
       }
-      queueOrRun(plan);
+      queueOrRun(plan, true);
       return;
     }
     const plan = buildPeekInsert({
@@ -330,7 +333,7 @@ export function usePeekGridCrud(args: PeekGridCrudArgs): PeekGridCrud {
       setWriteError(plan.error);
       return;
     }
-    queueOrRun(plan);
+    queueOrRun(plan, true);
   };
 
   const copyToClipboard = async (text: string, label: string) => {
@@ -502,6 +505,8 @@ export function usePeekGridCrud(args: PeekGridCrudArgs): PeekGridCrud {
               : undefined
           }
           keyColumns={editability.keyColumns}
+          schema={conn?.schema}
+          safeMode={safeMode}
           onCancel={() => {
             setEditor(null);
             setWriteError(null);

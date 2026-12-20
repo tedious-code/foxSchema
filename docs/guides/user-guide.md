@@ -215,15 +215,38 @@ admin**) or several. `FOX_ADMIN_POLICY` on the server overrides the switch.
    that starts with `$` (`$where`, `a.$expr`) and a WHERE value that is an object
    or array (`{"$ne": null}`) are refused: MongoDB would read them as query
    operators. Stored values may be documents or arrays, but not with a `$` key.
+   A multi-row `INSERT … VALUES (…), (…)` works on both: MongoDB inserts the
+   rows in one ordered `insertMany`, Redis writes one hash per row (every row is
+   checked before any is written). On MongoDB a dotted name such as
+   `address.city` is a **path into a nested document** in every clause: INSERT
+   stores `{ address: { city: … } }`, and SET, WHERE and SELECT address the same
+   field. A SELECT that names `address.city` returns it as a column of that name.
+   An INSERT that names both `address` and `address.city` is refused.
 3. Fill in host, port, database, username, and password. Schema is optional on
    PostgreSQL (the form matches the engine). SQLite and DuckDB are **file paths**
    — use **Browse…** or the **Quick fill** chips (`:memory:`, `demo_a.db`,
-   `demo_b.db`); they have no password.
+   `demo_b.db`); they have no password. Fox refuses to open its own metadata or
+   workflow database as one, and also another install's copied or renamed under
+   any name: it recognises them by their tables (saved credentials stored as
+   ciphertext), not by file name, when you connect. A SQLite file whose tables
+   cannot be read is refused too, since it cannot be checked.
+   **Quick fill from connection URL** keeps CockroachDB, YugabyteDB or Redshift
+   for a `postgresql://` URL (and MariaDB or TiDB for `mysql://`, Azure SQL for
+   `mssql://`), with that engine's default port when the URL has none.
+   Redis has no database name or schema: its one namespace is the **Database
+   number** (0–15 by default, more if the server's `databases` setting allows);
+   **Load Schema** lists the numbers that hold keys. MongoDB has an **Auth
+   source** — the database that holds the user (blank means `admin`); a pasted
+   URL's `authSource` fills it.
    Redis and MongoDB offer a **Login method**: **No password** for a server
    with no auth (nothing is sent or asked for), or **Password** — which a
    Redis with only `requirepass` needs even without a username. Saved without
    its password, a Password connection asks for it when you run.
-4. **Test** the connection, then save it. The **name** is free text (a host/db,
+4. **Test** the connection, then save it. Testing an edit of a saved
+   connection without retyping the password uses the stored one (on the
+   server), under the same rule as saving it below. A refused login or an
+   unreachable server shows as **Connection Failed** with the driver's message.
+   The **name** is free text (a host/db,
    a file path, or `Files: report.csv` are all fine), at most 120 characters,
    with no line breaks — saving an edit keeps the name as you left it.
    Passwords are encrypted — they're stored safely and never shown back to your
@@ -278,7 +301,10 @@ from its indexes (an index rename) has no table box, so ticking its index
 changes is what puts them in the script. Use the search box (with its `×` clear button and
 `filtered / total objects` counter) to jump to a specific name. In **Browse**
 mode, selecting any table, view, or routine also displays its formatted `CREATE`
-DDL script with a **Copy DDL** button.
+DDL script with a **Copy DDL** button. Browsing Redis or MongoDB shows each
+key or collection with its store type (for example **Redis hash**) and no
+status, target or CREATE script: the fields come from a sample, and there is no
+schema to compare.
 
 **Comparing two different database types?** (e.g. Postgres → MySQL) Fox is
 cross-dialect aware: equivalent types aren't flagged as changes, and a readiness
@@ -316,7 +342,9 @@ look (view/function bodies, for instance, aren't auto-translated).
    says "Partly applied — these steps were committed: …" and names them. When Fox
    cannot tell, it says "Rollback could not be confirmed". A step whose statements
    are all comments (a generator `-- review:` note) shows as skipped with
-   "Nothing ran", not as deployed.
+   "Nothing ran", not as deployed. The progress panel sits in the bottom-right
+   corner; its arrow button collapses it to the one-line outcome so it stops
+   covering the blueprint, and the X dismisses it.
 
    On **ClickHouse**, making a `Nullable` column non-nullable is such a note, not
    DDL: ClickHouse runs it as a mutation that fails on the first NULL and blocks
@@ -328,7 +356,11 @@ look (view/function bodies, for instance, aren't auto-translated).
    - A sequence whose **START** differs: PostgreSQL, CockroachDB and MariaDB
      change only the declared start (the next value is not reset); SQL Server,
      Db2 and Oracle can only change it by resetting the live sequence, so Fox
-     leaves that to you.
+     leaves that to you. A changed sequence's ALTER carries only what changed
+     (on MariaDB any ALTER SEQUENCE still moves the next value to the end of the
+     cached block). Oracle does not record a start, so an Oracle sequence's
+     start is never compared, and a sequence created on Oracle has no START
+     WITH: it starts at its MINVALUE (MAXVALUE when descending).
    - On MySQL, MariaDB and TiDB, an index a **foreign key needs** (on either
      table) that the source no longer has: Fox keeps it rather than fail with
      error 1553 or weaken the key. A changed index under a foreign key is
@@ -544,6 +576,14 @@ Tips:
   (`SET CURRENT SCHEMA` / `search_path` / equivalent), so an unqualified
   `ORDERS` resolves to the schema you saved — not the database user's default
   (Db2 would otherwise look in the auth-id schema).
+  **SQL Server / Azure SQL** have no session schema to set: an unqualified name
+  resolves to the login's default schema (usually `dbo`), whatever schema the
+  connection names. Fox's own queries (Data peek, FK drill-downs, row lookups,
+  orphan checks, row writes, Data migrate) name the connection's schema for you;
+  your SQL is run as typed. When a connection names another schema than `dbo`
+  and a statement uses bare table names, the results show a hint (the run is not
+  stopped) — write `demo_b.customers` to read that schema, which is also what
+  comparing two such connections in one database needs.
   **Edit table** shows each index’s fragmentation % for every dialect (physical or
   estimated probe; SQLite / DuckDB / ClickHouse / Redshift list indexes when no
   native % exists). Paste custom SELECT if the default fails — it must be **one
@@ -563,6 +603,7 @@ Tips:
     to open the related parent rows in Data Peek.
   In the peek window you can follow more FKs (panels stack and scroll), edit
   WHERE / ORDER BY / LIMIT (filters auto-apply when you edit, blur, or press Enter; Apply still works), use Prev/Next, drag ⋮⋮ to rearrange, and resize.
+  Redis and MongoDB peeks have no ORDER BY row: their SQL subset cannot sort.
   **Esc** closes. Values are bind parameters.
 
   **Add / Edit / Clone row** — when you have **Change data** plus the matching
@@ -577,8 +618,11 @@ Tips:
   - Date / timestamp fields have a calendar; you can still type the catalog format.
   - Edit mode: pick which columns go in `SET` (All / None; typing a field selects it).
     Identity columns, and primary keys while editing, stay locked.
-  - **Preview** shows the SQL (and an edit diff) before **Save**. Safe mode still
-    confirms UPDATE / DELETE after Preview.
+  - **Preview** shows the SQL (and an edit diff) before **Save** — the exact
+    statement that runs, schema included. With Safe mode on, that step is the
+    Safe-mode confirmation for Add, Clone and Edit (it says so, and the button
+    reads **Confirm and run**); Delete asks in the Safe-mode dialog. Every grid
+    write is confirmed, INSERT included.
   - The peek and every row write name the table in the credential's schema
     (`[demo_b].[customers]`, `"DEMO_B"."CUSTOMERS"`), so they reach the table
     you are looking at even where the engine has no session schema (SQL Server)
@@ -803,10 +847,14 @@ Tips:
   when every checked Destination runs it (MySQL `/*!`; MariaDB also `/*M!`;
   TiDB also `/*T!`); anywhere else it is a comment and is not sent.
   Reads, `BEGIN` / `COMMIT` / `ROLLBACK`, `SET` and `USE` run without asking.
-- **Request limit** — each statement is one request to the server, which allows
-  60 SQL requests a minute per user. A long script that reaches the limit stops at
-  the refused statement: the statements before it keep their results, and the run
-  says which statement was refused and how many after it did not run.
+- **Request limit** — Run sends consecutive SQL statements to each destination
+  in one request (up to 25 per request), so a long script costs a few requests,
+  not one per statement. A batch ends before a code cell and after a statement
+  with `-- @set` (the next statement may read what it sets). Each statement
+  still gets its own result, Out [n] and paging. The server allows 120 SQL
+  requests a minute per user. A run that reaches the limit stops at the refused
+  batch: the statements before it keep their results, and the run says which
+  statement was refused and how many after it did not run.
 - **One transaction** — when on, every SQL statement in that Run is one
   transaction **per destination**. A failure rolls the batch back and leaves
   later statements unrun (the result row says so). Code cells and `-- @set`
@@ -832,7 +880,10 @@ Tips:
   database connection, which no other tab or screen uses. So `BEGIN; UPDATE …` in one Run and `ROLLBACK` in the
   next is one real transaction on engines with transactional DML. With **One
   transaction** on, a batch with its own BEGIN/COMMIT is left alone — the status
-  bar reads **1-Tx off (own BEGIN/COMMIT): your transaction**. Engines that commit
+  bar reads **1-Tx off (own BEGIN/COMMIT): your transaction**. With One
+  transaction off the status bar says **Your transaction** for such a batch,
+  **In transaction** while the tab holds an open one, and **Autocommit**
+  otherwise; Redis, MongoDB and ClickHouse always read **No transactions**. Engines that commit
   DDL (MySQL, MariaDB, TiDB, Oracle, CockroachDB, Db2's `ADMIN_CMD`) still commit
   your open transaction at a CREATE/ALTER/DROP/GRANT: with One transaction on,
   the hover text names the statement before you run, and a note above the results
@@ -909,6 +960,9 @@ saved credential at the top, then a tool:
   same read-only rule as Edit table (one `SELECT`). **Db2** cannot reorg a
   single index: defrag runs `REORG INDEXES ALL FOR TABLE` plus `RUNSTATS`
   through `SYSPROC.ADMIN_CMD`, quoting names the way `SYSCAT` stores them.
+  A Db2 index with no statistics yet shows **Not analysed (run RUNSTATS)**
+  instead of a percentage. A table name that does not exist is reported as
+  such (it used to list every index on SQL Server, or nothing elsewhere).
 
   **Safe Index Advisor** (same pane) is read-only analysis of the schema Fox
   already loaded, plus optional scan-count / size from fragmentation. It finds
@@ -928,7 +982,9 @@ saved credential at the top, then a tool:
   for the new table; Insert SQL or Apply. Apply stops at the first failed
   statement and is not one transaction — if it stops after rename, recover by
   renaming the archive back. Inbound FKs from other tables still point at the
-  archive until you update them.
+  archive until you update them. Not on Redis or MongoDB: they have no tables or
+  DDL, so the tool says so and Insert SQL and Apply stay off (copy keys or
+  documents with Data migrate instead).
 - **Rename Column** — rename a column, change its type, or both.
   Pick a table and column, then a new name and/or type (types you already use
   on this connection are suggested). Fox shows **what it touches** from the
@@ -1061,24 +1117,41 @@ saved credential at the top, then a tool:
 - **Connection Pool**, **User Connections**, **System Info**, **Table & Index Size**.
   DuckDB reports worker threads, buffer memory, and database-file blocks (no
   per-table bytes — row counts are estimates). SQLite / DuckDB have no server pool
-  or multi-user sessions.
+  or multi-user sessions. Each card shows only what its label says: MySQL,
+  MariaDB and TiDB report no host CPU or RAM, so those cards stay empty and the
+  InnoDB buffer pool (or TiDB's memory limit) is listed below them by name.
+  **Available** is the headroom under `max_connections`; TiDB counts its own
+  `PROCESSLIST` and shows no limit when `max_connections` is 0. CockroachDB
+  sessions and pool counts come from `crdb_internal.cluster_sessions`
+  (`pg_stat_activity` is always empty there).
 
   **User Connections** groups lock waits into an expandable **blocker → blocked**
   tree (root blocker, wait time, lock mode, object, both queries). Filter
-  **All / Active / Blocking / Idle in transaction**. **Live** auto-refresh is
+  **All / Active / Blocking / Idle in transaction** (idle in transaction is
+  detected on the PostgreSQL family, CockroachDB, MySQL / MariaDB / TiDB and
+  SQL Server). **Live** auto-refresh is
   off, 5 s, 15 s, or 30 s — it pauses while a Cancel / Kill confirmation is
   open. Cancel and kill still need **DBA control** (`utility.dba.control`).
 - **Table Health & Stats** — dead tuples, bloat, stale statistics, and safe
   `ANALYZE` / `VACUUM` / `OPTIMIZE` (maintenance also needs **DBA control**).
 - **Health Scorecard** — one 0–100 DBA audit from pool saturation, blocking
   locks, idle-in-transaction sessions, table bloat, and unused indexes. Checks
-  the engine cannot answer are **skipped**, not failed. Export Markdown, JSON,
+  the engine cannot answer are **skipped**, not failed — and not counted: the
+  score is over the checks that ran (“72 / 100 over 3 of 5 checks”) and the
+  skipped ones are named. If none ran there is no score. Dead-tuple bloat is
+  scored on PostgreSQL / YugabyteDB only. Export Markdown, JSON,
   or HTML. Reports never include host, port, URL, or credentials.
 - **Server Config & Drift** (`POST /schema/server-config`) — live server
   parameters (up to 2,000), grouped (Memory, Connections, WAL, Security & TLS,
   …). Names and values that look like secrets are `[REDACTED]` on the server.
-  Filter non-default and pending-restart. **Compare** two saved connections
-  side by side (same or different engines) and export the diff. PostgreSQL /
+  Filter non-default and pending-restart. Defaults: PostgreSQL family from
+  `boot_val` (read with units, so CockroachDB's `0` ms equals `0s`), MariaDB
+  and TiDB from their catalogs, MySQL from `variables_info` (MySQL names the
+  compiled default only for unchanged variables). **Compare** two saved
+  connections side by side (same or different engines) and export the diff;
+  the same value in another unit spelling is identical, and settings that
+  belong to the connection rather than the server (`search_path`, session id,
+  GTID sets) are marked **Connection-specific** and not counted as drift. PostgreSQL /
   YugabyteDB / CockroachDB, MySQL / MariaDB / TiDB, SQL Server / Azure SQL,
   Oracle, Db2, ClickHouse, and SQLite (a fixed list of read-only `PRAGMA`s).
   Not DuckDB, Redshift, Redis, or MongoDB.
@@ -1511,7 +1584,9 @@ run.
 
 **Top-SQL Profiler empty / “not available”.** On PostgreSQL / YugabyteDB enable
 `pg_stat_statements` (`shared_preload_libraries` and `CREATE EXTENSION`). On
-MySQL / MariaDB the account needs `performance_schema` digest access. SQLite,
+MySQL / MariaDB the account needs `performance_schema` digest access, and
+`performance_schema` must be ON — it is OFF by default on MariaDB; the hint
+says so and names the `[mysqld]` setting (it needs a restart). SQLite,
 DuckDB, CockroachDB, and Redshift have no digest view — use **SQL Tracer**
 (Fox activity) instead.
 

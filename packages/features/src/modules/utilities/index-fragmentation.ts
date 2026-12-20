@@ -262,12 +262,17 @@ export function normalizeIndexFragmentationRows(
         'rows_read',
       ])
     );
+    const statsRaw = pickField(row, ['stats_missing', 'statsmissing']);
+    const statsMissing =
+      statsRaw === true || statsRaw === 1 || statsRaw === '1' || String(statsRaw).toLowerCase() === 'true';
     out.push({
       indexName,
-      fragmentationPercent: pct,
-      pageCount,
+      // No statistics means no figure, whatever arithmetic the probe did.
+      fragmentationPercent: statsMissing ? null : pct,
+      pageCount: statsMissing && pageCount != null && pageCount < 0 ? null : pageCount,
       lastUsed,
       scanCount,
+      ...(statsMissing ? { statsMissing: true } : {}),
     });
   }
   return out;

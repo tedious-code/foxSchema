@@ -19,7 +19,7 @@ export const SERVER_CONFIG_CATEGORIES = [
   'Connections',
   'WAL & Replication',
   'Security & TLS',
-  'Autovacuum & Maintenance',
+  'Maintenance',
   'Logging & Audit',
   'Query & Planner',
   'Other',
@@ -102,6 +102,14 @@ type ServerConfigQueryPlan =
       family: Exclude<ConfigDialectFamily, 'sqlite'>;
       sql: string;
       fallbackSql?: string;
+      /** Errors from `sql` that switch to `fallbackSql`; any error when absent. */
+      fallbackOn?: RegExp;
+      /**
+       * A second read for the defaults `sql` cannot join to (TiDB: SHOW GLOBAL
+       * VARIABLES has no default column). Optional: its failure leaves the
+       * defaults unknown, it never fails the probe.
+       */
+      defaultsSql?: string;
     }
   | {
       supported: true;
@@ -180,14 +188,14 @@ export function classifyConfigCategory(
     return 'WAL & Replication';
   }
 
-  // Autovacuum & Maintenance
+  // Maintenance (vacuum, purge, statistics) — named for no single engine
   if (
     /(?:^|_)(?:autovacuum|vacuum|auto_vacuum|analyze|bgwriter|fillfactor|innodb_purge|innodb_flush|foreign_keys|maintenance|reorg|compact|auto_create_statistics|auto_update_statistics)/.test(
       n,
     ) ||
     /autovacuum|vacuum/.test(c)
   ) {
-    return 'Autovacuum & Maintenance';
+    return 'Maintenance';
   }
 
   // Logging & Audit
@@ -249,15 +257,38 @@ export function buildServerConfigQuery(dialect: string): ServerConfigQueryPlan {
         family: 'postgres',
         sql: `SELECT name, setting, unit, category, boot_val, source, pending_restart FROM pg_settings ORDER BY name LIMIT ${SERVER_CONFIG_MAX_ROWS}`,
         fallbackSql: 'SHOW ALL',
+        fallbackOn: PG_SETTINGS_SHAPE_ERROR,
       };
 
+    // SHOW GLOBAL VARIABLES has values only, so every default read "—" and no
+    // row could be flagged. Each engine keeps the origin or default elsewhere;
+    // SHOW GLOBAL VARIABLES stays as the fallback when that catalog is refused.
     case 'mysql':
+      // variables_info.VARIABLE_SOURCE: COMPILED is the built-in default. MySQL
+      // does not expose the compiled default of a changed variable.
+      return {
+        supported: true,
+        family: 'mysql',
+        sql: `SELECT g.VARIABLE_NAME AS Variable_name, g.VARIABLE_VALUE AS Value, i.VARIABLE_SOURCE AS source FROM performance_schema.global_variables g LEFT JOIN performance_schema.variables_info i ON i.VARIABLE_NAME = g.VARIABLE_NAME ORDER BY g.VARIABLE_NAME LIMIT ${SERVER_CONFIG_MAX_ROWS}`,
+        fallbackSql: 'SHOW GLOBAL VARIABLES',
+      };
+
     case 'mariadb':
+      // SYSTEM_VARIABLES has the default and where the value came from;
+      // performance_schema is off by default on MariaDB, so it is not used.
+      return {
+        supported: true,
+        family: 'mysql',
+        sql: `SELECT LOWER(VARIABLE_NAME) AS Variable_name, GLOBAL_VALUE AS Value, DEFAULT_VALUE AS default_value, GLOBAL_VALUE_ORIGIN AS source, VARIABLE_COMMENT AS description FROM information_schema.SYSTEM_VARIABLES WHERE VARIABLE_SCOPE <> 'SESSION ONLY' ORDER BY VARIABLE_NAME LIMIT ${SERVER_CONFIG_MAX_ROWS}`,
+        fallbackSql: 'SHOW GLOBAL VARIABLES',
+      };
+
     case 'tidb':
       return {
         supported: true,
         family: 'mysql',
         sql: 'SHOW GLOBAL VARIABLES',
+        defaultsSql: 'SELECT VARIABLE_NAME AS name, DEFAULT_VALUE AS default_value FROM information_schema.variables_info',
       };
 
     case 'sqlserver':
@@ -348,6 +379,96 @@ function toBoolean(value: unknown): boolean {
   return false;
 }
 
+const PG_SETTINGS_SHAPE_ERROR =
+  /(?:column|relation|table)\s+["']?[\w.]+["']?\s+does not exist|pg_settings|boot_val|pending_restart/i;
+
+/** Factor to a base unit (microseconds, bytes) for each unit pg_settings and CockroachDB print. */
+const CONFIG_UNIT_FACTORS: Record<string, { dim: 'time' | 'bytes'; factor: number }> = {
+  us: { dim: 'time', factor: 1 },
+  ms: { dim: 'time', factor: 1_000 },
+  s: { dim: 'time', factor: 1_000_000 },
+  min: { dim: 'time', factor: 60_000_000 },
+  h: { dim: 'time', factor: 3_600_000_000 },
+  d: { dim: 'time', factor: 86_400_000_000 },
+  b: { dim: 'bytes', factor: 1 },
+  kb: { dim: 'bytes', factor: 1024 },
+  mb: { dim: 'bytes', factor: 1024 ** 2 },
+  gb: { dim: 'bytes', factor: 1024 ** 3 },
+  tb: { dim: 'bytes', factor: 1024 ** 4 },
+};
+
+/**
+ * Split `"-12.5 ms"` into `["-12.5", "ms"]` by scanning, not by a regex (the
+ * security lint rejects the nested-quantifier pattern this needs). Null when
+ * the text is not a number optionally followed by letters.
+ */
+function splitNumberAndUnit(text: string): [string, string] | null {
+  const t = text.trim();
+  let i = 0;
+  if (t[i] === '-') i += 1;
+  const digitsStart = i;
+  while (i < t.length && t[i]! >= '0' && t[i]! <= '9') i += 1;
+  if (i === digitsStart) return null;
+  if (t[i] === '.') {
+    const fracStart = ++i;
+    while (i < t.length && t[i]! >= '0' && t[i]! <= '9') i += 1;
+    if (i === fracStart) return null;
+  }
+  const num = t.slice(0, i);
+  const rest = t.slice(i).trim();
+  for (const ch of rest) {
+    const c = ch.toLowerCase();
+    if (c < 'a' || c > 'z') return null;
+  }
+  return [num, rest];
+}
+
+/** Parse a unit column such as `ms`, `kB` or `8kB` into a dimension and factor. */
+function parseConfigUnit(unit: string | null | undefined): { dim: 'time' | 'bytes'; factor: number } | null {
+  if (!unit) return null;
+  // `8kB`: an optional whole multiplier, then the unit name.
+  const parts = /^\d/.test(unit.trim()) ? splitNumberAndUnit(unit) : [null, unit.trim()];
+  if (!parts || !parts[1] || (parts[0] !== null && parts[0].includes('.'))) return null;
+  const base = CONFIG_UNIT_FACTORS[parts[1].toLowerCase()];
+  if (!base) return null;
+  return { dim: base.dim, factor: base.factor * (parts[0] ? Number(parts[0]) : 1) };
+}
+
+/** A value as a number in its base unit, or null when it is not a quantity. */
+function configQuantity(
+  value: string,
+  unit: string | null | undefined,
+): { dim: 'time' | 'bytes' | 'none'; amount: number; raw: number } | null {
+  const m = splitNumberAndUnit(value);
+  if (!m) return null;
+  const n = Number(m[0]);
+  if (!Number.isFinite(n)) return null;
+  const own = m[1] ? parseConfigUnit(m[1]) : null;
+  if (m[1] && !own) return null;
+  const u = own ?? parseConfigUnit(unit);
+  return u ? { dim: u.dim, amount: n * u.factor, raw: n } : { dim: 'none', amount: n, raw: n };
+}
+
+/**
+ * Whether a setting equals its default, reading units: CockroachDB reports
+ * `statement_timeout` as `0` with unit `ms` and its default as `0s`, which a
+ * string compare called a change on every install.
+ */
+export function configValuesEqual(
+  value: string,
+  defaultValue: string,
+  unit?: string | null,
+): boolean {
+  if (value === defaultValue) return true;
+  const a = configQuantity(value, unit);
+  const b = configQuantity(defaultValue, unit);
+  if (!a || !b) return value.trim().toLowerCase() === defaultValue.trim().toLowerCase();
+  if (a.dim === b.dim) return a.amount === b.amount;
+  // A unitless setting against a default that names its unit (`2` vs `2ms`).
+  if (a.dim === 'none' || b.dim === 'none') return a.raw === b.raw;
+  return false;
+}
+
 /** Apply server-side secret redaction to a normalized parameter. */
 export function redactServerConfigParameter(param: ServerConfigParameter): ServerConfigParameter {
   const descriptionSensitive = containsSensitiveConfigValue(param.description);
@@ -378,6 +499,74 @@ export function redactServerConfigParameter(param: ServerConfigParameter): Serve
   };
 }
 
+/**
+ * Origins that mean "not set by anyone": MySQL's COMPILED, MariaDB's
+ * COMPILE-TIME and AUTO (sized by the server at startup, e.g. back_log).
+ */
+const MYSQL_DEFAULT_ORIGINS = new Set(['COMPILED', 'COMPILE-TIME', 'AUTO']);
+
+/**
+ * Origins that only say "SET at runtime" (MySQL DYNAMIC, MariaDB SQL): a
+ * session or the image often sets a variable to the value it already had
+ * (autocommit=ON, foreign_key_checks=ON), so the origin alone is no change.
+ */
+const MYSQL_RUNTIME_ORIGINS = new Set(['DYNAMIC', 'SQL']);
+
+/**
+ * MySQL 8.4 built-in defaults for commonly set variables. MySQL exposes the
+ * compiled default only while a variable is untouched (VARIABLE_SOURCE
+ * COMPILED); once anything SETs it, this is the only way to tell.
+ */
+const MYSQL_BUILTIN_DEFAULTS: Record<string, string> = {
+  autocommit: 'ON',
+  foreign_key_checks: 'ON',
+  unique_checks: 'ON',
+  transaction_read_only: 'OFF',
+  transaction_isolation: 'REPEATABLE-READ',
+  cte_max_recursion_depth: '1000',
+  max_connections: '151',
+  max_execution_time: '0',
+  max_allowed_packet: '67108864',
+  wait_timeout: '28800',
+  interactive_timeout: '28800',
+  sql_safe_updates: 'OFF',
+  sql_require_primary_key: 'OFF',
+  sql_mode:
+    'ONLY_FULL_GROUP_BY,STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION',
+  time_zone: 'SYSTEM',
+  skip_name_resolve: 'OFF',
+  local_infile: 'OFF',
+  read_only: 'OFF',
+  super_read_only: 'OFF',
+  event_scheduler: 'ON',
+  general_log: 'OFF',
+  slow_query_log: 'OFF',
+  long_query_time: '10.000000',
+  innodb_buffer_pool_size: '134217728',
+  innodb_flush_log_at_trx_commit: '1',
+  sync_binlog: '1',
+  character_set_server: 'utf8mb4',
+  collation_server: 'utf8mb4_0900_ai_ci',
+  default_storage_engine: 'InnoDB',
+};
+
+/**
+ * Non-default only on evidence: a known default the value differs from, or a
+ * value placed by server config (my.cnf, command line, SET PERSIST) where no
+ * default is known. A runtime SET with no known default is not flagged.
+ */
+function mysqlNonDefault(
+  origin: string | null,
+  builtIn: boolean,
+  value: string,
+  defaultValue: string | null,
+): boolean {
+  if (builtIn) return false;
+  if (defaultValue !== null) return !configValuesEqual(value, defaultValue);
+  if (origin === null) return false;
+  return !MYSQL_RUNTIME_ORIGINS.has(origin.toUpperCase());
+}
+
 /** Normalize raw driver rows into sorted, bounded, redacted ServerConfigParameter entries. */
 export function normalizeServerConfigRows(
   family: Exclude<ConfigDialectFamily, 'sqlite'>,
@@ -398,18 +587,20 @@ export function normalizeServerConfigRows(
       const source = toStringOrNull(getColumn(r, 'source'));
       const description = toStringOrNull(getColumn(r, 'description'));
       const pendingRestart = toBoolean(getColumn(r, 'pending_restart'));
+      const unitText = unit && unit.trim() ? unit.trim() : null;
+      const differsFromDefault =
+        defaultValue === null || !configValuesEqual(value, defaultValue, unitText);
       const nonDefault =
         source !== null
-          ? source.toLowerCase() !== 'default' &&
-            (defaultValue === null || value !== defaultValue)
-          : defaultValue !== null && value !== defaultValue;
+          ? source.toLowerCase() !== 'default' && differsFromDefault
+          : defaultValue !== null && differsFromDefault;
 
       out.push(
         redactServerConfigParameter({
           name,
           value,
           defaultValue,
-          unit: unit && unit.trim() ? unit.trim() : null,
+          unit: unitText,
           category: classifyConfigCategory(name, rawCategory),
           source,
           description,
@@ -425,17 +616,26 @@ export function normalizeServerConfigRows(
       const name = toStringOrNull(getColumn(r, 'Variable_name') ?? getColumn(r, 'name'))?.trim();
       if (!name) continue;
       const value = toStringOrNull(getColumn(r, 'Value') ?? getColumn(r, 'value')) ?? '';
+      const origin = toStringOrNull(getColumn(r, 'source'))?.trim() || null;
+      const reportedDefault = toStringOrNull(getColumn(r, 'default_value'));
+      const description = toStringOrNull(getColumn(r, 'description'));
+      const builtIn = origin !== null && MYSQL_DEFAULT_ORIGINS.has(origin.toUpperCase());
+      // MySQL names only the origin: a COMPILED value is the default itself;
+      // for a variable someone set, the built-in default comes from the table.
+      const documentedDefault = MYSQL_BUILTIN_DEFAULTS[name.toLowerCase()] ?? null;
+      const defaultValue = reportedDefault ?? (builtIn ? value : documentedDefault);
+      const nonDefault = mysqlNonDefault(origin, builtIn, value, defaultValue);
 
       out.push(
         redactServerConfigParameter({
           name,
           value,
-          defaultValue: null,
+          defaultValue,
           unit: null,
           category: classifyConfigCategory(name),
-          source: 'global',
-          description: null,
-          nonDefault: false,
+          source: origin ? origin.toLowerCase() : 'global',
+          description,
+          nonDefault,
           pendingRestart: false,
           redacted: false,
         }),
@@ -595,6 +795,42 @@ function unavailableHintForError(
   return null;
 }
 
+/**
+ * Attach `default_value` to each row from a separate defaults read. TiDB
+ * reports an empty default for instance-scoped variables it sets from its
+ * config file, so an empty default is unknown there, not "empty".
+ */
+async function withReportedDefaults(
+  opts: { dialect: string; option: ConnectionOptions },
+  sql: string,
+  rows: Record<string, unknown>[],
+): Promise<Record<string, unknown>[]> {
+  let defaults: Record<string, unknown>[];
+  try {
+    defaults = await ConnectionFactory.executeQuery<Record<string, unknown>>(
+      opts.dialect,
+      opts.option,
+      sql,
+      [],
+    );
+  } catch {
+    return rows;
+  }
+  const byName = new Map<string, string>();
+  for (const d of defaults) {
+    const name = toStringOrNull(getColumn(d, 'name'))?.trim().toLowerCase();
+    const value = toStringOrNull(getColumn(d, 'default_value'));
+    if (name && value !== null && value !== '') byName.set(name, value);
+  }
+  return rows.map((r) => {
+    const name = toStringOrNull(getColumn(r, 'Variable_name') ?? getColumn(r, 'name'))
+      ?.trim()
+      .toLowerCase();
+    const def = name ? byName.get(name) : undefined;
+    return def === undefined ? r : { ...r, default_value: def };
+  });
+}
+
 export async function probeServerConfig(opts: {
   dialect: string;
   option: ConnectionOptions;
@@ -666,12 +902,7 @@ export async function probeServerConfig(opts: {
       );
     } catch (firstError: unknown) {
       const firstMsg = firstError instanceof Error ? firstError.message : String(firstError);
-      if (
-        plan.fallbackSql &&
-        /(?:column|relation|table)\s+["']?[\w.]+["']?\s+does not exist|pg_settings|boot_val|pending_restart/i.test(
-          firstMsg,
-        )
-      ) {
+      if (plan.fallbackSql && (!plan.fallbackOn || plan.fallbackOn.test(firstMsg))) {
         raw = await ConnectionFactory.executeQuery<Record<string, unknown>>(
           opts.dialect,
           opts.option,
@@ -681,6 +912,10 @@ export async function probeServerConfig(opts: {
       } else {
         throw firstError;
       }
+    }
+
+    if (plan.defaultsSql) {
+      raw = await withReportedDefaults(opts, plan.defaultsSql, raw);
     }
 
     return {

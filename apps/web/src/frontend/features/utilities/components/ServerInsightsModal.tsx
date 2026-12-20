@@ -931,7 +931,8 @@ export const ServerInsightsModal: React.FC<Props> = ({
                                 onClick={() => queueTableAction('vacuum', row.schemaName, row.tableName)}
                                 className="rounded border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold text-amber-100 hover:bg-amber-500/25"
                               >
-                                Vacuum
+                                {/* Oracle's "vacuum" action is ALTER TABLE … SHRINK SPACE. */}
+                                {(conn?.dialect || '').toLowerCase() === 'oracle' ? 'Shrink' : 'Vacuum'}
                               </button>
                             )}
                             {canControl && healthSupport.canOptimize && (
@@ -977,6 +978,24 @@ export const ServerInsightsModal: React.FC<Props> = ({
               </div>
               {data.system.serverVersion && (
                 <p className="break-all text-[12px] text-slate-400">{data.system.serverVersion}</p>
+              )}
+              {data.system.details.length > 0 && (
+                <div className="overflow-hidden rounded-lg border border-slate-700" data-testid="server-insights-system-details">
+                  <table className="w-full text-left text-[12px]">
+                    <tbody>
+                      {data.system.details.map((d) => (
+                        <tr key={d.key} className="border-t border-slate-800">
+                          <td className="px-3 py-1.5 font-semibold text-slate-500">{d.key}</td>
+                          <td className="px-3 py-1.5 font-mono text-slate-100">
+                            {/_bytes$/i.test(d.key) && Number.isFinite(Number(d.value))
+                              ? formatBytes(Number(d.value))
+                              : d.value}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
               )}
             </div>
           )}

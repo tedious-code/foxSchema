@@ -120,17 +120,17 @@ describe('a typed transaction across runs', () => {
     fakeServer();
     setTabs({ id: 't1', sql: 'BEGIN;\nUPDATE t SET a = 1;', checked: [0, 1] });
     await run();
-    expect(executeSql).toHaveBeenCalledTimes(2);
+    // One request carries both (plain statements are batched), on the tab's session.
+    expect(executeSql).toHaveBeenCalledTimes(1);
+    expect(statementsOf(executeSql.mock.calls[0]!)).toHaveLength(2);
     const first = sessionOf(executeSql.mock.calls[0]!);
     expect(first?.id).toMatch(SESSION_ID);
     expect(first?.expectTransaction).toBeUndefined();
-    // The UPDATE goes after the BEGIN opened the transaction.
-    expect(sessionOf(executeSql.mock.calls[1]!)).toEqual({ id: first!.id, expectTransaction: true });
     expect(txOf('t1')?.inTransaction).toBe(true);
 
     typeInto('t1', 'ROLLBACK;', [0]);
     await run();
-    const rollback = executeSql.mock.calls[2]!;
+    const rollback = executeSql.mock.calls[1]!;
     expect(statementsOf(rollback)[0]).toMatch(/ROLLBACK/);
     expect(sessionOf(rollback)).toEqual({ id: first!.id, expectTransaction: true });
     expect(txOf('t1')?.inTransaction ?? false).toBe(false);
@@ -138,7 +138,7 @@ describe('a typed transaction across runs', () => {
     // Closed: the next request no longer claims a transaction.
     typeInto('t1', 'SELECT 1;', [0]);
     await run();
-    expect(sessionOf(executeSql.mock.calls[3]!)).toEqual({ id: first!.id });
+    expect(sessionOf(executeSql.mock.calls[2]!)).toEqual({ id: first!.id });
   });
 
   it('sends the session on a One transaction run and on a result page', async () => {

@@ -18,37 +18,18 @@ import {
   type DbaUtilityDialect,
   type DbaUtilityKind,
 } from '../../modules/utilities/dba-utilities.types.js';
-import { MYSQL_SESSIONS_SQL, MYSQL_SIZES_SQL } from '../mysql/mysql.dba-utilities.js';
+import { MYSQL_SESSIONS_SQL, MYSQL_SIZES_SQL, mysqlPoolSql, mysqlSystemSql } from '../mysql/mysql.dba-utilities.js';
 
 const HINTS: Record<DbaUtilityKind, string> = {
-  system: 'MariaDB: status/variables (buffer pool, uptime). Host disk/CPU are limited.',
+  system: 'MariaDB: version, uptime, buffer pool size and schema storage. MariaDB does not report host CPU or RAM.',
   pool: 'MariaDB: max_connections, Threads_connected, Threads_running.',
   sessions: 'MariaDB: information_schema.PROCESSLIST.',
   sizes: 'MariaDB: information_schema.TABLES DATA_LENGTH / INDEX_LENGTH.',
 };
 
-const POOL_SQL = `
-SELECT
-  CAST(@@max_connections AS SIGNED) AS max_connections,
-  (SELECT VARIABLE_VALUE FROM information_schema.GLOBAL_STATUS WHERE VARIABLE_NAME = 'Threads_connected' LIMIT 1) AS current_connections,
-  (SELECT VARIABLE_VALUE FROM information_schema.GLOBAL_STATUS WHERE VARIABLE_NAME = 'Threads_running' LIMIT 1) AS active_connections,
-  (SELECT VARIABLE_VALUE FROM information_schema.GLOBAL_STATUS WHERE VARIABLE_NAME = 'Threads_cached' LIMIT 1) AS available_connections,
-  (SELECT VARIABLE_VALUE FROM information_schema.GLOBAL_STATUS WHERE VARIABLE_NAME = 'Connection_errors_max_connections' LIMIT 1) AS wait_count
-`.trim();
+const POOL_SQL = mysqlPoolSql('information_schema.GLOBAL_STATUS');
 
-const SYSTEM_SQL = `
-SELECT
-  NULL AS cpu_count,
-  NULL AS cpu_usage_percent,
-  CAST(@@innodb_buffer_pool_size AS SIGNED) AS memory_total_bytes,
-  NULL AS memory_used_bytes,
-  NULL AS memory_available_bytes,
-  NULL AS storage_total_bytes,
-  (SELECT SUM(DATA_LENGTH + INDEX_LENGTH) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE()) AS storage_used_bytes,
-  NULL AS storage_available_bytes,
-  (SELECT VARIABLE_VALUE FROM information_schema.GLOBAL_STATUS WHERE VARIABLE_NAME = 'Uptime' LIMIT 1) AS uptime_seconds,
-  VERSION() AS server_version
-`.trim();
+const SYSTEM_SQL = mysqlSystemSql('information_schema.GLOBAL_STATUS');
 
 export const mariaDbDbaUtilities: DbaUtilityDialect = {
   id: 'mariadb',

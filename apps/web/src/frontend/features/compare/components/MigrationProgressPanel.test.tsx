@@ -9,7 +9,7 @@
  * unchanged". It must only say that when it is true, and name what stayed.
  */
 import { describe, expect, it, vi, beforeEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { MigrationProgressPanel } from './MigrationProgressPanel';
 
 let state: Record<string, unknown> = {};
@@ -90,5 +90,27 @@ describe('MigrationProgressPanel outcome', () => {
     expect(screen.getByTestId('migration-summary').textContent).toMatch(/1 object\(s\) deployed and committed/);
     expect(screen.getByTestId('migration-summary').textContent).toMatch(/1 failed and was skipped/);
   });
-});
 
+  it('collapses to its header so it stops covering the blueprint, and expands again (P2, SQL Server walk)', () => {
+    render(<MigrationProgressPanel />);
+    const toggle = screen.getByTestId('migration-collapse-progress');
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    expect(screen.getAllByTestId('migration-progress-item')).toHaveLength(2);
+
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(screen.queryByTestId('migration-progress-item')).toBeNull();
+    expect(screen.queryByTestId('migration-outcome')).toBeNull();
+    // the header still says how the run ended
+    expect(screen.getByTestId('migration-failed').textContent).toMatch(/Migration Failed/);
+
+    fireEvent.click(toggle);
+    expect(screen.getAllByTestId('migration-progress-item')).toHaveLength(2);
+    expect(screen.getByTestId('migration-outcome')).toBeTruthy();
+  });
+
+  it('labels the dismiss button', () => {
+    render(<MigrationProgressPanel />);
+    expect(screen.getByTestId('migration-clear-migration-progress').getAttribute('aria-label')).toMatch(/Dismiss/);
+  });
+});

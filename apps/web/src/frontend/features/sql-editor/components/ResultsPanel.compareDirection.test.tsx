@@ -113,3 +113,21 @@ describe('Compare data default direction', () => {
     expect(migrateCapture.latest!.opsEnabled).toEqual({ insert: true, update: false, delete: false });
   });
 });
+
+describe('Compare data source picker', () => {
+  it('lists each connection once when a connection has two grids', () => {
+    // The store keeps one run per connection, but the picker must still hold
+    // when two grids share one (it keys and selects options by connection id).
+    const twice: CredentialRun[] = [
+      ...runs(),
+      { connectionId: 'target', name: 'Target', dialect: 'postgres', status: 'done', results: [result('t2')] },
+    ];
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    render(panel(twice));
+    errors.mockRestore();
+    fireEvent.click(screen.getByTestId('sql-result-compare-toggle-0'));
+    const picker = screen.getByTestId('sql-result-compare-baseline-0') as HTMLSelectElement;
+    const ids = Array.from(picker.options).map((o) => o.value);
+    expect(ids).toEqual(['target', 'origin']);
+  });
+});

@@ -9,7 +9,8 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { rmSync } from 'node:fs';
-import { probeTableFragmentation, mapPool, resolveFragmentationSchema } from './index-fragmentation.service';
+import { probeTableFragmentation, mapPool, resolveFragmentationSchema, buildTableExistsQuery } from './index-fragmentation.service';
+import { buildIndexFragmentationQuery } from '@foxschema/features';
 import { ConnectionFactory } from '@foxschema/db';
 
 const dbPath = join(tmpdir(), `fox-index-frag-test-${process.pid}.db`);
@@ -127,6 +128,19 @@ describe('probeTableFragmentation against a real SQLite file', () => {
     if (!probed.ok) return;
     expect(probed.value.rows).toEqual([]);
     expect(probed.value.defrag).toEqual({});
+  });
+
+  it('P2: says an unknown table does not exist instead of an ok empty list', async () => {
+    const probed = await probeTableFragmentation({
+      dialect: 'sqlite',
+      option,
+      schema: '',
+      table: 'no_such_table',
+    });
+    expect(probed.ok).toBe(false);
+    if (probed.ok) return;
+    expect(probed.failure.status).toBe(404);
+    expect(probed.failure.error).toBe('Table no_such_table does not exist.');
   });
 
   it('runs custom SQL when preferred, clamping percents to 0–100', async () => {
@@ -280,5 +294,25 @@ describe('Postgres fallback gating when pgstattuple is absent', () => {
 
   it('does NOT fall back on an unrelated missing relation', () => {
     expect(shouldFallBack('relation "pg_stat_user_indexes" does not exist')).toBe(false);
+  });
+});
+
+describe('P2: table-exists check keys each engine like its probe', () => {
+  it('builds a check for every engine family that has a fragmentation probe', () => {
+    expect(buildTableExistsQuery('postgres', '', 'orders')).toMatchObject({ params: ['public', 'orders'] });
+    expect(buildTableExistsQuery('cockroachdb', 'demo_a', 'orders')!.sql).toMatch(/pg_catalog\.pg_class/);
+    expect(buildTableExistsQuery('mariadb', 'demo_a', 'orders')).toMatchObject({ params: ['demo_a', 'orders'] });
+    expect(buildTableExistsQuery('sqlserver', 'dbo', 'orders')).toMatchObject({ params: ['dbo.orders'] });
+    expect(buildTableExistsQuery('oracle', 'foxuser', 'orders')).toMatchObject({ params: ['FOXUSER', 'ORDERS'] });
+    expect(buildTableExistsQuery('db2', 'demo_a', 'ORDERS')).toMatchObject({ params: ['DEMO_A', 'ORDERS'] });
+    expect(buildTableExistsQuery('clickhouse', '', 'orders')).toMatchObject({ params: ['default', 'orders'] });
+    // Nothing to key on: skip rather than guess.
+    expect(buildTableExistsQuery('mysql', '', 'orders')).toBeNull();
+  });
+
+  it('SQL Server pins probe rows to the table, so a NULL OBJECT_ID no longer means every index', () => {
+    const q = buildIndexFragmentationQuery({ dialect: 'sqlserver', schema: 'dbo', table: 'nope' });
+    if ('error' in q) throw new Error(q.error);
+    expect(q.sql).toMatch(/AND i\.object_id = OBJECT_ID\(@p0\)/);
   });
 });

@@ -53,22 +53,24 @@ export function VersionChangeChart({
             const x = PAD_X + i * (BAR_W + GAP);
             const h = Math.max(total > 0 ? 4 : 0, Math.round((total / max) * innerH));
             const yBase = PAD_Y + innerH;
-            const hAdd = total ? (added / total) * h : 0;
-            const hMod = total ? (modified / total) * h : 0;
-            const hRem = total ? (removed / total) * h : 0;
-            let y = yBase - h;
+            // Whole pixels: split at rounded cumulative boundaries, so the
+            // segments still add up to the bar. Thirds used to land in the DOM
+            // as 12.333333333.
+            const top = yBase - h;
+            const cut1 = total ? Math.round((added / total) * h) : 0;
+            const cut2 = total ? Math.round(((added + modified) / total) * h) : 0;
+            const segments = [
+              { y: top, height: cut1, fill: '#34d399' },
+              { y: top + cut1, height: cut2 - cut1, fill: '#fbbf24' },
+              { y: top + cut2, height: removed > 0 ? h - cut2 : 0, fill: '#fb7185' },
+            ];
             return (
               <g key={v.id}>
-                {hAdd > 0 && (
-                  <rect x={x} y={y} width={BAR_W} height={hAdd} fill="#34d399" rx={1} />
-                )}
-                {hAdd > 0 && (y += hAdd)}
-                {hMod > 0 && (
-                  <rect x={x} y={y} width={BAR_W} height={hMod} fill="#fbbf24" rx={1} />
-                )}
-                {hMod > 0 && (y += hMod)}
-                {hRem > 0 && (
-                  <rect x={x} y={y} width={BAR_W} height={hRem} fill="#fb7185" rx={1} />
+                <title>{`v${v.number}: ${added} added, ${modified} modified, ${removed} removed`}</title>
+                {segments.map((sg) =>
+                  sg.height > 0 ? (
+                    <rect key={sg.fill} x={x} y={sg.y} width={BAR_W} height={sg.height} fill={sg.fill} rx={1} />
+                  ) : null
                 )}
                 <text
                   x={x + BAR_W / 2}

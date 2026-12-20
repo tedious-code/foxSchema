@@ -8,6 +8,10 @@
  * first 429, each refused too, and the run ended as one "Too many requests"
  * error with no word on which statement it was or what had run. It stops at
  * the refused statement, keeps what ran, and says what did not.
+ *
+ * Plain statements now go in batches of up to MAX_STATEMENTS (25) per
+ * request, so a refusal lands on a whole batch: its first statement is the
+ * refused one, and it and everything after it did not run.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_ROLE_PERMISSIONS } from '@foxschema/shared';
@@ -39,7 +43,7 @@ describe('a run that hits the request limit', () => {
       status: 'ready',
     } as never);
     await useSqlEditorStore.persist.rehydrate();
-    const statements = ['SELECT 1', 'SELECT 2', 'SELECT 3', 'SELECT 4', 'SELECT 5'];
+    const statements = Array.from({ length: 30 }, (_, i) => `SELECT ${i + 1}`);
     const tab = createTab({
       id: 't1',
       title: 'Q',
@@ -60,26 +64,27 @@ describe('a run that hits the request limit', () => {
       oneTransaction: false,
     });
     let calls = 0;
-    executeSql.mockImplementation(async () => {
+    executeSql.mockImplementation(async (_ref: unknown, sent: string[]) => {
       calls += 1;
-      if (calls === 3) throw new ApiError('Too many requests', 429);
-      return { results: [ok] };
+      if (calls === 2) throw new ApiError('Too many requests', 429);
+      return { results: sent.map(() => ok) };
     });
 
     await useSqlEditorStore.getState().execute();
 
-    // Nothing is sent after the refusal: each would be refused too.
-    expect(executeSql).toHaveBeenCalledTimes(3);
+    // The first 25 went in one request; the second batch was refused.
+    expect(executeSql).toHaveBeenCalledTimes(2);
+    expect((executeSql.mock.calls[0]![1] as string[]).length).toBe(25);
     const run = useSqlEditorStore.getState().resultsByTab[tab.id]!.runs[0]!;
     expect(run.status).toBe('error');
     const results = run.results ?? [];
-    expect(results).toHaveLength(5);
-    expect(results[0]!.ok).toBe(true);
-    expect(results[1]!.ok).toBe(true);
-    const refused = results[2]!;
-    expect(!refused.ok && refused.error).toMatch(/request limit/i);
-    for (const r of results.slice(3)) expect(!r.ok && r.error).toMatch(/not run/i);
-    expect(run.error).toMatch(/statement 3/i);
-    expect(run.error).toMatch(/2 statements after it did not run/i);
+    expect(results).toHaveLength(30);
+    for (const r of results.slice(0, 25)) expect(r.ok).toBe(true);
+    const refused = results[25]!;
+    expect(!refused.ok && refused.error).toMatch(/request limit refused it/i);
+    for (const r of results.slice(26)) expect(!r.ok && r.error).toMatch(/not run/i);
+    expect(run.error).toMatch(/statement 26/i);
+    expect(run.error).toMatch(/4 statements after it did not run/i);
+    expect(run.error).toMatch(/The 25 before it ran/i);
   });
 });

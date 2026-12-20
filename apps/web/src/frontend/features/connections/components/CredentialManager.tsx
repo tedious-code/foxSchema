@@ -100,7 +100,8 @@ export const CredentialManager: React.FC<Props> = ({ open, onClose }) => {
     schema: editingSchema,
     authMethod: editingAuthMethod,
     domain: editingDomain,
-  } = editing ?? {};
+    authSource: editingAuthSource,
+  }: Partial<SavedConnectionSummary> = editing ?? {};
   const {
     enabled: editingSslEnabled,
     rejectUnauthorized: editingSslVerify,
@@ -118,6 +119,7 @@ export const CredentialManager: React.FC<Props> = ({ open, onClose }) => {
             schema: editingSchema,
             authMethod: editingAuthMethod as ConnectionOptions['authMethod'],
             domain: editingDomain,
+            authSource: editingAuthSource,
             // Sent back as stored: an edit that drops them would turn TLS off.
             ssl: {
               enabled: editingSslEnabled === true,
@@ -134,6 +136,7 @@ export const CredentialManager: React.FC<Props> = ({ open, onClose }) => {
       editingSchema,
       editingAuthMethod,
       editingDomain,
+      editingAuthSource,
       editingSslEnabled,
       editingSslVerify,
       editingSslCa,
@@ -517,6 +520,7 @@ export const CredentialManager: React.FC<Props> = ({ open, onClose }) => {
         dialect={(editing?.dialect as Dialect) ?? 'postgres'}
         initialName={editing?.name}
         initialHasPassword={editing?.hasPassword}
+        connectionId={editing?.id}
         initialOptions={editingInitialOptions}
         onClose={() => {
           setAdding(false);

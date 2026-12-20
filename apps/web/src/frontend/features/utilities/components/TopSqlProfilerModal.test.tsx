@@ -111,6 +111,10 @@ describe('TopSqlProfilerModal', () => {
       expect.objectContaining({ sortBy: 'totalTime', limit: 50 }),
     );
 
+    // P2 wording: read counts are blocks or pages depending on the engine, not "blks".
+    expect(screen.getByTestId('top-sql-row-q-2').textContent).toContain('32 reads');
+    expect(screen.getByTestId('top-sql-row-q-2').textContent).not.toContain('blks');
+
     // Search filters digests client-side
     fireEvent.change(screen.getByTestId('top-sql-search-input'), { target: { value: 'inventory' } });
     expect(screen.queryByTestId('top-sql-row-q-1')).toBeNull();

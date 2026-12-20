@@ -46,7 +46,7 @@ describe('the subset covers every statement data migrate emits', () => {
       if (!parsed.ok || parsed.intent.kind !== 'insert') continue;
 
       expect(parsed.intent.table, dialect).toBe('users');
-      const values = parsed.intent.assignments.map((a) => ({
+      const values = parsed.intent.rows[0]!.map((a) => ({
         column: a.column,
         value: subsetValue(a.value, built.params),
       }));
@@ -143,7 +143,7 @@ describe('the subset covers every statement data migrate emits', () => {
     const parsed = parseSqlSubset(built.sql);
     expect(parsed.ok).toBe(true);
     if (!parsed.ok || parsed.intent.kind !== 'insert') return;
-    expect(subsetValue(parsed.intent.assignments[1]!.value, built.params)).toBe(
+    expect(subsetValue(parsed.intent.rows[0]![1]!.value, built.params)).toBe(
       "O'Brien; DROP TABLE users--"
     );
   });

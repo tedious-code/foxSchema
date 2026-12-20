@@ -1195,8 +1195,10 @@ export const TestIds = {
       deployDontAskAgain: 'deploy-dont-ask-again',
     },
     MigrationProgressPanel: {
-      /** button */
+      /** button · Dismiss migration results */
       migrationClearMigrationProgress: 'migration-clear-migration-progress',
+      /** button */
+      migrationCollapseProgress: 'migration-collapse-progress',
       /** h4 */
       migrationComplete: 'migration-complete',
       /** button · Download pre-migration schema snapshot */
@@ -1229,6 +1231,8 @@ export const TestIds = {
       ackNarrowingTypes: 'ack-narrowing-types',
       /** dl */
       browseConnectionCard: 'browse-connection-card',
+      /** span */
+      browseStoreType: 'browse-store-type',
       /** button */
       executeBtn: 'execute-btn',
       /** button */
@@ -1333,6 +1337,8 @@ export const TestIds = {
     ConnectionModal: {
       /** select */
       connAuthMethod: 'conn-auth-method',
+      /** input · admin */
+      connAuthSourceInput: 'conn-auth-source-input',
       /** button · Cancel */
       connCancel: 'conn-cancel',
       /** button · Close */
@@ -2405,7 +2411,9 @@ export const TestIds = {
       peekRowPreviewError: 'peek-row-preview-error',
       /** pre */
       peekRowPreviewSql: 'peek-row-preview-sql',
-      /** button · Save */
+      /** p */
+      peekRowSafeModeConfirm: 'peek-row-safe-mode-confirm',
+      /** button */
       peekRowSave: 'peek-row-save',
       /** button · All */
       peekRowSelectAllCols: 'peek-row-select-all-cols',
@@ -3399,6 +3407,8 @@ export const TestIds = {
       dbaScorecardPasswordDraft: 'dba-scorecard-password-draft',
       /** button */
       dbaScorecardRun: 'dba-scorecard-run',
+      /** p */
+      dbaScorecardScoreBasis: 'dba-scorecard-score-basis',
       /** div */
       dbaScorecardScoreRing: 'dba-scorecard-score-ring',
       /** button · Unlock */
@@ -3555,6 +3565,8 @@ export const TestIds = {
       indexMgmtMinFrag: 'index-mgmt-min-frag',
       /** span */
       indexMgmtNoDefrag: 'index-mgmt-no-defrag',
+      /** span */
+      indexMgmtNotAnalysed: (key: string | number) => `index-mgmt-not-analysed-${key}`,
       /** input · •••••••• */
       indexMgmtPassword: 'index-mgmt-password',
       /** tr */
@@ -3701,7 +3713,7 @@ export const TestIds = {
       serverInsightsHealthAnalyze: (tableName: string | number) => `server-insights-health-analyze-${tableName}`,
       /** button · Optimize */
       serverInsightsHealthOptimize: (tableName: string | number) => `server-insights-health-optimize-${tableName}`,
-      /** button · Vacuum */
+      /** button */
       serverInsightsHealthVacuum: (tableName: string | number) => `server-insights-health-vacuum-${tableName}`,
       /** div */
       serverInsightsModal: 'server-insights-modal',
@@ -3723,6 +3735,8 @@ export const TestIds = {
       serverInsightsSessionFilters: 'server-insights-session-filters',
       /** button · Kill */
       serverInsightsSessionKill: (sessionId: string | number) => `server-insights-session-kill-${sessionId}`,
+      /** div */
+      serverInsightsSystemDetails: 'server-insights-system-details',
       /** button */
       serverInsightsTab: (id: string | number) => `server-insights-tab-${id}`,
       /** button · Unlock */
@@ -5328,6 +5342,7 @@ export type TestId =
   | `browse-connection-select-option-${string}`
   | 'browse-connection-select-trigger'
   | 'browse-reload-btn'
+  | 'browse-store-type'
   | `browse-type-${string}`
   | 'browse-type-filter'
   | 'caps-lock-hint'
@@ -5414,6 +5429,7 @@ export type TestId =
   | `command-palette-item-${string}`
   | 'compare-btn'
   | 'conn-auth-method'
+  | 'conn-auth-source-input'
   | 'conn-cancel'
   | 'conn-close'
   | 'conn-database-browse'
@@ -5609,6 +5625,7 @@ export type TestId =
   | 'dba-scorecard-export-md'
   | 'dba-scorecard-password-draft'
   | 'dba-scorecard-run'
+  | 'dba-scorecard-score-basis'
   | 'dba-scorecard-score-ring'
   | 'dba-scorecard-unlock'
   | 'demo-banner'
@@ -5881,6 +5898,7 @@ export type TestId =
   | 'index-mgmt-load'
   | 'index-mgmt-min-frag'
   | 'index-mgmt-no-defrag'
+  | `index-mgmt-not-analysed-${string}`
   | 'index-mgmt-password'
   | `index-mgmt-row-${string}`
   | 'index-mgmt-save'
@@ -6050,6 +6068,7 @@ export type TestId =
   | 'migrate-view-details'
   | 'migrate-view-notes'
   | 'migration-clear-migration-progress'
+  | 'migration-collapse-progress'
   | 'migration-complete'
   | 'migration-download-pre-migration'
   | 'migration-failed'
@@ -6099,6 +6118,7 @@ export type TestId =
   | 'peek-row-preview'
   | 'peek-row-preview-error'
   | 'peek-row-preview-sql'
+  | 'peek-row-safe-mode-confirm'
   | 'peek-row-save'
   | 'peek-row-select-all-cols'
   | 'peek-row-select-none-cols'
@@ -6204,6 +6224,7 @@ export type TestId =
   | `server-insights-session-kill-${string}`
   | 'server-insights-size-filter'
   | 'server-insights-size-groups'
+  | 'server-insights-system-details'
   | `server-insights-tab-${string}`
   | 'server-insights-unlock'
   | `settings-accent-${string}`

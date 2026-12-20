@@ -77,6 +77,96 @@ async function overlayIndexUsage(
   return rows;
 }
 
+/**
+ * A read that says whether the table exists, keyed the way each dialect's
+ * fragmentation probe keys it (same schema defaults, same case folding). Null
+ * where there is nothing to key on; the check is then skipped.
+ */
+export function buildTableExistsQuery(
+  dialect: string,
+  schema: string,
+  table: string
+): { sql: string; params: unknown[] } | null {
+  const d = dialect.toLowerCase();
+  const fam = dialectFamily(d);
+  if (!table.trim()) return null;
+  if (fam === 'postgres') {
+    return {
+      sql: `SELECT 1 AS found FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = $1 AND c.relname = $2 LIMIT 1`,
+      params: [schema || 'public', table],
+    };
+  }
+  if (fam === 'mysql') {
+    if (!schema) return null;
+    return {
+      sql: 'SELECT 1 AS found FROM information_schema.TABLES WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ? LIMIT 1',
+      params: [schema, table],
+    };
+  }
+  if (fam === 'sqlserver') {
+    return {
+      sql: 'SELECT CASE WHEN OBJECT_ID(@p0) IS NULL THEN 0 ELSE 1 END AS found',
+      params: [schema ? `${schema}.${table}` : table],
+    };
+  }
+  if (d === 'oracle') {
+    if (!schema) return null;
+    return {
+      sql: 'SELECT 1 AS found FROM ALL_TABLES WHERE OWNER = :1 AND TABLE_NAME = :2',
+      params: [schema.toUpperCase(), table.toUpperCase()],
+    };
+  }
+  if (d === 'db2') {
+    if (!schema) return null;
+    return {
+      sql: 'SELECT 1 AS found FROM SYSCAT.TABLES WHERE TABSCHEMA = ? AND TABNAME = ? FETCH FIRST 1 ROWS ONLY',
+      params: [schema.toUpperCase(), table.trim()],
+    };
+  }
+  if (d === 'sqlite') {
+    return {
+      sql: "SELECT 1 AS found FROM sqlite_master WHERE type IN ('table', 'view') AND name = ?",
+      params: [table],
+    };
+  }
+  if (d === 'duckdb') {
+    return schema
+      ? { sql: 'SELECT 1 AS found FROM information_schema.tables WHERE table_name = ? AND table_schema = ?', params: [table, schema] }
+      : { sql: 'SELECT 1 AS found FROM information_schema.tables WHERE table_name = ?', params: [table] };
+  }
+  if (d === 'clickhouse') {
+    return {
+      sql: 'SELECT 1 AS found FROM system.tables WHERE database = $1 AND name = $2',
+      params: [schema || 'default', table],
+    };
+  }
+  return null;
+}
+
+/**
+ * False only when the engine answered that the table is not there. An
+ * unanswerable check (no query, a refused catalog) is treated as "exists" so
+ * it can never turn a working probe into an error.
+ */
+async function tableExists(
+  dialect: string,
+  option: ConnectionOptions,
+  schema: string,
+  table: string
+): Promise<boolean> {
+  const q = buildTableExistsQuery(dialect, schema, table);
+  if (!q) return true;
+  try {
+    const rows = await ConnectionFactory.executeQuery<Record<string, unknown>>(dialect, option, q.sql, q.params);
+    const first = rows[0];
+    if (!first) return false;
+    const found = Object.entries(first).find(([k]) => k.toLowerCase() === 'found')?.[1];
+    return !(found === 0 || found === '0' || found === false);
+  } catch {
+    return true;
+  }
+}
+
 async function runProbe(
   dialect: string,
   option: ConnectionOptions,
@@ -298,6 +388,20 @@ export async function probeTableFragmentation(opts: {
       support,
       customTemplate
     );
+    // No indexes is a real answer for a real table, and was also what every
+    // engine but SQL Server said for a misspelt one (SQL Server listed every
+    // index in the database). Tell the two apart.
+    if (value.rows.length === 0 && !(await tableExists(dialect, option, schema, table))) {
+      return {
+        ok: false,
+        failure: {
+          status: 404,
+          error: `Table ${schema ? `${schema}.` : ''}${table} does not exist.`,
+          support,
+          customSqlTemplate: customTemplate,
+        },
+      };
+    }
     return { ok: true, value };
   } catch (defaultErr: unknown) {
     const rawDefaultMessage =

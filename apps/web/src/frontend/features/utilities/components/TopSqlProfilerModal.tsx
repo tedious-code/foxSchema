@@ -561,7 +561,7 @@ export const TopSqlProfilerModal: React.FC<Props> = ({
                     row.tempBlksWritten !== null && row.tempBlksWritten > 0
                       ? `${formatCount(row.tempBlksWritten)} tmp`
                       : row.sharedBlksRead !== null
-                        ? `${formatCount(row.sharedBlksRead)} blks`
+                        ? `${formatCount(row.sharedBlksRead)} reads`
                         : '—';
 
                   return (
@@ -610,7 +610,7 @@ export const TopSqlProfilerModal: React.FC<Props> = ({
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <div className="flex flex-wrap items-center gap-4 text-[11px] text-slate-400">
                               <span>
-                                Shared reads:{' '}
+                                Reads (blocks / pages):{' '}
                                 <strong className="font-mono text-slate-200">
                                   {formatCount(row.sharedBlksRead)}
                                 </strong>

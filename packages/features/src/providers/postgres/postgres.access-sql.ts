@@ -27,10 +27,13 @@ function emitPostgres(ctx: EmitCtx): void {
 
   // REFERENCES and TRIGGER are real PostgreSQL table privileges, and only
   // meaningful on a named object — the grid is the only thing that offers them.
+  // What the GRANT itself carries — CockroachDB grants DROP on a table.
+  const granted = new Set<AccessPermission>();
   if (scope.type === 'tables' || scope.type === 'columns') {
     const extra = objectPrivileges(permissions, ctx.dialect, 'table');
     for (const pv of extra.privs) if (!privs.includes(pv)) privs.push(pv);
     tablePerms.push(...extra.covers);
+    for (const p of extra.covers) granted.add(p);
   }
 
   if (permissions.includes('connect') && scope.type === 'database') {
@@ -207,20 +210,51 @@ function emitPostgres(ctx: EmitCtx): void {
   }
 
   // ALTER and DROP are ownership in PostgreSQL, not grantable privileges — say
-  // so rather than emitting SQL that will not do what the reader expects.
-  const ownerPerms = ownershipPermissions(permissions);
+  // so rather than emitting SQL that will not do what the reader expects. Only
+  // for what the GRANT above did not already carry, and in the words of the
+  // engine in use: CockroachDB, YugabyteDB and Redshift share this emitter.
+  const ownerPerms = ownershipPermissions(permissions).filter((p) => !granted.has(p));
   if (ownerPerms.length > 0) {
+    const note = ownershipNote(ctx.dialect);
     add(
       // Membership runs role → member: the principal joins the owning role, not
       // the other way round.
-      `-- PostgreSQL has no ALTER or DROP privilege: only an object's owner (or a\n-- member of its owning role) may alter or drop it. Consider:\n-- ${verb} <owning_role> ${dir} ${ident(request.principal.name)};`,
-      'PostgreSQL controls altering and dropping through ownership, not grants. Add the principal to the owning role instead.',
+      `${note.comment} Consider:\n-- ${verb} <owning_role> ${dir} ${ident(request.principal.name)};`,
+      note.explanation,
       'critical'
       // No `covers` — the statement is a comment. Ownership is the answer, and
       // the reader needs that as a warning, not only as prose under a line
       // that does nothing when run.
     );
   }
+}
+
+/** Why ALTER / DROP cannot be granted here, per engine. Comment lines start with `--`. */
+function ownershipNote(dialect: string): { comment: string; explanation: string } {
+  const d = (dialect || '').toLowerCase();
+  if (d === 'cockroachdb') {
+    return {
+      comment:
+        '-- CockroachDB has no ALTER privilege (a schema change needs CREATE on the\n' +
+        '-- table), and grants DROP only on tables, views and sequences; otherwise the\n' +
+        '-- owner (or a member of its owning role) may alter or drop the object.',
+      explanation:
+        'CockroachDB controls altering through CREATE on the table or ownership, and dropping anything but a table, view or sequence through ownership. Add the principal to the owning role, or grant CREATE on the table.',
+    };
+  }
+  if (d === 'redshift') {
+    return {
+      comment:
+        '-- Amazon Redshift: Fox does not grant ALTER or DROP here; the object\'s owner\n' +
+        '-- (or a member of its owning role) may alter or drop it.',
+      explanation: 'Altering and dropping are left to ownership here. Add the principal to the owning role instead.',
+    };
+  }
+  const engine = d === 'yugabytedb' ? 'YugabyteDB' : 'PostgreSQL';
+  return {
+    comment: `-- ${engine} has no ALTER or DROP privilege: only an object's owner (or a\n-- member of its owning role) may alter or drop it.`,
+    explanation: `${engine} controls altering and dropping through ownership, not grants. Add the principal to the owning role instead.`,
+  };
 }
 
 export const postgresAccessSql: AccessSqlDialect = {

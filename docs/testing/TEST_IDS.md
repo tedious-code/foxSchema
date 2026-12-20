@@ -8,7 +8,7 @@ or `TestIds` for the same tree with autocomplete. `{name}` marks a part filled i
 time; "in FilterPicker" marks an ID a shared component draws from the prop written here.
 How to write a test with them: [WRITING_E2E.md](WRITING_E2E.md).
 
-Every control has a test ID: **1260** buttons, text boxes, selects and textareas.
+Every control has a test ID: **1262** buttons, text boxes, selects and textareas.
 
 ## access
 
@@ -629,7 +629,8 @@ Every control has a test ID: **1260** buttons, text boxes, selects and textareas
   - `deploy-confirm-dialog` · div · Execute sync script?
   - `deploy-dont-ask-again` · input
 - **MigrationProgressPanel** · `features/compare/components/MigrationProgressPanel.tsx`
-  - `migration-clear-migration-progress` · button
+  - `migration-clear-migration-progress` · button · Dismiss migration results
+  - `migration-collapse-progress` · button
   - `migration-complete` · h4
   - `migration-download-pre-migration` · button · Download pre-migration schema snapshot
   - `migration-failed` · h4
@@ -646,6 +647,7 @@ Every control has a test ID: **1260** buttons, text boxes, selects and textareas
   - `ack-mysql-binlog-risk` · input
   - `ack-narrowing-types` · input
   - `browse-connection-card` · dl
+  - `browse-store-type` · span
   - `execute-btn` · button
   - `git-commit-btn` · button
   - `migrate-copy-blueprint-ddl` · button
@@ -700,6 +702,7 @@ Every control has a test ID: **1260** buttons, text boxes, selects and textareas
   - `cloud-provider-credentials` · div
 - **ConnectionModal** · `features/connections/components/ConnectionModal.tsx`
   - `conn-auth-method` · select
+  - `conn-auth-source-input` · input · admin
   - `conn-cancel` · button · Cancel
   - `conn-close` · button · Close
   - `conn-database-browse` · button · Pick a database file on the server
@@ -1287,7 +1290,8 @@ Every control has a test ID: **1260** buttons, text boxes, selects and textareas
   - `peek-row-preview` · div
   - `peek-row-preview-error` · p
   - `peek-row-preview-sql` · pre
-  - `peek-row-save` · button · Save
+  - `peek-row-safe-mode-confirm` · p
+  - `peek-row-save` · button
   - `peek-row-select-all-cols` · button · All
   - `peek-row-select-none-cols` · button · None
   - `peek-row-submit` · button · Preview
@@ -1806,6 +1810,7 @@ Every control has a test ID: **1260** buttons, text boxes, selects and textareas
   - `dba-scorecard-export-md` · button · Export Markdown
   - `dba-scorecard-password-draft` · input · ••••••••
   - `dba-scorecard-run` · button
+  - `dba-scorecard-score-basis` · p
   - `dba-scorecard-score-ring` · div
   - `dba-scorecard-unlock` · button · Unlock
 - **FileQueryModal** · `features/utilities/components/FileQueryModal.tsx`
@@ -1885,6 +1890,7 @@ Every control has a test ID: **1260** buttons, text boxes, selects and textareas
   - `index-mgmt-load` · button · Load indexes
   - `index-mgmt-min-frag` · input · e.g. 10
   - `index-mgmt-no-defrag` · span
+  - `index-mgmt-not-analysed-{key}` · span
   - `index-mgmt-password` · input · ••••••••
   - `index-mgmt-row-{key}` · tr
   - `index-mgmt-save` · button · Save
@@ -1959,7 +1965,7 @@ Every control has a test ID: **1260** buttons, text boxes, selects and textareas
   - `server-insights-filter` · input
   - `server-insights-health-analyze-{tableName}` · button · Analyze
   - `server-insights-health-optimize-{tableName}` · button · Optimize
-  - `server-insights-health-vacuum-{tableName}` · button · Vacuum
+  - `server-insights-health-vacuum-{tableName}` · button
   - `server-insights-modal` · div
   - `server-insights-password-draft` · input · ••••••••
   - `server-insights-refresh` · button · Refresh
@@ -1970,6 +1976,7 @@ Every control has a test ID: **1260** buttons, text boxes, selects and textareas
   - `server-insights-session-filter-idle-tx` · data · Idle in transaction
   - `server-insights-session-filters` · div · Session quick filters
   - `server-insights-session-kill-{sessionId}` · button · Kill
+  - `server-insights-system-details` · div
   - `server-insights-tab-{id}` · button
   - `server-insights-unlock` · button · Unlock
 - **SqlTracerPanel** · `features/utilities/components/SqlTracerPanel.tsx`

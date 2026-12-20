@@ -49,6 +49,7 @@ import { connectionOptionLabel } from '@/shared/lib/dialectLabel';
 import {
   collectScorecardIndexes,
   computeDbaHealthScorecard,
+  describeScoreBasis,
   exportScorecardHtml,
   exportScorecardJson,
   exportScorecardMarkdown,
@@ -92,20 +93,25 @@ function downloadTextFile(filename: string, content: string, mimeType: string): 
   URL.revokeObjectURL(url);
 }
 
-function ScoreRing({ score }: { score: number }) {
+function ScoreRing({ score }: { score: number | null }) {
   const radius = 38;
   const circumference = 2 * Math.PI * radius;
-  const clamped = Math.max(0, Math.min(100, score));
+  // No check ran: an empty ring, never a full one.
+  const clamped = score === null ? 0 : Math.max(0, Math.min(100, score));
   const offset = circumference - (clamped / 100) * circumference;
 
   const strokeCls =
-    clamped >= 80
+    score === null
+      ? 'stroke-slate-700'
+      : clamped >= 80
       ? 'stroke-emerald-400'
       : clamped >= 50
         ? 'stroke-amber-400'
         : 'stroke-rose-400';
   const textCls =
-    clamped >= 80
+    score === null
+      ? 'text-slate-400'
+      : clamped >= 80
       ? 'text-emerald-300'
       : clamped >= 50
         ? 'text-amber-300'
@@ -139,10 +145,10 @@ function ScoreRing({ score }: { score: number }) {
       </svg>
       <div className="absolute inset-0 flex flex-col items-center justify-center">
         <span className={`text-2xl font-extrabold tabular-nums leading-none ${textCls}`}>
-          {clamped}
+          {score === null ? '—' : clamped}
         </span>
         <span className="mt-0.5 text-[10px] font-bold uppercase tracking-wider text-slate-400">
-          / 100
+          {score === null ? 'not scored' : '/ 100'}
         </span>
       </div>
     </div>
@@ -617,7 +623,7 @@ export const DbaHealthScorecardModal: React.FC<Props> = ({
             <p className="mx-auto mt-1 max-w-lg text-[12px] text-slate-400">
               Runs read-only checks for connection pool saturation, active blocking locks,
               idle-in-transaction sessions, table dead-tuple bloat, and unused indexes.
-              Unsupported checks for this dialect are cleanly marked as Skipped.
+              Checks this engine cannot answer are marked Skipped and left out of the score.
             </p>
             <p className="mt-2 text-[11px] text-slate-500">
               Exported reports contain zero passwords, hostnames, ports, or connection strings.
@@ -663,6 +669,9 @@ export const DbaHealthScorecardModal: React.FC<Props> = ({
                       </span>
                     ))}
                   </div>
+                  <p className="mt-2 text-[11px] text-slate-400" data-testid="dba-scorecard-score-basis">
+                    {describeScoreBasis(report)}
+                  </p>
                 </div>
               </div>
             </div>

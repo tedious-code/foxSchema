@@ -1021,13 +1021,16 @@ const SideBySideStatementSection: React.FC<{
   onPage,
   pageState,
 }) => {
-  const okGrids = useMemo(
-    () =>
-      items.filter(
-        (x): x is Extract<PaneItem, { kind: 'grid' }> => x.kind === 'grid' && Boolean(x.result.ok)
-      ),
-    [items]
-  );
+  // Compare picks grids by connection id, so one grid per connection: a
+  // connection listed twice gave duplicate React keys and an ambiguous picker.
+  const okGrids = useMemo(() => {
+    const seen = new Set<string>();
+    return items.filter((x): x is Extract<PaneItem, { kind: 'grid' }> => {
+      if (x.kind !== 'grid' || !x.result.ok || seen.has(x.connectionId)) return false;
+      seen.add(x.connectionId);
+      return true;
+    });
+  }, [items]);
   const canCompare = okGrids.length >= 2;
   /** Off by default — side-by-side shows plain grids until the user opts into Compare. */
   const [compareOn, setCompareOn] = useState(false);

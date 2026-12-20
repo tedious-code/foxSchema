@@ -128,7 +128,8 @@ describe('SQL editor one transaction', () => {
     executeSql.mockResolvedValue({ results: [ok(1)] });
     const tabId = await arm('INSERT INTO t VALUES (1);\nCOMMIT;\nINSERT INTO t VALUES (2);', [0, 1, 2]);
     await useSqlEditorStore.getState().execute({ confirmedWrites: true });
-    expect(executeSql.mock.calls.length).toBe(3);
+    // Not wrapped; the statements still go in one request (plain SQL is batched).
+    expect(executeSql.mock.calls.flatMap((call) => call[1] as string[])).toHaveLength(3);
     expect(executeSql.mock.calls.every((call) => !(call[5] as { transaction?: boolean } | undefined)?.transaction)).toBe(true);
     expect(useSqlEditorStore.getState().resultsByTab[tabId]?.warnings?.join('\n')).toMatch(/BEGIN, COMMIT or ROLLBACK/);
   });
@@ -139,7 +140,7 @@ describe('SQL editor one transaction', () => {
     executeSql.mockResolvedValue({ results: [ok(1)] });
     const tabId = await arm('INSERT INTO t VALUES (1);\nINSERT INTO t VALUES (2);', [0, 1], 'clickhouse');
     await useSqlEditorStore.getState().execute({ confirmedWrites: true });
-    expect(executeSql.mock.calls.length).toBe(2);
+    expect(executeSql.mock.calls.flatMap((call) => call[1] as string[])).toHaveLength(2);
     expect(executeSql.mock.calls.every((call) => !(call[5] as { transaction?: boolean } | undefined)?.transaction)).toBe(true);
     expect(useSqlEditorStore.getState().resultsByTab[tabId]?.warnings?.join('\n')).toMatch(/ClickHouse transactions are experimental/);
   });
@@ -174,7 +175,7 @@ describe('SQL editor one transaction', () => {
     executeSql.mockResolvedValue({ results: [ok(1)] });
     const tabId = await arm(sql, [0, 1], dialect);
     await useSqlEditorStore.getState().execute({ confirmedWrites: true });
-    expect(executeSql.mock.calls.length).toBe(2);
+    expect(executeSql.mock.calls.flatMap((call) => call[1] as string[])).toHaveLength(2);
     expect(executeSql.mock.calls.every((call) => !(call[5] as { transaction?: boolean } | undefined)?.transaction)).toBe(true);
     const warnings = useSqlEditorStore.getState().resultsByTab[tabId]?.warnings?.join('\n') ?? '';
     expect(warnings).toMatch(reason);

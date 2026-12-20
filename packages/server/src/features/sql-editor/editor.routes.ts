@@ -22,7 +22,7 @@ import {
   permissionSatisfied,
   type Permission,
 } from '@foxschema/shared';
-import { dialectHasTransactions, errorMessage, firstKeyword, isTransactionControl, sqlStatementCategories, sqlStatementCount, statementVerb } from '@foxschema/sql';
+import { dialectHasTransactions, errorMessage, firstKeyword, isTransactionControl, sqlStatementCategories, statementsSentByAnyReading, sqlStatementCount, statementVerb } from '@foxschema/sql';
 import { implicitCommitReason } from '@foxschema/db';
 import { dialectFeatureReason } from '@foxschema/features';
 import { isSingleSqlStatement } from '../../platform/statements/single-statement';
@@ -184,9 +184,31 @@ function turnsAutocommitOff(sql: string): boolean {
   return at > 0 && ['0', 'off', 'false'].includes(words[at + 1] ?? '');
 }
 
+/** Engines that read a cell as a T-SQL batch, where BEGIN … END is a control-of-flow block. */
+const TSQL_DIALECTS = new Set(['sqlserver', 'azuresql']);
+
+/**
+ * BEGIN / COMMIT / ROLLBACK that steer the transaction. On SQL Server a bare
+ * `BEGIN` or `END` is an IF / WHILE block, not a transaction (that is
+ * `BEGIN TRAN`); a bare `END` is COMMIT only where the engine says so
+ * (PostgreSQL family, SQLite, DuckDB).
+ */
+function steersOwnTransaction(piece: string, dialect: string): boolean {
+  if (!isTransactionControl(piece)) return false;
+  if (!TSQL_DIALECTS.has(dialect.toLowerCase())) return true;
+  const words = piece.replace(/;/g, ' ').trim().toLowerCase().split(/\s+/);
+  return !(words.length === 1 && (words[0] === 'begin' || words[0] === 'end'));
+}
+
+const OWN_TRANSACTION_REFUSAL =
+  'One transaction cannot include BEGIN, COMMIT or ROLLBACK: this batch has its own. Turn One transaction off and run it again. Nothing was run.';
+
 export function createEditorRoutes(deps: EditorRouteDeps): Router {
   const router = Router();
-  const sqlExecuteLimiter = rateLimit({ windowMs: 60 * 1000, max: 60 });
+  // Per user, per minute. The editor batches a script's plain statements into
+  // one request (up to MAX_STATEMENTS), so this counts requests, not
+  // statements; 120 leaves room for several destinations, paging and Peek.
+  const sqlExecuteLimiter = rateLimit({ windowMs: 60 * 1000, max: 120 });
   const codeCellLimiter = rateLimit({ windowMs: 60 * 1000, max: 30 });
   // `idempotency` is a factory, not the middleware. Passing the factory itself
   // made Express call it with (req, res, next); it returned a handler and never
@@ -232,14 +254,6 @@ export function createEditorRoutes(deps: EditorRouteDeps): Router {
     // A batch run as one transaction cannot steer the transaction itself: a
     // COMMIT inside it made the statements before it permanent, and a later
     // failure then rolled back nothing while the editor said it had.
-    if (transaction === true && (statements as string[]).some((sql) => isTransactionControl(sql))) {
-      sendError(
-        res,
-        'invalid_input',
-        'One transaction cannot include BEGIN, COMMIT or ROLLBACK. Run this batch without One transaction.',
-      );
-      return;
-    }
     // Resolve the connection before classifying: what a statement does depends
     // on how its database reads the text (a backslash, a `#`, a `$$` mean
     // different things to MySQL and PostgreSQL), so the gate needs the dialect.
@@ -252,6 +266,19 @@ export function createEditorRoutes(deps: EditorRouteDeps): Router {
       return;
     }
     const { dialect } = resolved;
+    // The same check on every statement inside each string, read as its
+    // database reads it: a T-SQL batch or `UPDATE …; ROLLBACK` sent as one
+    // string slipped past the first-keyword check above, and on SQL Server
+    // ended in "Transaction has been aborted." with nothing said up front.
+    if (
+      transaction === true &&
+      (statements as string[]).some((sql) =>
+        statementsSentByAnyReading(sql, dialect).some((piece) => steersOwnTransaction(piece, dialect)),
+      )
+    ) {
+      sendError(res, 'invalid_input', OWN_TRANSACTION_REFUSAL);
+      return;
+    }
     // On an engine with no transaction, BEGIN and ROLLBACK do nothing: each
     // statement commits as it runs, and a failure would leave the earlier ones
     // in place while the editor said the batch had rolled back. The sentence

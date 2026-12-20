@@ -268,5 +268,35 @@ describe('top-sql.service', () => {
       expect(res.failure.error).not.toContain('mySecretPass');
       expect(res.failure.error).toContain('postgres://admin:***@10.0.0.5:5432/prod');
     });
+
+    it('P2: says to enable performance_schema when MariaDB returns no digests because it is OFF', async () => {
+      vi.spyOn(ConnectionFactory, 'executeQuery').mockImplementation(async (_d, _o, sql) =>
+        /@@performance_schema/.test(sql) ? [{ ps: 0, digest: null }] : [],
+      );
+      const res = await probeTopSql({ dialect: 'mariadb', option: {} });
+      expect(res.ok).toBe(true);
+      if (!res.ok) return;
+      expect(res.value.available).toBe(false);
+      expect(res.value.hint).toMatch(/performance_schema is OFF on this MariaDB server/);
+      expect(res.value.hint).toMatch(/performance_schema = ON/);
+    });
+
+    it('P2: names the statements_digest consumer when performance_schema is on but digests are off', async () => {
+      vi.spyOn(ConnectionFactory, 'executeQuery').mockImplementation(async (_d, _o, sql) =>
+        /@@performance_schema/.test(sql) ? [{ ps: 1, digest: 'NO' }] : [],
+      );
+      const res = await probeTopSql({ dialect: 'mysql', option: {} });
+      expect(res.ok && res.value.available).toBe(false);
+      expect(res.ok && res.value.hint).toMatch(/statements_digest/);
+    });
+
+    it('P2: an empty digest table with recording on is still "available, no rows"', async () => {
+      vi.spyOn(ConnectionFactory, 'executeQuery').mockImplementation(async (_d, _o, sql) =>
+        /@@performance_schema/.test(sql) ? [{ ps: 1, digest: 'YES' }] : [],
+      );
+      const res = await probeTopSql({ dialect: 'mariadb', option: {} });
+      expect(res.ok && res.value.available).toBe(true);
+      expect(res.ok && res.value.hint).toBeUndefined();
+    });
   });
 });

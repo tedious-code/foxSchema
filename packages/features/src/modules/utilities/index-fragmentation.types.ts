@@ -55,6 +55,12 @@ export interface IndexFragmentationRow {
    * Null when the dialect has no usage counter. `0` means never used.
    */
   scanCount?: number | null;
+  /**
+   * The index was never analysed, so the catalog holds no statistics to read a
+   * percent from (Db2 before RUNSTATS: NLEAF and NUM_EMPTY_LEAFS are -1, which
+   * divided to a false 100%). `fragmentationPercent` is null alongside it.
+   */
+  statsMissing?: boolean;
 }
 
 export type IndexFragmentationSeverity = 'ok' | 'warn' | 'critical' | 'unknown';

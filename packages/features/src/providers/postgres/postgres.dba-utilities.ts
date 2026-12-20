@@ -54,15 +54,17 @@ function systemSql(uptime: string): string {
 SELECT
   NULL::int AS cpu_count,
   NULL::float8 AS cpu_usage_percent,
-  (SELECT setting::bigint * CASE unit WHEN '8kB' THEN 8192 WHEN 'kB' THEN 1024 ELSE 1 END
-     FROM pg_settings WHERE name = 'shared_buffers') AS memory_total_bytes,
+  -- shared_buffers is the buffer cache, not host RAM: it used to fill "RAM total".
+  NULL::bigint AS memory_total_bytes,
   NULL::bigint AS memory_used_bytes,
   NULL::bigint AS memory_available_bytes,
   NULL::bigint AS storage_total_bytes,
   pg_database_size(current_database()) AS storage_used_bytes,
   NULL::bigint AS storage_available_bytes,
   ${uptime},
-  version() AS server_version
+  version() AS server_version,
+  (SELECT setting::bigint * CASE unit WHEN '8kB' THEN 8192 WHEN 'kB' THEN 1024 ELSE 1 END
+     FROM pg_settings WHERE name = 'shared_buffers') AS shared_buffers_bytes
 `.trim();
 }
 

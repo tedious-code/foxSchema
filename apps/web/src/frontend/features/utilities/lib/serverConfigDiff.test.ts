@@ -48,6 +48,7 @@ describe('serverConfigDiff', () => {
       same: 1,
       onlyInA: 1,
       onlyInB: 1,
+      connection: 0,
     });
 
     const byName = new Map(result.rows.map((r) => [r.name, r]));
@@ -187,5 +188,46 @@ describe('serverConfigDiff', () => {
     expect(md).toContain('Env \\| B');
     expect(md).toContain('`a\\`b\\|c`');
     expect(md).toContain('`x\\`y`');
+  });
+
+  describe('P2 drift noise', () => {
+    it('treats the same value in another unit spelling as identical (0 ms vs 0s, 8kB pages vs MB)', () => {
+      const result = diffServerConfigs(
+        [
+          makeParam({ name: 'statement_timeout', value: '0', unit: 'ms' }),
+          makeParam({ name: 'shared_buffers', value: '16384', unit: '8kB' }),
+          makeParam({ name: 'autocommit', value: 'ON' }),
+        ],
+        [
+          makeParam({ name: 'statement_timeout', value: '0s', unit: null }),
+          makeParam({ name: 'shared_buffers', value: '128MB', unit: null }),
+          makeParam({ name: 'autocommit', value: 'on' }),
+        ],
+      );
+      expect(result.summary.different).toBe(0);
+      expect(result.summary.same).toBe(3);
+    });
+
+    it('does not count connection-specific values as drift (search_path, CockroachDB session_id, PG client source)', () => {
+      const result = diffServerConfigs(
+        [
+          makeParam({ name: 'search_path', value: 'demo_a' }),
+          makeParam({ name: 'session_id', value: '18f2e98c5e110ed1' }),
+          makeParam({ name: 'DateStyle', value: 'ISO, MDY', source: 'client' }),
+          makeParam({ name: 'max_connections', value: '100' }),
+        ],
+        [
+          makeParam({ name: 'search_path', value: 'demo_b' }),
+          makeParam({ name: 'session_id', value: '18f2e98cb8bfd9f6' }),
+          makeParam({ name: 'DateStyle', value: 'ISO, DMY', source: 'client' }),
+          makeParam({ name: 'max_connections', value: '200' }),
+        ],
+      );
+      expect(result.summary.different).toBe(1);
+      expect(result.summary.connection).toBe(3);
+      const byName = new Map(result.rows.map((r) => [r.name, r]));
+      expect(byName.get('search_path')!.status).toBe('connection');
+      expect(byName.get('max_connections')!.status).toBe('different');
+    });
   });
 });

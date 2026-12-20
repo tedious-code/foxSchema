@@ -14,6 +14,7 @@
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { isSubsetDialect } from '@foxschema/ui-shared';
 import { Code2, GripVertical, Loader2, Plus, X } from 'lucide-react';
 import { useSqlEditorStore, type DataPeekEntry } from '@/features/sql-editor/state/useSqlEditorStore';
 import {
@@ -65,7 +66,12 @@ const rowTestId = (base: string, id: string, index: number): string =>
 const PeekFilterBar: React.FC<{
   entry: DataPeekEntry;
   disabled?: boolean;
-}> = ({ entry, disabled }) => {
+  /**
+   * False on Redis and MongoDB: the SQL subset they read has no ORDER BY
+   * (query-subset.ts), so a sort row could only ever be refused.
+   */
+  orderable?: boolean;
+}> = ({ entry, disabled, orderable = true }) => {
   const updateDataPeekFilters = useSqlEditorStore((s) => s.updateDataPeekFilters);
   const clearDataPeekBaseFilter = useSqlEditorStore((s) => s.clearDataPeekBaseFilter);
   const [wheres, setWheres] = useState(() => splitPeekWhere(entry.whereClause));
@@ -248,6 +254,7 @@ const PeekFilterBar: React.FC<{
           Add condition
         </button>
       </div>
+      {orderable && (
       <div
         className={`flex min-w-0 flex-col gap-1 ${
           wheres.length === 1 && orders.length === 1
@@ -325,6 +332,7 @@ const PeekFilterBar: React.FC<{
           Add sort
         </button>
       </div>
+      )}
       <label className="flex items-center gap-1 shrink-0">
         <span className="text-xs font-bold uppercase tracking-wide text-slate-400">
           Limit
@@ -706,7 +714,7 @@ const PeekGrid: React.FC<{
       </div>
 
       {/* Keep filters editable while a page reloads so clearing WHERE can apply. */}
-      {tab === 'rows' && <PeekFilterBar entry={entry} />}
+      {tab === 'rows' && <PeekFilterBar entry={entry} orderable={!isSubsetDialect(dialect)} />}
 
       {openError && (
         <div

@@ -130,6 +130,11 @@ export function describeFragmentationChange(
     : `fragmentation rose ${formatPct(from)} → ${formatPct(to)}, which usually means the rebuild is still settling.`;
 }
 
+/** The probe flags an index it found no statistics for (Db2 before RUNSTATS). */
+function statsMissing(frag: IndexFragmentationApiRow | null | undefined): boolean {
+  return Boolean(frag?.statsMissing);
+}
+
 function fragClass(severity: ReturnType<typeof fragmentationSeverity>): string {
   if (severity === 'ok') return 'text-emerald-300';
   if (severity === 'warn') return 'text-amber-300';
@@ -1493,9 +1498,21 @@ export const IndexManagementModal: React.FC<Props> = ({
                               </td>
                               <td
                                 className={`px-2 py-2 align-top text-right font-bold tabular-nums ${fragClass(severity)}`}
-                                title={row.frag ? 'Fragmentation percent' : 'Fetch fragmentation'}
+                                title={
+                                  statsMissing(row.frag)
+                                    ? 'Never analysed: no statistics to read fragmentation from. Run RUNSTATS on the table and its indexes, then refresh.'
+                                    : row.frag
+                                      ? 'Fragmentation percent'
+                                      : 'Fetch fragmentation'
+                                }
                               >
-                                {formatPct(row.frag?.fragmentationPercent)}
+                                {statsMissing(row.frag) ? (
+                                  <span className="text-[11px] font-semibold text-slate-400" data-testid={`index-mgmt-not-analysed-${row.key}`}>
+                                    Not analysed (run RUNSTATS)
+                                  </span>
+                                ) : (
+                                  formatPct(row.frag?.fragmentationPercent)
+                                )}
                               </td>
                               <td
                                 className="px-2 py-2 align-top text-right tabular-nums text-slate-300"

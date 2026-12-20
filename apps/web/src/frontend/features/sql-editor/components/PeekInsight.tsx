@@ -89,7 +89,7 @@ export const PeekInsight: React.FC<{
       // paid serially. Batching also isolates failures per statement, where the
       // old loop threw away counts already paid for as soon as one key failed.
       const built = foreignKeys
-        .map((fk) => ({ fk, q: buildOrphanCount(tableName, fk, dialect) }))
+        .map((fk) => ({ fk, q: buildOrphanCount(tableName, fk, dialect, schema) }))
         .filter((x): x is { fk: (typeof foreignKeys)[number]; q: PreviewQuery } => x.q != null);
       if (built.length === 0) return;
       const { results } = await executeSql(

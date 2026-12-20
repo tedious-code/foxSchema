@@ -77,7 +77,8 @@ import {
 } from '../lib/accountAlterations';
 import type { AccessPrincipalDraft, PermissionRisk } from '../lib/access';
 import { writeClipboard } from '@/shared/utils/clipboard';
-import { describeAllowAll, dialectFamily, findAllowAllByName, type AllowAll } from '@foxschema/ui-shared';
+import { describeAllowAll, findAllowAllByName, type AllowAll } from '@foxschema/ui-shared';
+import { expiryField, userListCoach } from '../lib/engineWording';
 
 const RISK_STYLE: Record<PermissionRisk, string> = {
   low: 'text-emerald-300 border-emerald-500/40 bg-emerald-500/10',
@@ -103,32 +104,6 @@ function principalTypeOf(p: DbPrincipal): PrincipalType {
   return p.kind === 'user' ? 'user' : 'role';
 }
 
-/** Short, dialect-specific coaching shown after a connection is chosen. */
-function dialectCoach(dialect: string): string | null {
-  const d = dialect.toLowerCase();
-  if (d === 'postgres' || d === 'cockroachdb' || d === 'yugabytedb') {
-    return 'PostgreSQL treats a user as a role with LOGIN. The list shows Name, Type, Roles, and whether login is allowed.';
-  }
-  if (d === 'redshift') {
-    return 'Redshift uses USER and GROUP (not ROLE). Prefer groups for shared privileges, then grant the group to users.';
-  }
-  if (['mysql', 'mariadb', 'tidb'].includes(d)) {
-    return 'Accounts are identified as name@host. The same username with a different host is a different account — Host is required when adding a user.';
-  }
-  if (dialectFamily(d) === 'sqlserver') {
-    return 'SQL Server separates server LOGIN from database USER. Add user generates both statements — run the login against master, then the user against this database.';
-  }
-  if (d === 'oracle') {
-    return 'Oracle needs CREATE SESSION to log in (included in Add user). Rename is not supported here; Drop can optionally CASCADE owned objects.';
-  }
-  if (d === 'db2') {
-    return 'Db2 authenticates OS / LDAP logins — there is no CREATE USER. Add user (OS) creates the Linux account and GRANT CONNECT. Edit → Set password / Disable login / Enable login emit docker steps (chpasswd, passwd -l / -u). Grant access assigns table privileges.';
-  }
-  if (d === 'clickhouse') {
-    return 'ClickHouse supports create / rename / drop here. Account lock (disable) is not available — drop or revoke privileges instead.';
-  }
-  return 'Review the user and role list, choose Add / Edit / Drop, then copy the SQL preview. Fox Schema never applies it for you.';
-}
 
 export const UserManagement: React.FC<{
   onGrantAccess?: (draft: AccessPrincipalDraft) => void;
@@ -256,7 +231,7 @@ export const UserManagement: React.FC<{
     setCreateMode(createModes.preferred);
   }, [createModes]);
   const activeMode = createModes.options.find((o) => o.mode === createMode);
-  const coach = useMemo(() => (dialect ? dialectCoach(dialect) : null), [dialect]);
+  const coach = useMemo(() => (dialect ? userListCoach(dialect) : null), [dialect]);
   const listSupport = useMemo(
     () => (dialect ? dialectSupportsDbAccess(dialect) : null),
     [dialect]
@@ -1371,21 +1346,16 @@ export const UserManagement: React.FC<{
                     )}
 
                   {mode === 'edit' && alteration === 'expire' && support.canExpire && (
-                    <Field
-                      label="Expiry"
-                      hint={
-                        isMysqlFamily
-                          ? 'Days until password must change (leave empty for next-login expiry).'
-                          : 'ISO timestamp for VALID UNTIL, or leave empty for infinity (Postgres).'
-                      }
-                    >
-                      <input
-                        data-testid="user-valid-until"
-                        value={validUntil}
-                        onChange={(e) => setValidUntil(e.target.value)}
-                        placeholder={isMysqlFamily ? '90' : '2027-12-31'}
-                        className={inputCls}
-                      />
+                    <Field label="Expiry" hint={expiryField(dialect).hint}>
+                      {expiryField(dialect).input && (
+                        <input
+                          data-testid="user-valid-until"
+                          value={validUntil}
+                          onChange={(e) => setValidUntil(e.target.value)}
+                          placeholder={expiryField(dialect).placeholder}
+                          className={inputCls}
+                        />
+                      )}
                     </Field>
                   )}
 

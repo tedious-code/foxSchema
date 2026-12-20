@@ -775,6 +775,14 @@ describe('clone / archive table', () => {
     expect(executableSqlStatements(plan.statements).length).toBeGreaterThan(2);
   });
 
+  it('generateCloneTableSql refuses Redis and MongoDB instead of writing DDL they cannot run', () => {
+    for (const dialect of ['redis', 'mongodb']) {
+      const plan = generateCloneTableSql({ table: orders, dialect, existingTableNames: ['orders'] });
+      expect(plan.statements, dialect).toEqual([]);
+      expect(plan.error, dialect).toMatch(/no tables or DDL/);
+    }
+  });
+
   it('generateCloneTableSql can skip indexes and FKs', () => {
     const plan = generateCloneTableSql({
       table: orders,

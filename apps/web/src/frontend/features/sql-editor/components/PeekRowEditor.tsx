@@ -252,8 +252,8 @@ export const PeekRowEditor: React.FC<Props> = ({
   const [updateColumns, setUpdateColumns] = useState<Set<string>>(new Set());
 
   const fields = useMemo(
-    () => buildPeekFields({ mode, columns, table, keyNames, identityColumns }),
-    [mode, columns, table, keyNames, identityColumns]
+    () => buildPeekFields({ mode, columns, table, keyNames, identityColumns, dialect }),
+    [mode, columns, table, keyNames, identityColumns, dialect]
   );
 
   useEffect(() => {
@@ -330,6 +330,7 @@ export const PeekRowEditor: React.FC<Props> = ({
         draftRow: draftToArray(columns, snapshotDraft, originalRow),
         keyColumns,
         onlyColumns: snapshotUpdateColumns,
+        columnTypes: table.columns,
       });
       if ('error' in plan) return { error: plan.error };
       return { sql: plan.displaySql || plan.sql };
@@ -339,6 +340,7 @@ export const PeekRowEditor: React.FC<Props> = ({
       dialect,
       values: draftToRowValues(columns, snapshotDraft),
       identityColumns,
+      columnTypes: table.columns,
     });
     if ('error' in plan) return { error: plan.error };
     return { sql: plan.displaySql || plan.sql };

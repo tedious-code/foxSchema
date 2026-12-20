@@ -195,8 +195,8 @@ export const WriteConfirmDialog: React.FC<Props> = ({
             <p className="text-sm text-slate-300 leading-relaxed">
               This run includes{' '}
               <span className="font-bold text-amber-300">{writeStatements.length}</span> statement
-              {writeStatements.length === 1 ? '' : 's'} that modif
-              {writeStatements.length === 1 ? 'ies' : 'y'} data or schema, executing against{' '}
+              {writeStatements.length === 1 ? '' : 's'} that change
+              {writeStatements.length === 1 ? 's' : ''} data, schema, sessions or permissions, executing against{' '}
               <span className="font-bold text-slate-100">{credentialCount}</span> database
               {credentialCount === 1 ? '' : 's'}.
             </p>

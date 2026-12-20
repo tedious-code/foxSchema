@@ -232,8 +232,10 @@ export function buildPeekFields(args: {
   table: Pick<TableSchema, 'columns'>;
   keyNames: string[];
   identityColumns: Set<string>;
+  /** Destination engine; Oracle's DATE holds a time of day too. */
+  dialect?: string;
 }): PeekField[] {
-  const { mode, columns, table, keyNames, identityColumns } = args;
+  const { mode, columns, table, keyNames, identityColumns, dialect } = args;
   const keyLower = new Set(keyNames.map((k) => k.toLowerCase()));
   const identityLower = new Set([...identityColumns].map((c) => c.toLowerCase()));
 
@@ -242,7 +244,11 @@ export function buildPeekFields(args: {
       (c) => c.name.toLowerCase() === name.toLowerCase()
     );
     const rawType = meta?.type ?? '';
-    const facts = describeSqlType(rawType);
+    const described = describeSqlType(rawType);
+    // Oracle DATE always carries a time, and Fox reads it as
+    // 'YYYY-MM-DD HH:MM:SS' (written back through TO_DATE).
+    const facts: TypeFacts =
+      dialect === 'oracle' && described.kind === 'date' ? { ...described, kind: 'timestamp' } : described;
     const isKey = keyLower.has(name.toLowerCase());
     const isIdentity = identityLower.has(name.toLowerCase()) || Boolean(meta?.identity);
     const hasDefault = meta?.defaultValue != null && meta.defaultValue !== '';

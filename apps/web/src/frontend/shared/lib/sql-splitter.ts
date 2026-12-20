@@ -84,11 +84,18 @@ function lruSet<T>(cache: Map<string, T>, key: string, value: T, max: number): v
   cache.set(key, value);
 }
 
-export function splitSqlStatements(sql: string): SplitStatement[] {
-  const hit = lruGet(SPLIT_CACHE, sql);
+/**
+ * `dialects`: the engines the statements run on (the tab's destinations). A
+ * MySQL-family executable comment (`/*!…*\/`) is a statement only where every
+ * one of them runs it; every caller that indexes the same buffer must pass the
+ * same list, or run checks point at different cells.
+ */
+export function splitSqlStatements(sql: string, dialects: readonly string[] = []): SplitStatement[] {
+  const key = `${dialects.join(',')}\u0000${sql}`;
+  const hit = lruGet(SPLIT_CACHE, key);
   if (hit) return hit;
-  const stmts = splitSqlStatementsUncached(sql);
-  lruSet(SPLIT_CACHE, sql, stmts, SPLIT_CACHE_MAX);
+  const stmts = splitSqlStatementsUncached(sql, dialects);
+  lruSet(SPLIT_CACHE, key, stmts, SPLIT_CACHE_MAX);
   return stmts;
 }
 

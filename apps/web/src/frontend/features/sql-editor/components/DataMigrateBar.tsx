@@ -19,7 +19,17 @@ import {
   type DataMigrateRunDetail,
   type DataMigrateRunSummary,
 } from '@/features/sql-editor/api/dataMigrateApi';
-import { buildDataMigratePlans, buildDestSnapshotJson, buildRestorePlansFromSnapshot, isUsableDataMigrateSnapshot, snapshotTargetConnectionId } from '@/features/sql-editor/lib/dataMigratePlans';
+import {
+  buildDataMigratePlans,
+  buildDestSnapshotJson,
+  buildRestorePlansFromSnapshot,
+  DEFAULT_DATA_MIGRATE_OPS,
+  isUsableDataMigrateSnapshot,
+  sequenceColumnsWritten,
+  snapshotTargetConnectionId,
+  type DataMigrateOpsEnabled,
+  type DataMigratePlanItem,
+} from '@/features/sql-editor/lib/dataMigratePlans';
 import {
   classifyRowsByKey,
   DATA_MIGRATE_ROW_CAP,
@@ -29,7 +39,7 @@ import {
   selectMigrateOps,
   type ClassifiedRowDiff,
 } from '@/features/sql-editor/lib/resultRowDiff';
-import { identityInsertFor } from '@foxschema/ui-shared';
+import { identityInsertFor, isSubsetDialect } from '@foxschema/ui-shared';
 import { assessPeekEditability, resolvePeekKeyColumns } from '@/features/sql-editor/lib/rowDml';
 import { singleTableForResultEdit } from '@/shared/lib/tablePreview';
 import type { TableSchema } from '@/shared/lib/types';
@@ -54,6 +64,15 @@ export interface DataMigrateGrid {
   hasMore?: boolean;
 }
 
+/** A checked, built Apply waiting to run (see `prepareApply`). */
+type PreparedApply = {
+  plans: DataMigratePlanItem[];
+  snapshotJson: string | undefined;
+  script: string;
+  identityInsertTable: string | undefined;
+  sequenceResync: { table: string; columns: string[] } | undefined;
+};
+
 type ProgressItem = {
   keyLabel: string;
   op: ClassifiedRowDiff['op'];
@@ -73,6 +92,13 @@ interface Props {
   /** Row Sync checkboxes — which differing keys to include in migrate. */
   selectedSyncKeys?: ReadonlySet<string>;
   onSelectedSyncKeysChange?: (keys: Set<string>) => void;
+  /**
+   * Controlled Add / Edit / Delete choice. ResultsPanel holds it: Apply
+   * refreshes the destination, which unmounts this bar, and a choice kept here
+   * came back as the defaults — a Delete the user had unticked ticked again.
+   */
+  opsEnabled?: DataMigrateOpsEnabled;
+  onOpsEnabledChange?: (ops: DataMigrateOpsEnabled) => void;
   onAfterMigrate?: () => void;
   onOpenServerBeamSample?: () => void;
 }
@@ -86,6 +112,8 @@ export const DataMigrateBar: React.FC<Props> = ({
   onKeyNamesChange,
   selectedSyncKeys = new Set(),
   onSelectedSyncKeysChange,
+  opsEnabled: opsEnabledProp,
+  onOpsEnabledChange,
   onAfterMigrate,
   onOpenServerBeamSample,
 }) => {
@@ -149,10 +177,23 @@ export const DataMigrateBar: React.FC<Props> = ({
     }
   };
 
-  /** Ops default on when that op has rows — Sync alone can enable Migrate. */
-  const [doInsert, setDoInsert] = useState(true);
-  const [doUpdate, setDoUpdate] = useState(true);
-  const [doDelete, setDoDelete] = useState(true);
+  /** Add / Edit start on; Delete starts off (DEFAULT_DATA_MIGRATE_OPS). */
+  const [opsLocal, setOpsLocal] = useState<DataMigrateOpsEnabled>(DEFAULT_DATA_MIGRATE_OPS);
+  const chosenOps = opsEnabledProp ?? opsLocal;
+  const setOp = (op: keyof DataMigrateOpsEnabled, on: boolean) => {
+    const next = { ...chosenOps, [op]: on };
+    if (onOpsEnabledChange) onOpsEnabledChange(next);
+    else setOpsLocal(next);
+  };
+  // Edit and Delete are UPDATE / DELETE of one row by its key — row editing.
+  // ClickHouse changes rows by background mutation instead, so the feature
+  // table switches row editing off there; Add (a plain INSERT) still runs.
+  // Shown and sent as off, like Transaction on an engine without one, and the
+  // user's own choice comes back for a destination that has it.
+  const destRowEditing = dialectFeatures(dest.dialect).rowEditing;
+  const doInsert = chosenOps.insert;
+  const doUpdate = chosenOps.update && destRowEditing.supported;
+  const doDelete = chosenOps.delete && destRowEditing.supported;
   const [includeIdentity, setIncludeIdentity] = useState(false);
   /** Safety: one transaction for the whole batch (Stop mode). Off with Continue = per-op commits. */
   const [useTransaction, setUseTransaction] = useState(true);
@@ -190,6 +231,8 @@ export const DataMigrateBar: React.FC<Props> = ({
   const [previewOpen, setPreviewOpen] = useState(false);
   const [previewSql, setPreviewSql] = useState('');
   const [safeConfirmOpen, setSafeConfirmOpen] = useState(false);
+  /** What the Safe mode confirm will apply — checked and built before it opened. */
+  const [pendingApply, setPendingApply] = useState<PreparedApply | null>(null);
 
   const editability = useMemo(
     () => assessPeekEditability({ dialect: dest.dialect, table, resultColumns: source.columns }),
@@ -276,6 +319,8 @@ export const DataMigrateBar: React.FC<Props> = ({
       identityColumns: editability.identityColumns,
       identityGeneration: identityGenerationForTable,
       ignoreColumns,
+      // Oracle DATE / TIMESTAMP are written through TO_DATE / TO_TIMESTAMP.
+      columnTypes: table?.columns,
     });
     if (plans.length === 0) {
       return errors[0] ?? 'No SQL for the current Sync selection.';
@@ -304,11 +349,15 @@ export const DataMigrateBar: React.FC<Props> = ({
   };
 
   const requestApply = () => {
+    if (applying || !canDml) return;
+    const prepared = prepareApply();
+    if (!prepared) return;
     if (safeMode) {
+      setPendingApply(prepared);
       setSafeConfirmOpen(true);
       return;
     }
-    void apply();
+    void runApply(prepared);
   };
 
   const openHistory = async () => {
@@ -330,15 +379,19 @@ export const DataMigrateBar: React.FC<Props> = ({
     }
   };
 
-  const apply = async () => {
-    if (applying || !canDml) return;
+  /**
+   * Every check, toast and plan Apply needs, with nothing run yet. Called
+   * before the Safe mode confirm, so a refusal shows instead of the confirm
+   * rather than after the user has said yes to it.
+   */
+  const prepareApply = (): PreparedApply | null => {
     if (!editTarget.ok || !table) {
       toast({
         tone: 'warning',
         title: 'Data migrate needs a single-table SELECT',
         body: editTarget.ok ? 'Table not found in schema cache.' : editTarget.reason,
       });
-      return;
+      return null;
     }
     if (keyNames.length === 0) {
       toast({
@@ -346,7 +399,7 @@ export const DataMigrateBar: React.FC<Props> = ({
         title: 'Pick at least one Key column',
         body: 'Check a shared column under Keys (for example ATTRIBUTENAME) so rows can match.',
       });
-      return;
+      return null;
     }
     const keysMissing = keyNames.filter(
       (k) =>
@@ -359,11 +412,11 @@ export const DataMigrateBar: React.FC<Props> = ({
         title: 'Key columns missing from the result',
         body: `Include ${keysMissing.join(', ')} in the SELECT, or pick a Key that is in both grids.`,
       });
-      return;
+      return null;
     }
     if (selected.uncappedCount === 0) {
       toast({ tone: 'info', title: 'Nothing to migrate', body: 'Grids match for the selected ops.' });
-      return;
+      return null;
     }
     if (filtered.uncappedCount === 0) {
       toast({
@@ -373,7 +426,7 @@ export const DataMigrateBar: React.FC<Props> = ({
           'You chose Add / Edit / Delete but no differing rows are checked. ' +
           'Use the Sync column on the destination grid or click Sync all.',
       });
-      return;
+      return null;
     }
     if (classification.duplicateKeys > 0) {
       toast({
@@ -383,7 +436,7 @@ export const DataMigrateBar: React.FC<Props> = ({
           `${classification.duplicateKeys} duplicate key value(s) — migrate refuses to guess which row to write. ` +
           'Tighten the SELECT (DISTINCT / better keys) or pick a unique key set.',
       });
-      return;
+      return null;
     }
     // Name Keys may align Sync / Add-only migrate, but UPDATE/DELETE WHERE on a
     // non-unique column can rewrite or delete every matching destination row.
@@ -397,7 +450,7 @@ export const DataMigrateBar: React.FC<Props> = ({
     });
     if (!keySafety.ok) {
       toast({ tone: 'warning', title: keySafety.title, body: keySafety.body });
-      return;
+      return null;
     }
     if (filtered.uncappedCount > DATA_MIGRATE_ROW_CAP) {
       toast({
@@ -412,7 +465,7 @@ export const DataMigrateBar: React.FC<Props> = ({
         onAction: onOpenServerBeamSample,
         durationMs: 14_000,
       });
-      return;
+      return null;
     }
 
     // Include identity writes the source id explicitly, which most engines
@@ -445,7 +498,7 @@ export const DataMigrateBar: React.FC<Props> = ({
             `${dest.dialect} cannot take an explicit identity value. Turn off Include identity to let the destination assign ids.`,
           durationMs: 12_000,
         });
-        return;
+        return null;
       }
 
       // SQL Server and Azure SQL gate it on the session instead. The server
@@ -456,20 +509,25 @@ export const DataMigrateBar: React.FC<Props> = ({
       }
 
       // Where a sequence backs the column, writing an id explicitly does not
-      // advance it, so the destination will hand out ids that already exist.
-      // The migration itself succeeds, which is what makes it worth saying.
-      if (supports.some((s) => s.resyncSequence)) {
-        toast({
-          tone: 'warning',
-          title: 'Reset the identity sequence after this migrate',
-          body:
-            `${dest.dialect} keeps its sequence where it was when an id is written ` +
-            'explicitly, so the next generated id will collide with a row this ' +
-            'migrate inserted. Advance the sequence past the highest id once it finishes.',
-          durationMs: 14_000,
-        });
-      }
+      // advance it. That is handled below for every insert, not only here:
+      // a Postgres SERIAL id is written with Include identity off too.
     }
+
+    // Sequence-backed columns the inserts write. The server advances their
+    // sequences after the run (Postgres family) or says what to do by hand
+    // (Oracle, Db2); without it the destination's next plain INSERT drew an
+    // id this migrate had just used — a duplicate key.
+    const sequenceColumns = filtered.ops.some((o) => o.op === 'insert')
+      ? sequenceColumnsWritten({
+          tableColumns: table.columns,
+          sourceColumns: source.columns,
+          ignoreColumns,
+          includeIdentity,
+          identityColumns: editability.identityColumns,
+        })
+      : [];
+    const sequenceResync =
+      sequenceColumns.length > 0 ? { table: tableName, columns: sequenceColumns } : undefined;
 
     // Columns the source SELECT returns that the destination table does not
     // have. INSERT/UPDATE name them, so the op fails at the database with a
@@ -477,8 +535,17 @@ export const DataMigrateBar: React.FC<Props> = ({
     // information to say so upfront is already computed (editableColumns is the
     // dest table ∩ source result), it just was not being read. Most likely when
     // comparing across dialects, where the two schemas have drifted.
-    if (filtered.ops.some((o) => o.op === 'insert' || o.op === 'update')) {
-      const writable = new Set(editability.editableColumns.map((c) => c.toLowerCase()));
+    //
+    // Read the destination table's own columns. `editability.editableColumns`
+    // is empty whenever the table cannot be edited row by row (no key in the
+    // result, a Mongo `_id` against Redis's `id`), which made every column
+    // look missing. Redis and MongoDB are skipped: a hash or a document takes
+    // any field, and their "columns" are only a sample of what is stored.
+    if (
+      !isSubsetDialect(dest.dialect) &&
+      filtered.ops.some((o) => o.op === 'insert' || o.op === 'update')
+    ) {
+      const writable = new Set(table.columns.map((c) => c.name.toLowerCase()));
       const ignored = new Set(ignoreColumns.map((c) => c.toLowerCase()));
       const unknown = source.columns.filter(
         (c) => !writable.has(c.toLowerCase()) && !ignored.has(c.toLowerCase())
@@ -492,7 +559,7 @@ export const DataMigrateBar: React.FC<Props> = ({
             'Add / Edit would write columns the destination does not have. ' +
             'Drop them from the source SELECT, or list them under Ignore columns.',
         });
-        return;
+        return null;
       }
     }
 
@@ -523,6 +590,8 @@ export const DataMigrateBar: React.FC<Props> = ({
       identityColumns: editability.identityColumns,
       identityGeneration: identityGenerationForTable,
       ignoreColumns,
+      // Oracle DATE / TIMESTAMP are written through TO_DATE / TO_TIMESTAMP.
+      columnTypes: table?.columns,
     });
     if (errors.length) {
       toast({
@@ -531,7 +600,7 @@ export const DataMigrateBar: React.FC<Props> = ({
         body: errors.slice(0, 3).join(' · '),
       });
     }
-    if (plans.length === 0) return;
+    if (plans.length === 0) return null;
 
     const snapshotJson = backupEnabled
       ? buildDestSnapshotJson({
@@ -549,7 +618,17 @@ export const DataMigrateBar: React.FC<Props> = ({
       `-- useTransaction=${transactionOn} continueOnError=${continueOnError} backup=${backupEnabled}`,
       ...plans.map((p) => `-- ${p.op} ${p.keyLabel}\n${p.plan.displaySql};`),
     ].join('\n\n');
+    return { plans, snapshotJson, script, identityInsertTable, sequenceResync };
+  };
 
+  const runApply = async ({
+    plans,
+    snapshotJson,
+    script,
+    identityInsertTable,
+    sequenceResync,
+  }: PreparedApply) => {
+    if (applying || !canDml) return;
     setApplying(true);
     setFailedSummary([]);
     setProgress(
@@ -612,9 +691,17 @@ export const DataMigrateBar: React.FC<Props> = ({
           sql: p.plan.sql,
           params: p.plan.params,
         })),
-        { useTransaction: transactionOn, continueOnError, identityInsertTable }
+        { useTransaction: transactionOn, continueOnError, identityInsertTable, sequenceResync }
       );
       results = out.results;
+      for (const warning of out.warnings ?? []) {
+        toast({
+          tone: 'warning',
+          title: 'Check the destination sequence',
+          body: warning,
+          durationMs: 14_000,
+        });
+      }
       failCount = out.failCount;
       rolledBack = out.rolledBack;
       setProgress(
@@ -780,6 +867,12 @@ export const DataMigrateBar: React.FC<Props> = ({
       tableName: backup.tableName,
       dialect: backup.dialect,
       schema: targetConn.schema,
+      // The restore target's own table, for Oracle date binding.
+      columnTypes: useSqlEditorStore
+        .getState()
+        .schemaCache[targetConnectionId]?.tables?.find(
+          (t) => t.name.toLowerCase() === backup.tableName.toLowerCase()
+        )?.columns,
     });
     if (errors.length) {
       toast({
@@ -1028,28 +1121,40 @@ export const DataMigrateBar: React.FC<Props> = ({
             type="checkbox"
             data-testid={`sql-data-migrate-insert-${statementIndex}`}
             checked={doInsert}
-            onChange={(e) => setDoInsert(e.target.checked)}
+            onChange={(e) => setOp('insert', e.target.checked)}
             className="rounded border-emerald-600 accent-emerald-500"
           />
           Add ({classification.inserts.length})
         </label>
-        <label className="inline-flex items-center gap-1.5 cursor-pointer select-none rounded-md border border-amber-500/40 bg-amber-950/40 px-2 py-0.5 text-amber-200">
+        <label
+          className={`inline-flex items-center gap-1.5 select-none rounded-md border border-amber-500/40 bg-amber-950/40 px-2 py-0.5 text-amber-200 ${
+            destRowEditing.supported ? 'cursor-pointer' : 'cursor-not-allowed opacity-50'
+          }`}
+          title={destRowEditing.reason}
+        >
           <input
             type="checkbox"
             data-testid={`sql-data-migrate-update-${statementIndex}`}
             checked={doUpdate}
-            onChange={(e) => setDoUpdate(e.target.checked)}
-            className="rounded border-amber-600 accent-amber-500"
+            disabled={!destRowEditing.supported}
+            onChange={(e) => setOp('update', e.target.checked)}
+            className="rounded border-amber-600 accent-amber-500 disabled:cursor-not-allowed"
           />
           Edit ({classification.updates.length})
         </label>
-        <label className="inline-flex items-center gap-1.5 cursor-pointer select-none rounded-md border border-rose-500/40 bg-rose-950/40 px-2 py-0.5 text-rose-200">
+        <label
+          className={`inline-flex items-center gap-1.5 select-none rounded-md border border-rose-500/40 bg-rose-950/40 px-2 py-0.5 text-rose-200 ${
+            destRowEditing.supported ? 'cursor-pointer' : 'cursor-not-allowed opacity-50'
+          }`}
+          title={destRowEditing.reason}
+        >
           <input
             type="checkbox"
             data-testid={`sql-data-migrate-delete-${statementIndex}`}
             checked={doDelete}
-            onChange={(e) => setDoDelete(e.target.checked)}
-            className="rounded border-rose-600 accent-rose-500"
+            disabled={!destRowEditing.supported}
+            onChange={(e) => setOp('delete', e.target.checked)}
+            className="rounded border-rose-600 accent-rose-500 disabled:cursor-not-allowed"
           />
           Delete ({classification.deletes.length})
         </label>
@@ -1216,6 +1321,15 @@ export const DataMigrateBar: React.FC<Props> = ({
           )}
         </button>
       </div>
+
+      {!destRowEditing.supported && (
+        <p
+          className="text-[11px] font-semibold text-amber-400/90"
+          data-testid={`sql-data-migrate-row-edit-off-${statementIndex}`}
+        >
+          Add only on {destProvider}: Edit and Delete write one row by its key. {destRowEditing.reason}
+        </p>
+      )}
 
       {classification.unresolved > 0 && (
         <p
@@ -1480,7 +1594,10 @@ export const DataMigrateBar: React.FC<Props> = ({
         createPortal(
           <div
             className="fixed inset-0 z-[350] flex items-center justify-center bg-black/70 p-4"
-            onClick={() => setSafeConfirmOpen(false)}
+            onClick={() => {
+              setSafeConfirmOpen(false);
+              setPendingApply(null);
+            }}
           >
             <div
               className="w-full max-w-md rounded-xl border border-amber-500/40 bg-slate-900 p-5 shadow-2xl"
@@ -1500,7 +1617,10 @@ export const DataMigrateBar: React.FC<Props> = ({
                 <button data-testid="sql-data-migrate-safe-cancel"
                   type="button"
                   className="px-3 py-1.5 text-xs font-semibold text-slate-400 hover:text-slate-200"
-                  onClick={() => setSafeConfirmOpen(false)}
+                  onClick={() => {
+                    setSafeConfirmOpen(false);
+                    setPendingApply(null);
+                  }}
                 >
                   Cancel
                 </button>
@@ -1509,8 +1629,10 @@ export const DataMigrateBar: React.FC<Props> = ({
                   data-testid="sql-data-migrate-safe-confirm-apply"
                   className="px-3 py-1.5 text-xs font-bold rounded-md border border-cyan-400/50 bg-cyan-600/50 text-cyan-100"
                   onClick={() => {
+                    const prepared = pendingApply;
                     setSafeConfirmOpen(false);
-                    void apply();
+                    setPendingApply(null);
+                    if (prepared) void runApply(prepared);
                   }}
                 >
                   Apply {migrateCount} ops

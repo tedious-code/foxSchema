@@ -95,6 +95,17 @@ function planKeyOf(s: SyncState): string {
   return (entry.key ??= JSON.stringify(entry.plan));
 }
 
+/** `indexSelection` without the opt-ins of `tables` (unticked tables carry none). */
+function withoutIndexOptIns(
+  indexSelection: Record<string, Record<string, boolean>>,
+  tables: readonly string[]
+): Record<string, Record<string, boolean>> {
+  if (!tables.some((t) => t in indexSelection)) return indexSelection;
+  const next = { ...indexSelection };
+  for (const t of tables) delete next[t];
+  return next;
+}
+
 export const useSyncStore = create<SyncState>()(
   persist(
     (set, get) => {
@@ -462,13 +473,18 @@ export const useSyncStore = create<SyncState>()(
   toggleSyncSelection: (tableName) => {
     const s = get();
     if (!s.compareResult) return;
-    const nextSelection = { ...s.syncSelection, [tableName]: !s.syncSelection[tableName] };
+    const ticking = !s.syncSelection[tableName];
+    const nextSelection = { ...s.syncSelection, [tableName]: ticking };
+    // Unticking a table takes all of its changes out of the script, its index
+    // opt-ins included — they used to stay and deploy as an index-only ALTER.
+    const nextIndex = ticking ? s.indexSelection : withoutIndexOptIns(s.indexSelection, [tableName]);
     set({
       syncSelection: nextSelection,
+      indexSelection: nextIndex,
       generatedSql: regenerateSql(s, {
         selection: nextSelection,
         memberSelection: s.memberSelection,
-        indexSelection: s.indexSelection,
+        indexSelection: nextIndex,
         columnSelection: s.columnSelection,
         triggerSelection: s.triggerSelection,
       }),
@@ -483,12 +499,17 @@ export const useSyncStore = create<SyncState>()(
     for (const t of s.compareResult.tables) {
       if (t.status !== 'UNCHANGED') nextSelection[t.tableName] = selected;
     }
+    // Select none unticks every table it covers; their index opt-ins go too.
+    const nextIndex = selected
+      ? s.indexSelection
+      : withoutIndexOptIns(s.indexSelection, Object.keys(nextSelection));
     set({
       syncSelection: nextSelection,
+      indexSelection: nextIndex,
       generatedSql: regenerateSql(s, {
         selection: nextSelection,
         memberSelection: s.memberSelection,
-        indexSelection: s.indexSelection,
+        indexSelection: nextIndex,
         columnSelection: s.columnSelection,
         triggerSelection: s.triggerSelection,
       }),

@@ -301,3 +301,78 @@ describe('rowDml', () => {
     });
   });
 });
+
+/**
+ * 2026-12-07 / second pass: Fox reads Oracle DATE and TIMESTAMP as wall-clock
+ * text (`2024-01-15 10:20:30`), and no longer changes the session's
+ * NLS_DATE_FORMAT — that broke the user's own `'01-JAN-24'` literals. So the
+ * grid's own writes say the format: TO_DATE / TO_TIMESTAMP around the bound
+ * value, in SET, VALUES and the key WHERE alike. Zoned timestamps and every
+ * other engine bind as before.
+ */
+describe('rowDml · Oracle dates are bound with an explicit format', () => {
+  const columnTypes = [
+    { name: 'ID', type: 'NUMBER(10)' },
+    { name: 'HIRED', type: 'DATE' },
+    { name: 'SEEN', type: 'TIMESTAMP(6)' },
+    { name: 'AT_TZ', type: 'TIMESTAMP(6) WITH TIME ZONE' },
+    { name: 'NOTE', type: 'VARCHAR2(40)' },
+  ];
+  const TO_DATE = "TO_DATE(:%, 'YYYY-MM-DD HH24:MI:SS')";
+  const TO_TS = "TO_TIMESTAMP(:%, 'YYYY-MM-DD HH24:MI:SS.FF')";
+  const shape = (s: string) => s.replace(/:\d+/g, ':%');
+
+  it('UPDATE wraps DATE / TIMESTAMP in SET and in a date key', () => {
+    const plan = buildPeekUpdate({
+      tableName: 'EMP',
+      dialect: 'oracle',
+      columns: ['HIRED', 'SEEN', 'AT_TZ', 'NOTE'],
+      originalRow: ['2024-01-15 00:00:00', '2024-01-15 10:20:30.123', 'x', 'a'],
+      draftRow: ['2024-02-01 00:00:00', '2024-02-01 08:00:00', 'y', '2024-02-01 08:00:00'],
+      keyColumns: [{ name: 'HIRED', resultIndex: 0 }],
+      columnTypes,
+    });
+    if ('error' in plan) throw new Error(plan.error);
+    expect(shape(plan.sql)).toContain(`"SEEN" = ${TO_TS}`);
+    expect(shape(plan.sql)).toContain('"AT_TZ" = :%');
+    expect(shape(plan.sql)).toContain('"NOTE" = :%');
+    expect(shape(plan.sql)).toContain(`WHERE "HIRED" = ${TO_DATE}`);
+    expect(plan.params).toEqual(['2024-02-01 08:00:00', 'y', '2024-02-01 08:00:00', '2024-01-15 00:00:00']);
+  });
+
+  it('INSERT wraps them in VALUES, and Copy INSERT shows the same', () => {
+    const plan = buildPeekInsert({
+      tableName: 'EMP',
+      dialect: 'oracle',
+      values: { ID: 1, HIRED: '2024-01-15', SEEN: '2024-01-15T10:20:30', NOTE: null },
+      columnTypes,
+    });
+    if ('error' in plan) throw new Error(plan.error);
+    expect(shape(plan.sql)).toBe(`INSERT INTO "EMP" ("ID", "HIRED", "SEEN", "NOTE") VALUES (:%, ${TO_DATE}, ${TO_TS}, :%)`);
+    // A browser datetime value's `T` is the format's space.
+    expect(plan.params).toEqual([1, '2024-01-15', '2024-01-15 10:20:30', null]);
+    expect(plan.literalSql).toContain("TO_DATE('2024-01-15', 'YYYY-MM-DD HH24:MI:SS')");
+  });
+
+  it('DELETE wraps a date key', () => {
+    const plan = buildPeekDelete({
+      tableName: 'EMP',
+      dialect: 'oracle',
+      columns: ['HIRED'],
+      row: ['2024-01-15 00:00:00'],
+      keyColumns: [{ name: 'HIRED', resultIndex: 0 }],
+      columnTypes,
+    });
+    if ('error' in plan) throw new Error(plan.error);
+    expect(shape(plan.sql)).toBe(`DELETE FROM "EMP" WHERE "HIRED" = ${TO_DATE}`);
+  });
+
+  it('leaves NULL bare, and every other engine untouched', () => {
+    const nul = buildPeekInsert({ tableName: 'EMP', dialect: 'oracle', values: { ID: 1, HIRED: null }, columnTypes });
+    if ('error' in nul) throw new Error(nul.error);
+    expect(shape(nul.sql)).toBe('INSERT INTO "EMP" ("ID", "HIRED") VALUES (:%, :%)');
+    const pg = buildPeekInsert({ tableName: 'emp', dialect: 'postgres', values: { hired: '2024-01-15' }, columnTypes: [{ name: 'hired', type: 'date' }] });
+    if ('error' in pg) throw new Error(pg.error);
+    expect(pg.sql).toBe('INSERT INTO "emp" ("hired") VALUES ($1)');
+  });
+});

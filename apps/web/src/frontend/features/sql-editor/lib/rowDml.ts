@@ -252,6 +252,56 @@ function rowToRecord(columns: string[], row: unknown[]): Record<string, unknown>
   return out;
 }
 
+/** A column's declared type, as the schema cache has it (`TableSchema.columns`). */
+export interface PeekColumnType {
+  name: string;
+  type?: string | null;
+}
+
+/**
+ * The format an Oracle DATE or zoneless TIMESTAMP column's text is in.
+ *
+ * Fox reads these as wall-clock text (`2024-01-15 10:20:30`, oracle.adapter)
+ * and leaves the session's NLS_DATE_FORMAT alone — the user's own SQL may
+ * rely on `'01-JAN-24'`. So Fox's writes name the format instead of relying
+ * on an implicit conversion. Zoned timestamps, and every other engine, bind
+ * the value as is.
+ */
+function oracleTemporalFormat(dialect: string, type: string | null | undefined): 'date' | 'timestamp' | null {
+  if (dialect.trim().toLowerCase() !== 'oracle' || !type) return null;
+  const t = type.replace(/\s+/g, '').toUpperCase();
+  if (t === 'DATE') return 'date';
+  if (t === 'TIMESTAMP') return 'timestamp';
+  if (t.startsWith('TIMESTAMP(') && t.endsWith(')') && /^\d+$/.test(t.slice(10, -1))) return 'timestamp';
+  return null;
+}
+
+/** Look up column types case-insensitively. */
+function typeLookup(columnTypes: readonly PeekColumnType[] | undefined): (name: string) => string | null | undefined {
+  if (!columnTypes?.length) return () => undefined;
+  const byName = new Map(columnTypes.map((c) => [c.name.toLowerCase(), c.type]));
+  return (name) => byName.get(name.toLowerCase());
+}
+
+/**
+ * The value to put in the statement for `column`: the value itself, or for an
+ * Oracle date the bound value inside TO_DATE / TO_TIMESTAMP. A browser
+ * datetime's `T` becomes the format's space.
+ */
+function boundValue(
+  dialect: string,
+  typeOf: (name: string) => string | null | undefined,
+  column: string,
+  value: unknown
+): unknown {
+  const kind = oracleTemporalFormat(dialect, typeOf(column));
+  if (!kind || typeof value !== 'string' || value === '') return value;
+  const text = value.replace(/^(\d{4}-\d{2}-\d{2})T/, '$1 ');
+  return kind === 'date'
+    ? sql`TO_DATE(${text}, 'YYYY-MM-DD HH24:MI:SS')`
+    : sql`TO_TIMESTAMP(${text}, 'YYYY-MM-DD HH24:MI:SS.FF')`;
+}
+
 /** Build UPDATE … SET … WHERE pk = … for one dirty row. */
 export function buildPeekUpdate(opts: {
   tableName: string;
@@ -271,8 +321,14 @@ export function buildPeekUpdate(opts: {
    * fields to update.
    */
   onlyColumns?: Iterable<string>;
+  /**
+   * Declared column types (the table's schema). Oracle DATE / TIMESTAMP
+   * values are then written through TO_DATE / TO_TIMESTAMP (`boundValue`).
+   */
+  columnTypes?: readonly PeekColumnType[];
 }): PeekWritePlan | { error: string } {
   const { tableName, dialect, columns, originalRow, draftRow, keyColumns, onlyColumns } = opts;
+  const typeOf = typeLookup(opts.columnTypes);
   const parts = qualifiedTableParts(tableName, dialect, opts.schema);
   if (!parts.length) return { error: 'Invalid table name.' };
   const keyErr = assertPeekKeyValuesPresent(originalRow, keyColumns);
@@ -304,13 +360,13 @@ export function buildPeekUpdate(opts: {
   let query = sql`UPDATE ${sql.id(...parts)} SET `;
   setCols.forEach((col, i) => {
     const sep = i === 0 ? sql`` : sql`, `;
-    query = sql`${query}${sep}${sql.id(col)} = ${setVals[i]}`;
+    query = sql`${query}${sep}${sql.id(col)} = ${boundValue(dialect, typeOf, col, setVals[i])}`;
   });
   query = sql`${query} WHERE `;
   keyColumns.forEach((k, i) => {
     const sep = i === 0 ? sql`` : sql` AND `;
     const val = originalRow[k.resultIndex];
-    query = sql`${query}${sep}${sql.id(k.name)} = ${val}`;
+    query = sql`${query}${sep}${sql.id(k.name)} = ${boundValue(dialect, typeOf, k.name, val)}`;
   });
 
   const rendered = renderSqlQuery(query, dialect);
@@ -354,6 +410,11 @@ export function buildPeekInsert(opts: {
    * source ids; decides whether the statement needs an overriding clause.
    */
   writeIdentityGeneration?: string;
+  /**
+   * Declared column types (the table's schema). Oracle DATE / TIMESTAMP
+   * values are then written through TO_DATE / TO_TIMESTAMP (`boundValue`).
+   */
+  columnTypes?: readonly PeekColumnType[];
 }): PeekWritePlan | { error: string } {
   const { tableName, dialect, values, identityColumns, writeIdentityGeneration } = opts;
   const parts = qualifiedTableParts(tableName, dialect, opts.schema);
@@ -376,7 +437,26 @@ export function buildPeekInsert(opts: {
     : undefined;
   const between = support?.kind === 'overriding' ? support.clause : undefined;
 
-  const statement = sql`INSERT INTO ${sql.id(...parts)} ${sql.values([row], undefined, between)}`;
+  // sql.values() binds every value, so a row with an Oracle date spells its
+  // VALUES out to put TO_DATE / TO_TIMESTAMP around those columns.
+  const typeOf = typeLookup(opts.columnTypes);
+  const cols = Object.keys(row);
+  const wrapsDates = cols.some((c) => boundValue(dialect, typeOf, c, row[c]) !== row[c]);
+  let statement;
+  if (wrapsDates) {
+    let tuple = sql``;
+    cols.forEach((c, i) => {
+      tuple = sql`${tuple}${i === 0 ? sql`` : sql`, `}${boundValue(dialect, typeOf, c, row[c])}`;
+    });
+    let colList = sql``;
+    cols.forEach((c, i) => {
+      colList = sql`${colList}${i === 0 ? sql`` : sql`, `}${sql.id(c)}`;
+    });
+    const clause = between ? sql.raw(`${between} `) : sql``;
+    statement = sql`INSERT INTO ${sql.id(...parts)} (${colList}) ${clause}VALUES (${tuple})`;
+  } else {
+    statement = sql`INSERT INTO ${sql.id(...parts)} ${sql.values([row], undefined, between)}`;
+  }
   const rendered = renderSqlQuery(statement, dialect);
 
   return {
@@ -400,8 +480,14 @@ export function buildPeekDelete(opts: {
   columns: string[];
   row: unknown[];
   keyColumns: PeekKeyColumn[];
+  /**
+   * Declared column types (the table's schema). Oracle DATE / TIMESTAMP
+   * values are then written through TO_DATE / TO_TIMESTAMP (`boundValue`).
+   */
+  columnTypes?: readonly PeekColumnType[];
 }): PeekWritePlan | { error: string } {
   const { tableName, dialect, row, keyColumns } = opts;
+  const typeOf = typeLookup(opts.columnTypes);
   const parts = qualifiedTableParts(tableName, dialect, opts.schema);
   if (!parts.length) return { error: 'Invalid table name.' };
   if (keyColumns.length === 0) return { error: 'No key columns for DELETE.' };
@@ -411,7 +497,7 @@ export function buildPeekDelete(opts: {
   let query = sql`DELETE FROM ${sql.id(...parts)} WHERE `;
   keyColumns.forEach((k, i) => {
     if (i > 0) query = sql`${query} AND `;
-    query = sql`${query}${sql.id(k.name)} = ${row[k.resultIndex]}`;
+    query = sql`${query}${sql.id(k.name)} = ${boundValue(dialect, typeOf, k.name, row[k.resultIndex])}`;
   });
 
   const rendered = renderSqlQuery(query, dialect);

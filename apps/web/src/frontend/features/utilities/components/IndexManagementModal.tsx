@@ -177,7 +177,8 @@ export const IndexManagementModal: React.FC<Props> = ({
   const [activeTab, setActiveTab] = useState<'all' | 'advisor'>('all');
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
-  const [confirmDefrag, setConfirmDefrag] = useState<'selected' | 'filtered' | null>(null);
+  /** What the defragment confirmation is for: the bulk buttons, or one row's keys. */
+  const [confirmDefrag, setConfirmDefrag] = useState<'selected' | 'filtered' | string[] | null>(null);
   const [confirmDrop, setConfirmDrop] = useState<string[] | null>(null);
   const [confirmDropSqlOverride, setConfirmDropSqlOverride] = useState<Record<string, string>>({});
   const [sort, setSort] = useState<IndexMgmtSort>(DEFAULT_INDEX_MGMT_SORT);
@@ -1520,7 +1521,9 @@ export const IndexManagementModal: React.FC<Props> = ({
                                         ? 'Requires Change schema (Access control).'
                                         : row.defragSql.join('\n') || 'No defrag SQL'
                                     }
-                                    onClick={() => void runDefrag([row.key])}
+                                    // REINDEX / REBUILD / OPTIMIZE can lock the table for a
+                                    // long time: confirm, as the bulk buttons do.
+                                    onClick={() => setConfirmDefrag([row.key])}
                                     className="inline-flex items-center gap-1 rounded border border-slate-600 px-2 py-1 text-[11px] font-bold text-slate-200 hover:border-amber-400/50 hover:text-amber-100 disabled:opacity-40"
                                   >
                                     <Wrench className="w-3 h-3" />
@@ -1565,7 +1568,11 @@ export const IndexManagementModal: React.FC<Props> = ({
         </div>
 
         {confirmDefrag && (() => {
-          const targetKeys = confirmDefrag === 'selected' ? [...selected] : filteredKeys;
+          const targetKeys = Array.isArray(confirmDefrag)
+            ? confirmDefrag
+            : confirmDefrag === 'selected'
+              ? [...selected]
+              : filteredKeys;
           const previewSql = targetKeys
             .flatMap((k) => allRows.find((r) => r.key === k)?.defragSql ?? [])
             .filter((s) => s.trim() && !s.trim().startsWith('--'))
@@ -1588,7 +1595,7 @@ export const IndexManagementModal: React.FC<Props> = ({
                   </span>{' '}
                   index(es) on{' '}
                   <span className="font-mono text-amber-200">{conn?.name || 'credential'}</span>?
-                  This may lock tables briefly.
+                  These statements can lock the table and take a long time on a large index.
                 </p>
                 {previewSql && (
                   <div className="mb-4 space-y-1">

@@ -55,3 +55,26 @@ describe('buildRevertMigration', () => {
     expect(steps.filter((s) => !s.skipped && s.statements.length > 0)).toEqual([]);
   });
 });
+
+describe('same-engine revert keeps quoted lowercase names (Oracle, Db2)', () => {
+  const orders: TableSchema = {
+    name: 'orders',
+    objectType: 'TABLE',
+    columns: [{ name: 'Id', type: 'NUMBER(10)', nullable: false, primaryKey: true }, { name: 'NAME', type: 'VARCHAR2(50)', nullable: true, primaryKey: false }],
+    indices: [],
+    foreignKeys: [],
+    primaryKey: { columns: ['Id'] },
+  };
+
+  // The generator folds names when the mapping names no source engine; a
+  // revert is one engine by construction, so it must say so.
+  it.each(['oracle', 'db2'])('%s: reverting a dropped "orders" recreates "orders", not ORDERS', async (dialect) => {
+    for (const mapping of [undefined, { sourceSchema: 'APP', targetSchema: 'APP' }]) {
+      const { statements } = await buildRevertMigration([], [orders], dialect, mapping);
+      const create = statements.find((s) => s.startsWith('CREATE TABLE'));
+      expect(create, JSON.stringify(mapping)).toMatch(/CREATE TABLE (APP\.)?"orders" \(/);
+      expect(create).toContain('"Id"');
+      expect(create).toMatch(/\bNAME VARCHAR2/);
+    }
+  });
+});

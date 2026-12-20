@@ -14,6 +14,7 @@ import {
 } from '@foxschema/db';
 import { errorMessage } from '@foxschema/sql';
 import { redactCredentials } from '../../platform/http/redact';
+import type { DataMigrateSequenceResync } from './sequence-resync';
 
 /** A driver error as one log line: its message, without a password it may quote back. */
 const loggable = (err: unknown): string => redactCredentials(errorMessage(err));
@@ -75,6 +76,11 @@ export interface DataMigrateExecResult {
   }>;
   rolledBack: boolean;
   failCount: number;
+  /**
+   * Things the user must hear that are not a row failure — a destination
+   * sequence that could not be advanced past the ids just written.
+   */
+  warnings?: string[];
 }
 
 /**
@@ -96,6 +102,12 @@ export async function executeDataMigrateOps(
     useTransaction: boolean;
     continueOnError: boolean;
     sessionSql?: DataMigrateSessionSql;
+    /**
+     * Run after the ops when at least one insert went in and nothing was rolled
+     * back: advances the sequence behind an id the inserts wrote explicitly
+     * (sequence-resync.ts). Built by the caller, never from client SQL.
+     */
+    sequenceResync?: DataMigrateSequenceResync;
   },
   onEvent?: (e: DataMigrateExecEvent) => void
 ): Promise<DataMigrateExecResult> {
@@ -108,6 +120,27 @@ export async function executeDataMigrateOps(
   let sessionOpen = false;
 
   const emit = (e: DataMigrateExecEvent) => onEvent?.(e);
+  /** The ops' outcome, after moving a sequence the inserts left behind. */
+  const finish = async (): Promise<DataMigrateExecResult> => {
+    const out: DataMigrateExecResult = { results, rolledBack, failCount };
+    const resync = opts.sequenceResync;
+    const inserted = results.some((r) => r.op === 'insert' && r.status === 'SUCCESS');
+    if (!resync || rolledBack || !inserted) return out;
+    const warnings: string[] = [];
+    if (resync.manual) warnings.push(resync.manual);
+    for (const s of resync.statements ?? []) {
+      try {
+        await adapter.query(conn, s.sql, s.params);
+      } catch (err) {
+        warnings.push(
+          `Could not advance the sequence behind ${s.column}: ${redactCredentials(errorMessage(err))}. ` +
+            'Advance it past the highest id before the next plain INSERT.'
+        );
+      }
+    }
+    if (warnings.length) out.warnings = warnings;
+    return out;
+  };
   const stoppedAfterFailureMessage = (rolled: boolean) =>
     rolled
       ? 'Stopped after earlier failure (transaction rolled back)'
@@ -195,7 +228,7 @@ export async function executeDataMigrateOps(
           error: message,
         });
       }
-      return { results, rolledBack, failCount };
+      return await finish();
     }
 
     // Per-op transaction (continueOnError) or autocommit (no outer transaction).
@@ -258,7 +291,7 @@ export async function executeDataMigrateOps(
             failCount,
             error: message,
           });
-          return { results, rolledBack: false, failCount };
+          return await finish();
         }
       }
     }
@@ -269,7 +302,7 @@ export async function executeDataMigrateOps(
       rolledBack: false,
       failCount,
     });
-    return { results, rolledBack: false, failCount };
+    return await finish();
   } finally {
     if (sessionOpen && opts.sessionSql) {
       try {

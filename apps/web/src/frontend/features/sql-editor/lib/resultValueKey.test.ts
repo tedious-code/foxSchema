@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { normalizeResultKey, normalizeResultValue } from '@/features/sql-editor/lib/resultValueKey';
+import { normalizeResultKey, normalizeResultValue, resultCellsEqual } from '@/features/sql-editor/lib/resultValueKey';
 import { resultValuesEqual } from '@/features/sql-editor/lib/resultDataDiff';
 import { classifyRowsByKey } from '@/features/sql-editor/lib/resultRowDiff';
 
@@ -121,5 +121,40 @@ describe('classifyRowsByKey — object-valued keys', () => {
     expect(r.deletes).toHaveLength(1);
     expect(r.inserts[0]!.keyLabel).toContain('1.50');
     expect(r.deletes[0]!.keyLabel).toContain('1.5');
+  });
+});
+
+describe('resultCellsEqual — zoneless temporals across dialects', () => {
+  // Adapters return DATE / TIMESTAMP without zone as text, each in its own shape.
+  it.each([
+    ['PG date ↔ SQL Server ISO', '2024-01-15', '2024-01-15T00:00:00.000Z'],
+    ['PG timestamp ↔ SQL Server ISO', '2024-01-15 10:20:30', '2024-01-15T10:20:30.000Z'],
+    ['Oracle DATE midnight ↔ PG date', '2024-01-15 00:00:00', '2024-01-15'],
+    ['Oracle ms ↔ PG µs', '2024-01-15 10:20:30.123', '2024-01-15 10:20:30.123456'],
+    ['trailing zeros', '2024-01-15 10:20:30.120', '2024-01-15 10:20:30.12'],
+    ['MySQL ↔ PG identical text', '2024-01-15 10:20:30', '2024-01-15 10:20:30'],
+  ])('treats %s as the same value', (_label, a, b) => {
+    expect(resultCellsEqual(a, b)).toBe(true);
+    expect(resultCellsEqual(b, a)).toBe(true);
+  });
+
+  it.each([
+    ['different day', '2024-01-15', '2024-01-16'],
+    ['bare date ↔ non-midnight', '2024-01-15', '2024-01-15 10:20:30'],
+    ['different second', '2024-01-15 10:20:30', '2024-01-15T10:20:31.000Z'],
+    ['PG trimmed .5 is not .567', '2024-01-15 10:20:30.5', '2024-01-15 10:20:30.567'],
+    ['fraction vs none', '2024-01-15 10:20:30', '2024-01-15 10:20:30.5'],
+    ['a real offset is not folded', '2024-01-15T10:20:30+02:00', '2024-01-15 10:20:30'],
+    ['text that only starts like a date', '2024-01-15 meeting', '2024-01-15'],
+  ])('keeps %s different', (_label, a, b) => {
+    expect(resultCellsEqual(a, b)).toBe(false);
+  });
+
+  it('leaves every other comparison to normalizeResultValue', () => {
+    expect(resultCellsEqual('1.50', '1.5')).toBe(true);
+    expect(resultCellsEqual(true, 1)).toBe(true);
+    expect(resultCellsEqual(null, null)).toBe(true);
+    expect(resultCellsEqual(null, '2024-01-15')).toBe(false);
+    expect(resultCellsEqual('007', 7)).toBe(false);
   });
 });

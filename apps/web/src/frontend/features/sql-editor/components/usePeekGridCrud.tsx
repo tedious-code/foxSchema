@@ -282,6 +282,7 @@ export function usePeekGridCrud(args: PeekGridCrudArgs): PeekGridCrud {
       tableName,
       dialect,
       schema: conn?.schema,
+      columnTypes: table?.columns,
       columns,
       row,
       keyColumns: editability.keyColumns,
@@ -303,6 +304,7 @@ export function usePeekGridCrud(args: PeekGridCrudArgs): PeekGridCrud {
         tableName,
         dialect,
         schema: conn?.schema,
+        columnTypes: table?.columns,
         columns,
         originalRow: original,
         draftRow: draftToArray(columns, draft, original),
@@ -320,6 +322,7 @@ export function usePeekGridCrud(args: PeekGridCrudArgs): PeekGridCrud {
       tableName,
       dialect,
       schema: conn?.schema,
+      columnTypes: table?.columns,
       values: draftToRowValues(columns, draft),
       identityColumns: editability.identityColumns,
     });
@@ -354,6 +357,7 @@ export function usePeekGridCrud(args: PeekGridCrudArgs): PeekGridCrud {
       tableName,
       dialect,
       schema: conn?.schema,
+      columnTypes: table?.columns,
       values,
       identityColumns: editability.identityColumns,
     });

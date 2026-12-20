@@ -38,7 +38,15 @@ export function migrationFromCompare(
 ): RevertMigration {
   const gen = new SqlGeneratorModule();
   const diffs = result.tables.filter((t) => t.status !== 'UNCHANGED');
-  const steps = gen.generateMigrationPlan(diffs, dialect, mapping, result.tables);
+  // Unless the caller says otherwise (force-migrate from another engine), both
+  // sides are this engine. The generator folds identifiers when no source
+  // engine is named, which on Oracle/Db2 turned a quoted "orders" into ORDERS.
+  const sameEngine: SchemaMapping = {
+    ...mapping,
+    sourceDialect: mapping?.sourceDialect ?? dialect,
+    targetDialect: mapping?.targetDialect ?? dialect,
+  };
+  const steps = gen.generateMigrationPlan(diffs, dialect, sameEngine, result.tables);
   return { steps, statements: steps.flatMap((step) => (step.skipped ? [] : step.statements)) };
 }
 

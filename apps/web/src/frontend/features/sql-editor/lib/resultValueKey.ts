@@ -127,3 +127,89 @@ export function normalizeResultKey(value: unknown): string | null {
   if (typeof value === 'string') return value;
   return normalizeResultValue(value);
 }
+
+/** A zoneless date or date-time cell, split into the parts compared. */
+interface ZonelessTemporal {
+  date: string;
+  /** `HH:MM:SS`; `00:00:00` for a bare date. */
+  time: string;
+  /** Fraction digits as written (may carry trailing zeros, may be empty). */
+  fraction: string;
+  bareDate: boolean;
+}
+
+function digitsAt(text: string, from: number, count: number): boolean {
+  for (let i = from; i < from + count; i += 1) if (!isDigit(text[i])) return false;
+  return true;
+}
+
+/**
+ * The text shapes the adapters give a zoneless DATE / TIMESTAMP:
+ * `YYYY-MM-DD`, `YYYY-MM-DD HH:MM:SS[.f…]`, and the ISO `YYYY-MM-DDTHH:MM:SS[.f…]Z`
+ * SQL Server's driver produced for the same wall-clock value. Anything else —
+ * a real offset, trailing text — is not a temporal here. Scanned by hand for the
+ * same reason as {@link isCanonicalDecimal}.
+ */
+function parseZonelessTemporal(text: string): ZonelessTemporal | null {
+  if (text.length < 10 || !digitsAt(text, 0, 4) || text[4] !== '-' || !digitsAt(text, 5, 2)) return null;
+  if (text[7] !== '-' || !digitsAt(text, 8, 2)) return null;
+  const date = text.slice(0, 10);
+  if (text.length === 10) return { date, time: '00:00:00', fraction: '', bareDate: true };
+  const sep = text[10];
+  if (sep !== ' ' && sep !== 'T') return null;
+  if (!digitsAt(text, 11, 2) || text[13] !== ':' || !digitsAt(text, 14, 2) || text[16] !== ':' || !digitsAt(text, 17, 2)) {
+    return null;
+  }
+  const time = text.slice(11, 19);
+  let i = 19;
+  let fraction = '';
+  if (text[i] === '.') {
+    i += 1;
+    const start = i;
+    while (isDigit(text[i])) i += 1;
+    if (i === start) return null;
+    fraction = text.slice(start, i);
+  }
+  // `Z` only on the ISO form: the driver's rendering of a zoneless value.
+  if (sep === 'T' && text[i] === 'Z') i += 1;
+  if (i !== text.length) return null;
+  return { date, time, fraction, bareDate: false };
+}
+
+function fractionsEqual(a: string, b: string): boolean {
+  const ta = a.replace(/0+$/, '');
+  const tb = b.replace(/0+$/, '');
+  if (ta === tb) return true;
+  // Different precisions of one instant: Oracle TIMESTAMP in milliseconds
+  // (`.123`) against Postgres microseconds (`.123456`). Only a side written at a
+  // fixed width (three digits or more) sets the precision — Postgres trims
+  // trailing zeros, so its `.5` says nothing about the digits after it.
+  const [shorter, longer] = a.length <= b.length ? [a, b] : [b, a];
+  if (shorter.length < 3) return false;
+  return longer.slice(0, shorter.length) === shorter;
+}
+
+/**
+ * Whether two result cells hold the same value, across dialect representations.
+ *
+ * {@link normalizeResultValue} plus one pairwise rule it cannot express alone:
+ * zoneless temporals. Adapters return them as text, each in its own shape, so a
+ * Postgres `2024-01-15` met an Oracle DATE `2024-01-15 00:00:00` or a SQL Server
+ * `2024-01-15T00:00:00.000Z` as a changed cell — and with Edit on, Apply would
+ * have UPDATEd every row to the value it already held. Only when **both** sides
+ * parse as temporals are they compared as such, so a text column is not folded
+ * unless both of its values look exactly like driver temporals. A bare date
+ * equals midnight of that date; fractions compare at the precision both have.
+ * Display and written values are untouched — this is comparison only.
+ */
+export function resultCellsEqual(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true;
+  const na = normalizeResultValue(a);
+  const nb = normalizeResultValue(b);
+  if (na === nb) return true;
+  if (typeof a !== 'string' || typeof b !== 'string') return false;
+  const ta = parseZonelessTemporal(a);
+  const tb = parseZonelessTemporal(b);
+  if (!ta || !tb) return false;
+  return ta.date === tb.date && ta.time === tb.time && fractionsEqual(ta.fraction, tb.fraction);
+}

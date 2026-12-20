@@ -281,3 +281,18 @@ describe('validatePeekRow', () => {
     expect(validatePeekRow(fields, {})).toEqual({ email: 'Required — column is NOT NULL' });
   });
 });
+
+describe('Oracle DATE carries a time', () => {
+  const table = { columns: [{ name: 'HIRED', type: 'DATE', nullable: false } as never] };
+  const field = (dialect?: string) =>
+    buildPeekFields({ mode: 'edit', columns: ['HIRED'], table, keyNames: [], identityColumns: new Set(), dialect })[0]!;
+
+  it('accepts the date-and-time value Fox reads from an Oracle DATE', () => {
+    expect(validatePeekField(field('oracle'), '2024-01-15 00:00:00')).toBeNull();
+    expect(validatePeekField(field('oracle'), '2024-01-15 10:20:30')).toBeNull();
+  });
+  it('still treats DATE as date-only on other engines', () => {
+    expect(validatePeekField(field('postgres'), '2024-01-15')).toBeNull();
+    expect(validatePeekField(field('postgres'), '2024-01-15 10:20:30')).toBe('Use YYYY-MM-DD');
+  });
+});

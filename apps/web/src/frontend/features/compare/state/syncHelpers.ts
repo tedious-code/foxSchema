@@ -60,15 +60,22 @@ export function buildRef(cfg: ConnectionConfig): ConnectionRef {
 }
 
 /**
- * The tables going into the script: ticked for deploy, or with at least one
- * index change opted in. Order follows `tables`.
+ * The tables going into the script: ticked for deploy, or UNCHANGED apart from
+ * index changes with at least one of them opted in. Order follows `tables`.
+ *
+ * An unticked table with changes of its own stays out entirely, index opt-ins
+ * included: it used to be kept for any opted-in index and deployed as an
+ * index-only ALTER, so unticking a table did not stop its index DDL. The
+ * UNCHANGED case (an index rename) is kept because such a table has no Deploy
+ * box — Select all skips it — and its index checkboxes are the only control.
  */
 function inScriptTables(tables: TableDiff[], sel: DeploySelections): TableDiff[] {
   const { selection, indexSelection } = sel;
   return tables.filter(
     (t) =>
       selection[t.tableName] ||
-      Object.values(indexSelection[t.tableName] ?? {}).some((v) => v === true)
+      (t.status === 'UNCHANGED' &&
+        Object.values(indexSelection[t.tableName] ?? {}).some((v) => v === true))
   );
 }
 
@@ -130,8 +137,8 @@ export function buildIncludedDiffs(tables: TableDiff[], sel: DeploySelections): 
         };
       }
 
-      // Index-only opt-in (rename-only UNCHANGED tables, or indexes checked without
-      // Deploy): emit ALTER with just the opted index changes.
+      // Index-only opt-in on a table UNCHANGED apart from its indexes (see
+      // inScriptTables): emit ALTER with just the opted index changes.
       const optedIndexes = indexDiffs.filter((i) => i.status !== 'UNCHANGED');
       return {
         ...t,

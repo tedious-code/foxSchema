@@ -321,3 +321,104 @@ describe('executeDataMigrateOps: what it writes to the console', () => {
   });
 });
 
+describe('executeDataMigrateOps sequence resync', () => {
+  /** An adapter that records every statement, failing any naming `missing`. */
+  const recordingAdapter = (opts: { failResync?: boolean } = {}) => {
+    const ran: string[] = [];
+    const adapter = {
+      setCurrentSchema: vi.fn(async () => {}),
+      beginTransaction: vi.fn(async () => {
+        ran.push('BEGIN');
+      }),
+      commitTransaction: vi.fn(async () => {
+        ran.push('COMMIT');
+      }),
+      rollbackTransaction: vi.fn(async () => {
+        ran.push('ROLLBACK');
+      }),
+      query: vi.fn(async (_c: unknown, sql: string) => {
+        ran.push(sql);
+        if (sql.includes('missing')) throw new Error('relation "missing" does not exist');
+        if (opts.failResync && sql.startsWith('SELECT setval')) throw new Error('permission denied for sequence');
+        return [];
+      }),
+    };
+    vi.spyOn(db, 'getAdapter').mockReturnValue(adapter as never);
+    vi.spyOn(ConnectionFactory, 'create').mockResolvedValue({});
+    vi.spyOn(ConnectionFactory, 'close').mockResolvedValue(undefined);
+    return ran;
+  };
+  const resync = { statements: [{ column: 'id', sql: 'SELECT setval(…)', params: ['"t"', 'id'] }] };
+  const insert = { op: 'insert' as const, key: 'id=3', sql: 'INSERT INTO t (id) VALUES (3)' };
+  const bad = { op: 'insert' as const, key: 'id=9', sql: 'INSERT INTO missing (id) VALUES (9)' };
+
+  afterEach(() => vi.restoreAllMocks());
+
+  it('advances the sequence after the inserts commit', async () => {
+    // Explicit ids leave a Postgres sequence behind: the next plain INSERT
+    // on the destination failed with a duplicate key.
+    const ran = recordingAdapter();
+    const out = await executeDataMigrateOps('postgres', {}, 'demo_b', [insert], {
+      useTransaction: true,
+      continueOnError: false,
+      sequenceResync: resync,
+    });
+    expect(out.failCount).toBe(0);
+    expect(ran).toEqual(['BEGIN', insert.sql, 'COMMIT', 'SELECT setval(…)']);
+    expect(out.warnings).toBeUndefined();
+  });
+
+  it('also runs when some inserts went in without a transaction', async () => {
+    const ran = recordingAdapter();
+    await executeDataMigrateOps('postgres', {}, undefined, [insert, bad], {
+      useTransaction: false,
+      continueOnError: false,
+      sequenceResync: resync,
+    });
+    expect(ran.at(-1)).toBe('SELECT setval(…)');
+  });
+
+  it('does not run when the batch rolled back, or when no insert succeeded', async () => {
+    let ran = recordingAdapter();
+    const rolled = await executeDataMigrateOps('postgres', {}, undefined, [insert, bad], {
+      useTransaction: true,
+      continueOnError: false,
+      sequenceResync: resync,
+    });
+    expect(rolled.rolledBack).toBe(true);
+    expect(ran).not.toContain('SELECT setval(…)');
+
+    vi.restoreAllMocks();
+    ran = recordingAdapter();
+    await executeDataMigrateOps('postgres', {}, undefined, [bad], {
+      useTransaction: false,
+      continueOnError: true,
+      sequenceResync: resync,
+    });
+    expect(ran).not.toContain('SELECT setval(…)');
+  });
+
+  it('reports a resync failure as a warning, without failing the rows', async () => {
+    recordingAdapter({ failResync: true });
+    const out = await executeDataMigrateOps('postgres', {}, undefined, [insert], {
+      useTransaction: true,
+      continueOnError: false,
+      sequenceResync: resync,
+    });
+    expect(out.failCount).toBe(0);
+    expect(out.results[0]!.status).toBe('SUCCESS');
+    expect(out.warnings).toEqual([
+      'Could not advance the sequence behind id: permission denied for sequence. Advance it past the highest id before the next plain INSERT.',
+    ]);
+  });
+
+  it('passes on what to do by hand where it cannot advance the counter itself', async () => {
+    recordingAdapter();
+    const out = await executeDataMigrateOps('db2', {}, undefined, [insert], {
+      useTransaction: true,
+      continueOnError: false,
+      sequenceResync: { manual: 'Db2 keeps its identity counter where it was.' },
+    });
+    expect(out.warnings).toEqual(['Db2 keeps its identity counter where it was.']);
+  });
+});

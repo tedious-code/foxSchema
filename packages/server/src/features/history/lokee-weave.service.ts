@@ -1376,7 +1376,8 @@ export class LokeeWeaveStore {
             schemaName
           ),
           dialectName,
-          { targetSchema: schemaName, sourceSchema: schemaName }
+          // One engine on both sides: named, so Oracle/Db2 keep quoted lowercase names.
+          { targetSchema: schemaName, sourceSchema: schemaName, sourceDialect: dialectName, targetDialect: dialectName }
         )
       : { steps: [] as MigrationStep[], statements: [] as string[] };
 

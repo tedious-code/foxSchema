@@ -246,6 +246,35 @@ describe('runStatements against a real SQLite file', () => {
     }
   });
 
+  // O2 (2026-12-13): a write that changed rows reported rowCount 0 — the count
+  // of the (empty) result set, not the driver's affected-row count.
+  it('reports the affected-row count of a write as rowCount', async () => {
+    const results = await runStatements(
+      'sqlite',
+      { connectionString: dbPath },
+      [`UPDATE t SET name = name WHERE id IN (1, 2);`, 'SELECT id FROM t WHERE id = 99;'],
+      10
+    );
+    expect(results[0]).toMatchObject({ ok: true, columns: [], rows: [], rowCount: 2 });
+    // A SELECT that found nothing still says 0, not the UPDATE's count.
+    expect(results[1]).toMatchObject({ ok: true, rowCount: 0 });
+  });
+
+  it('reports the affected-row count on the positional path (pg, mysql2, mssql)', async () => {
+    const create = vi.spyOn(ConnectionFactory, 'create').mockResolvedValue({} as never);
+    const close = vi.spyOn(ConnectionFactory, 'close').mockResolvedValue(undefined);
+    const positional = vi
+      .spyOn(ConnectionFactory, 'executePositional')
+      .mockReturnValue(Promise.resolve({ columns: [], rows: [] }) as never);
+    const affected = vi.spyOn(ConnectionFactory, 'affectedRows').mockReturnValue(3);
+    try {
+      const results = await runStatements('postgres', {}, ['UPDATE t SET a = 1'], 10);
+      expect(results[0]).toMatchObject({ ok: true, rowCount: 3 });
+    } finally {
+      for (const s of [create, close, positional, affected]) s.mockRestore();
+    }
+  });
+
   it('rejects paging a non-SELECT when offset > 0', async () => {
     const spy = vi.spyOn(ConnectionFactory, 'executeOnConnection');
     try {

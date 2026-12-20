@@ -69,4 +69,40 @@ describe('TransactionModeLabel', () => {
     expect(label().getAttribute('title')).toMatch(/MySQL commits DDL immediately/);
     expect(label().getAttribute('title')).toMatch(/Statement 2 \(CREATE\) commits/);
   });
+
+  it('does not say Autocommit with Single Tx off when the batch opens its own transaction', () => {
+    render(
+      <TransactionModeLabel oneTransaction={false} statements={['BEGIN', 'UPDATE t SET a = 1']} dialects={['postgres']} />
+    );
+    expect(label().textContent).toBe('Your transaction');
+    expect(label().getAttribute('title')).toMatch(/BEGIN/);
+  });
+
+  it('does not say Autocommit while the tab’s session holds an open transaction', () => {
+    render(
+      <TransactionModeLabel
+        oneTransaction={false}
+        statements={['UPDATE t SET a = 1']}
+        dialects={['sqlserver']}
+        inTransaction
+      />
+    );
+    expect(label().textContent).toBe('In transaction');
+  });
+
+  it('says No transactions on an engine without them, Single Tx on or off, even for one statement', () => {
+    for (const oneTransaction of [false, true]) {
+      const { unmount } = render(
+        <TransactionModeLabel oneTransaction={oneTransaction} statements={["SELECT * FROM users"]} dialects={['redis']} />
+      );
+      expect(label().textContent, String(oneTransaction)).toMatch(/^No transactions|no transactions/);
+      expect(label().textContent, String(oneTransaction)).not.toMatch(/atomic|Autocommit/);
+      unmount();
+    }
+  });
+
+  it('still says Autocommit for a plain batch on an SQL engine with Single Tx off', () => {
+    render(<TransactionModeLabel oneTransaction={false} statements={['UPDATE t SET a = 1']} dialects={['mysql']} />);
+    expect(label().textContent).toBe('Autocommit');
+  });
 });

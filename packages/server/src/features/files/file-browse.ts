@@ -117,7 +117,9 @@ export async function browseDirectory(rawPath?: string): Promise<FileBrowseResul
     if (!dirent.isFile() && !dirent.isSymbolicLink()) continue;
     if (!isDatabaseFile(dirent.name)) continue;
     // Never surface FoxSchema's own metadata or workflow-engine databases
-    // (or symlinks / hard links to them) in the user database picker.
+    // (or symlinks / hard links to them) in the user database picker. Another
+    // install's, copied under any name, is refused by its content when opened
+    // (assertSafeUserDatabasePath); listing does not open every file it names.
     if (isProtectedInternalDatabasePath(full)) continue;
     let size: number | undefined;
     let modifiedAt: string | undefined;

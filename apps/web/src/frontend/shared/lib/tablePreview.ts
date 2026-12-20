@@ -100,17 +100,21 @@ export function fkDrillTableName(fk: Pick<ForeignKeyInfo, 'referencedTable' | 'r
  * `SELECT * FROM <parent> WHERE <refCol> = <value> …` for one FK.
  * Returns null when the FK has no usable parent columns (the catalog omitted
  * them and no parent PK was resolvable) — the caller should not offer a link.
+ *
+ * `schema` (the connection's) qualifies a parent the catalog named bare, as
+ * every builder here does — see {@link qualifiedTableParts}.
  */
 export function buildForeignKeyDrilldown(
   fk: ForeignKeyInfo,
   values: unknown[],
-  dialect: string
+  dialect: string,
+  schema?: string
 ): PreviewQuery | null {
   const refCols = fk.referencedColumns ?? [];
   if (refCols.length === 0 || refCols.length !== values.length) return null;
   if (values.some((v) => v === null || v === undefined)) return null;
 
-  const parts = tableNameParts(fkDrillTableName(fk));
+  const parts = qualifiedTableParts(fkDrillTableName(fk), dialect, schema);
   if (parts.length === 0) return null;
 
   let query = sql`SELECT * FROM ${sql.id(...parts)} WHERE `;
@@ -135,10 +139,11 @@ export function buildForeignKeyDrilldown(
 export function buildRowLookup(
   tableName: string,
   keys: readonly { column: string; value: unknown }[],
-  dialect: string
+  dialect: string,
+  schema?: string
 ): PreviewQuery | null {
   if (keys.length === 0) return null;
-  const parts = tableNameParts(tableName);
+  const parts = qualifiedTableParts(tableName, dialect, schema);
   if (parts.length === 0) return null;
   if (keys.some((k) => k.value === null || k.value === undefined)) return null;
 
@@ -188,14 +193,15 @@ function orphanQuery(
   shape: 'count' | 'rows',
   childTable: string,
   fk: ForeignKeyInfo,
-  dialect: string
+  dialect: string,
+  schema?: string
 ): PreviewQuery | null {
   const childCols = fk.columns ?? [];
   const refCols = fk.referencedColumns ?? [];
   if (childCols.length === 0 || childCols.length !== refCols.length) return null;
 
-  const childParts = tableNameParts(childTable);
-  const parentParts = tableNameParts(fkDrillTableName(fk));
+  const childParts = qualifiedTableParts(childTable, dialect, schema);
+  const parentParts = qualifiedTableParts(fkDrillTableName(fk), dialect, schema);
   if (childParts.length === 0 || parentParts.length === 0) return null;
 
   // Aliases keep the two sides apart when a table references itself.
@@ -223,18 +229,20 @@ function orphanQuery(
 export function buildOrphanCount(
   childTable: string,
   fk: ForeignKeyInfo,
-  dialect: string
+  dialect: string,
+  schema?: string
 ): PreviewQuery | null {
-  return orphanQuery('count', childTable, fk, dialect);
+  return orphanQuery('count', childTable, fk, dialect, schema);
 }
 
 /** The orphan rows themselves — what "Peek orphans" opens. */
 export function buildOrphanPeek(
   childTable: string,
   fk: ForeignKeyInfo,
-  dialect: string
+  dialect: string,
+  schema?: string
 ): PreviewQuery | null {
-  return orphanQuery('rows', childTable, fk, dialect);
+  return orphanQuery('rows', childTable, fk, dialect, schema);
 }
 
 export interface FkColumnLink {
@@ -343,7 +351,8 @@ export function inboundForeignKeysFor(
 export function buildInboundDrilldown(
   child: InboundForeignKey,
   values: unknown[],
-  dialect: string
+  dialect: string,
+  schema?: string
 ): PreviewQuery | null {
   const childCols = child.fk.columns ?? [];
   const refCols = child.fk.referencedColumns ?? [];
@@ -353,7 +362,7 @@ export function buildInboundDrilldown(
   if (refCols.length !== childCols.length) return null;
   if (values.some((v) => v === null || v === undefined)) return null;
 
-  const parts = tableNameParts(child.table);
+  const parts = qualifiedTableParts(child.table, dialect, schema);
   if (parts.length === 0) return null;
 
   let query = sql`SELECT * FROM ${sql.id(...parts)} WHERE `;
@@ -454,6 +463,168 @@ function stripSqlIdent(raw: string): string {
     }
   }
   return s;
+}
+
+/** Blank out comments and string literals (same length), so a scan sees only SQL. */
+function maskCommentsAndStrings(sql: string): string {
+  let out = '';
+  let i = 0;
+  while (i < sql.length) {
+    const c = sql[i]!;
+    const next = sql[i + 1];
+    if (c === '-' && next === '-') {
+      const end = sql.indexOf('\n', i);
+      const stop = end === -1 ? sql.length : end;
+      out += ' '.repeat(stop - i);
+      i = stop;
+    } else if (c === '/' && next === '*') {
+      const end = sql.indexOf('*/', i + 2);
+      const stop = end === -1 ? sql.length : end + 2;
+      out += ' '.repeat(stop - i);
+      i = stop;
+    } else if (c === "'") {
+      let j = i + 1;
+      while (j < sql.length) {
+        if (sql[j] === "'" && sql[j + 1] === "'") j += 2;
+        else if (sql[j] === "'") break;
+        else j += 1;
+      }
+      const stop = Math.min(j + 1, sql.length);
+      out += ' '.repeat(stop - i);
+      i = stop;
+    } else {
+      out += c;
+      i += 1;
+    }
+  }
+  return out;
+}
+
+/** One identifier part at `at`: a quoted ("…", […], `…`) or bare word. */
+function readIdentPart(sql: string, at: number): { name: string; end: number } | null {
+  const c = sql[at];
+  const close = c === '"' ? '"' : c === '[' ? ']' : c === '`' ? '`' : null;
+  if (close) {
+    const end = sql.indexOf(close, at + 1);
+    if (end === -1) return null;
+    return { name: sql.slice(at + 1, end), end: end + 1 };
+  }
+  if (!c || !/[A-Za-z_]/.test(c)) return null;
+  let end = at + 1;
+  while (end < sql.length && /[\w$]/.test(sql[end]!)) end += 1;
+  return { name: sql.slice(at, end), end };
+}
+
+/**
+ * CTE names: `<name> [(cols)] AS (` right after WITH [RECURSIVE] or a comma.
+ * Walked backwards from each `AS (`, so no backtracking regex is involved.
+ */
+function cteNamesIn(text: string): Set<string> {
+  const names = new Set<string>();
+  for (const m of text.matchAll(/\bAS\s*\(/gi)) {
+    let j = m.index! - 1;
+    const skipSpace = () => {
+      while (j >= 0 && /\s/.test(text[j]!)) j -= 1;
+    };
+    skipSpace();
+    if (text[j] === ')') {
+      const open = text.lastIndexOf('(', j);
+      if (open === -1) continue;
+      j = open - 1;
+      skipSpace();
+    }
+    const end = j + 1;
+    if (text[j] === '"' || text[j] === ']') {
+      const opener = text[j] === '"' ? '"' : '[';
+      j = text.lastIndexOf(opener, j - 1) - 1;
+    } else {
+      while (j >= 0 && /[\w$]/.test(text[j]!)) j -= 1;
+    }
+    const name = stripSqlIdent(text.slice(j + 1, end));
+    if (!name) continue;
+    skipSpace();
+    const before = text.slice(Math.max(0, j - 9), j + 1).toLowerCase();
+    if (text[j] === ',' || /\b(?:with|recursive)$/.test(before)) names.add(name.toLowerCase());
+  }
+  return names;
+}
+
+const NOT_A_TABLE = new Set(['into', 'select', 'values', 'lateral', 'only', 'table', 'set', 'default']);
+
+/**
+ * Bare (unqualified) table names a statement reads or writes — the hint for
+ * freeform SQL on an engine with no session schema.
+ *
+ * Token-aware enough for a hint: comments and string literals are ignored, and
+ * so are names with a schema (`demo_b.t`, `[db].[s].[t]`), `#temp` / `##temp`
+ * tables, `@table` variables, CTE names, subqueries and table functions
+ * (`FROM STRING_SPLIT(…)`). The SQL itself is never rewritten.
+ */
+export function unqualifiedTableNames(sql: string): string[] {
+  const text = maskCommentsAndStrings(sql);
+  const ctes = cteNamesIn(text);
+  const names: string[] = [];
+  const seen = new Set<string>();
+  for (const m of text.matchAll(/\b(FROM|JOIN|UPDATE|INTO|USING|MERGE)\s+/gi)) {
+    const keyword = m[1]!.toUpperCase();
+    let at = m.index! + m[0].length;
+    const parts: string[] = [];
+    for (;;) {
+      const part = readIdentPart(text, at);
+      if (!part) break;
+      parts.push(part.name);
+      let j = part.end;
+      while (/\s/.test(text[j] ?? '')) j += 1;
+      if (text[j] !== '.') {
+        at = j;
+        break;
+      }
+      j += 1;
+      while (/\s/.test(text[j] ?? '')) j += 1;
+      at = j;
+    }
+    if (parts.length !== 1) continue;
+    const name = parts[0]!;
+    const key = name.toLowerCase();
+    if (NOT_A_TABLE.has(key) || ctes.has(key) || seen.has(key)) continue;
+    // `FROM fn(…)` is a table function; `INSERT INTO t (cols)` is still a table.
+    if (keyword !== 'INTO' && text[at] === '(') continue;
+    seen.add(key);
+    names.push(name);
+  }
+  return names;
+}
+
+/** Engines with no session schema: `setCurrentSchema` is a no-op, so a bare name ignores the connection's schema. */
+const NO_SESSION_SCHEMA = new Set(['sqlserver', 'azuresql']);
+
+/**
+ * The non-blocking hint for freeform SQL on SQL Server / Azure SQL: the
+ * connection names a schema other than `dbo`, and the statements use bare
+ * table names, which resolve to the login's default schema instead. Null when
+ * nothing applies. Fox-generated queries qualify themselves; this SQL is the
+ * user's, so it is never rewritten.
+ */
+export function unqualifiedSchemaHint(
+  connection: { dialect: string; schema?: string; name?: string },
+  statements: readonly string[]
+): string | null {
+  if (!NO_SESSION_SCHEMA.has(connection.dialect.toLowerCase())) return null;
+  const schema = stripSqlIdent(connection.schema?.trim() ?? '');
+  if (!schema || schema.toLowerCase() === 'dbo') return null;
+  const bare: string[] = [];
+  for (const statement of statements) {
+    for (const name of unqualifiedTableNames(statement)) {
+      if (!bare.some((b) => b.toLowerCase() === name.toLowerCase())) bare.push(name);
+    }
+  }
+  if (bare.length === 0) return null;
+  const shown = bare.slice(0, 5).join(', ') + (bare.length > 5 ? ', …' : '');
+  return (
+    `${connection.name || connection.dialect}: unqualified table name${bare.length === 1 ? '' : 's'} (${shown}) ` +
+    `resolve${bare.length === 1 ? 's' : ''} to the login's default schema, not "${schema}" — SQL Server has no session schema. ` +
+    `Write ${schema}.${bare[0]} to read this connection's schema.`
+  );
 }
 
 /**

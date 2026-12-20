@@ -16,7 +16,7 @@ import {
   passwordFieldLabel,
   type ConnectionAuthMethod,
 } from '@/shared/lib/provider-settings';
-import { fetchSchemaList } from "@/shared/api/schemaApi";
+import { fetchSchemaList, testConnection, type ConnectionRef } from "@/shared/api/schemaApi";
 import { driverStatusOf, installDriverFor, useDriverStatus } from '@/shared/lib/driverStatus';
 import { DriverInstallHints } from '@/shared/components/DriverInstallHints';
 import { useAuthStore } from '@/platform/authStore';
@@ -43,6 +43,12 @@ interface Props {
   initialName?: string;
   /** Edit mode: whether the saved credential currently has a stored password. */
   initialHasPassword?: boolean;
+  /**
+   * Edit mode: the saved connection being edited. Test Connection / Load Schema
+   * name it so the server can use the stored password when the field is left
+   * blank and the edit still points at the same server (never sent to the browser).
+   */
+  connectionId?: string;
   onClose: () => void;
   onSave?: (options: ConnectionOptions, dialect: Dialect) => void;
   onSaveCredential?: (input: CredentialInput) => Promise<void>;
@@ -86,15 +92,38 @@ const SCHEME_TO_DIALECT: Record<string, Dialect> = {
   rediss: 'redis',
 };
 
+/**
+ * Engines that speak another engine's wire protocol, and so take its URL:
+ * a postgresql:// URL is just as much a CockroachDB, YugabyteDB or Redshift
+ * URL, and mysql:// a MariaDB or TiDB one. Quick fill keeps the dialect the
+ * form is on when the URL's scheme is the generic one of its family.
+ */
+const URL_SCHEME_FAMILY: Partial<Record<Dialect, readonly Dialect[]>> = {
+  postgres: ['cockroachdb', 'yugabytedb', 'redshift'],
+  mysql: ['mariadb', 'tidb'],
+  sqlserver: ['azuresql'],
+};
+
+/** The dialect a pasted URL fills: the current one when the URL's scheme also serves it. */
+function dialectForUrl(current: Dialect, fromScheme: Dialect): Dialect {
+  return URL_SCHEME_FAMILY[fromScheme]?.includes(current) ? current : fromScheme;
+}
+
+/** Redis keeps its database number in `schema` (the engine SELECTs it); it has no named database. */
+const REDIS_DB_NUMBER = /^\d+$/;
+
 function parseConnectionUrlInput(raw: string): {
   dialect: Dialect;
   host?: string;
+  /** Only when the URL names one; the form applies the dialect's default otherwise. */
   port?: number;
   database?: string;
   username?: string;
   password?: string;
   schema?: string;
   sslEnabled?: boolean;
+  /** MongoDB: the database holding the user's credentials. */
+  authSource?: string;
 } | null {
   const trimmed = raw.trim();
   const schemeMatch = /^([a-z0-9+.-]+):\/\//i.exec(trimmed);
@@ -122,15 +151,18 @@ function parseConnectionUrlInput(raw: string): {
       sslMode === 'verify-ca' ||
       sslMode === 'verify-full';
     const schema = u.searchParams.get('schema') || u.searchParams.get('currentSchema') || undefined;
+    // redis://host:6379/3 — the path is the database number, which lives in `schema`.
+    const redisDb = dialect === 'redis' && REDIS_DB_NUMBER.test(db) ? db : undefined;
     return {
       dialect,
       host: u.hostname || undefined,
-      port: u.port ? Number(u.port) : defaultPorts[dialect],
-      database: db || undefined,
+      port: u.port ? Number(u.port) : undefined,
+      database: dialect === 'redis' ? undefined : db || undefined,
       username: u.username ? decodeURIComponent(u.username) : undefined,
       password: u.password ? decodeURIComponent(u.password) : undefined,
-      schema,
+      schema: redisDb ?? schema,
       sslEnabled,
+      authSource: dialect === 'mongodb' ? u.searchParams.get('authSource') || undefined : undefined,
     };
   } catch {
     return null;
@@ -144,6 +176,7 @@ export const ConnectionModal: React.FC<Props> = ({
   mode = 'side',
   initialName,
   initialHasPassword,
+  connectionId,
   onClose,
   onSave,
   onSaveCredential,
@@ -172,6 +205,11 @@ export const ConnectionModal: React.FC<Props> = ({
    * has people filling in `localhost` and wondering why it changes nothing.
    */
   const isFileDialect = isFileDialectOf(selDialect);
+  const isRedis = selDialect === 'redis';
+  /** MongoDB's authSource, trimmed; never sent for another dialect. */
+  const authSourceFields = (): Pick<ConnectionOptions, 'authSource'> => ({
+    authSource: selDialect === 'mongodb' ? form.authSource?.trim() || undefined : undefined,
+  });
 
   const [browsing, setBrowsing] = useState(false);
   const [urlInput, setUrlInput] = useState('');
@@ -199,6 +237,7 @@ export const ConnectionModal: React.FC<Props> = ({
     initialOptions?.password ?? '',
     initialOptions?.authMethod ?? '',
     initialOptions?.domain ?? '',
+    initialOptions?.authSource ?? '',
     initialOptions?.ssl?.enabled ? '1' : '0',
     String(initialOptions?.ssl?.rejectUnauthorized ?? ''),
     initialOptions?.ssl?.ca ?? '',
@@ -219,6 +258,7 @@ export const ConnectionModal: React.FC<Props> = ({
       password: initialOptions?.password || '',
       authMethod: resolveAuthMethod(dialect, initialOptions?.authMethod, initialOptions?.username),
       domain: initialOptions?.domain || '',
+      authSource: initialOptions?.authSource || '',
       ssl: {
         enabled: initialOptions?.ssl?.enabled || false,
         // Kept as given: a saved connection's verification setting must survive an edit.
@@ -277,35 +317,37 @@ export const ConnectionModal: React.FC<Props> = ({
       setUrlHint('Enter a full URL such as postgresql://user:pass@host:5432/dbname or sqlite:///path/to/app.db');
       return;
     }
-    setSelDialect(parsed.dialect);
+    const nextDialect = dialectForUrl(selDialect, parsed.dialect);
+    setSelDialect(nextDialect);
     setSchemaList([]);
     setTestingState({ status: 'idle' });
     setForm((prev) => {
-      const nextUsername = parsed.username ?? (isFileDialectOf(parsed.dialect) ? '' : prev.username);
+      const nextUsername = parsed.username ?? (isFileDialectOf(nextDialect) ? '' : prev.username);
       const nextAuth = resolveAuthMethod(
-        parsed.dialect,
+        nextDialect,
         parsed.password ? 'password' : undefined,
         nextUsername,
       );
       return {
         ...prev,
         host: parsed.host ?? prev.host,
-        port: parsed.port ?? defaultPorts[parsed.dialect],
-        database: parsed.database ?? prev.database,
+        port: parsed.port ?? defaultPorts[nextDialect],
+        database: parsed.database ?? (nextDialect === 'redis' ? '' : prev.database),
         username: nextUsername,
         password: parsed.password ?? prev.password,
-        schema: parsed.schema ?? getProviderSettings(parsed.dialect).defaultSchema ?? '',
+        schema: parsed.schema ?? getProviderSettings(nextDialect).defaultSchema ?? '',
         authMethod: nextAuth,
+        authSource: nextDialect === 'mongodb' ? parsed.authSource ?? prev.authSource : '',
         ssl: {
           ...prev.ssl,
-          enabled: parsed.sslEnabled ?? (parsed.dialect === 'redshift' || parsed.dialect === 'azuresql'),
+          enabled: Boolean(parsed.sslEnabled) || nextDialect === 'redshift' || nextDialect === 'azuresql',
         },
       };
     });
     if (isCredential && !name.trim() && (parsed.database || parsed.host)) {
       setName(sanitizeName(parsed.database || parsed.host || ''));
     }
-    setUrlHint(`Filled ${PROVIDER_SETTINGS[parsed.dialect]?.label ?? parsed.dialect} fields from URL.`);
+    setUrlHint(`Filled ${PROVIDER_SETTINGS[nextDialect]?.label ?? nextDialect} fields from URL.`);
   };
 
   const handleInstall = async () => {
@@ -316,8 +358,9 @@ export const ConnectionModal: React.FC<Props> = ({
   };
 
   // Connect with the entered params and pull the list of selectable schemas.
-  // This doubles as the connection check (there is no separate Test button).
-  const loadSchemas = async () => {
+  // Test Connection first runs the connection test, whose failure is a clear
+  // connection error; Load Schema goes straight to the schema list.
+  const loadSchemas = async (withTest = false) => {
     const authMethod = resolveAuthMethod(selDialect, form.authMethod);
     if (authMethod === 'windows') {
       const account = parseWindowsAccount(form.username, form.domain);
@@ -336,9 +379,16 @@ export const ConnectionModal: React.FC<Props> = ({
         authMethod: storedAuthMethod(selDialect, authMethod),
         domain: authMethod === 'windows' ? (form.domain?.trim() || undefined) : undefined,
         ...(authMethod === 'none' ? { password: undefined } : {}),
+        ...authSourceFields(),
         connectionString: buildConnectionString(selDialect, authMethod === 'none' ? { ...form, password: undefined } : form),
       };
-      const list = await fetchSchemaList({ dialect: selDialect, option });
+      const ref: ConnectionRef & { baseConnectionId?: string } = {
+        dialect: selDialect,
+        option,
+        ...(isCredential && connectionId ? { baseConnectionId: connectionId } : {}),
+      };
+      if (withTest) await testConnection(ref);
+      const list = await fetchSchemaList(ref);
       setSchemaList(list);
       if (list.length && !list.includes(form.schema || '')) {
         // For single-schema-per-database dialects (MySQL/MariaDB), "schema" and
@@ -356,6 +406,13 @@ export const ConnectionModal: React.FC<Props> = ({
   const handleSave = async () => {
     if (schemaRequired && !form.schema?.trim()) {
       setTestingState({ status: 'failed', error: 'Load schemas and pick one before saving.' });
+      return;
+    }
+    if (isRedis && form.schema?.trim() && !REDIS_DB_NUMBER.test(form.schema.trim())) {
+      setTestingState({
+        status: 'failed',
+        error: 'The Redis database number is a whole number: 0–15 by default, or up to the server’s `databases` setting.',
+      });
       return;
     }
 
@@ -387,6 +444,7 @@ export const ConnectionModal: React.FC<Props> = ({
       // Empty password on edit means “keep stored”; never send "" which looks unset.
       // No password sends none (the server drops a stored one too).
       password: authMethod !== 'none' && form.password?.trim() ? form.password : undefined,
+      ...authSourceFields(),
       schemaRequired,
       connectionString: buildConnectionString(selDialect, {
         ...form,
@@ -651,10 +709,26 @@ export const ConnectionModal: React.FC<Props> = ({
                 )}
               </div>
             </div>
-          ) : (
+          ) : isRedis ? null : (
             <div>
               <label className={labelCls}>Database Name</label>
               <input data-testid="conn-database-input" placeholder="my_database" value={form.database} onChange={(e) => updateField('database', e.target.value)} className={inputCls} />
+            </div>
+          )}
+
+          {selDialect === 'mongodb' && (
+            <div>
+              <label className={labelCls}>Auth source</label>
+              <input
+                data-testid="conn-auth-source-input"
+                placeholder="admin"
+                value={form.authSource ?? ''}
+                onChange={(e) => updateField('authSource', e.target.value)}
+                className={inputCls}
+              />
+              <p className="text-[10px] text-slate-500 mt-1">
+                The database that holds the user (authSource). Blank means admin.
+              </p>
             </div>
           )}
 
@@ -788,7 +862,8 @@ export const ConnectionModal: React.FC<Props> = ({
 
           <div>
             <label className={labelCls}>
-              Schema{schemaRequired ? <span className="text-rose-400 ml-1">*</span> : <span className="text-slate-600 ml-1">(optional)</span>}
+              {isRedis ? 'Database number' : 'Schema'}
+              {schemaRequired ? <span className="text-rose-400 ml-1">*</span> : <span className="text-slate-600 ml-1">(optional)</span>}
             </label>
             <div className="flex gap-2 mt-1">
               <div className="flex-1 min-w-0">
@@ -798,7 +873,9 @@ export const ConnectionModal: React.FC<Props> = ({
                   onChange={(v) => updateField('schema', v)}
                   options={[...new Set(schemaList)].map((s) => ({ value: s }))}
                   placeholder={
-                    schemaList.length > 0
+                    isRedis
+                      ? '0–15 by default; Load Schema lists the ones in use'
+                      : schemaList.length > 0
                       ? schemaRequired
                         ? 'Required — pick or type a schema'
                         : 'Leave blank for all schemas, or pick one'
@@ -811,7 +888,7 @@ export const ConnectionModal: React.FC<Props> = ({
               </div>
               <button
                 data-testid="conn-load-schema-btn"
-                onClick={loadSchemas}
+                onClick={() => void loadSchemas()}
                 disabled={testingState.status === 'testing'}
                 title="Connect and list available schemas"
                 className="shrink-0 px-3 rounded text-xs font-bold bg-slate-800 border border-slate-700 hover:border-cyan-500/40 text-cyan-400 transition flex items-center gap-1.5 disabled:opacity-60 disabled:cursor-wait cursor-pointer"
@@ -848,7 +925,7 @@ export const ConnectionModal: React.FC<Props> = ({
           <button
             type="button"
             data-testid="conn-test-btn"
-            onClick={() => void loadSchemas()}
+            onClick={() => void loadSchemas(true)}
             disabled={testingState.status === 'testing'}
             className="inline-flex items-center gap-1.5 rounded border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-semibold text-cyan-300 hover:border-cyan-500/50 hover:bg-slate-800 disabled:opacity-60 disabled:cursor-wait cursor-pointer transition"
           >

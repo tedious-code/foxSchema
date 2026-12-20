@@ -116,6 +116,8 @@ function statusLabel(status: ServerConfigDiffStatus): string {
       return 'Only in A';
     case 'only-b':
       return 'Only in B';
+    case 'connection':
+      return 'Connection-specific';
     default:
       return 'Same';
   }
@@ -442,7 +444,7 @@ export const ServerConfigModal: React.FC<Props> = ({
     const rows = diffResult?.rows ?? [];
     const needle = search.trim().toLowerCase();
     return rows.filter((r) => {
-      if (diffFilter === 'different' && r.status === 'same') return false;
+      if (diffFilter === 'different' && (r.status === 'same' || r.status === 'connection')) return false;
       if (diffFilter === 'only-a' && r.status !== 'only-a') return false;
       if (diffFilter === 'only-b' && r.status !== 'only-b') return false;
       if (category !== 'all' && r.category !== category) return false;

@@ -13,7 +13,7 @@ export const SERVER_CONFIG_CATEGORIES = [
   'Connections',
   'WAL & Replication',
   'Security & TLS',
-  'Autovacuum & Maintenance',
+  'Maintenance',
   'Logging & Audit',
   'Query & Planner',
   'Other',

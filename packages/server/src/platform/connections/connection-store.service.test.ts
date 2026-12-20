@@ -356,6 +356,17 @@ describe('ConnectionStore', () => {
     expect(moved.key).toBeUndefined();
   });
 
+  it('MongoDB: keeps the auth source and lists it, so the edit form shows it again', async () => {
+    const created = await store.create(alice, {
+      name: 'orders',
+      dialect: 'mongodb',
+      option: { host: 'mongo.local', port: 27017, database: 'orders', username: 'app', password: 'pw', authSource: 'users' },
+    });
+    expect(created.authSource).toBe('users');
+    expect((await store.list(alice)).find((c) => c.id === created.id)?.authSource).toBe('users');
+    expect((await store.resolve(alice, created.id))?.option.authSource).toBe('users');
+  });
+
   it('lists the TLS settings the edit form needs, but never the client key', async () => {
     const ssl = { enabled: true, rejectUnauthorized: false, ca: 'CA-PEM', cert: 'CLIENT-CERT', key: 'CLIENT-PRIVATE-KEY' };
     const made = await store.create(bob, {

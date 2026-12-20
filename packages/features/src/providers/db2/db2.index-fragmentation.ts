@@ -32,11 +32,13 @@ function db2ReorgTarget(schema: string, table: string): string {
 const PROBE_SQL = `
 SELECT
   INDNAME AS index_name,
+  -- Before RUNSTATS both counters are -1, and -1 / -1 read as 100%.
   CASE
-    WHEN NLEAF IS NULL OR NLEAF = 0 THEN NULL
+    WHEN STATS_TIME IS NULL OR NLEAF IS NULL OR NLEAF <= 0 OR NUM_EMPTY_LEAFS < 0 THEN NULL
     ELSE DECIMAL(100.0 * FLOAT(COALESCE(NUM_EMPTY_LEAFS, 0)) / FLOAT(NLEAF), 5, 2)
   END AS fragmentation_percent,
-  NLEAF AS page_count,
+  CASE WHEN NLEAF < 0 THEN NULL ELSE NLEAF END AS page_count,
+  CASE WHEN STATS_TIME IS NULL OR NLEAF < 0 THEN 1 ELSE 0 END AS stats_missing,
   CASE
     WHEN LASTUSED IS NULL OR LASTUSED <= DATE('1971-01-01') THEN NULL
     ELSE LASTUSED

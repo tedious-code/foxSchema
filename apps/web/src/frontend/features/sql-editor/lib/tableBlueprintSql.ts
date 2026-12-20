@@ -8,6 +8,7 @@ import {
   type CanonicalBase,
   type CanonicalType,
   type IndexFeatureSupport,
+  isSubsetDialect,
   quoteIdentifierIfNeeded,
 } from '@foxschema/ui-shared';
 
@@ -1805,6 +1806,21 @@ export function generateCloneTableSql(args: CloneTableOptions): CloneTablePlan {
   const bare = bareTableName(liveName);
   const keepIndexes = args.keepIndexes !== false;
   const keepForeignKeys = args.keepForeignKeys !== false;
+
+  // Redis and MongoDB have no tables or DDL: the RENAME / CREATE TABLE this
+  // writes for an SQL engine would be refused statement by statement (the
+  // subset reads only SELECT / INSERT / UPDATE / DELETE). An error plan keeps
+  // Insert SQL and Apply clone disabled and says why.
+  if (isSubsetDialect(dialect)) {
+    const store = dialect === 'redis' ? 'Redis' : dialect === 'mongodb' ? 'MongoDB' : dialect;
+    return {
+      archiveName: '',
+      archiveNumber: 0,
+      statements: [],
+      error: `Clone Table is not available on ${store}: it has no tables or DDL to rename and recreate. Copy the keys or documents with Data Migrate instead.`,
+      inboundFkTables: [],
+    };
+  }
 
   if (!liveName || (table.columns?.length ?? 0) === 0) {
     return {

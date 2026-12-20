@@ -915,3 +915,26 @@ describe('defrag statements the engines actually accept', () => {
     expect(q.sql).not.toMatch(/CAST\(NULL AS (Float64|UInt64|DateTime)\)/);
   });
 });
+
+describe('P2: Db2 index never analysed', () => {
+  it('does not divide the -1 "no statistics" counters into 100%', () => {
+    const q = buildIndexFragmentationQuery({ dialect: 'db2', schema: 'DEMO_A', table: 'ORDERS' });
+    if ('error' in q) throw new Error(q.error);
+    expect(q.sql).toMatch(/WHEN STATS_TIME IS NULL OR NLEAF IS NULL OR NLEAF <= 0 OR NUM_EMPTY_LEAFS < 0 THEN NULL/);
+    expect(q.sql).toMatch(/AS stats_missing/);
+  });
+
+  it('normalises a never-analysed row to no percent and statsMissing', () => {
+    const [row] = normalizeIndexFragmentationRows([
+      // What the old probe returned for a fresh index: -1 / -1 → 100.
+      { INDEX_NAME: 'IX_ORDERS_STATUS', FRAGMENTATION_PERCENT: 100, PAGE_COUNT: -1, STATS_MISSING: 1 },
+    ]);
+    expect(row).toMatchObject({ indexName: 'IX_ORDERS_STATUS', fragmentationPercent: null, pageCount: null, statsMissing: true });
+    const [analysed] = normalizeIndexFragmentationRows([
+      { INDEX_NAME: 'IX_A', FRAGMENTATION_PERCENT: 12.5, PAGE_COUNT: 8, STATS_MISSING: 0 },
+    ]);
+    expect(analysed!.fragmentationPercent).toBe(12.5);
+    expect(analysed!.statsMissing).toBeUndefined();
+  });
+});
+

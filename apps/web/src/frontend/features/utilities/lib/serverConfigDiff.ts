@@ -7,7 +7,13 @@
  */
 import type { ServerConfigCategory, ServerConfigParameter } from '../api/serverConfigApi';
 
-export type ServerConfigDiffStatus = 'different' | 'same' | 'only-a' | 'only-b';
+/**
+ * `connection`: the values differ but say nothing about the servers — the
+ * setting belongs to the connection Fox opened (search_path, the CockroachDB
+ * session id) or changes by itself (a GTID set, a timestamp). Shown, not
+ * counted as drift.
+ */
+export type ServerConfigDiffStatus = 'different' | 'same' | 'only-a' | 'only-b' | 'connection';
 
 export interface ServerConfigDiffRow {
   name: string;
@@ -26,6 +32,8 @@ export interface ServerConfigDiffSummary {
   same: number;
   onlyInA: number;
   onlyInB: number;
+  /** Rows that differ only because they describe the connection, not the server. */
+  connection: number;
 }
 
 export interface ServerConfigDiffResult {
@@ -49,6 +57,128 @@ function formatValueWithUnit(value: string | null, unit: string | null, redacted
   if (value === null) return '—';
   if (redacted) return REDACTED;
   return unit ? `${value} ${unit}` : value;
+}
+
+/**
+ * Settings whose value is per connection or moves on its own. Two connections
+ * to the very same server disagree on these, so a difference is not drift.
+ */
+const CONNECTION_SCOPED_PARAMS = new Set([
+  // PostgreSQL family: set by the connection (schema, client) or the session itself.
+  'search_path',
+  'application_name',
+  'client_encoding',
+  'session_authorization',
+  'session_id',
+  'session_user',
+  'database',
+  'node_id',
+  // MySQL family: per-host identity and counters that change by themselves.
+  'timestamp',
+  'gtid_executed',
+  'gtid_purged',
+  'server_uuid',
+  'hostname',
+  'pseudo_thread_id',
+  'last_insert_id',
+  'insert_id',
+  'identity',
+  'rand_seed1',
+  'rand_seed2',
+  'warning_count',
+  'error_count',
+  'tidb_last_query_info',
+  'tidb_last_ddl_info',
+  'tidb_last_txn_info',
+  'tidb_current_ts',
+  'tidb_config',
+]);
+
+/** PostgreSQL `source` values that mean the connection set it, not the server. */
+const CONNECTION_SOURCES = new Set(['client', 'session']);
+
+function isConnectionScoped(a: ServerConfigParameter, b: ServerConfigParameter): boolean {
+  if (CONNECTION_SCOPED_PARAMS.has(a.name.toLowerCase())) return true;
+  const sa = (a.source ?? '').toLowerCase();
+  const sb = (b.source ?? '').toLowerCase();
+  return CONNECTION_SOURCES.has(sa) || CONNECTION_SOURCES.has(sb);
+}
+
+const UNIT_FACTORS: Record<string, { dim: 'time' | 'bytes'; factor: number }> = {
+  us: { dim: 'time', factor: 1 },
+  ms: { dim: 'time', factor: 1_000 },
+  s: { dim: 'time', factor: 1_000_000 },
+  min: { dim: 'time', factor: 60_000_000 },
+  h: { dim: 'time', factor: 3_600_000_000 },
+  d: { dim: 'time', factor: 86_400_000_000 },
+  b: { dim: 'bytes', factor: 1 },
+  kb: { dim: 'bytes', factor: 1024 },
+  mb: { dim: 'bytes', factor: 1024 ** 2 },
+  gb: { dim: 'bytes', factor: 1024 ** 3 },
+  tb: { dim: 'bytes', factor: 1024 ** 4 },
+};
+
+/**
+ * Split `"-12.5 ms"` into `["-12.5", "ms"]` by scanning, not by a regex (the
+ * security lint rejects the nested-quantifier pattern this needs). Null when
+ * the text is not a number optionally followed by letters.
+ */
+function splitNumberAndUnit(text: string): [string, string] | null {
+  const t = text.trim();
+  let i = 0;
+  if (t[i] === '-') i += 1;
+  const digitsStart = i;
+  while (i < t.length && t[i]! >= '0' && t[i]! <= '9') i += 1;
+  if (i === digitsStart) return null;
+  if (t[i] === '.') {
+    const fracStart = ++i;
+    while (i < t.length && t[i]! >= '0' && t[i]! <= '9') i += 1;
+    if (i === fracStart) return null;
+  }
+  const num = t.slice(0, i);
+  const rest = t.slice(i).trim();
+  for (const ch of rest) {
+    const c = ch.toLowerCase();
+    if (c < 'a' || c > 'z') return null;
+  }
+  return [num, rest];
+}
+
+function parseUnit(unit: string | null | undefined): { dim: 'time' | 'bytes'; factor: number } | null {
+  if (!unit) return null;
+  // `8kB`: an optional whole multiplier, then the unit name.
+  const parts = /^\d/.test(unit.trim()) ? splitNumberAndUnit(unit) : [null, unit.trim()];
+  if (!parts || !parts[1] || (parts[0] !== null && parts[0].includes('.'))) return null;
+  const base = UNIT_FACTORS[parts[1].toLowerCase()];
+  if (!base) return null;
+  return { dim: base.dim, factor: base.factor * (parts[0] ? Number(parts[0]) : 1) };
+}
+
+function quantity(value: string, unit: string | null): { dim: string; amount: number } | null {
+  const m = splitNumberAndUnit(value);
+  if (!m) return null;
+  const own = m[1] ? parseUnit(m[1]) : null;
+  if (m[1] && !own) return null;
+  const u = own ?? parseUnit(unit);
+  const n = Number(m[0]);
+  return u ? { dim: u.dim, amount: n * u.factor } : { dim: 'none', amount: n };
+}
+
+/**
+ * Equal values in different spellings: `0 ms` and `0s`, `16384 × 8kB` and
+ * `128MB`, `ON` and `on`. A string compare reported each of these as drift.
+ */
+export function configValuesMatch(
+  valueA: string,
+  unitA: string | null,
+  valueB: string,
+  unitB: string | null,
+): boolean {
+  if (valueA === valueB && (unitA ?? '') === (unitB ?? '')) return true;
+  const a = quantity(valueA, unitA);
+  const b = quantity(valueB, unitB);
+  if (a && b) return a.dim === b.dim && a.amount === b.amount;
+  return (unitA ?? '') === (unitB ?? '') && valueA.trim().toLowerCase() === valueB.trim().toLowerCase();
 }
 
 function escapeMdCell(text: string): string {
@@ -77,6 +207,7 @@ export function diffServerConfigs(
   let same = 0;
   let onlyInA = 0;
   let onlyInB = 0;
+  let connection = 0;
 
   for (const key of allKeys) {
     const a = mapA.get(key);
@@ -120,18 +251,21 @@ export function diffServerConfigs(
     const valB = redacted ? REDACTED : b!.value;
     const unitA = redacted ? null : a!.unit;
     const unitB = redacted ? null : b!.unit;
-    const isSame = redacted ? true : valA === valB && (unitA ?? '') === (unitB ?? '');
+    const isSame = redacted ? true : configValuesMatch(valA, unitA, valB, unitB);
+    const status: ServerConfigDiffStatus = isSame
+      ? 'same'
+      : isConnectionScoped(a!, b!)
+        ? 'connection'
+        : 'different';
 
-    if (isSame) {
-      same += 1;
-    } else {
-      different += 1;
-    }
+    if (status === 'same') same += 1;
+    else if (status === 'connection') connection += 1;
+    else different += 1;
 
     rows.push({
       name,
       category,
-      status: isSame ? 'same' : 'different',
+      status,
       valueA: valA,
       valueB: valB,
       unitA,
@@ -150,6 +284,7 @@ export function diffServerConfigs(
       same,
       onlyInA,
       onlyInB,
+      connection,
     },
   };
 }
@@ -162,7 +297,7 @@ export function exportConfigDiffMarkdown(report: ServerConfigDiffReport): string
     `- **Generated:** ${report.generatedAt}`,
     `- **Environment A:** ${escapeMdCell(report.labelA)} (\`${escapeMdCell(report.dialectA)}\`)`,
     `- **Environment B:** ${escapeMdCell(report.labelB)} (\`${escapeMdCell(report.dialectB)}\`)`,
-    `- **Summary:** ${report.summary.total} total · ${report.summary.different} different · ${report.summary.onlyInA} only in A · ${report.summary.onlyInB} only in B · ${report.summary.same} identical`,
+    `- **Summary:** ${report.summary.total} total · ${report.summary.different} different · ${report.summary.onlyInA} only in A · ${report.summary.onlyInB} only in B · ${report.summary.same} identical${report.summary.connection ? ` · ${report.summary.connection} connection-specific (not drift)` : ''}`,
     '',
   ];
 

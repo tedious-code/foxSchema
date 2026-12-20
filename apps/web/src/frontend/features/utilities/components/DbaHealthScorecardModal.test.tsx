@@ -170,7 +170,10 @@ describe('DbaHealthScorecardModal', () => {
       expect(screen.getByTestId('dba-scorecard-score-ring')).toBeTruthy();
     });
 
-    expect(screen.getByTestId('dba-scorecard-score-ring').textContent).toContain('100');
+    // P2: five skipped checks are not a perfect score.
+    expect(screen.getByTestId('dba-scorecard-score-ring').textContent).toContain('not scored');
+    expect(screen.getByTestId('dba-scorecard-score-ring').textContent).not.toContain('100');
+    expect(screen.getByTestId('dba-scorecard-score-basis').textContent).toMatch(/Not scored: all 5 checks were skipped/);
     expect(screen.getByText(/Skipped: 5/)).toBeTruthy();
     // Non-expandable checks (no details/recommendation) render as static <div>, not <button>.
     expect(screen.getByTestId('dba-scorecard-check-connection-pool').tagName).toBe('DIV');

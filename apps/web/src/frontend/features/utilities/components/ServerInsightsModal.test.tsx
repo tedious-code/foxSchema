@@ -13,6 +13,8 @@ import * as schemaApi from '@/shared/api/schemaApi';
 
 const mockConnections = [
   { id: 'pg1', name: 'Prod Postgres', dialect: 'postgres', schema: 'public', hasPassword: true },
+  { id: 'ora1', name: 'Prod Oracle', dialect: 'oracle', schema: 'FOXUSER', hasPassword: true },
+  { id: 'my1', name: 'Prod MySQL', dialect: 'mysql', schema: 'demo_a', hasPassword: true },
 ];
 
 vi.mock('@/features/compare', () => ({
@@ -247,4 +249,47 @@ describe('ServerInsightsModal — quick filters & live auto-refresh', () => {
     expect(screen.getByText('42')).toBeTruthy();
     expect(screen.queryByText('stale_user')).toBeNull();
   });
+
+  it('P2: System Info lists engine figures under their own names (MySQL buffer pool is not "RAM total")', async () => {
+    vi.mocked(schemaApi.fetchDbaUtility).mockResolvedValue({
+      kind: 'system',
+      dialect: 'mysql',
+      schema: 'demo_a',
+      mode: 'native',
+      system: {
+        cpuCount: null,
+        cpuUsagePercent: null,
+        memoryTotalBytes: null,
+        memoryUsedBytes: null,
+        memoryAvailableBytes: null,
+        storageTotalBytes: null,
+        storageUsedBytes: 49152,
+        storageAvailableBytes: null,
+        uptimeSeconds: 100,
+        serverVersion: '8.4.13',
+        details: [
+          { key: 'innodb_buffer_pool_bytes', value: '134217728' },
+          { key: 'innodb_buffer_pool_instances', value: '1' },
+        ],
+      },
+    });
+    render(<ServerInsightsModal open embedded initialTab="system" lockedConnectionId="my1" />);
+    const details = await screen.findByTestId('server-insights-system-details');
+    expect(details.textContent).toContain('innodb_buffer_pool_bytes');
+    expect(details.textContent).toContain('128 MB');
+    expect(details.textContent).toContain('innodb_buffer_pool_instances');
+  });
+
+  it('P2: labels Oracle\'s segment shrink "Shrink", not "Vacuum"', async () => {
+    vi.mocked(schemaApi.fetchTableHealth).mockResolvedValue({
+      support: { supported: true, canAnalyze: true, canVacuum: true, canOptimize: false, canInspectHealth: true, hint: '' },
+      tables: [
+        { schemaName: 'FOXUSER', tableName: 'ORDERS', liveRows: 10, deadRows: null, deadRatioPct: null, bloatBytes: null, staleStats: false, lastAnalyzed: null, lastVacuumed: null },
+      ],
+    } as unknown as Awaited<ReturnType<typeof schemaApi.fetchTableHealth>>);
+    render(<ServerInsightsModal open embedded initialTab="health" lockedConnectionId="ora1" />);
+    const btn = await screen.findByTestId('server-insights-health-vacuum-ORDERS');
+    expect(btn.textContent).toBe('Shrink');
+  });
 });
+

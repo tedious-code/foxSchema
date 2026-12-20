@@ -35,7 +35,9 @@ SELECT TOP 500
   s.login_name AS user_name,
   s.host_name AS client_host,
   DB_NAME(s.database_id) AS database_name,
-  s.status AS state,
+  -- A session between statements reads "sleeping" even with a transaction
+  -- open, so "Idle in transaction" always counted 0 on SQL Server.
+  CASE WHEN s.status = 'sleeping' AND s.open_transaction_count > 0 THEN 'idle in transaction' ELSE s.status END AS state,
   r.wait_type AS wait_event,
   LEFT(t.text, 500) AS query_text,
   CONVERT(varchar(33), s.login_time, 126) AS connected_at,

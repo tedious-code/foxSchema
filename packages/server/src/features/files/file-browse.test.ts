@@ -7,7 +7,7 @@
  * and nothing else. Every test that adds a file type is asking whether it
  * would still be true.
  */
-import { link, mkdtemp, mkdir, rm, writeFile, symlink } from 'node:fs/promises';
+import { link, mkdtemp, mkdir, readdir, rm, writeFile, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
@@ -76,6 +76,23 @@ describe('browseDirectory', () => {
     expect(names).not.toContain('foxschema.db');
     expect(names).not.toContain('workflow-engine.sqlite');
     expect(names).not.toContain('meta-alias.db');
+  });
+
+  it('lists a WAL-mode database without creating -wal / -shm files next to it', async () => {
+    const { DatabaseSync } = await import('node:sqlite');
+    const isolated = await mkdtemp(join(tmpdir(), 'fox-browse-wal-'));
+    try {
+      const path = join(isolated, 'wal.db');
+      const db = new DatabaseSync(path);
+      db.exec('PRAGMA journal_mode = WAL; CREATE TABLE connections (id TEXT PRIMARY KEY, encrypted_config TEXT);');
+      db.close();
+      const names = (await browseDirectory(isolated)).entries.map((e) => e.name);
+      // Listing only names files; the content check runs when one is opened.
+      expect(names).toEqual(['wal.db']);
+      expect((await readdir(isolated)).sort()).toEqual(['wal.db']);
+    } finally {
+      await rm(isolated, { recursive: true, force: true });
+    }
   });
 
   it('hides hard links to the configured APP_DB_PATH', async () => {

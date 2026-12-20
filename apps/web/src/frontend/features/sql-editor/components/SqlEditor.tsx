@@ -123,6 +123,30 @@ export const SqlDiffEditor: React.FC<SqlDiffProps> = ({ original, modified, dial
     diff.getOriginalEditor()?.updateOptions?.({ fontSize: monacoFontSize });
   }, [monacoFontSize]);
 
+  // @monaco-editor/react 4.7 disposes both text models on unmount and only then
+  // the diff editor, which still shows them: Monaco logs "TextModel got disposed
+  // before DiffEditorWidget model got reset" every time a diff closes. The
+  // `keepCurrent…Model` props stop it disposing them; this cleanup (a parent's
+  // runs before its child's) detaches them first and then disposes them, so
+  // nothing leaks either.
+  useEffect(
+    () => () => {
+      const diff = diffRef.current;
+      diffRef.current = null;
+      if (!diff) return;
+      let models: { original?: { dispose(): void }; modified?: { dispose(): void } } | null = null;
+      try {
+        models = diff.getModel();
+        diff.setModel(null);
+      } catch {
+        // already disposed — the models are still ours to free
+      }
+      models?.original?.dispose();
+      models?.modified?.dispose();
+    },
+    []
+  );
+
   return (
     <DiffEditor
       height={height}
@@ -130,6 +154,8 @@ export const SqlDiffEditor: React.FC<SqlDiffProps> = ({ original, modified, dial
       language={monacoLanguage(dialect)}
       original={orig}
       modified={mod}
+      keepCurrentOriginalModel
+      keepCurrentModifiedModel
       onMount={(editor) => {
         diffRef.current = editor;
         apply();

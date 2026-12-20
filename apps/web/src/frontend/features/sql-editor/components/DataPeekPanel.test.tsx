@@ -106,6 +106,26 @@ describe('DataPeekPanel Insight tab', () => {
   });
 });
 
+describe('Data Peek on Redis and MongoDB', () => {
+  // The subset these stores read has no ORDER BY (query-subset.ts), so a sort
+  // row only ever produced a refusal.
+  afterEach(() => {
+    useSqlEditorStore.setState({ dataPeek: null });
+  });
+
+  it('offers no ORDER BY, and still offers WHERE and Limit', () => {
+    for (const dialect of ['redis', 'mongodb']) {
+      useSqlEditorStore.setState({ dataPeek: { connectionId: 'c1', dialect, entries: [entry] } });
+      const { unmount } = render(<DataPeekPanel />);
+      expect(screen.queryByTestId('data-peek-order-e1'), dialect).toBeNull();
+      expect(screen.queryByTestId('data-peek-order-add-e1'), dialect).toBeNull();
+      expect(screen.getByTestId('data-peek-where-e1')).toBeTruthy();
+      expect(screen.getByTestId('data-peek-limit-e1')).toBeTruthy();
+      unmount();
+    }
+  });
+});
+
 describe('reference keys on a qualified table name', () => {
   // An FK drill opens the next panel with `demo_a.customers`, while the schema
   // cache holds tables bare as `customers`. The panel used to give up on any

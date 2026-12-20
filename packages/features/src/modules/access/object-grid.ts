@@ -158,7 +158,22 @@ const OBJECT_PRIVILEGES: Record<string, Partial<Record<GridObjectKind, readonly 
     procedure: ['execute-procedure'],
     function: ['execute-function'],
   },
+  // Its own entry, not PostgreSQL's (checked on v26.4): DROP is a per-object
+  // privilege on tables and views; ALTER and INDEX are not privileges at all
+  // (schema changes need CREATE on the table); views are read-only, so write
+  // grants on one would be accepted and do nothing; routines take EXECUTE only.
+  cockroachdb: {
+    table: ['read', 'insert', 'update', 'delete', 'reference', 'trigger-object', 'drop-object'],
+    view: ['read', 'reference', 'drop-object'],
+    procedure: ['execute-procedure'],
+    function: ['execute-function'],
+  },
 };
+
+const CRDB_CREATE_ON_TABLE =
+  'CockroachDB has no ALTER or INDEX privilege — changing a table or indexing it needs CREATE on the table (or ownership).';
+const CRDB_ROUTINE_OWNERSHIP = 'CockroachDB grants only EXECUTE on a routine — altering or dropping one needs ownership.';
+const CRDB_READ_ONLY_VIEW = 'CockroachDB views are read-only: INSERT, UPDATE and DELETE on a view are refused, so there is nothing to grant.';
 
 /** Engine-specific wording for a cell that cannot be expressed. */
 const UNAVAILABLE_REASON: Record<string, Partial<Record<AccessPermission, string>>> = {
@@ -170,6 +185,15 @@ const UNAVAILABLE_REASON: Record<string, Partial<Record<AccessPermission, string
   sqlserver: {
     'drop-object':
       'SQL Server has no DROP object privilege. Dropping comes with ALTER on the containing schema, or CONTROL on the object.',
+    'index-object': 'SQL Server has no INDEX permission — creating an index needs ALTER on the table.',
+    'trigger-object': 'SQL Server has no TRIGGER permission — creating a trigger needs ALTER on the table.',
+  },
+  cockroachdb: {
+    'alter-object': CRDB_CREATE_ON_TABLE,
+    'index-object': CRDB_CREATE_ON_TABLE,
+    insert: CRDB_READ_ONLY_VIEW,
+    update: CRDB_READ_ONLY_VIEW,
+    delete: CRDB_READ_ONLY_VIEW,
   },
   oracle: {
     'drop-object':
@@ -184,6 +208,15 @@ const UNAVAILABLE_REASON: Record<string, Partial<Record<AccessPermission, string
 const GENERIC_UNAVAILABLE = 'This engine cannot grant this privilege on a single object.';
 
 /**
+ * The key into the per-object tables. CockroachDB shares PostgreSQL's GRANT
+ * syntax (`accessFamily` keeps it there for the emitters) but not its
+ * per-object privileges, so the grid looks it up on its own.
+ */
+function gridFamily(dialect: string): string {
+  return (dialect || '').toLowerCase() === 'cockroachdb' ? 'cockroachdb' : accessFamily(dialect);
+}
+
+/**
  * Can this engine grant this privilege on this kind of object?
  *
  * Unavailable cells are still drawn, disabled, carrying the reason. A missing
@@ -196,7 +229,7 @@ export function cellSupport(
   kind: GridObjectKind,
   permission: AccessPermission
 ): CellSupport {
-  const family = accessFamily(dialect);
+  const family = gridFamily(dialect);
   const forFamily = OBJECT_PRIVILEGES[family];
   if (!forFamily) {
     return { available: false, reason: 'This engine has no GRANT model for individual objects.' };
@@ -208,9 +241,13 @@ export function cellSupport(
   if (allowed.includes(permission)) {
     return { available: true, reason: '' };
   }
+  const routine = kind === 'procedure' || kind === 'function';
   return {
     available: false,
-    reason: UNAVAILABLE_REASON[family]?.[permission] ?? GENERIC_UNAVAILABLE,
+    reason:
+      (family === 'cockroachdb' && routine ? CRDB_ROUTINE_OWNERSHIP : undefined) ??
+      UNAVAILABLE_REASON[family]?.[permission] ??
+      GENERIC_UNAVAILABLE,
   };
 }
 

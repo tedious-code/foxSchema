@@ -45,8 +45,8 @@ import {
   type PermissionRequest,
 } from '@/features/access/lib/access';
 import { useAllSchemaObjects } from '@/features/access/lib/useAllSchemaObjects';
+import { createObjectHint } from '@/features/access/lib/engineWording';
 import { sectionLabelCls } from '@/shared/components/surfaces';
-import { dialectFamily } from '@foxschema/ui-shared';
 
 type ActionMode = 'grant' | 'revoke';
 
@@ -76,36 +76,6 @@ const CHIP_LABEL: Partial<Record<AccessPermission, string>> = {
   'execute-procedure': 'EXECUTE',
   'execute-function': 'EXECUTE',
 };
-
-/**
- * What "create-object" means on this dialect — shown so the reader is not
- * surprised when Preview SQL does not say CREATE VIEW separately.
- */
-function createObjectDialectHint(dialect: string): string {
-  const caps = accessCapabilities(dialect);
-  const family = caps.schemaScope
-    ? 'schema'
-    : caps.databaseScope
-      ? 'database'
-      : 'objects';
-  const d = dialect.toLowerCase();
-  if (dialectFamily(d) === 'postgres') {
-    return 'PostgreSQL: CREATE ON SCHEMA (covers new tables/views/routines in that schema). Fine-grained CREATE VIEW/PROC are not separate grants.';
-  }
-  if (dialectFamily(d) === 'mysql') {
-    return 'MySQL/MariaDB: CREATE (and related DDL) on database.* — there is no separate schema CREATE privilege.';
-  }
-  if (dialectFamily(d) === 'sqlserver') {
-    return 'SQL Server: CREATE TABLE is database-scoped (GRANT CREATE TABLE TO …). Schema OBJECT grants cover existing objects.';
-  }
-  if (d === 'oracle') {
-    return 'Oracle: CREATE TABLE / CREATE VIEW / … are system privileges (WITH ADMIN OPTION), not ON SCHEMA grants.';
-  }
-  if (d === 'db2') {
-    return 'Db2: CREATEIN ON SCHEMA (or CREATETAB ON DATABASE) — one create privilege, not per object kind.';
-  }
-  return `This dialect grants create rights at the ${family} level via create-object.`;
-}
 
 /** General (non-CRUD) permissions offered for schema or database scope. */
 function generalPermissionsFor(dialect: string): {
@@ -482,7 +452,7 @@ export const DbAccessPermissionSections: React.FC<Props> = ({
         </div>
         {expanded.general && (
           <div className="border-t border-slate-800 px-2.5 py-2 space-y-2">
-            <p className="text-[10px] text-slate-500 leading-relaxed">{createObjectDialectHint(dialect)}</p>
+            <p className="text-[10px] text-slate-500 leading-relaxed">{createObjectHint(dialect)}</p>
             <p className="text-[10px] text-slate-500">
               Covers create table / view / procedure / function / type / constraint / trigger /
               sequence / FK intent where this dialect can express it — no per-row CRUD here.
@@ -795,7 +765,7 @@ export const DbAccessPermissionSections: React.FC<Props> = ({
                 Database: {database || generalEditor.schema || '(connection database)'}
               </p>
             )}
-            <p className="text-[10px] text-slate-500 mb-2">{createObjectDialectHint(dialect)}</p>
+            <p className="text-[10px] text-slate-500 mb-2">{createObjectHint(dialect)}</p>
             <div className="flex flex-wrap gap-2 mb-4" data-testid="db-access-general-privs">
               {generalMeta.permissions.map((p) => {
                 const on = generalEditor.permissions.includes(p);

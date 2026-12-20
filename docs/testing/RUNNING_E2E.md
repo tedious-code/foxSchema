@@ -102,7 +102,7 @@ diagnosis before it was written down.
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| A test passes alone (`-t <dialect>`) but fails in a full run | A per-user rate limit: `/schema/db-access` 20/min, `/sql/execute` 60/min, snapshot capture 20/min. Every suite signs in as the same user | `clickRateLimited` in `helpers/rate-limited.ts`. Don't raise the limits |
+| A test passes alone (`-t <dialect>`) but fails in a full run | A per-user rate limit: `/schema/db-access` 20/min, `/sql/execute` 120/min (the editor sends up to 25 statements per request), snapshot capture 20/min. Every suite signs in as the same user | `clickRateLimited` in `helpers/rate-limited.ts`. Don't raise the limits |
 | Db2 database-access drop or edit test fails on `DROP ROLE "newrole"` | A role an earlier run left behind sorts first, and the test takes the first row | `docker exec foxschema-db2 su - db2inst1 -c 'db2 connect to foxdb > /dev/null && db2 "DROP ROLE \"newrole\""'`. The name is lowercase, so quote it |
 | Oracle: "seeded role FOX_READER is not listed" | The e2e Oracle account cannot read the data dictionary, so the probe falls back from `DBA_ROLES` to `ALL_USERS` | The seed grants `SELECT_CATALOG_ROLE` to `demo_a` and `demo_b`. Reseed Oracle (and restart the API first, see Seed) |
 | Oracle DDL fails with `ORA-01804` | A newer Oracle image is running against a volume created by an older one, with a different timezone file version. Compare `DST_PRIMARY_TT_VERSION` in `database_properties` with `$ORACLE_HOME/oracore/zoneinfo` | Recreate the Oracle volume and reseed, or pin the older image. Recreating deletes the volume: ask first |

@@ -63,6 +63,7 @@ import {
   fkKey,
   buildRowLookup,
   buildTablePreview,
+  unqualifiedSchemaHint,
   composePeekSql,
   fkDrillTableName,
 } from '@/shared/lib/tablePreview';
@@ -135,8 +136,17 @@ export type { SqlVariable, SqlVariableKind, SqlVariableExport, VariableOverride 
 
 type ExecutionTarget = Pick<
   SavedConnectionSummary,
-  'id' | 'name' | 'dialect' | 'hasPassword' | 'authMethod' | 'username'
+  'id' | 'name' | 'dialect' | 'hasPassword' | 'authMethod' | 'username' | 'schema'
 >;
+
+/**
+ * Statements per /sql/execute request when a Run batches plain SQL: the
+ * server's MAX_STATEMENTS (packages/server sql-execute.service.ts). Larger
+ * batches are refused there.
+ */
+export const SQL_EXECUTE_BATCH_STATEMENTS = 25;
+/** Keep one batch's SQL well under the server's request body limit (FOX_BODY_LIMIT, 10 MB). */
+const SQL_EXECUTE_BATCH_CHARS = 1_000_000;
 
 /** Synthetic run target when executing code cells with no Destination checked. */
 const LOCAL_CODE_RUN_TARGET: ExecutionTarget = {
@@ -1392,17 +1402,30 @@ export const useSqlEditorStore = create<SqlEditorState>()(
           return true;
         };
 
+        // SQL Server / Azure SQL have no session schema: on a connection set to
+        // another schema than dbo, a bare table name reads the login's default
+        // schema. The user's SQL is not rewritten; say so, without stopping the run.
+        {
+          const sqlCells = strippedForConfirm.filter((s) => !detectCodeCell(s));
+          for (const c of connections) {
+            const hint = unqualifiedSchemaHint(c, sqlCells);
+            if (hint) appendWarning(hint);
+          }
+        }
+
         // Vault secrets (local + cloud) merge into vars for this Run; session Variables win on name clash.
         // Only for an account that may read them: asking without `secrets.view`
         // is refused every time, and a viewer (or a demo visitor) then saw
         // "App Secrets unavailable" under every query it ran.
         let runVariables = get().variables;
+        let vaultSecrets: Record<string, string> | null = null;
         if (useAuthStore.getState().can('secrets.view')) {
           try {
             const vault = await resolveAppSecrets();
             for (const [name, msg] of Object.entries(vault.errors)) {
               appendWarning(`Secret "${name}": ${msg}`);
             }
+            vaultSecrets = vault.secrets;
             runVariables = mergeVaultSecretsIntoVariables(get().variables, vault.secrets);
           } catch (err: unknown) {
             appendWarning(
@@ -1437,6 +1460,10 @@ export const useSqlEditorStore = create<SqlEditorState>()(
             const sets = applySetDirectives(directives, res);
             if (sets.ok) {
               for (const u of sets.updates) get().upsertVariable(u);
+              // Later statements of this Run read what was just set. The Run
+              // substituted from a snapshot taken at its start, so `${{x}}`
+              // after `-- @set x` failed as "Undefined variable: x".
+              runVariables = vaultSecrets ? mergeVaultSecretsIntoVariables(get().variables, vaultSecrets) : get().variables;
             } else {
               appendWarning(sets.error);
             }
@@ -1678,14 +1705,18 @@ export const useSqlEditorStore = create<SqlEditorState>()(
             continue;
           }
 
-          const { directives } = parseSetDirectives(raw);
-
-          const preparedByConn = prepareByConnection(raw);
-          const failed = substitutionFailure(preparedByConn);
+          // Plain SQL runs in batches: one request per destination carries a
+          // run of consecutive statements (the server's statements[], results
+          // per statement), not one request each — a long script met the
+          // per-minute request limit at about 55 statements. A batch ends
+          // before a code cell, after a statement with `-- @set` (what follows
+          // may read the variable it sets), and at the server's MAX_STATEMENTS.
+          const firstPrepared = prepareByConnection(raw);
+          const failed = substitutionFailure(firstPrepared);
           if (failed) {
             aborted = failed;
             for (const c of connections) {
-              const prep = preparedByConn.get(c.id)!;
+              const prep = firstPrepared.get(c.id)!;
               const prev = resultsByConn.get(c.id) ?? [];
               const filler: SqlStatementResult = {
                 ok: false,
@@ -1706,93 +1737,149 @@ export const useSqlEditorStore = create<SqlEditorState>()(
             break;
           }
 
-          ranDisplay.push(displaySql(raw, preparedByConn));
-          ranIndexDisplay.push(sourceIndices?.[si] ?? si);
+          type BatchItem = { si: number; raw: string; directives: SetDirective[]; prepared: Map<string, Prep> };
+          const batch: BatchItem[] = [
+            { si, raw, directives: parseSetDirectives(raw).directives, prepared: firstPrepared },
+          ];
+          let batchChars = raw.length;
+          while (batch[batch.length - 1]!.directives.length === 0 && batch.length < SQL_EXECUTE_BATCH_STATEMENTS) {
+            const bi = si + batch.length;
+            const nextRaw = rawStatements[bi];
+            if (nextRaw === undefined || detectCodeCell(nextRaw)) break;
+            if (batchChars + nextRaw.length > SQL_EXECUTE_BATCH_CHARS) break;
+            const prepared = prepareByConnection(nextRaw);
+            // A statement whose variables do not resolve ends the batch; the
+            // next pass stops the run there, after the ones before it ran.
+            if (substitutionFailure(prepared)) break;
+            batch.push({ si: bi, raw: nextRaw, directives: parseSetDirectives(nextRaw).directives, prepared });
+            batchChars += nextRaw.length;
+          }
+          const lastSi = batch[batch.length - 1]!.si;
+
+          for (const item of batch) {
+            ranDisplay.push(displaySql(item.raw, item.prepared));
+            ranIndexDisplay.push(sourceIndices?.[item.si] ?? item.si);
+          }
           setRanStatements([...ranDisplay], [...ranIndexDisplay]);
 
           await Promise.allSettled(
             connections.map(async (c) => {
               const prev = resultsByConn.get(c.id) ?? [];
-              const prep = preparedByConn.get(c.id)!;
-              if (!prep.ok) {
-                prev.push({ ok: false, error: prep.error, durationMs: 0 });
+              const push = (result: SqlStatementResult) => {
+                prev.push(result);
                 resultsByConn.set(c.id, prev);
-                patchRun(c.id, {
-                  status: 'error',
-                  error: prep.error,
-                  results: [...prev],
-                });
-                return;
-              }
+              };
               const refusedAt = rateLimited.get(c.id);
               if (refusedAt !== undefined) {
-                prev.push({ ok: false, error: "Not run: an earlier statement hit the server's request limit.", durationMs: 0 });
-                resultsByConn.set(c.id, prev);
+                for (const item of batch) {
+                  const prep = item.prepared.get(c.id)!;
+                  push({ ok: false, error: prep.ok ? "Not run: an earlier statement hit the server's request limit." : prep.error, durationMs: 0 });
+                }
                 patchRun(c.id, { status: 'error', error: rateLimitMessage(refusedAt), results: [...prev] });
                 return;
               }
               const ended = sessionEnded.get(c.id);
               if (ended !== undefined) {
-                // Sent now, it would run on a new connection, outside the
-                // transaction the statements before it were in.
+                // Sent now, they would run on a new connection, outside the
+                // transaction the statements before them were in.
                 const error = 'Not run: this tab\'s session on this destination ended earlier in this run. Run again to start a new session.';
-                prev.push({ ok: false, error, durationMs: 0 });
-                resultsByConn.set(c.id, prev);
+                for (const item of batch) {
+                  const prep = item.prepared.get(c.id)!;
+                  push({ ok: false, error: prep.ok ? error : prep.error, durationMs: 0 });
+                }
                 patchRun(c.id, { status: 'error', error: ended, results: [...prev] });
                 return;
               }
-              try {
-                const { results, session } = await executeSql(
-                  { connectionId: c.id, password: sessionPasswordFor(c.id, sessionPasswords) },
-                  [prep.sql],
-                  maxRows,
-                  0,
-                  undefined,
-                  { session: sessionFor(c.id) }
+              // A statement whose variables failed for this destination only is
+              // not sent there; the rest of the batch still is.
+              const sent = batch.filter((item) => item.prepared.get(c.id)!.ok);
+              const sqlOf = (item: BatchItem) => {
+                const prep = item.prepared.get(c.id)!;
+                return prep.ok ? prep.sql : '';
+              };
+              let results: SqlStatementResult[] = [];
+              let requestError: { refused: boolean; message: string } | null = null;
+              if (sent.length > 0) {
+                try {
+                  const response = await executeSql(
+                    { connectionId: c.id, password: sessionPasswordFor(c.id, sessionPasswords) },
+                    sent.map(sqlOf),
+                    maxRows,
+                    0,
+                    undefined,
+                    { session: sessionFor(c.id) }
+                  );
+                  noteSession(c, response.session, response.results);
+                  results = response.results;
+                } catch (error: unknown) {
+                  if (error instanceof ApiError && error.status === 429) {
+                    // Refused before any of it ran. Keep the results so far; send nothing more here.
+                    rateLimited.set(c.id, sent[0]!.si);
+                    requestError = { refused: true, message: error.message };
+                  } else {
+                    noteSessionError(c, error);
+                    requestError = { refused: false, message: error instanceof Error ? error.message : String(error) };
+                  }
+                }
+              }
+              let k = 0;
+              for (const item of batch) {
+                const prep = item.prepared.get(c.id)!;
+                if (!prep.ok) {
+                  push({ ok: false, error: prep.error, durationMs: 0 });
+                  continue;
+                }
+                const index = k++;
+                if (requestError) {
+                  const error = !requestError.refused
+                    ? requestError.message
+                    : index === 0
+                      ? `Not run: the server's request limit refused it (${requestError.message}).`
+                      : "Not run: an earlier statement hit the server's request limit.";
+                  push({ ok: false, error, durationMs: 0 });
+                  continue;
+                }
+                const missing = sessionEnded.get(c.id);
+                // The server stopped the batch here (the session was lost): say so, as the 429 path does.
+                push(
+                  results[index] ?? {
+                    ok: false,
+                    error: missing !== undefined ? `Not run: the session ended earlier in this batch (${missing})` : 'No result returned',
+                    durationMs: 0,
+                  }
                 );
-                noteSession(c, session, results);
-                const one = results[0] ?? {
-                  ok: false as const,
-                  error: 'No result returned',
-                  durationMs: 0,
-                };
-                prev.push(one);
-                resultsByConn.set(c.id, prev);
                 // Only pageable SQL can re-run with OFFSET; write CTEs / INSERT
                 // must not enable Next (wrapping them breaks engines).
-                setPageSql(c.id, si, isPageableStatement(prep.sql, c.dialect) ? prep.sql : '');
-                const last = si === rawStatements.length - 1;
-                const ended = sessionEnded.get(c.id);
-                patchRun(c.id, {
-                  status: ended !== undefined ? 'error' : last ? 'done' : 'running',
-                  results: [...prev],
-                  error: ended,
-                });
-              } catch (error: unknown) {
-                if (error instanceof ApiError && error.status === 429) {
-                  // Refused before it ran. Keep the results so far; send nothing more here.
-                  rateLimited.set(c.id, si);
-                  prev.push({ ok: false, error: `Not run: the server's request limit refused it (${error.message}).`, durationMs: 0 });
-                  resultsByConn.set(c.id, prev);
-                  patchRun(c.id, { status: 'error', error: rateLimitMessage(si), results: [...prev] });
-                  return;
-                }
-                noteSessionError(c, error);
-                const msg = error instanceof Error ? error.message : String(error);
-                prev.push({ ok: false, error: msg, durationMs: 0 });
-                resultsByConn.set(c.id, prev);
+                setPageSql(c.id, item.si, isPageableStatement(prep.sql, c.dialect) ? prep.sql : '');
+              }
+              if (requestError) {
+                const refusedAt = rateLimited.get(c.id);
                 patchRun(c.id, {
                   status: 'error',
-                  error: msg,
+                  error: requestError.refused && refusedAt !== undefined ? rateLimitMessage(refusedAt) : requestError.message,
                   results: [...prev],
                 });
+                return;
               }
+              const failedPrep = batch.map((item) => item.prepared.get(c.id)!).find((prep) => !prep.ok);
+              if (failedPrep && !failedPrep.ok && sent.length === 0) {
+                patchRun(c.id, { status: 'error', error: failedPrep.error, results: [...prev] });
+                return;
+              }
+              const endedNow = sessionEnded.get(c.id);
+              patchRun(c.id, {
+                status: endedNow !== undefined || (failedPrep && !failedPrep.ok) ? 'error' : lastSi === rawStatements.length - 1 ? 'done' : 'running',
+                results: [...prev],
+                error: endedNow ?? (failedPrep && !failedPrep.ok ? failedPrep.error : undefined),
+              });
             })
           );
 
           // @set from the first successful credential result (connection list order).
-          // Writes the global base value (not a per-connection override).
-          applySetsFromFirstOk(directives, si);
+          // Writes the global base value (not a per-connection override). Only
+          // the batch's last statement can carry one.
+          for (const item of batch) applySetsFromFirstOk(item.directives, item.si);
+          si = lastSi;
         }
 
         // Mark any still-running connections as done.
@@ -2129,7 +2216,7 @@ export const useSqlEditorStore = create<SqlEditorState>()(
       openDataPeekFromFk: async (connectionId, fk, values) => {
         const conn = useSyncStore.getState().connections.find((c) => c.id === connectionId);
         if (!conn) return;
-        const built = buildForeignKeyDrilldown(fk, values, conn.dialect);
+        const built = buildForeignKeyDrilldown(fk, values, conn.dialect, conn.schema);
         if (!built) return;
         const composed = composePeekSql(built.sql, built.params, {});
         if ('error' in composed) return;
@@ -2152,7 +2239,7 @@ export const useSqlEditorStore = create<SqlEditorState>()(
       openDataPeekOrphans: async (connectionId, childTable, fk) => {
         const conn = useSyncStore.getState().connections.find((c) => c.id === connectionId);
         if (!conn) return;
-        const built = buildOrphanPeek(childTable, fk, conn.dialect);
+        const built = buildOrphanPeek(childTable, fk, conn.dialect, conn.schema);
         if (!built) return;
         const composed = composePeekSql(built.sql, built.params, {});
         if ('error' in composed) return;
@@ -2171,7 +2258,7 @@ export const useSqlEditorStore = create<SqlEditorState>()(
       openDataPeekForRow: async (connectionId, tableName, keys) => {
         const conn = useSyncStore.getState().connections.find((c) => c.id === connectionId);
         if (!conn) return;
-        const built = buildRowLookup(tableName, keys, conn.dialect);
+        const built = buildRowLookup(tableName, keys, conn.dialect, conn.schema);
         if (!built) return;
         const composed = composePeekSql(built.sql, built.params, {});
         if ('error' in composed) return;
@@ -2191,7 +2278,8 @@ export const useSqlEditorStore = create<SqlEditorState>()(
       drillDataPeek: async (fromEntryId, fk, values) => {
         const peek = get().dataPeek;
         if (!peek) return;
-        const built = buildForeignKeyDrilldown(fk, values, peek.dialect);
+        const peekSchema = useSyncStore.getState().connections.find((c) => c.id === peek.connectionId)?.schema;
+        const built = buildForeignKeyDrilldown(fk, values, peek.dialect, peekSchema);
         if (!built) return;
         const composed = composePeekSql(built.sql, built.params, {});
         if ('error' in composed) return;
@@ -2224,7 +2312,8 @@ export const useSqlEditorStore = create<SqlEditorState>()(
       drillDataPeekInbound: async (fromEntryId, child, values) => {
         const peek = get().dataPeek;
         if (!peek) return;
-        const built = buildInboundDrilldown(child, values, peek.dialect);
+        const peekSchema = useSyncStore.getState().connections.find((c) => c.id === peek.connectionId)?.schema;
+        const built = buildInboundDrilldown(child, values, peek.dialect, peekSchema);
         if (!built) return;
         const composed = composePeekSql(built.sql, built.params, {});
         if ('error' in composed) return;

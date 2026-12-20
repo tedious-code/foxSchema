@@ -318,16 +318,83 @@ describe('Server Insights probes the engines actually accept', () => {
     expect(sqlFor('postgres', 'system')).toMatch(/pg_postmaster_start_time/);
   });
 
-  it('TiDB reads status variables from information_schema', () => {
-    // "SELECT command denied to user ... for table 'global_status'" — TiDB does
-    // not expose performance_schema.global_status.
+  it('TiDB reads neither status table: both are empty or refused there', () => {
+    // "SELECT command denied to user ... for table 'global_status'" for
+    // performance_schema, and information_schema.global_status has no rows on
+    // TiDB 8.5 (live), so pool and system came back blank. PROCESSLIST counts.
     for (const kind of ['pool', 'system'] as const) {
       const sql = sqlFor('tidb', kind);
-      expect(sql).toMatch(/information_schema\.global_status/);
-      expect(sql).not.toMatch(/performance_schema\.global_status/);
+      expect(sql).not.toMatch(/global_status/i);
     }
+    expect(sqlFor('tidb', 'pool')).toMatch(/information_schema\.PROCESSLIST/);
     // MySQL 8 is the other way round and must keep performance_schema.
     expect(sqlFor('mysql', 'pool')).toMatch(/performance_schema\.global_status/);
+  });
+
+  it('P2: MySQL-family pool and system figures sit under the right labels', () => {
+    for (const dialect of ['mysql', 'mariadb'] as const) {
+      const pool = sqlFor(dialect, 'pool');
+      // Threads_cached is idle threads kept for reuse, not free connection slots.
+      expect(pool, dialect).not.toMatch(/'Threads_cached'[^,]*AS available_connections/);
+      expect(pool, dialect).toMatch(/AS threads_cached/);
+      // Refused connections are not a wait queue.
+      expect(pool, dialect).not.toMatch(/'Connection_errors_max_connections'[^,]*AS wait_count/);
+      const system = sqlFor(dialect, 'system');
+      expect(system, dialect).not.toMatch(/innodb_buffer_pool_instances AS SIGNED\) AS cpu_count/);
+      expect(system, dialect).not.toMatch(/innodb_buffer_pool_size AS SIGNED\) AS memory_total_bytes/);
+      expect(system, dialect).toMatch(/AS innodb_buffer_pool_bytes/);
+    }
+    // Same mislabel on PostgreSQL: shared_buffers is the buffer cache, not RAM.
+    expect(sqlFor('postgres', 'system')).toMatch(/NULL::bigint AS memory_total_bytes/);
+    expect(sqlFor('postgres', 'system')).toMatch(/AS shared_buffers_bytes/);
+    // Free slots are derived from max - current when the probe names none.
+    const pool = normalizeConnectionPoolRows([
+      { max_connections: 151, current_connections: 3, active_connections: 1, wait_count: null, threads_cached: 8 },
+    ]);
+    expect(pool.availableConnections).toBe(148);
+    expect(pool.waitCount).toBeNull();
+    expect(pool.details).toContainEqual({ key: 'threads_cached', value: '8' });
+  });
+
+  it('P2: CockroachDB sessions and pool read cluster_sessions, not the always-empty pg_stat_activity', () => {
+    for (const kind of ['pool', 'sessions'] as const) {
+      const sql = sqlFor('cockroachdb', kind);
+      expect(sql, kind).not.toMatch(/pg_stat_activity/);
+      expect(sql, kind).toMatch(/crdb_internal\.cluster_sessions/);
+    }
+    // Idle in a transaction: IDLE, but holding a KV transaction (checked live).
+    expect(sqlFor('cockroachdb', 'sessions')).toMatch(/WHEN kv_txn IS NOT NULL THEN 'idle in transaction'/);
+    // Hints name CockroachDB's own sources, not PostgreSQL's.
+    for (const kind of ['pool', 'sessions', 'system', 'sizes'] as const) {
+      expect(dialectSupportsDbaUtility('cockroachdb', kind).hint, kind).not.toMatch(/PostgreSQL|pg_stat/);
+    }
+    // Postgres itself keeps pg_stat_activity.
+    expect(sqlFor('postgres', 'sessions')).toMatch(/pg_stat_activity/);
+  });
+
+  it('P2: sessions report "idle in transaction" on MySQL, MariaDB, TiDB and SQL Server', () => {
+    // PROCESSLIST says "Sleep" and dm_exec_sessions says "sleeping" for a
+    // connection idle inside an open transaction, so the filter counted 0.
+    for (const dialect of ['mysql', 'mariadb'] as const) {
+      const sql = sqlFor(dialect, 'sessions');
+      expect(sql, dialect).toMatch(/LEFT JOIN information_schema\.INNODB_TRX t ON t\.trx_mysql_thread_id = p\.ID/);
+      expect(sql, dialect).toMatch(/'idle in transaction'/);
+    }
+    expect(sqlFor('tidb', 'sessions')).toMatch(/information_schema\.TIDB_TRX/);
+    expect(sqlFor('tidb', 'sessions')).not.toMatch(/INNODB_TRX/);
+    expect(sqlFor('sqlserver', 'sessions')).toMatch(
+      /WHEN s\.status = 'sleeping' AND s\.open_transaction_count > 0 THEN 'idle in transaction'/,
+    );
+    // The normalised state is what the filter and the scorecard match.
+    const rows = normalizeUserSessionRows([{ session_id: '7', state: 'idle in transaction' }]);
+    expect(rows[0]!.state).toBe('idle in transaction');
+  });
+
+  it('P2: TiDB pool counts its PROCESSLIST and treats max_connections 0 as unlimited', () => {
+    const sql = sqlFor('tidb', 'pool');
+    expect(sql).toMatch(/NULLIF\(CAST\(@@max_connections AS SIGNED\), 0\) AS max_connections/);
+    expect(sql).toMatch(/AS current_connections/);
+    expect(sqlFor('tidb', 'system')).toMatch(/tidb_server_memory_limit AS tidb_server_mem_limit/);
   });
 
   it('ClickHouse casts numeric metrics instead of parsing them as strings', () => {

@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest';
 import {
   collectScorecardIndexes,
   computeDbaHealthScorecard,
+  describeScoreBasis,
   escapeHtml,
   exportScorecardHtml,
   exportScorecardJson,
@@ -251,7 +252,10 @@ describe('computeDbaHealthScorecard', () => {
     const idxCheck = report.checks.find((c) => c.id === 'unused-indexes')!;
     expect(idxCheck.severity).toBe('warning');
     expect(idxCheck.deduction).toBe(8);
-    expect(report.score).toBe(92);
+    // Only this check ran, and it lost all 8 of its points: the four skipped
+    // checks no longer top the score up to 92.
+    expect(report.score).toBe(12);
+    expect(report.scoredChecks).toBe(1);
   });
 
   it('degrades gracefully with Skipped checks for unsupported dialects (e.g. SQLite)', () => {
@@ -271,7 +275,9 @@ describe('computeDbaHealthScorecard', () => {
       ],
     });
 
-    expect(report.score).toBe(100);
+    // Nothing ran, so there is no score — it used to read 100 / 100.
+    expect(report.score).toBeNull();
+    expect(report.grade).toBe('unscored');
     expect(report.counts).toEqual({ critical: 0, warning: 0, healthy: 0, skipped: 5 });
     expect(report.checks.every((c) => c.severity === 'skipped')).toBe(true);
   });
@@ -397,9 +403,9 @@ describe('DBA Health Scorecard exporters & security', () => {
     expect(parsed).not.toHaveProperty('host');
     expect(parsed).not.toHaveProperty('port');
     expect(parsed).not.toHaveProperty('connectionString');
-    expect(parsed.score).toBe(100);
+    expect(parsed.score).toBeNull();
     expect(md).toContain('# DBA Health Scorecard');
-    expect(md).toContain('100 / 100');
+    expect(md).toContain('Not scored: all 5 checks were skipped');
   });
 
   it('redacts URI credentials from skipReasons in all exported formats', () => {
@@ -423,5 +429,76 @@ describe('DBA Health Scorecard exporters & security', () => {
       expect(out).not.toContain('prod-db.internal:5432');
       expect(out).toContain('[redacted-uri]');
     }
+  });
+
+  describe('P2: skipped checks do not count as passing', () => {
+    const healthyPool = {
+      maxConnections: 100,
+      currentConnections: 10,
+      activeConnections: 2,
+      availableConnections: 90,
+      waitCount: 0,
+      details: [],
+    };
+
+    it('scores Db2 over what ran and skips idle-in-tx and bloat it cannot measure', () => {
+      const report = computeDbaHealthScorecard({
+        connectionLabel: 'Db2',
+        dialect: 'db2',
+        pool: healthyPool,
+        sessions: [
+          { sessionId: '1', userName: 'DB2INST1', clientHost: null, databaseName: null, state: 'UOWWAIT', waitEvent: null, queryText: null, connectedAt: null, applicationName: null },
+        ],
+        locks: { support: { supported: true, canCancelQuery: false, canTerminateSession: true, hint: '' }, locks: [], chains: [] },
+        tableHealth: {
+          support: { ...HEALTH_SUPPORT, canInspectHealth: true },
+          tables: [
+            { schemaName: 'DEMO_A', tableName: 'ORDERS', liveRows: 10, deadRows: null, deadRatioPct: null, bloatBytes: null, staleStats: false, lastAnalyzed: null, lastVacuumed: null },
+          ],
+        },
+        indexes: null,
+      });
+      const byId = new Map(report.checks.map((c) => [c.id, c]));
+      expect(byId.get('idle-in-transaction')!.severity).toBe('skipped');
+      expect(byId.get('idle-in-transaction')!.summary).toMatch(/Db2 sessions do not report/);
+      expect(byId.get('table-bloat')!.severity).toBe('skipped');
+      expect(byId.get('table-bloat')!.summary).not.toMatch(/vacuum/i);
+      expect(report.scoredChecks).toBe(2);
+      expect(report.score).toBe(100);
+      expect(describeScoreBasis(report)).toBe(
+        '100 / 100 over 2 of 5 checks (skipped, not counted: Idle-in-Transaction Sessions, Table Dead-Tuple Ratio / Bloat, Unused Indexes)',
+      );
+    });
+
+    it('does not read SQL Server modification counters as dead tuples', () => {
+      const report = computeDbaHealthScorecard({
+        connectionLabel: 'MSSQL',
+        dialect: 'sqlserver',
+        tableHealth: {
+          support: HEALTH_SUPPORT,
+          tables: [
+            { schemaName: 'dbo', tableName: 'orders', liveRows: 100, deadRows: 900, deadRatioPct: null, bloatBytes: null, staleStats: true, lastAnalyzed: null, lastVacuumed: null },
+          ],
+        },
+      });
+      const bloat = report.checks.find((c) => c.id === 'table-bloat')!;
+      expect(bloat.severity).toBe('skipped');
+      expect(bloat.summary).toMatch(/SQL Server does not count dead rows/);
+    });
+
+    it('uses engine wording in recommendations (no PgBouncer / vacuum on MySQL)', () => {
+      const report = computeDbaHealthScorecard({
+        connectionLabel: 'MariaDB',
+        dialect: 'mariadb',
+        pool: { ...healthyPool, currentConnections: 95 },
+        sessions: [
+          { sessionId: '7', userName: 'app', clientHost: null, databaseName: null, state: 'idle in transaction', waitEvent: null, queryText: null, connectedAt: null, applicationName: null },
+        ],
+      });
+      const byId = new Map(report.checks.map((c) => [c.id, c]));
+      expect(byId.get('connection-pool')!.recommendation).toMatch(/ProxySQL/);
+      expect(byId.get('connection-pool')!.recommendation).not.toMatch(/PgBouncer/);
+      expect(byId.get('idle-in-transaction')!.recommendation).not.toMatch(/vacuum|idle_in_transaction_session_timeout/i);
+    });
   });
 });

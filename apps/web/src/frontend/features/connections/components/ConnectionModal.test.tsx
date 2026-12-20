@@ -5,11 +5,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('@/shared/api/schemaApi', () => ({
   checkDriver: vi.fn().mockResolvedValue({ installed: true }),
   fetchSchemaList: vi.fn().mockResolvedValue([]),
+  testConnection: vi.fn().mockResolvedValue({ version: 'test' }),
   installDriver: vi.fn().mockResolvedValue(undefined),
   invalidateCache: vi.fn(),
 }));
 
-import { checkDriver, fetchSchemaList, installDriver } from '@/shared/api/schemaApi';
+import { checkDriver, fetchSchemaList, installDriver, testConnection } from '@/shared/api/schemaApi';
 import { useAuthStore } from '@/platform/authStore';
 import { clearDriverStatus } from '@/shared/lib/driverStatus';
 import { ConnectionModal } from './ConnectionModal';
@@ -154,6 +155,86 @@ describe('ConnectionModal', () => {
     expect(screen.getByTestId('conn-url-hint').textContent).toMatch(/PostgreSQL/);
   });
 
+  it('Quick fill keeps CockroachDB, YugabyteDB or Redshift for a postgresql:// URL, with its own default port', () => {
+    for (const [dialect, port] of [['cockroachdb', '26257'], ['yugabytedb', '5433'], ['redshift', '5439']] as const) {
+      const { unmount } = render(<ConnectionModal open mode="credential" dialect={dialect} onClose={() => undefined} onSaveCredential={vi.fn()} />);
+      fireEvent.change(screen.getByTestId('conn-url-input'), { target: { value: 'postgresql://root:pw@crdb.local/defaultdb' } });
+      fireEvent.click(screen.getByTestId('conn-url-apply'));
+      expect((screen.getByTestId('conn-dialect-select') as HTMLSelectElement).value, dialect).toBe(dialect);
+      expect((screen.getByTestId('conn-port-input') as HTMLInputElement).value, dialect).toBe(port);
+      expect((screen.getByTestId('conn-host-input') as HTMLInputElement).value).toBe('crdb.local');
+      unmount();
+    }
+    // An explicit port is kept, and MariaDB stays MariaDB for a mysql:// URL.
+    render(<ConnectionModal open mode="credential" dialect="mariadb" onClose={() => undefined} onSaveCredential={vi.fn()} />);
+    fireEvent.change(screen.getByTestId('conn-url-input'), { target: { value: 'mysql://app:pw@maria.local:3307/shop' } });
+    fireEvent.click(screen.getByTestId('conn-url-apply'));
+    expect((screen.getByTestId('conn-dialect-select') as HTMLSelectElement).value).toBe('mariadb');
+    expect((screen.getByTestId('conn-port-input') as HTMLInputElement).value).toBe('3307');
+  });
+
+  it('Quick fill still switches dialect when the URL is for another engine', () => {
+    render(<ConnectionModal open mode="credential" dialect="cockroachdb" onClose={() => undefined} onSaveCredential={vi.fn()} />);
+    fireEvent.change(screen.getByTestId('conn-url-input'), { target: { value: 'mysql://app:pw@db.local/shop' } });
+    fireEvent.click(screen.getByTestId('conn-url-apply'));
+    expect((screen.getByTestId('conn-dialect-select') as HTMLSelectElement).value).toBe('mysql');
+    expect((screen.getByTestId('conn-port-input') as HTMLInputElement).value).toBe('3306');
+  });
+
+  it('Redis: one Database number field (where the engine reads it), no Database Name, validated as a number', async () => {
+    const onSave = vi.fn();
+    render(<ConnectionModal open dialect="redis" onClose={() => undefined} onSave={onSave} />);
+    // Redis has no named database or schema: the db index is the only namespace.
+    expect(screen.queryByTestId('conn-database-input')).toBeNull();
+    expect(screen.getByText(/Database number/i)).toBeTruthy();
+    expect((screen.getByTestId('conn-schema-input') as HTMLInputElement).value).toBe('0');
+
+    fireEvent.change(screen.getByTestId('conn-url-input'), { target: { value: 'redis://cache.local:6380/3' } });
+    fireEvent.click(screen.getByTestId('conn-url-apply'));
+    expect((screen.getByTestId('conn-schema-input') as HTMLInputElement).value).toBe('3');
+    fireEvent.click(screen.getByTestId('conn-save-btn'));
+    expect(onSave.mock.calls[0][0]).toMatchObject({ schema: '3' });
+    expect(onSave.mock.calls[0][0].connectionString).toMatch(/:6380\/3$/);
+
+    fireEvent.change(screen.getByTestId('conn-schema-input'), { target: { value: 'sessions' } });
+    fireEvent.click(screen.getByTestId('conn-save-btn'));
+    expect(onSave).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('conn-test-failed').textContent).toMatch(/database number/i);
+  });
+
+  it('MongoDB: Auth source is a field — filled from a pasted URL, saved, and shown again on edit', async () => {
+    const onSaveCredential = vi.fn().mockResolvedValue(undefined);
+    const { unmount } = render(<ConnectionModal open mode="credential" dialect="mongodb" onClose={() => undefined} onSaveCredential={onSaveCredential} />);
+    fireEvent.change(screen.getByTestId('conn-url-input'), {
+      target: { value: 'mongodb://app:pw@mongo.local:27017/orders?authSource=users' },
+    });
+    fireEvent.click(screen.getByTestId('conn-url-apply'));
+    expect((screen.getByTestId('conn-auth-source-input') as HTMLInputElement).value).toBe('users');
+    fireEvent.change(screen.getByTestId('conn-auth-source-input'), { target: { value: 'tenants' } });
+    fireEvent.click(screen.getByTestId('conn-save-btn'));
+    await waitFor(() => expect(onSaveCredential).toHaveBeenCalledOnce());
+    expect(onSaveCredential.mock.calls[0][0].option).toMatchObject({ authSource: 'tenants', database: 'orders' });
+    unmount();
+
+    render(
+      <ConnectionModal
+        open
+        mode="credential"
+        dialect="mongodb"
+        initialName="orders"
+        initialOptions={{ host: 'mongo.local', port: 27017, database: 'orders', username: 'app', authSource: 'tenants' }}
+        onClose={() => undefined}
+        onSaveCredential={vi.fn()}
+      />
+    );
+    expect((screen.getByTestId('conn-auth-source-input') as HTMLInputElement).value).toBe('tenants');
+  });
+
+  it('only MongoDB shows Auth source', () => {
+    render(<ConnectionModal open dialect="postgres" onClose={() => undefined} onSave={() => undefined} />);
+    expect(screen.queryByTestId('conn-auth-source-input')).toBeNull();
+  });
+
   it('exposes a dedicated Test Connection button that verifies connectivity', async () => {
     vi.mocked(fetchSchemaList).mockResolvedValueOnce(['public', 'billing']);
     render(<ConnectionModal open dialect="postgres" onClose={() => undefined} onSave={() => undefined} />);
@@ -161,6 +242,40 @@ describe('ConnectionModal', () => {
     await waitFor(() => expect(screen.getByTestId('conn-test-success')).toBeTruthy());
     expect(screen.getByTestId('conn-test-success').textContent).toContain('Connection verified');
     expect(screen.getByTestId('conn-test-success').textContent).toContain('2 schemas loaded');
+  });
+
+  it('Edit Credential: Test Connection without retyping the password asks the server to use the stored one', async () => {
+    vi.mocked(testConnection).mockClear();
+    vi.mocked(fetchSchemaList).mockClear();
+    render(
+      <ConnectionModal
+        open
+        mode="credential"
+        dialect="sqlserver"
+        connectionId="saved-1"
+        initialName="mssql"
+        initialHasPassword
+        initialOptions={{ host: 'db.local', port: 1433, database: 'app', username: 'sa' }}
+        onClose={() => undefined}
+        onSaveCredential={vi.fn()}
+      />
+    );
+    fireEvent.click(screen.getByTestId('conn-test-btn'));
+    await waitFor(() => expect(screen.getByTestId('conn-test-success')).toBeTruthy());
+    const ref = vi.mocked(testConnection).mock.calls[0]![0];
+    expect(ref).toMatchObject({ dialect: 'sqlserver', baseConnectionId: 'saved-1' });
+    // The browser never has the stored password, so it sends none.
+    expect(ref.option?.password || undefined).toBeUndefined();
+    expect(vi.mocked(fetchSchemaList).mock.calls[0]![0]).toMatchObject({ baseConnectionId: 'saved-1' });
+  });
+
+  it('shows a failed test as Connection Failed with the server message', async () => {
+    vi.mocked(testConnection).mockRejectedValueOnce(new Error("Login failed for user 'sa'."));
+    render(<ConnectionModal open dialect="sqlserver" onClose={() => undefined} onSave={() => undefined} />);
+    fireEvent.click(screen.getByTestId('conn-test-btn'));
+    await waitFor(() => expect(screen.getByTestId('conn-test-failed')).toBeTruthy());
+    expect(screen.getByTestId('conn-test-failed').textContent).toContain("Login failed for user 'sa'.");
+    expect(vi.mocked(testConnection).mock.calls.at(-1)![0]).not.toHaveProperty('baseConnectionId');
   });
 });
 

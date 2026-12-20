@@ -8,11 +8,12 @@
  * - simple `=` formulas on number fields
  * - date picker (type format or pick)
  * - edit-mode column selection
- * - preview → save or discard before the write runs
+ * - preview → save or discard before the write runs. With Safe mode on, the
+ *   preview is the Safe-mode confirm (inline, not a second modal on top).
  */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { AlertTriangle, Check, Lock, Sparkles, X } from 'lucide-react';
+import { AlertTriangle, Check, Lock, ShieldAlert, Sparkles, X } from 'lucide-react';
 import type { TableSchema } from '@/shared/lib/types';
 import {
   buildPeekFields,
@@ -62,6 +63,13 @@ interface Props {
   /** Edit mode: original row values for diff / UPDATE. */
   originalRow?: unknown[];
   keyColumns?: PeekKeyColumn[];
+  /**
+   * The connection's schema. The preview names the table the way the write
+   * will (`qualifiedTableParts`), so the SQL confirmed is the SQL that runs.
+   */
+  schema?: string;
+  /** Safe mode is on: the preview step is the write's confirmation. */
+  safeMode?: boolean;
   onCancel: () => void;
   onSubmit: (payload: PeekRowEditorSubmit) => void;
 }
@@ -236,6 +244,8 @@ export const PeekRowEditor: React.FC<Props> = ({
   identityColumns,
   originalRow,
   keyColumns = [],
+  schema,
+  safeMode = false,
   onCancel,
   onSubmit,
 }) => {
@@ -325,6 +335,7 @@ export const PeekRowEditor: React.FC<Props> = ({
       const plan = buildPeekUpdate({
         tableName,
         dialect,
+        schema,
         columns,
         originalRow,
         draftRow: draftToArray(columns, snapshotDraft, originalRow),
@@ -338,6 +349,7 @@ export const PeekRowEditor: React.FC<Props> = ({
     const plan = buildPeekInsert({
       tableName,
       dialect,
+      schema,
       values: draftToRowValues(columns, snapshotDraft),
       identityColumns,
       columnTypes: table.columns,
@@ -393,7 +405,7 @@ export const PeekRowEditor: React.FC<Props> = ({
         <div className="flex items-center justify-between border-b border-slate-800 bg-slate-950/50 px-4 py-3 shrink-0 gap-2">
           <div className="min-w-0">
             <h2 className="text-sm font-bold text-slate-100">
-              {step === 'preview' ? 'Preview write' : TITLES[mode]}
+              {step === 'preview' ? (safeMode ? 'Confirm write' : 'Preview write') : TITLES[mode]}
             </h2>
             <p className="text-[11px] text-slate-500 truncate font-mono">{tableName}</p>
           </div>
@@ -532,9 +544,20 @@ export const PeekRowEditor: React.FC<Props> = ({
           </div>
         ) : (
           <div className="flex-1 overflow-y-auto px-4 py-3 space-y-3" data-testid="peek-row-preview">
-            <p className="text-[11px] text-slate-400">
-              Review the SQL below. Save to run it, or discard to keep editing.
-            </p>
+            {safeMode ? (
+              <p
+                data-testid="peek-row-safe-mode-confirm"
+                className="flex items-start gap-1.5 rounded-md border border-amber-500/40 bg-amber-950/30 px-2.5 py-1.5 text-[11px] font-semibold text-amber-200"
+              >
+                <ShieldAlert className="w-3.5 h-3.5 shrink-0 mt-px" strokeWidth={SQL_ICON_STROKE} />
+                Safe mode is on: this {mode === 'edit' ? 'UPDATE' : 'INSERT'} runs only when you confirm it. Check the
+                SQL below, then Confirm and run, or Discard to keep editing.
+              </p>
+            ) : (
+              <p className="text-[11px] text-slate-400">
+                Review the SQL below. Save to run it, or discard to keep editing.
+              </p>
+            )}
             {mode === 'edit' && (
               <ul className="space-y-1 rounded-md border border-slate-800 bg-slate-950/40 p-2">
                 {(previewSnapshot?.updateColumns ?? []).map((name) => {
@@ -589,7 +612,7 @@ export const PeekRowEditor: React.FC<Props> = ({
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-md border border-emerald-500/40 bg-emerald-500/15 text-emerald-100 hover:bg-emerald-500/25"
               >
                 <Check className="w-3.5 h-3.5" strokeWidth={SQL_ICON_STROKE} />
-                Save
+                {safeMode ? 'Confirm and run' : 'Save'}
               </button>
             </>
           ) : (

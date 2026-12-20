@@ -33,6 +33,8 @@ export interface SavedConnectionSummary {
   authMethod?: string;
   /** NTLM domain when authMethod is windows (not a secret). */
   domain?: string;
+  /** MongoDB: the database that holds the user's credentials (not a secret). */
+  authSource?: string;
   /** Whether a password is stored (so the edit form can reflect the checkbox). */
   hasPassword: boolean;
   /**
@@ -102,6 +104,27 @@ function tlsWeakened(before: ConnectionOptions['ssl'], after: ConnectionOptions[
   return ca(before.ca) !== ca(after.ca);
 }
 
+/**
+ * Whether `input` still points at the server and account `existing` was saved
+ * for, over TLS at least as strong — the only case where the stored password
+ * may be used with it. Shared by `update()` and by testing an unsaved edit
+ * (`resolveRef` with `baseConnectionId`), so the two can never disagree.
+ */
+export function isSameConnectionTarget(
+  existing: { dialect: string; option: ConnectionOptions },
+  input: { dialect: string; option: ConnectionOptions }
+): boolean {
+  const norm = (v: unknown) => (typeof v === 'string' ? v.trim().toLowerCase() : '');
+  return (
+    norm(existing.dialect) === norm(input.dialect) &&
+    norm(existing.option.host) === norm(input.option.host) &&
+    Number(existing.option.port || 0) === Number(input.option.port || 0) &&
+    norm(existing.option.username) === norm(input.option.username) &&
+    norm(existing.option.domain) === norm(input.option.domain) &&
+    !tlsWeakened(existing.option.ssl, input.option.ssl)
+  );
+}
+
 interface ConnectionRow {
   id: string;
   name: string | null;
@@ -168,7 +191,7 @@ export class ConnectionStore {
 
   private publicFields(opt: ConnectionOptions): Pick<
     SavedConnectionSummary,
-    'host' | 'port' | 'database' | 'username' | 'authMethod' | 'domain' | 'hasPassword' | 'ssl'
+    'host' | 'port' | 'database' | 'username' | 'authMethod' | 'domain' | 'authSource' | 'hasPassword' | 'ssl'
   > {
     const stored = typeof opt.authMethod === 'string' ? opt.authMethod.trim().toLowerCase() : '';
     return {
@@ -179,6 +202,7 @@ export class ConnectionStore {
       // Password is stored only where No password is the alternative (Redis, MongoDB).
       authMethod: stored === 'windows' || stored === 'ldap' || stored === 'none' || stored === 'password' ? stored : undefined,
       domain: typeof opt.domain === 'string' && opt.domain.trim() ? opt.domain.trim() : undefined,
+      ...(typeof opt.authSource === 'string' && opt.authSource.trim() ? { authSource: opt.authSource.trim() } : {}),
       hasPassword: typeof opt.password === 'string' && opt.password.length > 0,
       ...(publicTls(opt.ssl) ? { ssl: publicTls(opt.ssl) } : {}),
     };
@@ -269,14 +293,7 @@ export class ConnectionStore {
     // turn TLS off / swap the trusted CA and listen on the path) and run connection/test
     // to exfiltrate the secret.
     // Fail loudly with 400 instead of silently wiping the password and saving a broken connection.
-    const norm = (v: unknown) => (typeof v === 'string' ? v.trim().toLowerCase() : '');
-    const sameTarget =
-      norm(existing.dialect) === norm(input.dialect) &&
-      norm(existing.option.host) === norm(input.option.host) &&
-      Number(existing.option.port || 0) === Number(input.option.port || 0) &&
-      norm(existing.option.username) === norm(input.option.username) &&
-      norm(existing.option.domain) === norm(input.option.domain) &&
-      !tlsWeakened(existing.option.ssl, input.option.ssl);
+    const sameTarget = isSameConnectionTarget(existing, input);
     const incomingPassword = typeof input.option.password === 'string' ? input.option.password : '';
     const authMethod = resolveAuthMethod(input.dialect, input.option);
     if (

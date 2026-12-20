@@ -41,6 +41,10 @@ LEFT JOIN sys.dm_db_index_usage_stats AS us
  AND us.index_id = i.index_id
 WHERE i.name IS NOT NULL
   AND ps.index_level = 0
+  -- OBJECT_ID() of an unknown table is NULL, and dm_db_index_physical_stats
+  -- reads a NULL object as "every object": a misspelt table listed every index
+  -- in the database. Pin the rows to the table asked for.
+  AND i.object_id = OBJECT_ID(@p0)
 ORDER BY i.name
 `.trim();
 

@@ -183,6 +183,8 @@ export type IndexFragmentationApiRow = {
   pageCount?: number | null;
   lastUsed?: string | null;
   scanCount?: number | null;
+  /** No statistics yet (Db2 before RUNSTATS): the percent is unknown, not 0 or 100. */
+  statsMissing?: boolean;
 };
 
 /** Bare index name after an optional schema/owner qualifier (`dbo.ix` → `ix`). */

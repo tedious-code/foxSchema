@@ -62,6 +62,23 @@ export async function probeTableInsight(opts: {
     };
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : 'Table insight probe failed';
+    // SQLite only creates sqlite_stat1 after ANALYZE has been run at least once.
+    // Treat a missing sqlite_stat1 table as "no statistics yet" rather than a 500.
+    if (opts.dialect.toLowerCase() === 'sqlite' && /no such table:\s*sqlite_stat1/i.test(message)) {
+      return {
+        ok: true,
+        value: {
+          table: opts.table,
+          schema: opts.schema ?? '',
+          estimatedRows: null,
+          sizeBytes: null,
+          columns: [],
+          mode: 'catalog',
+          support,
+          warning: `${support.hint} No statistics yet.`,
+        },
+      };
+    }
     return {
       ok: false,
       failure: { status: 500, error: `${message} — ${support.hint}`, support },

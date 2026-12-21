@@ -28,7 +28,7 @@ SELECT
   (SELECT setting::int FROM pg_settings WHERE name = 'max_connections') AS max_connections,
   (SELECT count(*)::int FROM pg_stat_activity) AS current_connections,
   (SELECT count(*)::int FROM pg_stat_activity WHERE state = 'active') AS active_connections,
-  (SELECT count(*)::int FROM pg_stat_activity WHERE wait_event IS NOT NULL) AS wait_count,
+  (SELECT count(*)::int FROM pg_stat_activity WHERE state = 'active' AND wait_event IS NOT NULL) AS wait_count,
   (SELECT setting FROM pg_settings WHERE name = 'superuser_reserved_connections') AS superuser_reserved
 `.trim();
 

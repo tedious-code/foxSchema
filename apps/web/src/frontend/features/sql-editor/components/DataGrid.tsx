@@ -1161,7 +1161,11 @@ export const DataGrid: React.FC<{
         ref={scrollRef}
         data-testid="sql-data-grid"
         tabIndex={0}
-        className="fox-sql-grid flex-1 min-h-0 border border-[var(--fox-grid-border)] rounded-lg shadow-sm bg-[var(--fox-grid-bg)] text-[var(--fox-grid-ink)] focus:outline-none focus-visible:ring-1 focus-visible:ring-sky-500/40"
+        className={`fox-sql-grid flex-1 min-h-0 border rounded-lg shadow-sm focus:outline-none focus-visible:ring-1 focus-visible:ring-sky-500/40 ${
+          sourceColumns.length === 0
+            ? 'border-slate-800 bg-slate-900/50 text-slate-400'
+            : 'border-[var(--fox-grid-border)] bg-[var(--fox-grid-bg)] text-[var(--fox-grid-ink)]'
+        }`}
         style={{ overflowX: 'auto', overflowY: 'auto' }}
         onScroll={onScroll}
         onKeyDown={(e) => {
@@ -1191,7 +1195,7 @@ export const DataGrid: React.FC<{
         }}
       >
         {sourceColumns.length === 0 ? (
-          <div className={`px-3 py-2 ${emphasis ? 'text-sm font-semibold' : 'text-xs'} text-[var(--fox-grid-muted)] italic`}>
+          <div className={`px-4 py-3 ${emphasis ? 'text-sm font-semibold' : 'text-xs'} text-slate-400 italic`}>
             {(statementSql && isWriteStatement(statementSql, dialect)) || result.rowCount > 0
               ? result.rowCount > 0
                 ? `Statement executed successfully (${result.rowCount} row${result.rowCount === 1 ? '' : 's'} affected)`

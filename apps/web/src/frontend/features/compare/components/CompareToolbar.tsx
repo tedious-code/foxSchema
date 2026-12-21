@@ -63,13 +63,16 @@ function persistSavedComparePairs(pairs: SavedComparePair[]): void {
 }
 
 function connectionSummary(config: {
+  dialect?: string;
   schema: string;
   option: { host?: string; database?: string };
 }): string | null {
   if (!config.option.database) return null;
-  return `${config.option.host ?? 'localhost'} / ${config.option.database}${
-    config.schema ? ` / ${config.schema}` : ''
-  }`;
+  const isFile = config.dialect === 'sqlite' || config.dialect === 'duckdb';
+  const base = isFile
+    ? config.option.database
+    : `${config.option.host ?? 'localhost'} / ${config.option.database}`;
+  return `${base}${config.schema ? ` / ${config.schema}` : ''}`;
 }
 
 export const CompareToolbarStart: React.FC = () => {

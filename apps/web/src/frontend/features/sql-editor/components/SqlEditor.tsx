@@ -66,8 +66,8 @@ export const SqlEditor: React.FC<SqlViewerProps> = ({ value, dialect, editable =
       theme={monacoTheme}
       language={monacoLanguage(dialect)}
       value={value}
-      onChange={(v) => onChange?.(v ?? '')}
-      onMount={(editor) => {
+      onChange={(v: string | undefined) => onChange?.(v ?? '')}
+      onMount={(editor: any) => {
         editorRef.current = editor;
         apply();
       }}
@@ -156,7 +156,7 @@ export const SqlDiffEditor: React.FC<SqlDiffProps> = ({ original, modified, dial
       modified={mod}
       keepCurrentOriginalModel
       keepCurrentModifiedModel
-      onMount={(editor) => {
+      onMount={(editor: any) => {
         diffRef.current = editor;
         apply();
       }}

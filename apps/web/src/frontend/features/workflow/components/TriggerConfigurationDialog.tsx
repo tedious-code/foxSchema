@@ -78,7 +78,7 @@ function InputDataEditor({
           language="json"
           theme={jsonEditorTheme}
           value={text}
-          onChange={(next) => {
+          onChange={(next: string | undefined) => {
             const raw = next ?? '';
             setText(raw);
             if (!raw.trim()) {

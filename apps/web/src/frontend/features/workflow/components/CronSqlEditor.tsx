@@ -131,7 +131,7 @@ export function CronSqlEditor({ value, onChange, editorHeight = '180px' }: Props
           language={monacoLanguage(dialect)}
           theme={theme}
           value={value.script}
-          onChange={(script) => onChange({ ...value, script: script ?? '' })}
+          onChange={(script: string | undefined) => onChange({ ...value, script: script ?? '' })}
           options={{ ...JSON_EDITOR_OPTIONS, lineNumbers: 'on', wordWrap: 'on' }}
         />
       </div>

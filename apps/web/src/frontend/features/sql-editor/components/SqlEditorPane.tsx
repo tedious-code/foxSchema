@@ -270,8 +270,8 @@ export const SqlEditorPane: React.FC<Props> = ({
       theme={monacoTheme}
       language={editorLanguage}
       value={value}
-      onChange={(v) => onChange(v ?? '')}
-      onMount={(editor, monaco) => {
+      onChange={(v: string | undefined) => onChange(v ?? '')}
+      onMount={(editor: any, monaco: any) => {
         editorRef.current = editor;
         monacoRef.current = monaco;
         setEditorEpoch((n) => n + 1);

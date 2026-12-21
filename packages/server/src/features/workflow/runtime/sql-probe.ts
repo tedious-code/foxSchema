@@ -45,11 +45,17 @@ export function createSqlProbe(credentials: CredentialStore): SqlProbe {
       }
     }
 
-    const mysql = await import('mysql2/promise');
+    const mysqlSpecifier = 'mysql2/promise';
+    const mysql = (await import(/* @vite-ignore */ mysqlSpecifier)) as {
+      createConnection(options: Record<string, unknown>): Promise<{
+        query(options: { sql: string; timeout: number }): Promise<[unknown]>;
+        end(): Promise<void>;
+      }>;
+    };
     const connection = await mysql.createConnection({
       ...(secret as Record<string, unknown>),
       connectTimeout: timeoutMs,
-    } as never);
+    });
     try {
       // mysql2 takes the cap as a query option; `rows` may also be a result
       // header for non-SELECT statements, which `assertReadOnly` has already

@@ -356,7 +356,7 @@ export function DbPollEditor({
           language={monacoLanguage(dialect)}
           theme={theme}
           value={sql}
-          onChange={(value) => patchConfig({ sql: value ?? '' })}
+          onChange={(value: string | undefined) => patchConfig({ sql: value ?? '' })}
           options={{ ...JSON_EDITOR_OPTIONS, lineNumbers: 'on' }}
         />
       </div>

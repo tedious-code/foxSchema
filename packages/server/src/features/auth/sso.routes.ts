@@ -3,7 +3,7 @@ import type { FastifyReply } from 'fastify';
 import type { AppRequest } from '../../platform/http/types';
 import { Router } from '../../platform/http/router';
 import { AuthModule } from '../../platform/identity/auth.service';
-import { newToken } from '../../platform/crypto/crypto';
+import { decryptSecret, encryptSecret, newToken } from '../../platform/crypto/crypto';
 import { readCookie, secureCookie, setSessionCookie } from '../../platform/identity/auth.guard';
 import { authorizeUrl, exchangeSignInCode, newPkce, redirectUri } from '../../platform/identity/sso.service';
 import type { AuthUser } from '../../platform/identity/auth.service';
@@ -15,7 +15,18 @@ import { rateLimit } from '../../platform/guards/rate-limit';
 import { redactCredentials } from '../../platform/http/redact';
 
 const STATE_COOKIE = 'sso_state';
+const LINK_COOKIE = 'sso_link';
 const STATE_PATH = '/api/auth/sso';
+const LINK_TTL_MS = 10 * 60 * 1000;
+
+interface PendingLink {
+  userId: string;
+  email: string;
+  provider: string;
+  subject: string;
+  exp: number;
+  allowAdmins?: boolean;
+}
 
 function safeSsoError(error: unknown): string {
   const raw = error instanceof Error ? error.message : 'SSO sign-in failed';
@@ -183,7 +194,32 @@ export function createSsoRoutes(
 
       const { url } = await settings.publicUrl();
       const signIn = await exchangeSignInCode(provider, code, redirectUri(req, provider.id, url), verifier);
-      const { user, token } = await auth.loginWithEmail(signIn.email);
+      const resolved = await auth.resolveSsoSignIn({
+        provider: provider.id,
+        subject: signIn.subject,
+        email: signIn.email,
+      });
+      if (resolved.kind === 'link_required') {
+        const pending: PendingLink = {
+          userId: resolved.userId,
+          email: resolved.email,
+          provider: resolved.provider,
+          subject: resolved.subject,
+          exp: Date.now() + LINK_TTL_MS,
+        };
+        setCookie(res, LINK_COOKIE, encryptSecret(JSON.stringify(pending)), {
+          httpOnly: true,
+          sameSite: 'lax',
+          secure: secureCookie(res),
+          maxAge: LINK_TTL_MS,
+          path: STATE_PATH,
+        });
+        res.redirect(
+          `/?sso_link=1&email=${encodeURIComponent(resolved.email)}&provider=${encodeURIComponent(provider.label)}`
+        );
+        return;
+      }
+      const { user, token } = resolved;
       if (signIn.googleCloud && connectGoogleCloud && (await googleCloudAtSignIn(provider.id))) {
         // The sign-in stands whatever happens here: the person can still
         // connect from Credentials → Cloud providers.
@@ -198,6 +234,53 @@ export function createSsoRoutes(
     } catch (error: unknown) {
       res.redirect('/?sso_error=' + encodeURIComponent(safeSsoError(error)));
     }
+  });
+
+  // Confirm password to link a pending SSO/Clerk identity to an existing manual account.
+  router.post('/link', ssoLimiter, async (req: AppRequest, res: FastifyReply) => {
+    const raw = readCookie(req, LINK_COOKIE);
+    if (!raw) {
+      sendError(res, 'invalid_input', 'Your link session expired. Start SSO sign-in again.');
+      return;
+    }
+    let pending: PendingLink;
+    try {
+      pending = JSON.parse(decryptSecret(raw)) as PendingLink;
+    } catch {
+      clearCookie(res, LINK_COOKIE, { path: STATE_PATH });
+      sendError(res, 'invalid_input', 'Your link session expired. Start SSO sign-in again.');
+      return;
+    }
+    if (!pending?.userId || !pending.provider || !pending.subject || Date.now() > pending.exp) {
+      clearCookie(res, LINK_COOKIE, { path: STATE_PATH });
+      sendError(res, 'invalid_input', 'Your link session expired. Start SSO sign-in again.');
+      return;
+    }
+    const { password } = (req.body ?? {}) as { password?: unknown };
+    if (typeof password !== 'string' || !password) {
+      sendError(res, 'invalid_input', 'Enter your existing account password to confirm.');
+      return;
+    }
+    try {
+      const { user, token } = await auth.linkIdentityWithPassword({
+        userId: pending.userId,
+        password,
+        provider: pending.provider,
+        subject: pending.subject,
+        email: pending.email,
+        allowAdmins: pending.allowAdmins,
+      });
+      clearCookie(res, LINK_COOKIE, { path: STATE_PATH });
+      setSessionCookie(res, token);
+      res.send({ ok: true, user });
+    } catch (error: unknown) {
+      sendError(res, 'unauthenticated', safeSsoError(error));
+    }
+  });
+
+  router.post('/link/cancel', async (_req: AppRequest, res: FastifyReply) => {
+    clearCookie(res, LINK_COOKIE, { path: STATE_PATH });
+    res.send({ ok: true });
   });
 
   return router;

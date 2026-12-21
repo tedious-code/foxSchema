@@ -43,7 +43,7 @@ export async function skipSignup(): Promise<void> {
   await fetch(`${getApiBase()}/signup/skip`, { method: 'POST', credentials: 'include' });
 }
 
-export type SsoProviderId = 'google' | 'microsoft' | 'github';
+export type SsoProviderId = 'google' | 'microsoft' | 'github' | 'clerk';
 
 export interface SsoProvider {
   id: SsoProviderId;
@@ -76,4 +76,23 @@ export async function fetchSsoProviders(): Promise<SsoProvider[]> {
 /** Full-page redirect into the provider's OAuth flow (returns to the app on success). */
 export function startSso(id: SsoProviderId): void {
   window.location.href = `${getApiBase()}/auth/sso/${id}/start`;
+}
+
+/** Confirm the existing account password to link a pending SSO/Clerk identity. */
+export async function apiLinkSsoAccount(password: string): Promise<{ ok: true }> {
+  const res = await fetch(`${getApiBase()}/auth/sso/link`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'include',
+    body: JSON.stringify({ password }),
+  });
+  return parseJsonResponse<{ ok: true }>(res);
+}
+
+/** Cancel a pending SSO/Clerk account link and clear the temporary cookie. */
+export async function apiCancelSsoLink(): Promise<void> {
+  await fetch(`${getApiBase()}/auth/sso/link/cancel`, {
+    method: 'POST',
+    credentials: 'include',
+  }).catch(() => undefined);
 }

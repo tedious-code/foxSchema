@@ -25,10 +25,17 @@ const GithubIcon: React.FC = () => (
   </svg>
 );
 
+const ClerkIcon: React.FC = () => (
+  <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+    <path d="M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2Zm0 4a6 6 0 0 1 4.24 1.76l-2.12 2.12A3 3 0 0 0 9 12a3 3 0 0 0 5.12 2.12l2.12 2.12A6 6 0 1 1 12 6Z" />
+  </svg>
+);
+
 const ICONS: Record<SsoProviderId, React.ReactNode> = {
   google: <GoogleIcon />,
   microsoft: <MicrosoftIcon />,
   github: <GithubIcon />,
+  clerk: <ClerkIcon />,
 };
 
 const RETRY_DELAYS_MS = [350, 900, 1800];

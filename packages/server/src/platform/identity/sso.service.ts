@@ -70,6 +70,16 @@ function endpoints(p: SsoProviderConfig): Endpoints {
         userinfo: 'https://api.github.com/user',
         scope: 'read:user user:email',
       };
+    case 'clerk': {
+      const base = (p.issuer || '').replace(/\/+$/, '');
+      if (!base) throw new Error('Clerk issuer URL is not configured.');
+      return {
+        authorize: `${base}/oauth/authorize`,
+        token: `${base}/oauth/token`,
+        userinfo: `${base}/oauth/userinfo`,
+        scope: 'openid email profile',
+      };
+    }
   }
 }
 
@@ -168,6 +178,8 @@ const UNVERIFIED = 'The provider did not confirm that this email address is your
 export interface SignInResult {
   /** The verified email, lower case. */
   email: string;
+  /** Immutable provider subject ID (Clerk `sub`, Google `sub`, GitHub `id`, etc.). */
+  subject?: string;
   /**
    * Google only, and only when the person granted read-only Google Cloud
    * access and Google returned a refresh token for it (the first grant).
@@ -212,18 +224,36 @@ export async function exchangeSignInCode(
   const headers = { Authorization: `Bearer ${accessToken}`, Accept: 'application/json', 'User-Agent': 'FoxSchema' };
 
   let email = '';
+  let subject = '';
   if (p.id === 'github') {
     const emRes = await fetch('https://api.github.com/user/emails', { headers });
     if (!emRes.ok) throw new Error(`Could not read your GitHub email addresses (${emRes.status})`);
     const emails = (await emRes.json()) as { email: string; primary: boolean; verified: boolean }[];
     email = emails.find((x) => x.primary && x.verified)?.email ?? '';
     if (!email) throw new Error('Your GitHub account has no verified primary email address.');
-  } else if (p.id === 'google') {
+    try {
+      const userRes = await fetch(e.userinfo, { headers });
+      if (userRes?.ok) {
+        const profile = (await userRes.json()) as JsonRecord;
+        if (profile.id !== undefined && profile.id !== null) subject = String(profile.id);
+      }
+    } catch {
+      // Optional immutable subject lookup; verified primary email still proceeds.
+    }
+  } else if (p.id === 'google' || p.id === 'clerk') {
     const uiRes = await fetch(e.userinfo, { headers });
     if (!uiRes.ok) throw new Error(`Could not read profile (${uiRes.status})`);
     const ui = (await uiRes.json()) as JsonRecord;
     if (ui.email_verified !== true && ui.email_verified !== 'true') throw new Error(UNVERIFIED);
     email = String(ui.email ?? '');
+    if (typeof ui.sub === 'string' && ui.sub.trim()) subject = ui.sub.trim();
+    if (p.id === 'clerk' && !subject) {
+      const claims = idTokenClaims(tok.id_token);
+      if (typeof claims.sub === 'string' && claims.sub.trim()) subject = claims.sub.trim();
+    }
+    if (p.id === 'clerk' && !subject) {
+      throw new Error('Clerk did not return a user subject identifier.');
+    }
   } else {
     const claims = idTokenClaims(tok.id_token);
     if (!microsoftEmailTrusted(claims, p.tenant)) {
@@ -232,6 +262,8 @@ export async function exchangeSignInCode(
       );
     }
     email = String(claims.email ?? '');
+    if (typeof claims.oid === 'string' && claims.oid.trim()) subject = claims.oid.trim();
+    else if (typeof claims.sub === 'string' && claims.sub.trim()) subject = claims.sub.trim();
   }
 
   if (!email || !email.includes('@')) throw new Error('The provider did not return an email address.');
@@ -242,5 +274,9 @@ export async function exchangeSignInCode(
   const refreshToken = typeof tok.refresh_token === 'string' ? tok.refresh_token : '';
   const googleCloud =
     p.id === 'google' && refreshToken && granted.includes(GOOGLE_CLOUD_SCOPE) ? { refreshToken } : undefined;
-  return { email: email.trim().toLowerCase(), ...(googleCloud ? { googleCloud } : {}) };
+  return {
+    email: email.trim().toLowerCase(),
+    ...(subject ? { subject } : {}),
+    ...(googleCloud ? { googleCloud } : {}),
+  };
 }

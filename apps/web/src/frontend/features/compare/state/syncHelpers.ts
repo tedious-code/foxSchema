@@ -203,6 +203,15 @@ export function buildMapping(s: {
   };
 }
 
+/** Message shown in Migration SQL preview when diffs exist but nothing is ticked for deploy. */
+export function formatNoSelectionSql(changedCount: number): string {
+  return (
+    `-- ${changedCount} schema difference${changedCount === 1 ? '' : 's'} detected, ` +
+    `but no objects are selected for deployment.\n` +
+    `-- Tick one or more objects under "Deploy to Target" to preview migration SQL.`
+  );
+}
+
 /** Regenerate the preview migration script for a selection + per-role member opt-outs + per-index opt-ins. */
 export function regenerateSql(
   s: {
@@ -215,6 +224,10 @@ export function regenerateSql(
 ): string {
   if (!s.compareResult) return '';
   const includedDiffs = buildIncludedDiffs(s.compareResult.tables, sel);
+  if (includedDiffs.length === 0) {
+    const changedCount = s.compareResult.tables.filter((t) => t.status !== 'UNCHANGED').length;
+    if (changedCount > 0) return formatNoSelectionSql(changedCount);
+  }
   return sqlGenerator().generateMigrationSql(
     includedDiffs,
     s.targetConfig.dialect,

@@ -367,7 +367,8 @@ export const CredentialManager: React.FC<Props> = ({ open, onClose }) => {
                     badge: 'bg-slate-800 text-slate-300 border-slate-700/50',
                     dot: 'bg-slate-400',
                   };
-                  const hostLine = [c.host, c.port ? `:${c.port}` : ''].join('').trim();
+                  const isFileDialect = c.dialect === 'sqlite' || c.dialect === 'duckdb';
+                  const hostLine = isFileDialect ? '' : [c.host, c.port ? `:${c.port}` : ''].join('').trim();
                   const dbLine = [c.database, c.schema ? `· ${c.schema}` : '']
                     .filter(Boolean)
                     .join('  ');
@@ -394,10 +395,10 @@ export const CredentialManager: React.FC<Props> = ({ open, onClose }) => {
                             <p className="text-sm font-semibold text-slate-100 truncate leading-tight">
                               {c.name || `${c.host ?? ''}/${c.database ?? ''}`}
                             </p>
-                            {c.name && (c.host || c.database) && (
+                            {c.name && (hostLine || dbLine) && (
                               <p className="text-xs text-slate-500 font-mono truncate mt-0.5">
                                 {hostLine}
-                                {dbLine ? ` / ${dbLine}` : ''}
+                                {dbLine ? (hostLine ? ` / ${dbLine}` : dbLine) : ''}
                               </p>
                             )}
                           </div>
@@ -455,7 +456,7 @@ export const CredentialManager: React.FC<Props> = ({ open, onClose }) => {
                       </div>
 
                       <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5 px-4 pb-3.5 border-t border-slate-800/60 pt-3">
-                        {(c.host || c.database) && (
+                        {(c.host || c.database) && c.dialect !== 'sqlite' && c.dialect !== 'duckdb' && (
                           <span className="flex items-center gap-1.5 text-[11px] text-slate-500">
                             <Server className="w-3 h-3 text-slate-600" />
                             <span className="font-mono">{hostLine || c.database}</span>

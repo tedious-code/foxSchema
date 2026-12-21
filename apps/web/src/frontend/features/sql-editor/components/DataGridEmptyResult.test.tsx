@@ -26,4 +26,11 @@ describe('an empty result, read as its engine reads it (review S2)', () => {
     render(<DataGrid result={EMPTY} statementSql="DELETE FROM t WHERE id = 1" dialect="postgres" />);
     expect(screen.getByText('Statement executed successfully')).toBeTruthy();
   });
+
+  it('does not render the bright paper-white grid background for empty 0-column results', () => {
+    render(<DataGrid result={EMPTY} statementSql="SELECT * FROM customers" dialect="sqlite" />);
+    const grid = screen.getByTestId('sql-data-grid');
+    expect(grid.className).not.toContain('bg-[var(--fox-grid-bg)]');
+    expect(grid.className).toContain('bg-slate-900/50');
+  });
 });

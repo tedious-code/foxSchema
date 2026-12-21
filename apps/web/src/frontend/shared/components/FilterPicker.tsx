@@ -96,9 +96,12 @@ export function connectionPickerOption(connection: {
   schema?: string;
   username?: string;
 }): FilterPickerOption {
-  const hostPort = [connection.host, connection.port != null && connection.port !== '' ? `:${connection.port}` : '']
-    .join('')
-    .trim();
+  const isFileDialect = connection.dialect === 'sqlite' || connection.dialect === 'duckdb';
+  const hostPort = isFileDialect
+    ? ''
+    : [connection.host, connection.port != null && connection.port !== '' ? `:${connection.port}` : '']
+        .join('')
+        .trim();
   const detail = [hostPort || undefined, connection.database, connection.schema, connection.username]
     .filter(Boolean)
     .join(' / ');

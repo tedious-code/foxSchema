@@ -19,7 +19,7 @@ import {
 } from '@/shared/api/authApi';
 import type { CommittedMigrationRef, ConnectionConfig, SyncState } from './syncTypes';
 import type { MigrationStep } from '@foxschema/ui-shared';
-import { buildRef, buildMapping, regenerateSql, buildIncludedDiffs, loadSqlGenerator, sqlGenerator } from './syncHelpers';
+import { buildRef, buildMapping, formatNoSelectionSql, regenerateSql, buildIncludedDiffs, loadSqlGenerator, sqlGenerator } from './syncHelpers';
 import { toast } from '@/platform/toastStore';
 import { useUiStore } from '@/platform/uiStore';
 import {
@@ -808,7 +808,11 @@ export const useSyncStore = create<SyncState>()(
       ]);
 
       // Nothing is auto-selected — the user opts objects into the deployment
-      const sql = sqlGenerator().generateMigrationSql([], targetConfig.dialect, buildMapping(get()));
+      const changedCount = diffResult.tables.filter((t) => t.status !== 'UNCHANGED').length;
+      const sql =
+        changedCount > 0
+          ? formatNoSelectionSql(changedCount)
+          : sqlGenerator().generateMigrationSql([], targetConfig.dialect, buildMapping(get()));
 
       set({
         compareResult: diffResult,

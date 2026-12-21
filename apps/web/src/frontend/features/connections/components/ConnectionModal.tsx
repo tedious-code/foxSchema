@@ -496,6 +496,9 @@ export const ConnectionModal: React.FC<Props> = ({
           so a taller form lost its title and its Save button. The fields scroll. */}
       <div
         data-testid="conn-modal-card"
+        role="dialog"
+        aria-modal="true"
+        aria-label={isCredential ? (initialName ? 'Edit Credential' : 'Add Credential') : 'Connection Parameters'}
         className="w-full max-w-[500px] max-h-[calc(100dvh-2rem)] flex flex-col bg-slate-900 border border-slate-800 rounded-xl shadow-2xl overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
@@ -673,7 +676,14 @@ export const ConnectionModal: React.FC<Props> = ({
               <p className="text-[10px] text-slate-500 mt-1">
                 Path on the machine running Fox Schema. A file that does not exist yet is
                 created on first connect
-                {selDialect === 'sqlite' ? '; `:memory:` opens a scratch database' : ''}.
+                {selDialect === 'sqlite' ? (
+                  <>
+                    ; <code className="font-mono text-slate-400">:memory:</code> opens a scratch database
+                  </>
+                ) : (
+                  ''
+                )}
+                .
               </p>
               <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                 <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">

@@ -76,7 +76,7 @@ export type {
 export {
   checkStatement, codeCellHasReturn, codeCellNeedsTs, collectMultiTableWriteWarnings,
   countReferencedTables, dmlLacksWhere, extractTableAliases, findCodeFences, firstKeyword,
-  isCodeCellKind, isInsertWriteStatement, isMutatingDmlStatement, isNodeCodeCellKind,
+  isCodeCellKind, isInsertWriteStatement, isMutatingDmlStatement, isNodeCodeCellKind, isPythonCodeCellKind,
   isPageableStatement, isSqlQuery, isTransactionControl, isWriteStatement, makeSqlQuery, nodeCodeCellWireKind,
   parseCodeCell, placeholderStyleFor, qualifiedNameParts, quoteIdentifierIfNeeded,
   inlineSqlParams, quoteSqlIdentifier, referencedTableNames, renderSqlQuery, requiresWritePermission,
@@ -85,7 +85,7 @@ export {
   stripJsStringsAndComments,
 } from '@foxschema/sql';
 export type {
-  BrowserCodeCellKind, CodeCellKind, CodeFenceRange, MultiTableWriteWarning, NodeCodeCellKind,
+  BrowserCodeCellKind, CodeCellKind, CodeFenceRange, MultiTableWriteWarning, NodeCodeCellKind, NodeCodeCellWireKind,
   RenderedSql, RenderSqlOptions, SplitStatement, SqlPlaceholderStyle, SqlQuery, SqlTag, StatementKind,
   StatementStatus, TsCodeCellKind,
 } from '@foxschema/sql';

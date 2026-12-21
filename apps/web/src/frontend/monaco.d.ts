@@ -16,6 +16,7 @@ declare module 'monaco-editor/languages/definitions/pgsql/register';
 declare module 'monaco-editor/languages/definitions/mysql/register';
 declare module 'monaco-editor/languages/definitions/javascript/register';
 declare module 'monaco-editor/languages/definitions/typescript/register';
+declare module 'monaco-editor/languages/definitions/python/register';
 declare module 'monaco-editor/languages/definitions/sql/sql' {
   import type { languages } from 'monaco-editor';
   export const conf: languages.LanguageConfiguration;

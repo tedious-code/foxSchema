@@ -42,7 +42,7 @@ describe('SQL Editor sample bookmarks', () => {
       const stmts = splitSqlStatements(sample.sql);
       expect(stmts.length, sample.id).toBeGreaterThan(0);
       const codeCells = stmts.filter((s) =>
-        s.kind === 'js' || s.kind === 'ts' || s.kind === 'node' || s.kind === 'nodets'
+        s.kind === 'js' || s.kind === 'ts' || s.kind === 'py' || s.kind === 'node' || s.kind === 'nodets'
       );
       expect(codeCells.length, sample.id).toBeGreaterThan(0);
       for (const cell of codeCells) {

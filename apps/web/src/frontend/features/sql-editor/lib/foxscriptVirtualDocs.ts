@@ -66,11 +66,18 @@ export type FoxscriptVirtualDoc = {
 
 const docsByParent = new WeakMap<Monaco.editor.ITextModel, FoxscriptVirtualDoc[]>();
 
+const PRELUDE_PY = `# FoxScript Python cell prelude (browser Pyodide WASM)
+# last: dict | None  ({"columns": [...], "rows": [...], "records": [...], "rowCount": int})
+# vars: dict[str, dict]
+`;
+
 function preludeFor(kind: FoxScriptCodeBlock['kind']): string {
+  if (kind === 'py') return PRELUDE_PY;
   return kind === 'ts' || kind === 'nodets' ? PRELUDE_TS : PRELUDE_JS;
 }
 
 function languageFor(kind: FoxScriptCodeBlock['kind']): string {
+  if (kind === 'py') return 'python';
   return kind === 'ts' || kind === 'nodets' ? 'typescript' : 'javascript';
 }
 

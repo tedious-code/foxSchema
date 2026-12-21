@@ -22,9 +22,11 @@ import {
   stripFullLineSqlComments,
   codeCellNeedsTs,
   isNodeCodeCellKind,
+  isPythonCodeCellKind,
   nodeCodeCellWireKind,
   type CodeCellKind,
 } from '@/shared/lib/sql-splitter';
+import { runPythonCodeCell } from './pythonCellRunner';
 import {
   executeCodeCell,
   sanitizeVarsForCodeCell,
@@ -78,7 +80,9 @@ export function prepareCodeCellSource(statement: string):
   return {
     ok: true,
     kind: cell.kind,
-    body: stripFullLineSqlComments(inner.sql),
+    // Python comments use `#`, not `--`; stripping `--` lines would corrupt
+    // multi-line Python strings (e.g. `"""\n---\n"""` or CLI `--flag` lines).
+    body: isPythonCodeCellKind(cell.kind) ? inner.sql : stripFullLineSqlComments(inner.sql),
     directives: [...leading.directives, ...inner.directives],
   };
 }
@@ -193,6 +197,19 @@ export async function runCodeCell(
       result: { ok: false, error: prepared.error, durationMs: Date.now() - started },
       directives: [],
     };
+  }
+
+  // Python (Pyodide WASM) → browser Web Worker (never forward secret variables)
+  if (isPythonCodeCellKind(prepared.kind)) {
+    const publicVars = sanitizeVarsForCodeCell(args.variables.filter((v) => !v.secret));
+    const result = await runPythonCodeCell({
+      body: prepared.body,
+      last: args.last,
+      vars: publicVars,
+      maxRows: args.maxRows,
+      timeoutMs: args.timeoutMs,
+    });
+    return { result, directives: prepared.directives };
   }
 
   const vars = sanitizeVarsForCodeCell(args.variables);

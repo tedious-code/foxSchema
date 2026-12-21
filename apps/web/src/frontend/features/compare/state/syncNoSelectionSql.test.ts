@@ -12,21 +12,13 @@ import type { ConnectionConfig } from './syncTypes';
 
 const SOURCE: ConnectionConfig = {
   dialect: 'sqlite',
-  host: '',
-  port: 0,
-  database: '/tmp/demo_a.db',
-  user: '',
-  password: '',
+  option: { database: '/tmp/demo_a.db' },
   schema: 'main',
 };
 
 const TARGET: ConnectionConfig = {
   dialect: 'sqlite',
-  host: '',
-  port: 0,
-  database: '/tmp/demo_b.db',
-  user: '',
-  password: '',
+  option: { database: '/tmp/demo_b.db' },
   schema: 'main',
 };
 
@@ -51,7 +43,7 @@ describe('regenerateSql when 0 objects are selected', () => {
       },
       {
         selection: {},
-        excludedMembers: {},
+        memberSelection: {},
         indexSelection: {},
       }
     );
@@ -74,7 +66,7 @@ describe('regenerateSql when 0 objects are selected', () => {
       },
       {
         selection: {},
-        excludedMembers: {},
+        memberSelection: {},
         indexSelection: {},
       }
     );

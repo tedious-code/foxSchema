@@ -21,18 +21,27 @@ export interface SecurityHeaderOptions {
   hsts?: boolean;
   /** Tighter production CSP (omits dev HMR wildcard ws:/wss:). Defaults to NODE_ENV === 'production'. */
   isProduction?: boolean;
+  /** Opt-in: allow the pinned Pyodide WASM CDN for browser `-- @py` cells. Defaults to FOX_PYODIDE_CDN=1. */
+  allowPyodideCdn?: boolean;
 }
 
-function cspFor(isProduction: boolean): string {
+const PYODIDE_CDN_PREFIX = 'https://cdn.jsdelivr.net/pyodide/v0.27.5/full/';
+
+function cspFor(isProduction: boolean, allowPyodideCdn: boolean): string {
+  const scriptSrc = allowPyodideCdn
+    ? `script-src 'self' 'wasm-unsafe-eval' ${PYODIDE_CDN_PREFIX}`
+    : "script-src 'self'";
+  const connectBase = isProduction ? "connect-src 'self'" : "connect-src 'self' ws: wss:";
+  const connectSrc = allowPyodideCdn ? `${connectBase} ${PYODIDE_CDN_PREFIX}` : connectBase;
   return [
     "default-src 'self'",
-    "script-src 'self'",
+    scriptSrc,
     // Required by Tailwind runtime theming, which sets CSS variables inline.
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data: blob:",
     "font-src 'self' data:",
     // Same-origin XHR; dev also permits ws:/wss: for Vite HMR.
-    isProduction ? "connect-src 'self'" : "connect-src 'self' ws: wss:",
+    connectSrc,
     "object-src 'none'",
     "base-uri 'self'",
     "form-action 'self'",
@@ -56,6 +65,7 @@ export function securityHeadersFor(
     servesUi = true,
     hsts = false,
     isProduction = process.env.NODE_ENV === 'production',
+    allowPyodideCdn = process.env.FOX_PYODIDE_CDN === '1',
   } = options;
   const isApi = path.startsWith('/api');
 
@@ -82,7 +92,7 @@ export function securityHeadersFor(
     headers['Strict-Transport-Security'] = 'max-age=31536000; includeSubDomains';
   }
   if (servesUi && !isApi) {
-    headers['Content-Security-Policy'] = cspFor(isProduction);
+    headers['Content-Security-Policy'] = cspFor(isProduction, allowPyodideCdn);
   }
   return headers;
 }

@@ -241,6 +241,27 @@ return _.map(last?.rows ?? [], (r) => ({
 `,
   },
   {
+    id: 'sample-py-sql-transform',
+    title: '★ Sample · SQL → Python transform',
+    sql: `${DEMO_PEOPLE_SQL};
+
+-- @py
+# Runs in-browser via Pyodide (WebAssembly) — no server Python required.
+# Use \`last["records"]\` for rows as dicts, or end with an expression / \`result = ...\` / \`print(...)\`.
+records = (last or {}).get("records", [])
+[
+    {
+        "id": int(r["id"]),
+        "email": r["email"],
+        "domain": str(r["email"]).split("@")[-1],
+        "runtime": "pyodide",
+    }
+    for r in records
+]
+-- @end
+`,
+  },
+  {
     id: 'sample-js-set-vars',
     title: '★ Sample · @set + vars',
     sql: `${DEMO_PEOPLE_SQL};

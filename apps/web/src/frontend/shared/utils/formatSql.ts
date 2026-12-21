@@ -3,6 +3,7 @@ import { loadOnce } from '../lib/loadOnce';
 import {
   codeCellNeedsTs,
   findCodeFences,
+  isPythonCodeCellKind,
   type CodeCellKind,
 } from '../lib/sql-splitter';
 import { parseSetDirectives, type SetDirective } from '../lib/sql-variables';
@@ -135,6 +136,8 @@ export async function formatCodeCellBody(
   kind: CodeCellKind
 ): Promise<string> {
   if (!body.trim()) return body;
+  // Never run Prettier's JS/TS parser over Python cells (it inserts semicolons / breaks indentation).
+  if (isPythonCodeCellKind(kind)) return body;
   // `-- @set …` lives inside the fence but is not JS — peel it off so Prettier
   // can parse the real cell body (samples like "JS map last rows" put @set here).
   const { directives, sql: jsBody } = parseSetDirectives(body);

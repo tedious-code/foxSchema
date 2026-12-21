@@ -1,7 +1,7 @@
 import { getApiBase, parseJsonResponse } from './apiBase';
 import { api } from './client';
 import type { ConnectionRef } from './schemaApi';
-import type { BrowserCodeCellKind, CodeCellLast, CodeCellVars } from '../lib/sql-splitter';
+import type { NodeCodeCellWireKind, CodeCellLast, CodeCellVars } from '../lib/sql-splitter';
 
 /** One statement's outcome from POST /sql/execute (mirrors backend sql-execute.ts). */
 export type SqlStatementResult =
@@ -100,7 +100,7 @@ export type BeamEndpointPayload = {
 /** Body for POST /sql/code-cell. Wire `kind` is language only (`js`|`ts`); Node vs browser is implied by the route. */
 export type ServerCodeCellPayload = {
   body: string;
-  kind: BrowserCodeCellKind;
+  kind: NodeCodeCellWireKind;
   last: CodeCellLast;
   vars: CodeCellVars;
   maxRows: number;

@@ -54,6 +54,14 @@ function applyMonarch(
           },
         ],
         [
+          '^[ \\t]*--[ \\t]*@@(?:python|py)[ \\t]*$',
+          {
+            token: 'comment.fence',
+            next: '@pyEmbedded',
+            nextEmbedded: 'python',
+          },
+        ],
+        [
           '^[ \\t]*--[ \\t]*@@(?:javascript|js|node)[ \\t]*$',
           {
             token: 'comment.fence',
@@ -65,6 +73,7 @@ function applyMonarch(
       ],
       jsEmbedded: EMBEDDED_BODY,
       tsEmbedded: EMBEDDED_BODY,
+      pyEmbedded: EMBEDDED_BODY,
     },
   });
 }
@@ -81,7 +90,10 @@ export async function ensureFoxschemaSqlLanguage(
 
   try {
     // javascript/register is already loaded: monaco-setup imports it statically.
-    await import('monaco-editor/languages/definitions/typescript/register');
+    await Promise.all([
+      import('monaco-editor/languages/definitions/typescript/register'),
+      import('monaco-editor/languages/definitions/python/register'),
+    ]);
     const { conf: sqlConf, language: sqlLanguage } = await import(
       'monaco-editor/languages/definitions/sql/sql'
     );

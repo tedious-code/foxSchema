@@ -315,7 +315,7 @@ export const LokeeWeavePage: React.FC<LokeeWeavePageProps> = ({
    */
   const [flowNodes, setFlowNodes, onNodesChange] = useNodesState<LokeeNode>(built.nodes);
   useEffect(() => {
-    setFlowNodes((previous) => carryMeasurements(built.nodes, previous));
+    setFlowNodes((previous: LokeeNode[]) => carryMeasurements(built.nodes, previous));
   }, [built.nodes, setFlowNodes]);
 
   /**

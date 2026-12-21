@@ -2220,7 +2220,7 @@ export function Inspector({
               language="javascript"
               theme={jsonEditorTheme}
               value={typeof config.script === 'string' ? config.script : ''}
-              onChange={(value) => patchConfig('script', value ?? '')}
+              onChange={(value: string | undefined) => patchConfig('script', value ?? '')}
               options={{ ...JSON_EDITOR_OPTIONS, lineNumbers: 'on' }}
             />
           </div>
@@ -2371,7 +2371,7 @@ export function Inspector({
                     language="json"
                     theme={jsonEditorTheme}
                     value={data.config}
-                    onChange={(value) => {
+                    onChange={(value: string | undefined) => {
                       const next = value ?? '';
                       onChange(pipeId, { config: next });
                       try {

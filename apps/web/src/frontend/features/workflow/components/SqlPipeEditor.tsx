@@ -851,7 +851,7 @@ export function SqlPipeEditor({ type, config, credentialId, onConfigChange, onCr
               language={monacoLanguage(dialect)}
               theme={theme}
               value={sql}
-              onChange={(value) => onConfigChange({ ...config, sql: value ?? '' })}
+              onChange={(value: string | undefined) => onConfigChange({ ...config, sql: value ?? '' })}
               options={{ ...JSON_EDITOR_OPTIONS, lineNumbers: 'on', wordWrap: 'on' }}
             />
           </div>

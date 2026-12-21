@@ -696,7 +696,7 @@ function Designer() {
       setActivePipelineId(id);
       setSelectedId(null);
       setSelectionCount(0);
-      setNodes((current) =>
+      setNodes((current: PipeNodeType[]) =>
         current.some((node) => node.selected)
           ? current.map((node) => (node.selected ? { ...node, selected: false } : node))
           : current,
@@ -724,8 +724,8 @@ function Designer() {
       nodes.filter((node) => node.data.pipelineId === removedId).map((node) => node.id),
     );
     setPipelines(remaining);
-    setNodes((current) => current.filter((node) => node.data.pipelineId !== removedId));
-    setEdges((current) =>
+    setNodes((current: PipeNodeType[]) => current.filter((node) => node.data.pipelineId !== removedId));
+    setEdges((current: Edge[]) =>
       current.filter((edge) => !removedNodeIds.has(edge.source) && !removedNodeIds.has(edge.target)),
     );
     setDependencies((current) =>
@@ -743,7 +743,7 @@ function Designer() {
       const sourceNode = nodes.find((node) => node.id === nodeId);
       if (!sourceNode) return;
       let pipeId = generatePipeId(sourceNode.data.type);
-      setNodes((current) => {
+      setNodes((current: PipeNodeType[]) => {
         while (
           current.some(
             (node) =>
@@ -834,7 +834,7 @@ function Designer() {
         }
       }
 
-      setNodes((current) => {
+      setNodes((current: PipeNodeType[]) => {
         while (
           current.some(
             (node) =>
@@ -913,7 +913,7 @@ function Designer() {
         toast.error('This connection would create a cycle. Use a loop pipe instead.');
         return;
       }
-      setEdges((current) =>
+      setEdges((current: Edge[]) =>
         addEdge(
           {
             ...connection,
@@ -976,7 +976,7 @@ function Designer() {
       if (target && target.data.pipelineId !== activePipelineId) {
         setActivePipelineId(target.data.pipelineId);
       }
-      setNodes((current) =>
+      setNodes((current: PipeNodeType[]) =>
         current.map((node) => {
           const selected = node.id === target?.id;
           return Boolean(node.selected) === selected ? node : { ...node, selected };
@@ -995,7 +995,7 @@ function Designer() {
    */
   const layoutStage = useCallback(
     (pipelineId: string, options: { fit?: boolean } = {}) => {
-      setNodes((current) => {
+      setNodes((current: PipeNodeType[]) => {
         const members = current.filter((node) => node.data.pipelineId === pipelineId);
         if (members.length === 0) return current;
         const ids = new Set(members.map((node) => node.id));
@@ -1045,7 +1045,7 @@ function Designer() {
       setValidationIssue((issue) =>
         issue?.pipeId && pipeKey(issue.pipelineId, issue.pipeId) === pipeId ? null : issue,
       );
-      setNodes((ns) =>
+      setNodes((ns: PipeNodeType[]) =>
         ns.map((n) =>
           n.id === pipeId ? { ...n, data: { ...n.data, ...patch } } : n,
         ),
@@ -1119,7 +1119,7 @@ function Designer() {
 
   useEffect(() => {
     if (portsByType.size === 0) return;
-    setNodes((current) => {
+    setNodes((current: PipeNodeType[]) => {
       let changed = false;
       const next = current.map((node) => {
         const ports = portsByType.get(node.data.type);

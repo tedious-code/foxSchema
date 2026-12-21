@@ -104,7 +104,7 @@ function SchemaEditor({
           language="json"
           theme={jsonEditorTheme}
           value={draft.text}
-          onChange={(next) => {
+          onChange={(next: string | undefined) => {
             const text = next ?? '';
             onChange({
               text,

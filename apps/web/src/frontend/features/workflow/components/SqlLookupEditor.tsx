@@ -271,7 +271,7 @@ export function SqlLookupEditor({
           language={monacoLanguage(dialect)}
           theme={theme}
           value={sql}
-          onChange={(value) => onConfigChange({ ...config, sql: value ?? '' })}
+          onChange={(value: string | undefined) => onConfigChange({ ...config, sql: value ?? '' })}
           options={{ ...JSON_EDITOR_OPTIONS, lineNumbers: 'on' }}
         />
       </div>

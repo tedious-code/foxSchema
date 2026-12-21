@@ -214,3 +214,10 @@ A few rules that have bitten people before (the full set is in [CLAUDE.md](CLAUD
 
 Bug reports and feature ideas → open a GitHub issue. Security vulnerabilities →
 **do not** open a public issue; follow [SECURITY.md](SECURITY.md).
+
+## Local agent team (optional)
+
+`agent-kit/` installs Claude Code agents and slash commands used by maintainers
+(`/play-test`, `/test-all`, `/fox-loop`). See
+[agent-kit/AGENT-TEAM.md](agent-kit/AGENT-TEAM.md). Copied files land in
+`.claude/` (gitignored).

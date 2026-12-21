@@ -1,5 +1,5 @@
 // Reference data: the inventory of what Fox Schema ships, measured from the
-// codebase on main d6584625 (2026-12-13, 0.3.68). Mirrors docs/architecture/FEATURE_MAP.md.
+// codebase on main 846c5a62 (2026-12-21, 0.3.78). Mirrors docs/architecture/FEATURE_MAP.md.
 // Work items are not here: they live in the page's shared store.
 const AREAS = [
   { id: 'platform', name: 'Platform' },
@@ -23,12 +23,12 @@ const FEATURES = [
     code: 'server admin · web admin', perms: 'admin.users, admin.roles',
     tables: 'users, role_permissions, app_settings', tests: 'server 4 · web 5 · e2e admin-policy, demo-role' },
   { id: 'platform.workspaces', area: 'platform', name: 'Workspaces',
-    subs: ['Rail button and menu', 'Create, switch, archive, restore', 'Settings', 'Members and workspace roles', 'Personal workspace lends no more than its account holds', 'Invites: accept, decline, 14 days', 'Public discover and join', 'Shared workspace scripts'],
+    subs: ['Rail button and menu', 'Create, switch, archive, restore', 'Settings', 'Members and workspace roles', 'Personal workspace lends no more than its account holds', 'Invites: accept, decline, 14 days, 20 per 15 minutes', 'Public discover and join', 'Shared workspace scripts'],
     ui: 'Rail button under the Fox mark', api: '/api/workspaces (21)',
     code: 'server workspaces, platform/workspaces · web workspaces', perms: 'workspace.members, workspace.settings, workspace.create',
     tables: 'workspaces, workspace_members, workspace_invites, workspace_scripts', tests: 'server 5 · web 3 · e2e workspaces, workspaces-sharing-limits' },
   { id: 'platform.connections', area: 'platform', name: 'Connections & drivers',
-    subs: ['Credential manager', 'Connection form: password, Windows, LDAP, No password (Redis / MongoDB)', 'SSL and pool', 'SQLite / DuckDB file picker', 'Schema list', 'Connection test', 'Driver check and Install driver', 'Home Drivers inventory: list, version check, update, remove', 'Cloud provider credentials'],
+    subs: ['Credential manager', 'Connection form: password, Windows, LDAP, No password (Redis / MongoDB), Redis database number, MongoDB auth source', 'SSL and pool', 'SQLite / DuckDB file picker (metadata DB refused by content)', 'Schema list', 'Connection test (stored password for same target)', 'Inline details 403 unless mayUseInlineConnections', 'Driver check and Install driver', 'Home Drivers inventory: list, version check, update, remove', 'Cloud provider credentials'],
     ui: 'Creds (rail), connection modal, Home', api: '/api/connections (4), /api/connection/test, /api/db/test, /api/driver (2), /api/system/drivers (4)',
     code: 'server connections, system (drivers.service), platform/connections, internal/driver-install · web connections, app/shell/DriverInventoryCard', perms: 'workspace role; admin.drivers to install, update, or remove',
     tables: 'connections, cloud_provider_credentials', tests: 'server 1 · web 1' },
@@ -65,12 +65,12 @@ const FEATURES = [
     tables: 'lokee_databases, lokee_versions, lokee_version_objects, lokee_objects, lokee_latest_objects, lokee_shapes', tests: 'sql 15 · server 3 · web 14 · e2e schema-history, schema-revert, schema-version-revert-edges, schema-force-migrate' },
 
   { id: 'editor.run', area: 'editor', name: 'Editor & run',
-    subs: ['Tabs, stored per workspace', 'Destinations: per-tab by default, Shared chip', 'Run rail: In [n], ▶, include, Safe-mode marks, copy with values', 'Selection and caret run', 'Safe mode confirm', 'One transaction (refused when a statement would commit mid-batch)', 'Editor sessions: one connection per tab and destination while needed', 'Per-dialect write classification (T-SQL batches, EXPLAIN ANALYZE of a write)', 'Format SQL+JS', 'Clause-aware completions', 'Column picker', 'Shortcuts'],
+    subs: ['Tabs, stored per workspace', 'Destinations: per-tab by default, Shared chip', 'Run rail: In [n], ▶, include, Safe-mode marks, copy with values', 'Selection and caret run', 'Safe mode confirm (every write, INSERT included)', 'One transaction (refused when a statement would commit mid-batch, or own BEGIN/COMMIT)', 'Batches of ≤25 statements, 120 SQL requests/min', 'Viewer/Demo read-only session on PostgreSQL family, MySQL, MariaDB, Oracle', 'Editor sessions: one connection per tab and destination while needed', 'Per-dialect write classification (T-SQL batches, EXPLAIN ANALYZE of a write, side-effects)', 'Format SQL+JS', 'Clause-aware completions', 'Column picker', 'Shortcuts'],
     ui: 'Editor (rail)', api: '/api/sql/execute, /api/sql/session/release',
-    code: 'server sql-editor (sql-execute, sql-page-wrap, editor-session) · web sql-editor (editorSession, oneTransaction) · sql sql-text (implicit-commit, tsql-batch)', perms: 'editor.access, editor.run, editor.dml, editor.ddl, editor.grant',
-    tables: '—', tests: 'server 11 · web 81 (feature) · sql 16 · e2e sql-editor-smoke, -sqlite, -join-typing, -running-state' },
+    code: 'server sql-editor (sql-execute, sql-page-wrap, editor-session, read-only-session) · web sql-editor (editorSession, oneTransaction) · sql sql-text (implicit-commit, tsql-batch, side-effects)', perms: 'editor.access, editor.run, editor.dml, editor.ddl, editor.grant',
+    tables: '—', tests: 'server 14 · web 91 (feature) · sql 16 · e2e sql-editor-smoke, -sqlite, -join-typing, -running-state' },
   { id: 'editor.code', area: 'editor', name: 'FoxScript code cells',
-    subs: ['JS, TS, Node, Node-TS cells', 'Transpile', 'sql bridge: bound params, sql.list, sql.raw', '-- @set', 'Server Beam: sql.on(source / target)', 'faker, lodash, date-fns', 'Built-in samples', 'Node --permission child process (not a worker thread)', 'Node fetch SSRF guard (FOX_CODE_CELL_ALLOW_PRIVATE_FETCH)'],
+    subs: ['JS, TS, Node, Node-TS cells', 'Transpile', 'sql bridge: bound params, sql.list, sql.raw', '-- @set', 'Server Beam: sql.on(source / target)', 'faker, lodash, date-fns', 'Built-in samples', 'Node --permission child process (not a worker thread)', 'Node fetch SSRF guard (FOX_CODE_CELL_ALLOW_PRIVATE_FETCH)', 'Viewer/Demo sql queries use the editor read-only session'],
     ui: 'Editor', api: '/api/sql/code-cell, /api/sql/code-cell/transpile',
     code: 'server sql-editor (code-cell-sandbox, code-cell-fetch-guard) · web sql-editor/lib', perms: 'editor.advanced (install-wide)',
     tables: '—', tests: 'e2e sql-editor-code-cell-faker, sql-editor-node-cell' },
@@ -80,12 +80,12 @@ const FEATURES = [
     code: 'web ResultsPanel, DataGrid', perms: 'editor.datagrid.insert, update, delete',
     tables: '—', tests: 'e2e sql-editor-result-edit, -copy-export' },
   { id: 'editor.datacompare', area: 'editor', name: 'Data compare & migrate',
-    subs: ['Compare toggle and Source', 'Compare 2,000 rows in key order', 'In-memory filters and pages', 'Diff cells', 'Key columns', 'Add, edit, delete', 'Sync column', 'Apply up to 2,000 ops (one shared cap)', 'Transaction where it can roll back, stop or continue, backup snapshot', 'History', 'Preview SQL', 'Multi-target'],
+    subs: ['Compare toggle and Source', 'Compare 2,000 rows in key order', 'In-memory filters and pages', 'Diff cells', 'Key columns', 'Add, edit, delete (Delete off by default)', 'ClickHouse add-only', 'Sequence resync after commit (PostgreSQL family)', 'Sync column', 'Apply up to 2,000 ops (one shared cap)', 'Transaction where it can roll back, stop or continue, backup snapshot', 'History', 'Preview SQL', 'Multi-target'],
     ui: 'Editor, side by side', api: '/api/data-migrate/execute, /api/data-migrations (5)',
-    code: 'server data-migrate · web DataMigrateBar, useCompareWindow, compareView.ts', perms: 'editor.dml',
-    tables: 'data_migrate_runs', tests: 'server 4 · e2e sql-editor-compare-multi-target, sql-editor-compare-window' },
+    code: 'server data-migrate (sequence-resync) · web DataMigrateBar, useCompareWindow, compareView.ts', perms: 'editor.dml',
+    tables: 'data_migrate_runs', tests: 'server 5 · e2e sql-editor-compare-multi-target, sql-editor-compare-window' },
   { id: 'editor.peek', area: 'editor', name: 'Data peek',
-    subs: ['Cmd/Ctrl-click to open', 'Stacked panels', 'WHERE (one row per AND), ORDER BY, limit', 'Paging', 'Row editor: add, edit, clone, delete, generators', 'Insight tab', 'FK drill and referenced-by', 'Date picker'],
+    subs: ['Cmd/Ctrl-click to open', 'Stacked panels', 'WHERE (one row per AND), ORDER BY, limit (not Redis/MongoDB)', 'Paging', 'Row editor: add, edit, clone, delete, generators; Safe mode confirms Add/Edit/Clone', 'Schema-qualified peek and DML', 'Insight tab', 'FK drill and referenced-by', 'Date picker'],
     ui: 'Editor', api: 'with /api/sql/execute',
     code: 'web DataPeekPanel, PeekRowEditor, usePeekGridCrud', perms: 'editor.datagrid.*',
     tables: '—', tests: 'e2e sql-editor-data-peek-grid, -peek-row-form, -peek-stacking' },
@@ -100,7 +100,7 @@ const FEATURES = [
     code: 'web SqlBookmarksPanel, SqlVariablesPanel, SqlSecretsPanel', perms: 'editor.variables.*, editor.sidebar.*',
     tables: 'workspace_scripts', tests: 'counted with editor.run' },
   { id: 'editor.files', area: 'editor', name: 'File import & query',
-    subs: ['Chunked upload sessions', 'Column detection', 'Import into a table', 'Query an uploaded CSV, JSON or NDJSON file', 'Capacity', 'Database-file picker'],
+    subs: ['Chunked upload sessions', 'Column detection', 'Import into a table', 'Query an uploaded CSV, JSON or NDJSON file', 'Capacity', 'Database-file picker (other installs\' metadata DB refused by content)'],
     ui: 'Editor → Files, Utils → Query files', api: '/api/files (11)',
     code: 'server files (parse worker pool)', perms: 'editor.run',
     tables: '—', tests: 'server 9' },
@@ -167,7 +167,7 @@ const FEATURES = [
     code: 'web workflow (workflowUiStore.designerDraft) · workflow-engine definitions', perms: 'workflow.access, workflow.design',
     tables: "engine's own store", tests: 'web 14 · e2e workflow-designer-roundtrip' },
   { id: 'workflow.pipes', area: 'workflow', name: 'Pipes',
-    subs: ['db: SQL on every dialect, Postgres and MySQL sources, DB watermark poll, SQL lookup', 'http: request, multi-http, transform, sink, cookies (SSRF guard)', 'notify: email, SMS, SMTP, Send chat alert', 'control: loop, split, merge, goto, Switch router, human gate, sub-workflow', 'utility: CSV, delimited, JSON / Write JSON file, script, text, transforms, dedupe, aggregate, redact, Sort & Top-N, verify, files', 'foxschema: Schema compare, Capture snapshot (host bridge)', 'trigger'],
+    subs: ['db: SQL on every dialect, Postgres and MySQL sources, DB watermark poll, SQL lookup (assertSqlAllowed per statement)', 'http: request, multi-http, transform, sink, cookies (SSRF guard)', 'notify: email, SMS, SMTP, Send chat alert', 'control: loop, split, merge, goto, Switch router, human gate, sub-workflow', 'utility: CSV, delimited, JSON / Write JSON file, script, text, transforms, dedupe, aggregate, redact, Sort & Top-N, verify, files', 'foxschema: Schema compare, Capture snapshot (host bridge)', 'trigger'],
     ui: 'Designer palette', api: 'engine',
     code: 'packages/workflow-engine/src/pipes/* · server foxschema-bridge.service', perms: 'workflow.design',
     tables: '—', tests: 'workflow-engine 101' },
@@ -177,10 +177,10 @@ const FEATURES = [
     code: 'web RunsPanel, ExecutionPanel, VariablesPanel, CredentialsPanel', perms: 'workflow.run',
     tables: "engine's own store", tests: 'workflow tests' },
   { id: 'workflow.engine', area: 'workflow', name: 'Engine control plane',
-    subs: ['Settings and health', 'Enable persists immediately; Drain / Disable confirm then persist', 'Saved-connection grants', 'Sandboxed child process (Node --permission)'],
+    subs: ['Settings and health', 'Enable persists immediately; Drain / Disable confirm then persist', 'Saved-connection grants (viewer grant lends reads only)', 'Credential ownership (workflow_credential_owners)', 'Save/start refuses SQL the caller cannot run', 'Sandboxed child process (Node --permission)'],
     ui: 'Workflow → Engine', api: '/api/workflow (6) plus /api/hooks and /api/triggers',
-    code: 'server workflow · packages/workflow-engine · shared (workflow types)', perms: 'workflow.admin',
-    tables: 'workflow_settings, workflow_connection_grants', tests: 'server + runtime tests · e2e workflow-smoke' },
+    code: 'server workflow (workflow-credential-owners, engine-routes) · packages/workflow-engine · shared (workflow types)', perms: 'workflow.admin',
+    tables: 'workflow_settings, workflow_connection_grants, workflow_credential_owners', tests: 'server + runtime tests · e2e workflow-smoke' },
 
   { id: 'cli', area: 'tools', name: 'foxschema CLI & TUI',
     subs: ['setup', 'open', 'compare', 'migrate', 'snapshot', 'history', 'connections', 'drivers (install db2)', 'doctor', 'search', 'shortcut', 'reset-password', 'TUI screens'],
@@ -189,7 +189,7 @@ const FEATURES = [
   { id: 'engines.dialects', area: 'tools', name: '16 database engines',
     subs: ['SQL generation', 'Schema compare', 'Statement splitting', 'Type mapping', 'Drivers and pooling', 'Capability flags'],
     ui: '—', api: '—', code: 'packages/sql/src/providers · packages/db/src/providers', perms: '—',
-    tables: '—', tests: 'sql 47 · features 56 · db 33 · 14 dialect e2e suites' },
+    tables: '—', tests: 'sql 53 · features 58 · db 38 · db-db2 6 · 14 dialect e2e suites' },
 ];
 
 const ENGINES = {
@@ -204,7 +204,7 @@ const ENGINES = {
   ],
 };
 
-// Routes per feature: 179 pinned in http-contract.test.ts (remeasured 2026-12-13).
+// Routes per feature: 179 pinned in http-contract.test.ts (remeasured 2026-12-21).
 const ROUTES = [
   ['platform.admin', 23], ['platform.auth', 21], ['platform.workspaces', 21], ['platform.secrets', 15],
   ['schema.git', 15], ['platform.system', 13], ['schema.snapshots', 11], ['editor.files', 11],
@@ -214,14 +214,14 @@ const ROUTES = [
 
 // Unit-test files per package.
 const TESTS = [
-  ['apps/web', 253], ['packages/server', 147], ['packages/workflow-engine', 101], ['packages/features', 56],
-  ['packages/sql', 47], ['packages/db', 33], ['apps/cli', 27], ['packages/shared', 15],
-  ['packages/ui-shared', 1],
+  ['apps/web', 269], ['packages/server', 158], ['packages/workflow-engine', 101], ['packages/features', 58],
+  ['packages/sql', 53], ['packages/db', 38], ['apps/cli', 27], ['packages/shared', 15],
+  ['packages/ui-shared', 1], ['packages/db-db2', 6],
 ];
 
 const E2E_GROUPS = ['PostgreSQL', 'MySQL', 'MariaDB', 'SQL Server', 'Oracle', 'DB2', 'SQLite', 'Azure SQL', 'ClickHouse', 'Redshift', 'CockroachDB', 'YugabyteDB', 'TiDB', 'DuckDB', 'Smoke', 'Sign-in', 'One admin or several', 'Workspaces', 'Demo role', 'SQL Editor (including node-cell sandbox)', 'Send feedback', 'Browse', 'History', 'Revert', 'Revert edges', 'Force-migrate', 'Access SQLite', 'Workflow', 'Utilities', 'DB Access', 'Access all', 'Migrations in Git', 'Execute gate', 'Backup & Restore', 'Backup commands'];
 
-// Metadata table → owning feature, column count (schema.ts, 32 migrations).
+// Metadata table → owning feature, column count (schema.ts, 33 migrations).
 const TABLES = [
   ['users', 'platform.auth', 11], ['sessions', 'platform.auth', 6], ['auth_codes', 'platform.auth', 6], ['user_preferences', 'platform.auth', 7], ['email_signups', 'platform.auth', 10],
   ['role_permissions', 'platform.admin', 2], ['app_settings', 'platform.system', 3],
@@ -230,7 +230,7 @@ const TABLES = [
   ['migration_runs', 'schema.applies', 18], ['git_repos', 'schema.git', 12], ['git_applied', 'schema.git', 9], ['git_activity', 'schema.git', 6],
   ['lokee_databases', 'schema.snapshots', 10], ['lokee_versions', 'schema.snapshots', 19], ['lokee_version_objects', 'schema.snapshots', 6], ['lokee_objects', 'schema.snapshots', 9], ['lokee_latest_objects', 'schema.snapshots', 4], ['lokee_shapes', 'schema.snapshots', 3],
   ['data_migrate_runs', 'editor.datacompare', 19], ['backup_settings', 'utilities.backup', 4],
-  ['workflow_settings', 'workflow.engine', 3], ['workflow_connection_grants', 'workflow.engine', 3], ['schema_migrations', 'platform.system', 3],
+  ['workflow_settings', 'workflow.engine', 3], ['workflow_connection_grants', 'workflow.engine', 3], ['workflow_credential_owners', 'workflow.engine', 4], ['schema_migrations', 'platform.system', 3],
 ];
 
 // Dialects: one plannable entry per engine, its checklist drawn from what the

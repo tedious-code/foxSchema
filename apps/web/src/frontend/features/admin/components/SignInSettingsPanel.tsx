@@ -48,6 +48,7 @@ const CONSOLES: Record<SsoProviderSettings['id'], { url: string; name: string }>
     name: 'Microsoft Entra → App registrations',
   },
   github: { url: 'https://github.com/settings/developers', name: 'GitHub → Settings → Developer settings → OAuth Apps' },
+  clerk: { url: 'https://dashboard.clerk.com/', name: 'Clerk Dashboard → Configure → OAuth applications' },
 };
 
 /** Common relays, to fill host, port and security in one click. */
@@ -385,11 +386,18 @@ const ProviderCard: React.FC<{ provider: SsoProviderSettings; run: Run; children
   const [clientId, setClientId] = useState(p.clientId);
   const [secret, setSecret] = useState('');
   const [tenant, setTenant] = useState(p.tenant ?? '');
+  const [issuer, setIssuer] = useState(p.issuer ?? '');
   const locked = p.source === 'env';
   const providerConsole = CONSOLES[p.id];
   const save = () =>
     run(
-      () => apiSaveSsoProvider(p.id, { clientId, ...(secret ? { clientSecret: secret } : {}), ...(p.id === 'microsoft' ? { tenant } : {}) }),
+      () =>
+        apiSaveSsoProvider(p.id, {
+          clientId,
+          ...(secret ? { clientSecret: secret } : {}),
+          ...(p.id === 'microsoft' ? { tenant } : {}),
+          ...(p.id === 'clerk' ? { issuer } : {}),
+        }),
       `${p.label} sign-in saved.`
     ).then(() => setSecret(''));
 
@@ -447,6 +455,26 @@ const ProviderCard: React.FC<{ provider: SsoProviderSettings; run: Run; children
             <p className="text-[11px] text-slate-500">
               Empty or <code>common</code>: personal Microsoft accounts only, plus work accounts whose domain
               Microsoft has verified. Enter your organization's tenant ID to let its work accounts sign in.
+            </p>
+          </div>
+        )}
+        {p.id === 'clerk' && (
+          <div className="flex flex-col gap-1 sm:col-span-2">
+            <label htmlFor="sso-clerk-issuer" className={labelCls}>
+              Clerk Issuer URL (Frontend API)
+            </label>
+            <input
+              data-testid="sign-in-clerk-issuer"
+              id="sso-clerk-issuer"
+              value={issuer}
+              disabled={locked}
+              onChange={(e) => setIssuer(e.target.value)}
+              placeholder="https://your-app.clerk.accounts.dev"
+              className={inputCls}
+            />
+            <p className="text-[11px] text-slate-500">
+              Your Clerk instance&apos;s Frontend API URL (from Clerk Dashboard → API Keys). Used for OAuth2/OIDC
+              authorization, token exchange, and verified-email userinfo.
             </p>
           </div>
         )}

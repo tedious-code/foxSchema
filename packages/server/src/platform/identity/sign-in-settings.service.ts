@@ -19,11 +19,16 @@ import { AppSettingsStore } from '../settings/app-settings.service';
 import { decryptSecret, encryptSecret } from '../crypto/crypto';
 import { brokerUrl } from './sso-broker';
 
-export type SsoProviderId = 'google' | 'microsoft' | 'github';
-export const SSO_PROVIDER_IDS: SsoProviderId[] = ['google', 'microsoft', 'github'];
+export type SsoProviderId = 'google' | 'microsoft' | 'github' | 'clerk';
+export const SSO_PROVIDER_IDS: SsoProviderId[] = ['google', 'microsoft', 'github', 'clerk'];
 
-const LABELS: Record<SsoProviderId, string> = { google: 'Google', microsoft: 'Microsoft', github: 'GitHub' };
-const ENV: Record<SsoProviderId, { id: string; secret: string; tenant?: string }> = {
+const LABELS: Record<SsoProviderId, string> = {
+  google: 'Google',
+  microsoft: 'Microsoft',
+  github: 'GitHub',
+  clerk: 'Clerk',
+};
+const ENV: Record<SsoProviderId, { id: string; secret: string; tenant?: string; issuer?: string }> = {
   google: { id: 'SSO_GOOGLE_CLIENT_ID', secret: 'SSO_GOOGLE_CLIENT_SECRET' },
   microsoft: {
     id: 'SSO_MICROSOFT_CLIENT_ID',
@@ -31,6 +36,11 @@ const ENV: Record<SsoProviderId, { id: string; secret: string; tenant?: string }
     tenant: 'SSO_MICROSOFT_TENANT',
   },
   github: { id: 'SSO_GITHUB_CLIENT_ID', secret: 'SSO_GITHUB_CLIENT_SECRET' },
+  clerk: {
+    id: 'SSO_CLERK_CLIENT_ID',
+    secret: 'SSO_CLERK_CLIENT_SECRET',
+    issuer: 'SSO_CLERK_ISSUER',
+  },
 };
 
 export type SettingSource = 'env' | 'app';
@@ -42,6 +52,8 @@ export interface SsoProviderConfig {
   clientSecret: string;
   /** Microsoft only: a tenant id or domain, or `common` / `organizations` / `consumers`. */
   tenant?: string;
+  /** Clerk only: the Clerk Frontend API / OIDC issuer URL (e.g. `https://your-app.clerk.accounts.dev`). */
+  issuer?: string;
   source: SettingSource;
 }
 
@@ -61,6 +73,7 @@ export interface SsoProviderSummary {
   clientId: string;
   hasSecret: boolean;
   tenant?: string;
+  issuer?: string;
 }
 
 export interface MailSummary {
@@ -109,6 +122,7 @@ interface StoredProvider {
   clientId: string;
   secret: string;
   tenant?: string;
+  issuer?: string;
 }
 
 interface StoredMail {
@@ -169,6 +183,26 @@ export function normalizePublicUrl(raw: string): string {
   return `${url.origin}${url.pathname.replace(/\/+$/, '')}`;
 }
 
+/** Validate a Clerk OIDC issuer URL: https:// (http:// allowed on loopback for local dev). */
+export function normalizeIssuerUrl(raw: string): string {
+  const trimmed = (raw ?? '').trim();
+  if (!trimmed) return '';
+  let url: URL;
+  try {
+    url = new URL(trimmed);
+  } catch {
+    throw new Error('Issuer URL must be a valid URL, such as https://your-app.clerk.accounts.dev.');
+  }
+  const isLoopback = url.hostname === 'localhost' || url.hostname === '127.0.0.1';
+  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && isLoopback)) {
+    throw new Error('Issuer URL must start with https://.');
+  }
+  if (url.username || url.password) {
+    throw new Error('Issuer URL must not contain a user name or password.');
+  }
+  return `${url.origin}${url.pathname.replace(/\/+$/, '')}`;
+}
+
 export class SignInSettings {
   constructor(private settings = new AppSettingsStore()) {}
 
@@ -177,12 +211,23 @@ export class SignInSettings {
     const clientId = env(names.id);
     const clientSecret = env(names.secret);
     if (!clientId || !clientSecret) return null;
+    const rawIssuer = names.issuer ? env(names.issuer) : '';
+    let issuer: string | undefined;
+    if (id === 'clerk') {
+      if (!rawIssuer) return null;
+      try {
+        issuer = normalizeIssuerUrl(rawIssuer);
+      } catch {
+        return null;
+      }
+    }
     return {
       id,
       label: LABELS[id],
       clientId,
       clientSecret,
       tenant: names.tenant ? env(names.tenant) || 'common' : undefined,
+      issuer,
       source: 'env',
     };
   }
@@ -198,6 +243,7 @@ export class SignInSettings {
     if (fromEnv) return fromEnv;
     const stored = await this.storedProvider(id);
     if (!stored?.clientId || !stored.secret) return null;
+    if (id === 'clerk' && !stored.issuer) return null;
     let clientSecret: string;
     try {
       clientSecret = decryptSecret(stored.secret);
@@ -210,6 +256,7 @@ export class SignInSettings {
       clientId: stored.clientId,
       clientSecret,
       tenant: id === 'microsoft' ? stored.tenant || 'common' : undefined,
+      issuer: id === 'clerk' ? stored.issuer : undefined,
       source: 'app',
     };
   }
@@ -222,7 +269,7 @@ export class SignInSettings {
 
   async saveProvider(
     id: SsoProviderId,
-    input: { clientId?: string; clientSecret?: string; tenant?: string }
+    input: { clientId?: string; clientSecret?: string; tenant?: string; issuer?: string }
   ): Promise<void> {
     if (this.envProvider(id)) throw new Error(`${LABELS[id]} is set by environment variables on the server.`);
     const clientId = (input.clientId ?? '').trim();
@@ -233,7 +280,17 @@ export class SignInSettings {
     if (!secret) throw new Error('Client secret is required.');
     const tenant = (input.tenant ?? '').trim();
     if (tenant && !/^[A-Za-z0-9.-]+$/.test(tenant)) throw new Error('Tenant must be a tenant id or domain.');
-    const stored: StoredProvider = { clientId, secret, ...(id === 'microsoft' && tenant ? { tenant } : {}) };
+    let issuer: string | undefined;
+    if (id === 'clerk') {
+      issuer = normalizeIssuerUrl(input.issuer ?? existing?.issuer ?? '');
+      if (!issuer) throw new Error('Issuer URL is required for Clerk.');
+    }
+    const stored: StoredProvider = {
+      clientId,
+      secret,
+      ...(id === 'microsoft' && tenant ? { tenant } : {}),
+      ...(id === 'clerk' && issuer ? { issuer } : {}),
+    };
     await this.settings.set(providerKey(id), JSON.stringify(stored));
   }
 
@@ -413,6 +470,7 @@ export class SignInSettings {
           clientId: fromEnv?.clientId ?? stored?.clientId ?? '',
           hasSecret: !!(fromEnv?.clientSecret || stored?.secret),
           ...(id === 'microsoft' ? { tenant: fromEnv?.tenant ?? stored?.tenant ?? '' } : {}),
+          ...(id === 'clerk' ? { issuer: fromEnv?.issuer ?? stored?.issuer ?? '' } : {}),
         };
       })
     );

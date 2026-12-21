@@ -44,7 +44,10 @@ export function createSignInSettingsRoutes(
       return;
     }
     try {
-      await settings.saveProvider(id, (req.body ?? {}) as { clientId?: string; clientSecret?: string; tenant?: string });
+      await settings.saveProvider(
+        id,
+        (req.body ?? {}) as { clientId?: string; clientSecret?: string; tenant?: string; issuer?: string }
+      );
       res.send({ ok: true });
     } catch (error: unknown) {
       fail(res, error);

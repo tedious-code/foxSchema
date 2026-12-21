@@ -8,7 +8,7 @@ or `TestIds` for the same tree with autocomplete. `{name}` marks a part filled i
 time; "in FilterPicker" marks an ID a shared component draws from the prop written here.
 How to write a test with them: [WRITING_E2E.md](WRITING_E2E.md).
 
-Every control has a test ID: **1262** buttons, text boxes, selects and textareas.
+Every control has a test ID: **1265** buttons, text boxes, selects and textareas.
 
 ## access
 
@@ -353,6 +353,7 @@ Every control has a test ID: **1262** buttons, text boxes, selects and textareas
   - `admin-issued-code-value` · code
 - **SignInSettingsPanel** · `features/admin/components/SignInSettingsPanel.tsx`
   - `admin-sign-in-settings` · div · Sign in with…
+  - `sign-in-clerk-issuer` · input · https://your-app.clerk.accounts.dev
   - `sign-in-copy` · button · Copy
   - `sign-in-demo` · section · Demo mode
   - `sign-in-demo-hint` · textarea · Demo login: demo@example.com / its password
@@ -525,6 +526,11 @@ Every control has a test ID: **1262** buttons, text boxes, selects and textareas
   - `auth-setup-email` · input · your@email.com
   - `auth-setup-form` · form
   - `auth-setup-submit` · button · Create account
+  - `auth-sso-link-cancel` · button · Cancel and return to sign in
+  - `auth-sso-link-form` · form
+  - `auth-sso-link-password` · input in PasswordInput · ••••••••
+  - `auth-sso-link-password-reveal` · button in PasswordInput · Hold to show password
+  - `auth-sso-link-submit` · button · Link & sign in
 - **NewPasswordFields** · `features/auth/components/NewPasswordFields.tsx`
   - `auth-news-opt-in` · input
   - `auth-password-copy-generated` · button

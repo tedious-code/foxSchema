@@ -669,6 +669,8 @@ export const TestIds = {
     SignInSettingsPanel: {
       /** div · Sign in with… */
       adminSignInSettings: 'admin-sign-in-settings',
+      /** input · https://your-app.clerk.accounts.dev */
+      signInClerkIssuer: 'sign-in-clerk-issuer',
       /** button · Copy */
       signInCopy: 'sign-in-copy',
       /** section · Demo mode */
@@ -991,6 +993,16 @@ export const TestIds = {
       authSetupForm: 'auth-setup-form',
       /** button · Create account */
       authSetupSubmit: 'auth-setup-submit',
+      /** button · Cancel and return to sign in */
+      authSsoLinkCancel: 'auth-sso-link-cancel',
+      /** form */
+      authSsoLinkForm: 'auth-sso-link-form',
+      /** input · •••••••• */
+      authSsoLinkPassword: 'auth-sso-link-password',
+      /** button · Hold to show password */
+      authSsoLinkPasswordReveal: 'auth-sso-link-password-reveal',
+      /** button · Link & sign in */
+      authSsoLinkSubmit: 'auth-sso-link-submit',
     },
     NewPasswordFields: {
       /** input */
@@ -5183,6 +5195,11 @@ export type TestId =
   | 'auth-setup-form'
   | 'auth-setup-submit'
   | `auth-sso-buttons-continue-${string}`
+  | 'auth-sso-link-cancel'
+  | 'auth-sso-link-form'
+  | 'auth-sso-link-password'
+  | 'auth-sso-link-password-reveal'
+  | 'auth-sso-link-submit'
   | 'backend-offline-banner'
   | 'backend-offline-retry'
   | 'backup-command'
@@ -6240,6 +6257,7 @@ export type TestId =
   | 'settings-workspace'
   | 'shortcuts-close-btn'
   | 'shortcuts-modal'
+  | 'sign-in-clerk-issuer'
   | 'sign-in-copy'
   | 'sign-in-demo'
   | 'sign-in-demo-hint'

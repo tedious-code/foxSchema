@@ -410,4 +410,12 @@ describe('opt-in SSO auto-provisioning settings', () => {
       'SSO auto-provisioning is configured by server environment variables.'
     );
   });
+
+  it('stays off when the server env turns it on without naming domains; * means any verified email', async () => {
+    delete process.env.SSO_ALLOWED_DOMAINS;
+    process.env.SSO_AUTO_PROVISION = 'on';
+    expect(await settings.autoProvision()).toEqual({ enabled: false, allowedDomains: [], source: 'env' });
+    process.env.SSO_ALLOWED_DOMAINS = '*';
+    expect(await settings.autoProvision()).toEqual({ enabled: true, allowedDomains: ['*'], source: 'env' });
+  });
 });

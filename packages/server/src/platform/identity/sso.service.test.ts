@@ -240,16 +240,12 @@ describe('Clerk OAuth Application compatibility & OIDC hardening', () => {
   });
 
   it('blocks outbound token exchange when Clerk issuer DNS resolves to a private/metadata IP', async () => {
-    const calls = stubFetch(
-      { access_token: 'tok' },
-      { json: { email: 'user@acme.com', email_verified: true, user_id: 'user_123' } }
-    );
+    // Real fetch: the refusal happens in the connector, so nothing is sent.
     await expect(
       exchangeSignInCode(clerkProvider, 'c', 'r', 'v', {
-        lookup: async () => [{ address: '169.254.169.254' }],
+        lookup: async () => [{ address: '169.254.169.254', family: 4 }],
       })
     ).rejects.toThrow(/private or reserved IP/i);
-    expect(calls).toHaveLength(0);
   });
 
   it('rejects loopback Clerk issuer under NODE_ENV=production during exchangeSignInCode', async () => {

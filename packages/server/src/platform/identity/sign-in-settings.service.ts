@@ -353,6 +353,9 @@ export async function assertPublicOidcHost(
   }
 }
 
+/** In place of a domain list: any email the provider verified. Said out loud, never the default. */
+export const ANY_DOMAIN = '*';
+
 /**
  * Normalize and validate an allowlist of email domains for opt-in SSO auto-provisioning.
  */
@@ -360,6 +363,11 @@ export function normalizeAllowedDomains(raw: string[] | string): string[] {
   const items = typeof raw === 'string' ? raw.split(/[\n,]+/) : raw;
   if (!Array.isArray(items)) {
     throw new Error('Allowed domains must be a list of domain names such as acme.com.');
+  }
+  const named = items.map((d) => (typeof d === 'string' ? d.trim() : d)).filter((d) => d !== '');
+  if (named.includes(ANY_DOMAIN)) {
+    if (named.length > 1) throw new Error('Use * on its own (any verified email), or list domains such as acme.com.');
+    return [ANY_DOMAIN];
   }
   const seen = new Set<string>();
   const out: string[] = [];
@@ -693,8 +701,9 @@ export class SignInSettings {
 
   /**
    * Opt-in SSO auto-provisioning: off by default (invite-only). When enabled,
-   * direct OAuth/OIDC sign-ins with a verified email (and optionally matching
-   * `allowedDomains`) may create a non-admin member account automatically.
+   * direct OAuth/OIDC sign-ins with a verified email in `allowedDomains` may
+   * create a non-admin member account automatically. With no domains it stays
+   * off: "anyone with a Google account" has to be asked for, as `*`.
    */
   async autoProvision(): Promise<SsoAutoProvisionSummary> {
     const rawEnabled = env('SSO_AUTO_PROVISION').toLowerCase();
@@ -710,7 +719,7 @@ export class SignInSettings {
           return { enabled: false, allowedDomains: [], source: 'env' };
         }
       }
-      return { enabled, allowedDomains, source: 'env' };
+      return { enabled: enabled && allowedDomains.length > 0, allowedDomains, source: 'env' };
     }
     const stored = parse<StoredAutoProvision>(await this.settings.get(AUTO_PROVISION_KEY));
     if (!stored) return { enabled: false, allowedDomains: [], source: null };
@@ -722,7 +731,7 @@ export class SignInSettings {
         return { enabled: false, allowedDomains: [], source: 'app' };
       }
     }
-    return { enabled: stored.enabled === true, allowedDomains, source: 'app' };
+    return { enabled: stored.enabled === true && allowedDomains.length > 0, allowedDomains, source: 'app' };
   }
 
   async saveAutoProvision(input: {
@@ -738,6 +747,9 @@ export class SignInSettings {
       input.allowedDomains !== undefined
         ? normalizeAllowedDomains(input.allowedDomains)
         : normalizeAllowedDomains(existing?.allowedDomains ?? []);
+    if (enabled && allowedDomains.length === 0) {
+      throw new Error('List the email domains that may get an account, or enter * to allow any verified email.');
+    }
     const stored: StoredAutoProvision = { enabled, allowedDomains };
     await this.settings.set(AUTO_PROVISION_KEY, JSON.stringify(stored));
     return { enabled, allowedDomains, source: 'app' };

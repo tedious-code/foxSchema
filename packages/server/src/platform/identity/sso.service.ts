@@ -22,8 +22,15 @@
  *              (`xms_edov`).
  */
 import { createHash, randomBytes } from 'node:crypto';
+import { isIP } from 'node:net';
 import type { AppRequest } from '../http/types';
-import { allowLocalOidcIssuer, assertPublicOidcHost, type SsoProviderConfig } from './sign-in-settings.service';
+import { createPublicFetch, type PublicFetch, type PublicFetchLookup } from '../http/public-fetch';
+import {
+  allowLocalOidcIssuer,
+  assertPublicOidcHost,
+  isPrivateOrReservedIp,
+  type SsoProviderConfig,
+} from './sign-in-settings.service';
 
 export type { SsoProviderConfig, SsoProviderId } from './sign-in-settings.service';
 
@@ -201,27 +208,64 @@ export async function fetchVerifiedEmail(
 
 const OUTBOUND_TIMEOUT_MS = 10_000;
 
+/**
+ * Who vouches for a subject, as `user_identities.provider` stores it. A Clerk
+ * user id means something only within its own Clerk instance, so the issuer is
+ * part of the key: pointing Fox at another instance must not let that one's
+ * ids open accounts linked under the first.
+ */
+export function identityProviderKey(p: Pick<SsoProviderConfig, 'id' | 'issuer'>): string {
+  return p.id === 'clerk' ? `clerk:${(p.issuer ?? '').trim().replace(/\/+$/, '').toLowerCase()}` : p.id;
+}
+
+/**
+ * How to reach a Clerk issuer: an admin typed its address, so only a public
+ * host, connected to at the address that was checked. A loopback issuer is
+ * for local development and uses plain `fetch`.
+ */
+async function clerkFetch(tokenUrl: string, lookup?: PublicFetchLookup): Promise<PublicFetch | null> {
+  const host = new URL(tokenUrl).hostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.+$/, '');
+  if (host === 'localhost' || host === '127.0.0.1') {
+    if (allowLocalOidcIssuer()) return null;
+    throw new Error('Clerk issuer URL cannot use localhost or 127.0.0.1 in production.');
+  }
+  const pub = await createPublicFetch({ isBlocked: isPrivateOrReservedIp, ...(lookup ? { lookup } : {}) });
+  try {
+    // A literal address never reaches the lookup, and without the pinned
+    // connector the check has to come first.
+    if (!pub.pinned || isIP(host) !== 0) await assertPublicOidcHost(host, lookup);
+  } catch (error: unknown) {
+    await pub.close();
+    throw error;
+  }
+  return pub;
+}
+
 /** Exchange the auth code for tokens: the verified email, and a Google Cloud grant if one came with it. */
 export async function exchangeSignInCode(
   p: SsoProviderConfig,
   code: string,
   redirect: string,
   codeVerifier: string,
-  opts?: { lookup?: (host: string) => Promise<Array<{ address: string }>> }
+  opts?: { lookup?: PublicFetchLookup }
+): Promise<SignInResult> {
+  const pub = p.id === 'clerk' ? await clerkFetch(endpoints(p).token, opts?.lookup) : null;
+  try {
+    return await exchangeWith(pub?.fetch ?? ((url, init) => fetch(url, init)), p, code, redirect, codeVerifier);
+  } finally {
+    await pub?.close();
+  }
+}
+
+async function exchangeWith(
+  request: PublicFetch['fetch'],
+  p: SsoProviderConfig,
+  code: string,
+  redirect: string,
+  codeVerifier: string
 ): Promise<SignInResult> {
   const e = endpoints(p);
-  if (p.id === 'clerk') {
-    const issuerHost = new URL(e.token).hostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.+$/, '');
-    const isLocal = issuerHost === 'localhost' || issuerHost === '127.0.0.1';
-    if (isLocal && !allowLocalOidcIssuer()) {
-      throw new Error('Clerk issuer URL cannot use localhost or 127.0.0.1 in production.');
-    }
-    const isFetchMocked = (globalThis.fetch as { mock?: unknown }).mock !== undefined;
-    if (opts?.lookup || (!(isLocal && allowLocalOidcIssuer()) && !isFetchMocked)) {
-      await assertPublicOidcHost(issuerHost, opts?.lookup);
-    }
-  }
-  const tokenRes = await fetch(e.token, {
+  const tokenRes = await request(e.token, {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
     body: new URLSearchParams({
@@ -244,7 +288,7 @@ export async function exchangeSignInCode(
   let email = '';
   let subject = '';
   if (p.id === 'github') {
-    const emRes = await fetch('https://api.github.com/user/emails', {
+    const emRes = await request('https://api.github.com/user/emails', {
       headers,
       redirect: 'error',
       signal: AbortSignal.timeout(OUTBOUND_TIMEOUT_MS),
@@ -254,7 +298,7 @@ export async function exchangeSignInCode(
     email = emails.find((x) => x.primary && x.verified)?.email ?? '';
     if (!email) throw new Error('Your GitHub account has no verified primary email address.');
     try {
-      const userRes = await fetch(e.userinfo, {
+      const userRes = await request(e.userinfo, {
         headers,
         redirect: 'error',
         signal: AbortSignal.timeout(OUTBOUND_TIMEOUT_MS),
@@ -267,7 +311,7 @@ export async function exchangeSignInCode(
       // Optional immutable subject lookup; verified primary email still proceeds.
     }
   } else if (p.id === 'google' || p.id === 'clerk') {
-    const uiRes = await fetch(e.userinfo, {
+    const uiRes = await request(e.userinfo, {
       headers,
       redirect: 'error',
       signal: AbortSignal.timeout(OUTBOUND_TIMEOUT_MS),

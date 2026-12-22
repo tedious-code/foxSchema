@@ -20,6 +20,7 @@ const apiForgotPassword = vi.fn();
 const apiInspectCode = vi.fn();
 const apiRedeemCode = vi.fn();
 const apiCancelSsoLink = vi.fn();
+const apiPendingSsoLink = vi.fn();
 const apiLinkSsoAccount = vi.fn();
 
 vi.mock('@/shared/api/authApi', () => ({
@@ -43,6 +44,7 @@ vi.mock('@/shared/api/authApi', () => ({
 vi.mock('./SsoButtons', () => ({ SsoButtons: () => null }));
 vi.mock('../api/authApi', () => ({
   apiCancelSsoLink: (...a: unknown[]) => apiCancelSsoLink(...a),
+  apiPendingSsoLink: () => apiPendingSsoLink(),
   apiLinkSsoAccount: (...a: unknown[]) => apiLinkSsoAccount(...a),
 }));
 
@@ -65,11 +67,13 @@ beforeEach(() => {
     apiInspectCode,
     apiRedeemCode,
     apiCancelSsoLink,
+    apiPendingSsoLink,
     apiLinkSsoAccount,
   ]) {
     m.mockReset();
   }
   apiCancelSsoLink.mockResolvedValue(undefined);
+  apiPendingSsoLink.mockResolvedValue({ email: 'ana@example.com', provider: 'Clerk' });
   useAuthStore.setState({ status: 'loading', user: null, error: null, busy: false, setupState: null });
   window.history.replaceState(null, '', '/');
 });
@@ -397,18 +401,40 @@ describe('an emailed link in a browser that is already signed in', () => {
 
 describe('SSO account linking', () => {
   it('explains why password confirmation is needed once and lets a user recover a forgotten password without getting stuck', async () => {
-    window.history.replaceState(null, '', '/?sso_link=1&email=ana%40example.com&provider=Clerk');
+    window.history.replaceState(null, '', '/?sso_link=1');
     useAuthStore.setState({ status: 'anon', setupState: null });
     render(<AuthPage />);
 
-    const form = screen.getByTestId('auth-sso-link-form');
+    const form = await screen.findByTestId('auth-sso-link-form');
     expect(form.textContent).toMatch(/after this, you can sign in with either Clerk or your password/);
-    expect(window.location.search).toBe('');
+    // Still there: a reload in the middle keeps the step.
+    expect(window.location.search).toBe('?sso_link=1');
 
     fireEvent.click(screen.getByTestId('auth-sso-link-forgot'));
+    expect(window.location.search).toBe('');
     expect(apiCancelSsoLink).toHaveBeenCalledTimes(1);
     expect(screen.getByTestId('auth-forgot-form')).toBeTruthy();
     expect((screen.getByLabelText(/^email$/i) as HTMLInputElement).value).toBe('ana@example.com');
+  });
+
+  it('shows the account the server names, never the words in the URL', async () => {
+    window.history.replaceState(null, '', '/?sso_link=1&email=ceo%40bank.test&provider=Your%20Bank');
+    useAuthStore.setState({ status: 'anon', setupState: null });
+    render(<AuthPage />);
+    const form = await screen.findByTestId('auth-sso-link-form');
+    expect(form.textContent).toMatch(/ana@example\.com/);
+    expect(form.textContent).not.toMatch(/bank/i);
+  });
+
+  it('asks for no password when no link is pending, and says to start again', async () => {
+    apiPendingSsoLink.mockResolvedValue(null);
+    window.history.replaceState(null, '', '/?sso_link=1&email=ceo%40bank.test&provider=Your%20Bank');
+    useAuthStore.setState({ status: 'anon', setupState: null });
+    render(<AuthPage />);
+    expect(await screen.findByTestId('auth-login-form')).toBeTruthy();
+    expect(screen.queryByTestId('auth-sso-link-form')).toBeNull();
+    expect(screen.getByRole('alert').textContent).toMatch(/link session expired/);
+    expect(window.location.search).toBe('');
   });
 
   it('renders percent-containing ?sso_error values without double-decoding or throwing URIError', () => {

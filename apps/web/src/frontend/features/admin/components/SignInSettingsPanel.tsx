@@ -417,15 +417,18 @@ const SsoAutoProvisionSection: React.FC<{ autoProvision: SsoAutoProvisionSetting
   const parsedDomains = parseAllowedDomains(domainsText);
   const domainsDirty = parsedDomains.join(', ') !== storedDomains;
 
+  const anyDomain = parsedDomains.includes('*');
   const saveDomains = () =>
     void run(
       async () => {
         await apiSaveSsoAutoProvision({ allowedDomains: parsedDomains });
         setDomainsText(parsedDomains.join(', '));
       },
-      parsedDomains.length > 0
-        ? `Allowed SSO domains saved (${parsedDomains.join(', ')}).`
-        : 'Allowed SSO domains cleared (all verified emails permitted).'
+      anyDomain
+        ? 'Saved: any verified email may get an account.'
+        : parsedDomains.length > 0
+          ? `Allowed SSO domains saved (${parsedDomains.join(', ')}).`
+          : 'Allowed SSO domains cleared.'
     );
 
   return (
@@ -450,9 +453,14 @@ const SsoAutoProvisionSection: React.FC<{ autoProvision: SsoAutoProvisionSetting
               type="checkbox"
               data-testid="sign-in-auto-provision-toggle"
               checked={autoProvision.enabled}
+              disabled={!autoProvision.enabled && parsedDomains.length === 0}
+              aria-describedby="sign-in-auto-provision-domains-help"
               onChange={(e) =>
                 void run(
-                  () => apiSaveSsoAutoProvision({ enabled: e.target.checked }),
+                  () =>
+                    apiSaveSsoAutoProvision(
+                      e.target.checked ? { enabled: true, allowedDomains: parsedDomains } : { enabled: false }
+                    ),
                   e.target.checked
                     ? 'Automatic SSO account creation is on.'
                     : 'Automatic SSO account creation is off.'
@@ -463,7 +471,7 @@ const SsoAutoProvisionSection: React.FC<{ autoProvision: SsoAutoProvisionSetting
           </label>
           <div className="space-y-1.5 pt-0.5">
             <label htmlFor="sign-in-auto-provision-domains" className={`block ${labelCls}`}>
-              Allowed email domains (optional)
+              Allowed email domains
             </label>
             <div className="flex gap-2">
               <input
@@ -492,10 +500,20 @@ const SsoAutoProvisionSection: React.FC<{ autoProvision: SsoAutoProvisionSetting
               </button>
             </div>
             <p id="sign-in-auto-provision-domains-help" className="text-[11px] text-slate-500 leading-snug">
-              Leave empty to allow any verified email your configured OAuth or Clerk app permits. Listing domains (for
-              example, <code className="text-slate-400">acme.com, acme.io</code>) restricts auto-created accounts to
-              those organization domains.
+              Needed to turn this on: only emails at these domains get an account. Enter{' '}
+              <code className="text-slate-400">*</code> to allow any verified email.
             </p>
+            {anyDomain && (
+              <p
+                role="alert"
+                data-testid="sign-in-auto-provision-any-warning"
+                className="flex items-start gap-2 rounded-md border border-amber-500/30 bg-amber-950/30 px-2.5 py-2 text-[11px] text-amber-200 leading-snug"
+              >
+                <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5 text-amber-300" aria-hidden="true" />
+                Anyone who can sign in with your configured providers gets an account, and can make this server
+                connect to databases they enter. Use this only when the provider itself limits who can sign in.
+              </p>
+            )}
           </div>
         </>
       ) : (
@@ -503,14 +521,16 @@ const SsoAutoProvisionSection: React.FC<{ autoProvision: SsoAutoProvisionSetting
           <p>
             Automatic account creation is{' '}
             <strong className="text-slate-200">{autoProvision.enabled ? 'on' : 'off'}</strong>
-            {autoProvision.allowedDomains.length > 0 ? (
+            {autoProvision.allowedDomains.includes('*') ? (
+              ' for any verified email your configured SSO apps permit.'
+            ) : autoProvision.allowedDomains.length > 0 ? (
               <>
                 {' '}
                 for verified emails at <code className="text-slate-200">{autoProvision.allowedDomains.join(', ')}</code>
                 .
               </>
             ) : (
-              ' (any verified email your configured SSO app permits).'
+              '. It needs SSO_ALLOWED_DOMAINS: your domains, or * for any verified email.'
             )}
           </p>
           <p className="text-slate-500">Set on the server (SSO_AUTO_PROVISION / SSO_ALLOWED_DOMAINS).</p>

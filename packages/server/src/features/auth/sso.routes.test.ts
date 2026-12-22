@@ -261,6 +261,123 @@ describe('SSO routes security hardening', () => {
     expect(forbidden.status).toBe(403);
   });
 
+  describe('linked logins', () => {
+    const ISSUER_A = 'https://welcome-stork-5840.clerk.accounts.dev';
+    const ISSUER_B = 'https://other-heron-11.clerk.accounts.dev';
+    const useIssuer = async (issuer: string) =>
+      expect(
+        (await call('PUT', '/admin/sign-in/providers/clerk', { clientId: 'clerk_oauth_id', clientSecret: 's', issuer }, adminCookie)).status
+      ).toBe(200);
+    const clerk = async (email: string, userId: string) => {
+      const start = await call('GET', '/auth/sso/clerk/start');
+      const state = new URL(start.location).searchParams.get('state')!;
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+          const json = (b: unknown) => new Response(JSON.stringify(b), { headers: { 'content-type': 'application/json' } });
+          if (String(input).endsWith('/oauth/token')) return json({ access_token: 'at' });
+          if (String(input).endsWith('/oauth/userinfo')) return json({ email, email_verified: true, user_id: userId });
+          return realFetch(input, init);
+        })
+      );
+      const back = await call('GET', `/auth/sso/clerk/callback?code=ok&state=${encodeURIComponent(state)}`, undefined, start.cookies[0]);
+      vi.unstubAllGlobals();
+      return {
+        ...back,
+        sid: back.cookies.find((c) => c.startsWith('sid=') && c !== 'sid='),
+        link: back.cookies.find((c) => c.startsWith('sso_link=') && c !== 'sso_link='),
+      };
+    };
+    const newPasswordUser = async (email: string) => {
+      const made = await call('POST', '/admin/users', { email, password: 'amber-forest-8', role: 'editor' }, adminCookie);
+      expect(made.status).toBeLessThan(300);
+      const users = (await call('GET', '/admin/users', undefined, adminCookie)).json as { users: Array<{ id: string; email: string; ssoProviders: string[] }> };
+      return users.users.find((u) => u.email === email)!;
+    };
+    const linkedProviders = async (id: string) => {
+      const users = (await call('GET', '/admin/users', undefined, adminCookie)).json as { users: Array<{ id: string; ssoProviders: string[] }> };
+      return users.users.find((u) => u.id === id)!.ssoProviders;
+    };
+    const link = async (email: string, sub: string) => {
+      const first = await clerk(email, sub);
+      expect(first.link).toBeTruthy();
+      expect((await call('POST', '/auth/sso/link', { password: 'amber-forest-8' }, first.link)).status).toBe(200);
+    };
+
+    it('the same user id from another Clerk instance does not open the account', async () => {
+      await newPasswordUser('issuer@acme.com');
+      await link('issuer@acme.com', 'user_same_id');
+      expect((await clerk('issuer@acme.com', 'user_same_id')).sid).toBeTruthy();
+      await useIssuer(ISSUER_B);
+      try {
+        const stranger = await clerk('stranger@other.org', 'user_same_id');
+        expect(stranger.sid).toBeUndefined();
+        expect(decodeURIComponent(stranger.location)).toMatch(/sso_error=/);
+      } finally {
+        await useIssuer(ISSUER_A);
+      }
+      expect((await clerk('issuer@acme.com', 'user_same_id')).sid).toBeTruthy();
+    });
+
+    it('shows linked logins to admins, and removing them ends sessions and asks for the password again', async () => {
+      const user = await newPasswordUser('seen@acme.com');
+      expect(user.ssoProviders).toEqual([]);
+      await link('seen@acme.com', 'user_seen');
+      const { sid } = await clerk('seen@acme.com', 'user_seen');
+      expect(await linkedProviders(user.id)).toEqual(['clerk']);
+
+      expect((await call('DELETE', `/admin/users/${user.id}/sso`, undefined, sid)).status).toBe(403);
+      expect((await call('DELETE', `/admin/users/${user.id}/sso`, undefined, adminCookie)).status).toBe(200);
+      expect(await linkedProviders(user.id)).toEqual([]);
+      expect((await call('GET', '/auth/me', undefined, sid)).json?.user ?? null).toBeNull();
+      const again = await clerk('seen@acme.com', 'user_seen');
+      expect(again.sid).toBeUndefined();
+      expect(again.link).toBeTruthy();
+      expect((await call('DELETE', '/admin/users/nobody/sso', undefined, adminCookie)).status).toBe(404);
+    });
+
+    it('an admin password reset cuts off a linked login', async () => {
+      const user = await newPasswordUser('reset@acme.com');
+      await link('reset@acme.com', 'user_reset');
+      expect((await call('PUT', `/admin/users/${user.id}/password`, { password: 'violet-harbor-31' }, adminCookie)).status).toBe(200);
+      const after = await clerk('reset@acme.com', 'user_reset');
+      expect(after.sid).toBeUndefined();
+      expect(after.link).toBeTruthy();
+    });
+
+    it('a reset code cuts off a linked login too', async () => {
+      const user = await newPasswordUser('code@acme.com');
+      await link('code@acme.com', 'user_code');
+      const issued = await call('POST', `/admin/users/${user.id}/code`, {}, adminCookie);
+      const { AuthModule } = await import('../../platform/identity/auth.service');
+      await new AuthModule().redeemCode(issued.json?.code, 'violet-harbor-31');
+      expect(await linkedProviders(user.id)).toEqual([]);
+    });
+
+    it('tells the page whose link is pending from the cookie, and puts no email in the URL', async () => {
+      await newPasswordUser('pending@acme.com');
+      const first = await clerk('pending@acme.com', 'user_pending');
+      expect(first.location).toBe('/?sso_link=1');
+      const pending = await call('GET', '/auth/sso/link', undefined, first.link);
+      expect(pending.json).toEqual({ pending: { email: 'pending@acme.com', provider: 'Clerk' } });
+      expect(pending.headers.get('cache-control')).toBe('no-store');
+      expect((await call('GET', '/auth/sso/link')).json).toEqual({ pending: null });
+      expect((await call('GET', '/auth/sso/link', undefined, 'sso_link=forged')).json).toEqual({ pending: null });
+    });
+  });
+
+  it('refuses to turn auto-provisioning on without saying who may get in', async () => {
+    const put = (b: unknown) => call('PUT', '/admin/sign-in/auto-provision', b, adminCookie);
+    expect((await put({ enabled: false, allowedDomains: [] })).status).toBe(200);
+    const open = await put({ enabled: true });
+    expect(open.status).toBe(400);
+    expect(open.json?.error).toMatch(/domain/i);
+    expect((await put({ enabled: true, allowedDomains: ['*', 'acme.com'] })).status).toBe(400);
+    expect((await put({ enabled: true, allowedDomains: ['*'] })).json?.autoProvision).toMatchObject({ enabled: true, allowedDomains: ['*'] });
+    expect((await put({ allowedDomains: [] })).status).toBe(400);
+    expect((await put({ enabled: false, allowedDomains: [] })).status).toBe(200);
+  });
+
   it('scrubs raw SQL/driver errors in safeSsoError instead of leaking table or column names', () => {
     expect(safeSsoError(new Error('SQLITE_CONSTRAINT: UNIQUE constraint failed: users.email'))).toBe(
       'SSO sign-in failed. Please try again.'

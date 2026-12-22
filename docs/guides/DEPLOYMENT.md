@@ -362,11 +362,24 @@ SSO_GITHUB_CLIENT_SECRET=...
 SSO_MICROSOFT_CLIENT_ID=...
 SSO_MICROSOFT_CLIENT_SECRET=...
 SSO_MICROSOFT_TENANT=common
+SSO_CLERK_CLIENT_ID=...                       # the OAuth application's, not a pk_/sk_ key
+SSO_CLERK_CLIENT_SECRET=...
+SSO_CLERK_ISSUER=https://your-app.clerk.accounts.dev   # or the Discovery URL
 ```
 
 Set each provider's OAuth redirect/callback to `${SSO_REDIRECT_BASE}/api/auth/sso/<provider>/callback`
 (the Sign-in screen shows it, ready to copy).
-SSO proves who someone is; an admin still has to add their account first.
+SSO proves who someone is; an admin still has to add their account first, unless
+automatic accounts are on:
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `SSO_AUTO_PROVISION` | off | `on`: a verified SSO sign-in without an account gets a **Viewer** account and a personal workspace. Never through the Fox sign-in service. |
+| `SSO_ALLOWED_DOMAINS` | none | The email domains that may get one, such as `acme.com, acme.io`. Without it `SSO_AUTO_PROVISION` stays off. `*` allows any verified email: only when the provider limits who can sign in. |
+| `FOX_ALLOW_LOCAL_ISSUER` | off | `1`: accept a Clerk issuer on `localhost` / `127.0.0.1` with `NODE_ENV=production`. For testing. |
+
+Fox reaches the Clerk issuer only at public addresses, and connects to the address
+it checked.
 
 Which email SSO trusts, per provider — the part that decides whose account opens:
 
@@ -374,6 +387,7 @@ Which email SSO trusts, per provider — the part that decides whose account ope
 |---|---|
 | Google | only with `email_verified: true` |
 | GitHub | the account's **primary, verified** address from `/user/emails` |
+| Clerk | only with `email_verified: true`; the login is tied to that Clerk instance |
 | Microsoft | a personal Microsoft account; a work account whose domain Microsoft marks verified (`xms_edov`); or any account of the tenant in `SSO_MICROSOFT_TENANT` when it is a single tenant ID. With `common` / `organizations`, an unverified work-account email is refused — any tenant's admin can type any address into it. |
 
 The flow uses PKCE (S256) and a state cookie compared in constant time.

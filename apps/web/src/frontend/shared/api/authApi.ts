@@ -187,6 +187,8 @@ export async function apiAdminListUsers(): Promise<{
     active: boolean;
     /** False while an invite has not been accepted. */
     passwordSet?: boolean;
+    /** Providers whose sign-in is linked to this account. */
+    ssoProviders?: string[];
     createdAt: string;
     permissions: Permission[];
   }>;
@@ -388,6 +390,11 @@ export async function apiAdminSetUserRole(userId: string, role: AppRole): Promis
 
 export async function apiAdminSetUserActive(userId: string, active: boolean): Promise<void> {
   await api.put(`/admin/users/${encodeURIComponent(userId)}/active`, { active }, EMPTY_OK);
+}
+
+/** Remove a user's linked SSO logins; their sessions end. */
+export async function apiAdminUnlinkSso(userId: string): Promise<void> {
+  await api.delete(`/admin/users/${encodeURIComponent(userId)}/sso`, undefined, EMPTY_OK);
 }
 
 export async function apiAdminSetUserPassword(userId: string, password: string): Promise<void> {

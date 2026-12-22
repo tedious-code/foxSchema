@@ -24,6 +24,7 @@ import {
   type AuthCodePurpose,
   type PasswordCodePurpose,
 } from './auth-codes';
+import { ANY_DOMAIN } from './sign-in-settings.service';
 import { clearFailures, lockedFor, recordFailure } from './sign-in-throttle';
 import { AppSettingsStore } from '../settings/app-settings.service';
 
@@ -355,7 +356,7 @@ export class AuthModule {
       await hashPassword(password),
       found.user_id,
     ]);
-    await store.run('DELETE FROM sessions WHERE user_id = ?', [found.user_id]);
+    await this.dropLinkedLogins(found.user_id);
     await store.run('DELETE FROM auth_codes WHERE user_id = ? AND used_at IS NULL', [found.user_id]);
     clearFailures(found.email);
     const row = await store.get<UserRow>(
@@ -488,7 +489,27 @@ export class AuthModule {
       await hashPassword(password),
       userId,
     ]);
+    await this.dropLinkedLogins(userId);
+  }
+
+  /**
+   * Remove every linked SSO login and end the account's sessions. A password
+   * reset does this too: whoever knew the old password could have linked a
+   * login of their own, and it would outlive the reset. The next SSO sign-in
+   * links again after confirming the password; an account without a password
+   * links again by its email, so to keep someone out, deactivate it.
+   */
+  private async dropLinkedLogins(userId: string): Promise<void> {
+    const store = await getStore();
+    await store.run('DELETE FROM user_identities WHERE user_id = ?', [userId]);
     await store.run('DELETE FROM sessions WHERE user_id = ?', [userId]);
+  }
+
+  /** Admin removes a user's linked SSO logins (Access control). */
+  async adminUnlinkSso(userId: string): Promise<void> {
+    const exists = await (await getStore()).get<{ id: string }>('SELECT id FROM users WHERE id = ?', [userId]);
+    if (!exists) throw new Error('User not found.');
+    await this.dropLinkedLogins(userId);
   }
 
   /**
@@ -607,13 +628,11 @@ export class AuthModule {
       const allowed = (input.autoProvision.allowedDomains ?? [])
         .map((d) => d.trim().toLowerCase().replace(/^@/, ''))
         .filter(Boolean);
-      if (allowed.length > 0) {
-        const domain = normalized.split('@')[1] ?? '';
-        if (!allowed.includes(domain)) {
-          throw new Error(
-            `Sign-in with ${normalized} is not allowed on this install. Use an approved email domain or ask an administrator to invite you.`
-          );
-        }
+      const domain = normalized.split('@')[1] ?? '';
+      if (!allowed.includes(ANY_DOMAIN) && !allowed.includes(domain)) {
+        throw new Error(
+          `Sign-in with ${normalized} is not allowed on this install. Use an approved email domain or ask an administrator to invite you.`
+        );
       }
       const now = new Date().toISOString();
       const userId = randomUUID();

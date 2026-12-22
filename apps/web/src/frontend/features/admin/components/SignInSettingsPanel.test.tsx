@@ -234,8 +234,8 @@ describe('SignInSettingsPanel · Clerk OIDC & SSO auto-provisioning', () => {
 
     const toggle = screen.getByTestId('sign-in-auto-provision-toggle') as HTMLInputElement;
     expect(toggle.checked).toBe(false);
-    fireEvent.click(toggle);
-    await waitFor(() => expect(apiSaveSsoAutoProvision).toHaveBeenCalledWith({ enabled: true }));
+    // Nobody named yet, so there is nothing to turn on.
+    expect(toggle.disabled).toBe(true);
 
     const saveBtn = screen.getByTestId('sign-in-auto-provision-save') as HTMLButtonElement;
     expect(saveBtn.disabled).toBe(true);
@@ -250,6 +250,20 @@ describe('SignInSettingsPanel · Clerk OIDC & SSO auto-provisioning', () => {
         allowedDomains: ['acme.com', 'acme.io'],
       })
     );
+    expect(screen.queryByTestId('sign-in-auto-provision-any-warning')).toBeNull();
+
+    fireEvent.change(domainsInput, { target: { value: 'acme.com' } });
+    expect(toggle.disabled).toBe(false);
+    fireEvent.click(toggle);
+    await waitFor(() =>
+      expect(apiSaveSsoAutoProvision).toHaveBeenCalledWith({ enabled: true, allowedDomains: ['acme.com'] })
+    );
+  });
+
+  it('warns that * lets anyone in', async () => {
+    render(<SignInSettingsPanel />);
+    fireEvent.change(await screen.findByTestId('sign-in-auto-provision-domains'), { target: { value: '*' } });
+    expect(screen.getByTestId('sign-in-auto-provision-any-warning').textContent).toMatch(/Anyone who can sign in/);
   });
 
   it('shows SSO auto-provisioning read-only when configured via server environment variables', async () => {

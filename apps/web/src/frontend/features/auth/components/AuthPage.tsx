@@ -26,7 +26,7 @@ import { NewPasswordFields, NewsOptIn, newPasswordError, useCapsLock, CapsLockHi
 import { ForgotPasswordView, RedeemCodeView } from './PasswordRecovery';
 import { authInputCls, authLabelCls, authLinkCls, authSubmitCls } from './authStyles';
 import { clearLinkCode, peekLinkCode } from '../lib/linkCode';
-import { apiCancelSsoLink, apiLinkSsoAccount } from '../api/authApi';
+import { apiCancelSsoLink, apiLinkSsoAccount, apiPendingSsoLink } from '../api/authApi';
 
 /** Surface an `?sso_error=…` returned by a failed SSO callback. */
 function readSsoError(): string | null {
@@ -40,14 +40,17 @@ interface PendingSsoLink {
   provider: string;
 }
 
-/** Surface `?sso_link=1&email=…&provider=…` when SSO matches an existing password account. */
-function readPendingSsoLink(): PendingSsoLink | null {
-  if (typeof window === 'undefined') return null;
-  const qs = new URLSearchParams(window.location.search);
-  if (qs.get('sso_link') !== '1') return null;
-  const email = qs.get('email') ?? '';
-  const provider = qs.get('provider') ?? 'SSO';
-  return email ? { email, provider } : null;
+/**
+ * `?sso_link=1`: SSO matched an account that has a password. The URL says only
+ * that; whose account it is comes from the server, since a URL can carry
+ * anyone's words. It stays until the link is done, so a reload keeps the step.
+ */
+function hasSsoLinkQuery(): boolean {
+  return typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('sso_link') === '1';
+}
+
+function clearQuery(): void {
+  window.history.replaceState(null, '', window.location.pathname + window.location.hash);
 }
 
 /**
@@ -100,10 +103,27 @@ export const AuthPage: React.FC = () => {
   const { status, setupState, launch } = useAuthStore();
   const settingUp = status === 'setup' && !!setupState;
   const [linkCode, setLinkCode] = useState(linkCodeOnce);
-  const [pendingSsoLink, setPendingSsoLink] = useState<PendingSsoLink | null>(readPendingSsoLink);
-  const [view, setView] = useState<View>(
-    linkCode ? 'code' : readPendingSsoLink() ? 'link' : 'signin'
-  );
+  const [pendingSsoLink, setPendingSsoLink] = useState<PendingSsoLink | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [view, setView] = useState<View>(linkCode ? 'code' : hasSsoLinkQuery() ? 'link' : 'signin');
+  const loadingLink = view === 'link' && !pendingSsoLink;
+  useEffect(() => {
+    if (!loadingLink) return;
+    let current = true;
+    void apiPendingSsoLink().then((pending) => {
+      if (!current) return;
+      if (pending) {
+        setPendingSsoLink(pending);
+        return;
+      }
+      clearQuery();
+      setNotice('Your link session expired. Start the sign-in again.');
+      setView('signin');
+    });
+    return () => {
+      current = false;
+    };
+  }, [loadingLink]);
   // Mounted with it: a later visit to this page starts without it.
   useEffect(() => {
     pendingLinkCode = null;
@@ -127,6 +147,7 @@ export const AuthPage: React.FC = () => {
 
   const go = (next: View) => {
     clearError();
+    setNotice(null);
     setView(next);
   };
 
@@ -144,6 +165,10 @@ export const AuthPage: React.FC = () => {
         <div className="bg-slate-900/60 border border-slate-800 rounded-xl p-6">
           {settingUp ? (
             <FirstAccountForm />
+          ) : loadingLink ? (
+            <div role="status" className="flex justify-center py-6">
+              <Loader2 className="w-5 h-5 animate-spin text-slate-400" aria-label="Loading" />
+            </div>
           ) : view === 'link' && pendingSsoLink ? (
             <LinkSsoAccountForm
               email={pendingSsoLink.email}
@@ -151,15 +176,15 @@ export const AuthPage: React.FC = () => {
               onForgot={() => {
                 void apiCancelSsoLink();
                 setEmail(pendingSsoLink.email);
-                setPendingSsoLink(null);
-                window.history.replaceState(null, '', window.location.pathname + window.location.hash);
+                clearQuery();
                 go('forgot');
+                setPendingSsoLink(null);
               }}
               onCancel={() => {
                 void apiCancelSsoLink();
-                setPendingSsoLink(null);
-                window.history.replaceState(null, '', window.location.pathname + window.location.hash);
+                clearQuery();
                 go('signin');
+                setPendingSsoLink(null);
               }}
             />
           ) : view === 'forgot' ? (
@@ -172,6 +197,7 @@ export const AuthPage: React.FC = () => {
               onEmail={setEmail}
               onForgot={() => go('forgot')}
               onHaveCode={() => go('code')}
+              notice={notice}
             />
           )}
         </div>
@@ -185,7 +211,9 @@ const SignInForm: React.FC<{
   onEmail: (v: string) => void;
   onForgot: () => void;
   onHaveCode: () => void;
-}> = ({ email, onEmail, onForgot, onHaveCode }) => {
+  /** Why the person is back here, e.g. a link that ran out. */
+  notice: string | null;
+}> = ({ email, onEmail, onForgot, onHaveCode, notice }) => {
   const { login, error, busy } = useAuthStore();
   const [password, setPassword] = useState('');
   const [ssoError] = useState<string | null>(readSsoError);
@@ -251,7 +279,7 @@ const SignInForm: React.FC<{
         <CapsLockHint on={caps.capsLock} />
       </div>
 
-      <AuthError message={error || ssoError} />
+      <AuthError message={error || ssoError || notice} />
 
       <button data-testid="auth-login-submit" type="submit" disabled={busy} className={authSubmitCls}>
         {busy && <Loader2 className="w-4 h-4 animate-spin" />}
@@ -406,16 +434,13 @@ const LinkSsoAccountForm: React.FC<{
   const [error, setError] = useState<string | null>(null);
   const caps = useCapsLock();
 
-  useEffect(() => {
-    window.history.replaceState(null, '', window.location.pathname + window.location.hash);
-  }, []);
-
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setBusy(true);
     setError(null);
     try {
       await apiLinkSsoAccount(password);
+      clearQuery();
       await useAuthStore.getState().init();
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Could not link account.');

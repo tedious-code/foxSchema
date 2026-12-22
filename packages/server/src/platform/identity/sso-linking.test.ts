@@ -190,6 +190,16 @@ describe('safe SSO ↔ manual account linking', () => {
       'Sign-in with outsider@gmail.com is not allowed on this install. Use an approved email domain or ask an administrator to invite you.'
     );
 
+    // Turned on with no domains named: nobody new gets in.
+    await expect(
+      auth.resolveSsoSignIn({
+        provider: 'clerk',
+        subject: 'user_anyone',
+        email: 'anyone@gmail.com',
+        autoProvision: { enabled: true },
+      })
+    ).rejects.toThrow(/is not allowed on this install/);
+
     // Creates non-admin account, personal workspace, and user_identities row for approved domain
     const created = await auth.resolveSsoSignIn({
       provider: 'clerk',

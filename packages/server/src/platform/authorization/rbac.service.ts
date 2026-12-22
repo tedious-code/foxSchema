@@ -146,6 +146,8 @@ export class RbacModule {
       active: boolean;
       /** False until the person chose a password (an invite not yet accepted). */
       passwordSet: boolean;
+      /** Providers whose sign-in is linked to this account (`clerk`, `google`…). */
+      ssoProviders: string[];
       createdAt: string;
       permissions: Permission[];
     }>
@@ -159,6 +161,13 @@ export class RbacModule {
       password_set: number | null;
       created_at: string;
     }>('SELECT id, email, app_role, active, password_set, created_at FROM users ORDER BY created_at ASC');
+    const linked = new Map<string, Set<string>>();
+    for (const l of await store.all<{ user_id: string; provider: string }>(
+      'SELECT user_id, provider FROM user_identities ORDER BY provider'
+    )) {
+      // Clerk's key carries its issuer (`clerk:https://…`); the name is enough here.
+      linked.set(l.user_id, (linked.get(l.user_id) ?? new Set()).add(l.provider.split(':')[0]!));
+    }
     const permsByRole = {} as Record<AppRole, Permission[]>;
     for (const role of APP_ROLES) {
       permsByRole[role] = await this.permissionsForRole(role);
@@ -172,6 +181,7 @@ export class RbacModule {
         // Pre-migration rows / NULL → treat as active.
         active: r.active === null || r.active === undefined ? true : Number(r.active) !== 0,
         passwordSet: Number(r.password_set) === 1,
+        ssoProviders: [...(linked.get(r.id) ?? [])],
         createdAt: r.created_at,
         permissions: [...permsByRole[role]],
       };

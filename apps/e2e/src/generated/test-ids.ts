@@ -607,6 +607,8 @@ export const TestIds = {
       adminTabWorkspaces: 'admin-tab-workspaces',
       /** button · Hand the admin role to this account. You become an owner. */
       adminTransferAdmin: (id: string | number) => `admin-transfer-admin-${id}`,
+      /** button · Remove linked SSO logins */
+      adminUnlinkSso: (id: string | number) => `admin-unlink-sso-${id}`,
       /** span */
       adminUnsaved: 'admin-unsaved',
       /** button */
@@ -629,6 +631,8 @@ export const TestIds = {
       adminUserRole: (id: string | number) => `admin-user-role-${id}`,
       /** li */
       adminUserRow: (id: string | number) => `admin-user-row-${id}`,
+      /** span */
+      adminUserSso: (id: string | number) => `admin-user-sso-${id}`,
       /** div */
       adminUsersRolesPanel: 'admin-users-roles-panel',
       /** p */
@@ -671,6 +675,8 @@ export const TestIds = {
       adminSignInSettings: 'admin-sign-in-settings',
       /** section · Automatic account creation for SSO */
       signInAutoProvision: 'sign-in-auto-provision',
+      /** p */
+      signInAutoProvisionAnyWarning: 'sign-in-auto-provision-any-warning',
       /** input · acme.com, acme.io */
       signInAutoProvisionDomains: 'sign-in-auto-provision-domains',
       /** button · Save domains */
@@ -5152,6 +5158,7 @@ export type TestId =
   | 'admin-tab-users-roles'
   | 'admin-tab-workspaces'
   | `admin-transfer-admin-${string}`
+  | `admin-unlink-sso-${string}`
   | 'admin-unsaved'
   | `admin-user-expand-${string}`
   | `admin-user-group-${string}`
@@ -5163,6 +5170,7 @@ export type TestId =
   | `admin-user-perms-${string}`
   | `admin-user-role-${string}`
   | `admin-user-row-${string}`
+  | `admin-user-sso-${string}`
   | 'admin-users-roles-panel'
   | 'admin-users-status'
   | `admin-workspace-${string}`
@@ -6279,6 +6287,7 @@ export type TestId =
   | 'shortcuts-close-btn'
   | 'shortcuts-modal'
   | 'sign-in-auto-provision'
+  | 'sign-in-auto-provision-any-warning'
   | 'sign-in-auto-provision-domains'
   | 'sign-in-auto-provision-save'
   | 'sign-in-auto-provision-toggle'

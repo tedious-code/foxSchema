@@ -78,6 +78,16 @@ export function startSso(id: SsoProviderId): void {
   window.location.href = `${getApiBase()}/auth/sso/${id}/start`;
 }
 
+/** Whose link is waiting for a password in this browser, or null when there is none (any more). */
+export async function apiPendingSsoLink(): Promise<{ email: string; provider: string } | null> {
+  try {
+    const res = await fetch(`${getApiBase()}/auth/sso/link`, { credentials: 'include', cache: 'no-store' });
+    return (await parseJsonResponse<{ pending: { email: string; provider: string } | null }>(res)).pending;
+  } catch {
+    return null;
+  }
+}
+
 /** Confirm the existing account password to link a pending SSO/Clerk identity. */
 export async function apiLinkSsoAccount(password: string): Promise<{ ok: true }> {
   const res = await fetch(`${getApiBase()}/auth/sso/link`, {

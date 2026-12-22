@@ -8,7 +8,7 @@ or `TestIds` for the same tree with autocomplete. `{name}` marks a part filled i
 time; "in FilterPicker" marks an ID a shared component draws from the prop written here.
 How to write a test with them: [WRITING_E2E.md](WRITING_E2E.md).
 
-Every control has a test ID: **1269** buttons, text boxes, selects and textareas.
+Every control has a test ID: **1270** buttons, text boxes, selects and textareas.
 
 ## access
 
@@ -322,6 +322,7 @@ Every control has a test ID: **1269** buttons, text boxes, selects and textareas
   - `admin-tab-users-roles` · button · Users and Roles
   - `admin-tab-workspaces` · button · Workspaces
   - `admin-transfer-admin-{id}` · button · Hand the admin role to this account. You become an owner.
+  - `admin-unlink-sso-{id}` · button · Remove linked SSO logins
   - `admin-unsaved` · span
   - `admin-user-expand-{id}` · button
   - `admin-user-group-{role}` · section
@@ -333,6 +334,7 @@ Every control has a test ID: **1269** buttons, text boxes, selects and textareas
   - `admin-user-perms-{id}` · div
   - `admin-user-role-{id}` · select
   - `admin-user-row-{id}` · li
+  - `admin-user-sso-{id}` · span
   - `admin-users-roles-panel` · div
   - `admin-users-status` · p
 - **AdminWorkspacesPanel** · `features/admin/components/AdminWorkspacesPanel.tsx`
@@ -354,6 +356,7 @@ Every control has a test ID: **1269** buttons, text boxes, selects and textareas
 - **SignInSettingsPanel** · `features/admin/components/SignInSettingsPanel.tsx`
   - `admin-sign-in-settings` · div · Sign in with…
   - `sign-in-auto-provision` · section · Automatic account creation for SSO
+  - `sign-in-auto-provision-any-warning` · p
   - `sign-in-auto-provision-domains` · input · acme.com, acme.io
   - `sign-in-auto-provision-save` · button · Save domains
   - `sign-in-auto-provision-toggle` · input

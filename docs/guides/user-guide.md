@@ -83,8 +83,8 @@ machine itself, the code is skipped only when the browser opened Fox as
 After that, only an administrator can add people by default; there is no open self-registration.
 
 **Single Sign-On (Google, Microsoft, GitHub, and Clerk):** Administrators can
-configure direct OAuth/OIDC apps under **Access → Sign-in** (or via `SSO_*`
-environment variables). For **Clerk**, create an OAuth application under
+configure direct OAuth/OIDC apps under account menu → **App users & roles** →
+**Sign-in** (or via `SSO_*` environment variables). For **Clerk**, create an OAuth application under
 *Clerk Dashboard → Configure → OAuth applications*, add the Redirect URL shown
 in Fox (`/api/auth/sso/clerk/callback`), and paste the Client ID, Client Secret,
 and Discovery or Issuer URL (Fox trims `/.well-known/openid-configuration` or
@@ -92,11 +92,18 @@ and Discovery or Issuer URL (Fox trims `/.well-known/openid-configuration` or
 scopes work out of the box). When an SSO sign-in matches an existing account
 that already has a password, Fox asks you to confirm your existing password
 once to link the provider safely (with a **Forgot password?** option if needed);
-future SSO sign-ins go straight in. Administrators can also opt in to
+future SSO sign-ins go straight in. **App users** shows which SSO logins each
+account has linked, and an administrator can remove them there: the person is
+signed out and confirms their password again next time. A password reset removes
+them too. To keep out someone who has no password, deactivate the account.
+A Clerk login belongs to one Clerk instance: after changing the issuer URL,
+people confirm their password once more. Administrators can also opt in to
 **Automatic account creation for SSO** (`SSO_AUTO_PROVISION` / `SSO_ALLOWED_DOMAINS`)
-under **Access → Sign-in** so verified users signing in through this install's
-own configured SSO apps automatically receive a least-privilege **Viewer**
-account and personal workspace (optionally restricted to approved email domains).
+on the same screen, so verified users signing in through this install's own
+configured SSO apps automatically receive a least-privilege **Viewer** account
+and personal workspace. It needs the email domains that may get an account; `*`
+allows any verified email, which is safe only when the provider itself limits who
+can sign in, because a Viewer can add connections in their own workspace.
 
 **Opened with `foxschema open`** on your own machine, Fox skips that page the
 first time: it opens straight into the workspace, signed in as the install's

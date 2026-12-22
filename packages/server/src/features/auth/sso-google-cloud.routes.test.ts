@@ -62,7 +62,12 @@ async function signIn(token: Record<string, unknown>, email: string) {
   stubGoogle(token, email);
   const back = await call('GET', `/auth/sso/google/callback?code=c&state=${authorize.searchParams.get('state')}`, undefined, state);
   vi.unstubAllGlobals();
-  return { authorize, location: back.location, sid: back.cookies.find((c) => c.startsWith('sid=') && c !== 'sid=') };
+  return {
+    authorize,
+    location: back.location,
+    sid: back.cookies.find((c) => c.startsWith('sid=') && c !== 'sid='),
+    link: back.cookies.find((c) => c.startsWith('sso_link=')),
+  };
 }
 
 async function cloudCredentials(email: string) {
@@ -92,6 +97,7 @@ beforeAll(async () => {
   const { AuthModule } = await import('../../platform/identity/auth.service');
   await new AuthModule().inviteUser('pat@example.com', 'editor');
   await new AuthModule().inviteUser('lee@example.com', 'editor');
+  await new AuthModule().createUser('kim@example.com', 'amber-forest-8', 'editor');
 }, 120_000);
 
 afterEach(() => vi.unstubAllGlobals());
@@ -139,6 +145,20 @@ describe('Google sign-in that also connects Google Cloud', () => {
     await signIn({ refresh_token: '1//second', scope: `openid email profile ${CLOUD}` }, 'pat@example.com');
     expect(await cloudCredentials('pat@example.com')).toEqual([
       { name: 'Google Cloud', provider: 'gcp', refreshToken: '1//first' },
+    ]);
+  });
+
+  it('keeps the grant when a password account has to link first: Google sends it only once', async () => {
+    const first = await signIn({ refresh_token: '1//only-once', scope: `openid email profile ${CLOUD}` }, 'kim@example.com');
+    expect(first.location).toBe('/?sso_link=1');
+    expect(first.sid).toBeUndefined();
+    expect(await cloudCredentials('kim@example.com')).toEqual([]);
+
+    const linked = await call('POST', '/auth/sso/link', { password: 'amber-forest-8' }, first.link);
+    expect(linked.status).toBe(200);
+    expect(JSON.stringify(linked.json)).not.toContain('only-once');
+    expect(await cloudCredentials('kim@example.com')).toEqual([
+      { name: 'Google Cloud', provider: 'gcp', refreshToken: '1//only-once' },
     ]);
   });
 

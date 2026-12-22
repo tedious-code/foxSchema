@@ -5,7 +5,7 @@ import { Router } from '../../platform/http/router';
 import { AuthModule, SignInLockedError, type AuthUser } from '../../platform/identity/auth.service';
 import { decryptSecret, encryptSecret, newToken } from '../../platform/crypto/crypto';
 import { readCookie, secureCookie, setSessionCookie } from '../../platform/identity/auth.guard';
-import { authorizeUrl, exchangeSignInCode, newPkce, redirectUri } from '../../platform/identity/sso.service';
+import { authorizeUrl, exchangeSignInCode, identityProviderKey, newPkce, redirectUri } from '../../platform/identity/sso.service';
 import { SignInSettings } from '../../platform/identity/sign-in-settings.service';
 import { SsoBroker } from '../../platform/identity/sso-broker';
 import { sendError } from '../../platform/http/respond';
@@ -22,10 +22,27 @@ interface PendingLink {
   purpose: 'sso_link';
   userId: string;
   email: string;
+  /** The identity's provider key, and the provider's name for the page. */
   provider: string;
+  label: string;
   subject: string;
   exp: number;
-  allowAdmins?: boolean;
+  /** A Google Cloud grant that came with the sign-in: Google sends it only once, so it waits here. */
+  googleCloudRefreshToken?: string;
+}
+
+/** The link waiting in this browser's cookie, or null when there is none, it expired, or it is not ours. */
+function readPendingLink(req: AppRequest): PendingLink | null {
+  const raw = readCookie(req, LINK_COOKIE);
+  if (!raw) return null;
+  try {
+    const p = JSON.parse(decryptSecret(raw)) as PendingLink;
+    const valid =
+      p?.purpose === 'sso_link' && p.userId && p.provider && p.subject && typeof p.exp === 'number' && Date.now() <= p.exp;
+    return valid ? p : null;
+  } catch {
+    return null;
+  }
 }
 
 const INTERNAL_SQL_ERROR = /SQLITE_|UNIQUE constraint|FOREIGN KEY constraint|duplicate key|ER_DUP_ENTRY|syntax error/i;
@@ -91,6 +108,20 @@ export function createSsoRoutes(
     if (providerId !== 'google' || !connectGoogleCloud) return false;
     const { enabled, dedicatedClient } = await settings.googleCloudAtSignIn();
     return enabled && !dedicatedClient;
+  };
+
+  /**
+   * Keep the Google Cloud access a sign-in brought. The sign-in stands
+   * whatever happens here: the person can still connect from Credentials →
+   * Cloud providers.
+   */
+  const saveGoogleCloud = async (req: AppRequest, user: AuthUser, refreshToken: string, email: string) => {
+    if (!connectGoogleCloud || !(await googleCloudAtSignIn('google'))) return;
+    try {
+      await connectGoogleCloud(user, { refreshToken, email });
+    } catch (error: unknown) {
+      req.log.warn({ reason: error instanceof Error ? error.message : 'unknown' }, 'Google Cloud was not connected at sign-in');
+    }
   };
 
   const router = Router();
@@ -208,7 +239,7 @@ export function createSsoRoutes(
       const { url } = await settings.publicUrl();
       const signIn = await exchangeSignInCode(provider, code, redirectUri(req, provider.id, url), verifier);
       const resolved = await auth.resolveSsoSignIn({
-        provider: provider.id,
+        provider: identityProviderKey(provider),
         subject: signIn.subject,
         email: signIn.email,
         autoProvision: await settings.autoProvision(),
@@ -219,8 +250,10 @@ export function createSsoRoutes(
           userId: resolved.userId,
           email: resolved.email,
           provider: resolved.provider,
+          label: provider.label,
           subject: resolved.subject,
           exp: Date.now() + LINK_TTL_MS,
+          ...(signIn.googleCloud ? { googleCloudRefreshToken: signIn.googleCloud.refreshToken } : {}),
         };
         setCookie(res, LINK_COOKIE, encryptSecret(JSON.stringify(pending)), {
           httpOnly: true,
@@ -229,21 +262,13 @@ export function createSsoRoutes(
           maxAge: LINK_TTL_MS,
           path: STATE_PATH,
         });
-        res.redirect(
-          `/?sso_link=1&email=${encodeURIComponent(resolved.email)}&provider=${encodeURIComponent(provider.label)}`
-        );
+        // The page asks GET /link whose link this is. Nothing about it goes in
+        // the URL, which lands in histories and logs and which anyone can craft.
+        res.redirect('/?sso_link=1');
         return;
       }
       const { user, token } = resolved;
-      if (signIn.googleCloud && connectGoogleCloud && (await googleCloudAtSignIn(provider.id))) {
-        // The sign-in stands whatever happens here: the person can still
-        // connect from Credentials → Cloud providers.
-        try {
-          await connectGoogleCloud(user, { refreshToken: signIn.googleCloud.refreshToken, email: signIn.email });
-        } catch (error: unknown) {
-          req.log.warn({ reason: error instanceof Error ? error.message : 'unknown' }, 'Google Cloud was not connected at sign-in');
-        }
-      }
+      if (signIn.googleCloud) await saveGoogleCloud(req, user, signIn.googleCloud.refreshToken, signIn.email);
       setSessionCookie(res, token);
       res.redirect('/');
     } catch (error: unknown) {
@@ -251,29 +276,17 @@ export function createSsoRoutes(
     }
   });
 
+  // Whose link is waiting for a password, from the cookie only this browser holds.
+  router.get('/link', async (req: AppRequest, res: FastifyReply) => {
+    res.header('cache-control', 'no-store');
+    const pending = readPendingLink(req);
+    res.send({ pending: pending ? { email: pending.email, provider: pending.label } : null });
+  });
+
   // Confirm password to link a pending SSO/Clerk identity to an existing manual account.
   router.post('/link', ssoLimiter, async (req: AppRequest, res: FastifyReply) => {
-    const raw = readCookie(req, LINK_COOKIE);
-    if (!raw) {
-      sendError(res, 'invalid_input', 'Your link session expired. Start SSO sign-in again.');
-      return;
-    }
-    let pending: PendingLink;
-    try {
-      pending = JSON.parse(decryptSecret(raw)) as PendingLink;
-    } catch {
-      clearCookie(res, LINK_COOKIE, { path: STATE_PATH });
-      sendError(res, 'invalid_input', 'Your link session expired. Start SSO sign-in again.');
-      return;
-    }
-    if (
-      pending?.purpose !== 'sso_link' ||
-      !pending.userId ||
-      !pending.provider ||
-      !pending.subject ||
-      typeof pending.exp !== 'number' ||
-      Date.now() > pending.exp
-    ) {
+    const pending = readPendingLink(req);
+    if (!pending) {
       clearCookie(res, LINK_COOKIE, { path: STATE_PATH });
       sendError(res, 'invalid_input', 'Your link session expired. Start SSO sign-in again.');
       return;
@@ -290,9 +303,11 @@ export function createSsoRoutes(
         provider: pending.provider,
         subject: pending.subject,
         email: pending.email,
-        allowAdmins: pending.allowAdmins,
         address: req.ip,
       });
+      if (pending.googleCloudRefreshToken) {
+        await saveGoogleCloud(req, user, pending.googleCloudRefreshToken, pending.email);
+      }
       clearCookie(res, LINK_COOKIE, { path: STATE_PATH });
       setSessionCookie(res, token);
       res.send({ ok: true, user });

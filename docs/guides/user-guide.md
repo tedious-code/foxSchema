@@ -80,7 +80,23 @@ install encryption key and printed in the server log (`docker logs <container>`
 on Docker), or you can paste your `APP_ENCRYPTION_KEY` directly. On the
 machine itself, the code is skipped only when the browser opened Fox as
 `localhost`, `127.0.0.1` or `[::1]`; any other name for it asks for the code.
-After that, only an administrator can add people; there is no self-registration.
+After that, only an administrator can add people by default; there is no open self-registration.
+
+**Single Sign-On (Google, Microsoft, GitHub, and Clerk):** Administrators can
+configure direct OAuth/OIDC apps under **Access → Sign-in** (or via `SSO_*`
+environment variables). For **Clerk**, create an OAuth application under
+*Clerk Dashboard → Configure → OAuth applications*, add the Redirect URL shown
+in Fox (`/api/auth/sso/clerk/callback`), and paste the Client ID, Client Secret,
+and Discovery or Issuer URL (Fox trims `/.well-known/openid-configuration` or
+`/oauth/*` suffixes automatically, and Clerk's default `profile` and `email`
+scopes work out of the box). When an SSO sign-in matches an existing account
+that already has a password, Fox asks you to confirm your existing password
+once to link the provider safely (with a **Forgot password?** option if needed);
+future SSO sign-ins go straight in. Administrators can also opt in to
+**Automatic account creation for SSO** (`SSO_AUTO_PROVISION` / `SSO_ALLOWED_DOMAINS`)
+under **Access → Sign-in** so verified users signing in through this install's
+own configured SSO apps automatically receive a least-privilege **Viewer**
+account and personal workspace (optionally restricted to approved email domains).
 
 **Opened with `foxschema open`** on your own machine, Fox skips that page the
 first time: it opens straight into the workspace, signed in as the install's

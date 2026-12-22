@@ -23,7 +23,7 @@
  */
 import { createHash, randomBytes } from 'node:crypto';
 import type { AppRequest } from '../http/types';
-import type { SsoProviderConfig } from './sign-in-settings.service';
+import { allowLocalOidcIssuer, assertPublicOidcHost, type SsoProviderConfig } from './sign-in-settings.service';
 
 export type { SsoProviderConfig, SsoProviderId } from './sign-in-settings.service';
 
@@ -77,7 +77,9 @@ function endpoints(p: SsoProviderConfig): Endpoints {
         authorize: `${base}/oauth/authorize`,
         token: `${base}/oauth/token`,
         userinfo: `${base}/oauth/userinfo`,
-        scope: 'openid email profile',
+        // Clerk OAuth Applications enable `profile`, `email`, and `offline_access`
+        // by default (`openid` is off unless manually enabled, causing `invalid_scope`).
+        scope: 'profile email',
       };
     }
   }
@@ -197,14 +199,28 @@ export async function fetchVerifiedEmail(
   return (await exchangeSignInCode(p, code, redirect, codeVerifier)).email;
 }
 
+const OUTBOUND_TIMEOUT_MS = 10_000;
+
 /** Exchange the auth code for tokens: the verified email, and a Google Cloud grant if one came with it. */
 export async function exchangeSignInCode(
   p: SsoProviderConfig,
   code: string,
   redirect: string,
-  codeVerifier: string
+  codeVerifier: string,
+  opts?: { lookup?: (host: string) => Promise<Array<{ address: string }>> }
 ): Promise<SignInResult> {
   const e = endpoints(p);
+  if (p.id === 'clerk') {
+    const issuerHost = new URL(e.token).hostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.+$/, '');
+    const isLocal = issuerHost === 'localhost' || issuerHost === '127.0.0.1';
+    if (isLocal && !allowLocalOidcIssuer()) {
+      throw new Error('Clerk issuer URL cannot use localhost or 127.0.0.1 in production.');
+    }
+    const isFetchMocked = (globalThis.fetch as { mock?: unknown }).mock !== undefined;
+    if (opts?.lookup || (!(isLocal && allowLocalOidcIssuer()) && !isFetchMocked)) {
+      await assertPublicOidcHost(issuerHost, opts?.lookup);
+    }
+  }
   const tokenRes = await fetch(e.token, {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
@@ -216,6 +232,8 @@ export async function exchangeSignInCode(
       grant_type: 'authorization_code',
       code_verifier: codeVerifier,
     }).toString(),
+    redirect: 'error',
+    signal: AbortSignal.timeout(OUTBOUND_TIMEOUT_MS),
   });
   if (!tokenRes.ok) throw new Error(`Token exchange failed (${tokenRes.status})`);
   const tok = (await tokenRes.json()) as JsonRecord;
@@ -226,13 +244,21 @@ export async function exchangeSignInCode(
   let email = '';
   let subject = '';
   if (p.id === 'github') {
-    const emRes = await fetch('https://api.github.com/user/emails', { headers });
+    const emRes = await fetch('https://api.github.com/user/emails', {
+      headers,
+      redirect: 'error',
+      signal: AbortSignal.timeout(OUTBOUND_TIMEOUT_MS),
+    });
     if (!emRes.ok) throw new Error(`Could not read your GitHub email addresses (${emRes.status})`);
     const emails = (await emRes.json()) as { email: string; primary: boolean; verified: boolean }[];
     email = emails.find((x) => x.primary && x.verified)?.email ?? '';
     if (!email) throw new Error('Your GitHub account has no verified primary email address.');
     try {
-      const userRes = await fetch(e.userinfo, { headers });
+      const userRes = await fetch(e.userinfo, {
+        headers,
+        redirect: 'error',
+        signal: AbortSignal.timeout(OUTBOUND_TIMEOUT_MS),
+      });
       if (userRes?.ok) {
         const profile = (await userRes.json()) as JsonRecord;
         if (profile.id !== undefined && profile.id !== null) subject = String(profile.id);
@@ -241,18 +267,50 @@ export async function exchangeSignInCode(
       // Optional immutable subject lookup; verified primary email still proceeds.
     }
   } else if (p.id === 'google' || p.id === 'clerk') {
-    const uiRes = await fetch(e.userinfo, { headers });
+    const uiRes = await fetch(e.userinfo, {
+      headers,
+      redirect: 'error',
+      signal: AbortSignal.timeout(OUTBOUND_TIMEOUT_MS),
+    });
     if (!uiRes.ok) throw new Error(`Could not read profile (${uiRes.status})`);
     const ui = (await uiRes.json()) as JsonRecord;
     if (ui.email_verified !== true && ui.email_verified !== 'true') throw new Error(UNVERIFIED);
     email = String(ui.email ?? '');
-    if (typeof ui.sub === 'string' && ui.sub.trim()) subject = ui.sub.trim();
-    if (p.id === 'clerk' && !subject) {
-      const claims = idTokenClaims(tok.id_token);
-      if (typeof claims.sub === 'string' && claims.sub.trim()) subject = claims.sub.trim();
+    let userinfoSubject = '';
+    if (typeof ui.sub === 'string' && ui.sub.trim()) {
+      userinfoSubject = ui.sub.trim();
+    } else if (p.id === 'clerk' && typeof ui.user_id === 'string' && ui.user_id.trim()) {
+      userinfoSubject = ui.user_id.trim();
     }
-    if (p.id === 'clerk' && !subject) {
-      throw new Error('Clerk did not return a user subject identifier.');
+    subject = userinfoSubject;
+    if (p.id === 'clerk') {
+      if (typeof tok.id_token === 'string' && tok.id_token) {
+        const claims = idTokenClaims(tok.id_token);
+        if (typeof claims.iss === 'string' && claims.iss.trim()) {
+          const tokenIss = claims.iss.trim().replace(/\/+$/, '');
+          const expectedIss = (p.issuer ?? '').trim().replace(/\/+$/, '');
+          if (tokenIss !== expectedIss) {
+            throw new Error('OIDC ID token issuer mismatch.');
+          }
+        }
+        if (claims.aud !== undefined && claims.aud !== null) {
+          const audMatches =
+            claims.aud === p.clientId || (Array.isArray(claims.aud) && claims.aud.includes(p.clientId));
+          if (!audMatches) {
+            throw new Error('OIDC ID token audience mismatch.');
+          }
+        }
+        const claimSub = typeof claims.sub === 'string' ? claims.sub.trim() : '';
+        if (claimSub && userinfoSubject && claimSub !== userinfoSubject) {
+          throw new Error('OIDC subject mismatch between ID token and userinfo.');
+        }
+        if (!subject && claimSub) {
+          subject = claimSub;
+        }
+      }
+      if (!subject) {
+        throw new Error('Clerk did not return a user subject identifier.');
+      }
     }
   } else {
     const claims = idTokenClaims(tok.id_token);

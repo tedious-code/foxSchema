@@ -669,9 +669,19 @@ export const TestIds = {
     SignInSettingsPanel: {
       /** div · Sign in with… */
       adminSignInSettings: 'admin-sign-in-settings',
+      /** section · Automatic account creation for SSO */
+      signInAutoProvision: 'sign-in-auto-provision',
+      /** input · acme.com, acme.io */
+      signInAutoProvisionDomains: 'sign-in-auto-provision-domains',
+      /** button · Save domains */
+      signInAutoProvisionSave: 'sign-in-auto-provision-save',
+      /** input */
+      signInAutoProvisionToggle: 'sign-in-auto-provision-toggle',
+      /** div */
+      signInClerkApiKeyHint: 'sign-in-clerk-api-key-hint',
       /** input · https://your-app.clerk.accounts.dev */
       signInClerkIssuer: 'sign-in-clerk-issuer',
-      /** button · Copy */
+      /** button · Copy redirect URL */
       signInCopy: 'sign-in-copy',
       /** section · Demo mode */
       signInDemo: 'sign-in-demo',
@@ -693,6 +703,10 @@ export const TestIds = {
       signInMailFrom: 'sign-in-mail-from',
       /** input · smtp.example.com */
       signInMailHost: 'sign-in-mail-host',
+      /** input · Password */
+      signInMailPassword: 'sign-in-mail-password',
+      /** button · Hold to show password */
+      signInMailPasswordReveal: 'sign-in-mail-password-reveal',
       /** input · Port */
       signInMailPort: 'sign-in-mail-port',
       /** button */
@@ -717,6 +731,10 @@ export const TestIds = {
       signInProviderClientId: (id: string | number) => `sign-in-provider-client-id-${id}`,
       /** button · Save */
       signInProviderSave: (id: string | number) => `sign-in-provider-save-${id}`,
+      /** input */
+      signInProviderSecret: (id: string | number) => `sign-in-provider-secret-${id}`,
+      /** button · Hold to show password */
+      signInProviderSecretReveal: (id: string | number) => `sign-in-provider-secret-${id}-reveal`,
       /** button · Turn off */
       signInProviderTurnOff: (id: string | number) => `sign-in-provider-turn-off-${id}`,
       /** input · https://fox.example.com */
@@ -995,6 +1013,8 @@ export const TestIds = {
       authSetupSubmit: 'auth-setup-submit',
       /** button · Cancel and return to sign in */
       authSsoLinkCancel: 'auth-sso-link-cancel',
+      /** button · Forgot password? */
+      authSsoLinkForgot: 'auth-sso-link-forgot',
       /** form */
       authSsoLinkForm: 'auth-sso-link-form',
       /** input · •••••••• */
@@ -5196,6 +5216,7 @@ export type TestId =
   | 'auth-setup-submit'
   | `auth-sso-buttons-continue-${string}`
   | 'auth-sso-link-cancel'
+  | 'auth-sso-link-forgot'
   | 'auth-sso-link-form'
   | 'auth-sso-link-password'
   | 'auth-sso-link-password-reveal'
@@ -6257,6 +6278,11 @@ export type TestId =
   | 'settings-workspace'
   | 'shortcuts-close-btn'
   | 'shortcuts-modal'
+  | 'sign-in-auto-provision'
+  | 'sign-in-auto-provision-domains'
+  | 'sign-in-auto-provision-save'
+  | 'sign-in-auto-provision-toggle'
+  | 'sign-in-clerk-api-key-hint'
   | 'sign-in-clerk-issuer'
   | 'sign-in-copy'
   | 'sign-in-demo'
@@ -6269,6 +6295,8 @@ export type TestId =
   | 'sign-in-mail'
   | 'sign-in-mail-from'
   | 'sign-in-mail-host'
+  | 'sign-in-mail-password'
+  | 'sign-in-mail-password-reveal'
   | 'sign-in-mail-port'
   | `sign-in-mail-preset-${string}`
   | 'sign-in-mail-save'
@@ -6281,6 +6309,8 @@ export type TestId =
   | `sign-in-provider-${string}`
   | `sign-in-provider-client-id-${string}`
   | `sign-in-provider-save-${string}`
+  | `sign-in-provider-secret-${string}`
+  | `sign-in-provider-secret-${string}-reveal`
   | `sign-in-provider-turn-off-${string}`
   | 'sign-in-public-url'
   | 'sign-in-public-url-save'

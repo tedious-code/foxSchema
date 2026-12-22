@@ -142,5 +142,29 @@ export function createSignInSettingsRoutes(
     }
   });
 
+  /** Opt-in SSO auto-provisioning for verified direct OAuth/OIDC sign-ins. */
+  router.put('/auto-provision', guard, async (req: AuthedRequest, res: FastifyReply) => {
+    const body = (req.body ?? {}) as { enabled?: unknown; allowedDomains?: unknown };
+    const hasEnabled = typeof body.enabled === 'boolean';
+    const hasDomains = body.allowedDomains !== undefined;
+    if (
+      (body.enabled !== undefined && !hasEnabled) ||
+      (hasDomains && !Array.isArray(body.allowedDomains) && typeof body.allowedDomains !== 'string') ||
+      (!hasEnabled && !hasDomains)
+    ) {
+      sendError(res, 'invalid_input', 'Provide enabled (true or false) and/or allowedDomains.');
+      return;
+    }
+    try {
+      const autoProvision = await settings.saveAutoProvision({
+        ...(hasEnabled ? { enabled: body.enabled as boolean } : {}),
+        ...(hasDomains ? { allowedDomains: body.allowedDomains as string[] | string } : {}),
+      });
+      res.send({ ok: true, autoProvision });
+    } catch (error: unknown) {
+      fail(res, error);
+    }
+  });
+
   return router;
 }

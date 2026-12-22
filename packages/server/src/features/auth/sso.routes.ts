@@ -2,11 +2,10 @@ import { timingSafeEqual } from 'node:crypto';
 import type { FastifyReply } from 'fastify';
 import type { AppRequest } from '../../platform/http/types';
 import { Router } from '../../platform/http/router';
-import { AuthModule } from '../../platform/identity/auth.service';
+import { AuthModule, SignInLockedError, type AuthUser } from '../../platform/identity/auth.service';
 import { decryptSecret, encryptSecret, newToken } from '../../platform/crypto/crypto';
 import { readCookie, secureCookie, setSessionCookie } from '../../platform/identity/auth.guard';
 import { authorizeUrl, exchangeSignInCode, newPkce, redirectUri } from '../../platform/identity/sso.service';
-import type { AuthUser } from '../../platform/identity/auth.service';
 import { SignInSettings } from '../../platform/identity/sign-in-settings.service';
 import { SsoBroker } from '../../platform/identity/sso-broker';
 import { sendError } from '../../platform/http/respond';
@@ -20,6 +19,7 @@ const STATE_PATH = '/api/auth/sso';
 const LINK_TTL_MS = 10 * 60 * 1000;
 
 interface PendingLink {
+  purpose: 'sso_link';
   userId: string;
   email: string;
   provider: string;
@@ -28,8 +28,11 @@ interface PendingLink {
   allowAdmins?: boolean;
 }
 
-function safeSsoError(error: unknown): string {
+const INTERNAL_SQL_ERROR = /SQLITE_|UNIQUE constraint|FOREIGN KEY constraint|duplicate key|ER_DUP_ENTRY|syntax error/i;
+
+export function safeSsoError(error: unknown): string {
   const raw = error instanceof Error ? error.message : 'SSO sign-in failed';
+  if (INTERNAL_SQL_ERROR.test(raw)) return 'SSO sign-in failed. Please try again.';
   return redactCredentials(raw).replace(/[\r\n\t]+/g, ' ').trim().slice(0, 240) || 'SSO sign-in failed';
 }
 
@@ -146,7 +149,7 @@ export function createSsoRoutes(
     }
     const state = newToken();
     const pkce = newPkce();
-    stateCookie(res, `${state}.${pkce.verifier}`);
+    stateCookie(res, `${provider.id}.${state}.${pkce.verifier}`);
     const { url } = await settings.publicUrl();
     const googleCloud = await googleCloudAtSignIn(provider.id);
     res.redirect(authorizeUrl(provider, redirectUri(req, provider.id, url), state, pkce.challenge, { googleCloud }));
@@ -159,7 +162,8 @@ export function createSsoRoutes(
       const error = typeof req.query.error === 'string' ? req.query.error : '';
       const assertion = typeof req.query.assertion === 'string' ? req.query.assertion : '';
       const state = typeof req.query.state === 'string' ? req.query.state : '';
-      const [nonce = '', kind = ''] = (readCookie(req, STATE_COOKIE) ?? '').split('.');
+      const brokerParts = (readCookie(req, STATE_COOKIE) ?? '').split('.');
+      const [nonce = '', kind = ''] = brokerParts.length === 2 ? brokerParts : [];
       clearCookie(res, STATE_COOKIE, { path: STATE_PATH });
       if (error) throw new Error(brokerErrorMessage(error));
       if (!assertion || !state || !nonce || kind !== 'broker' || !sameText(state, nonce)) {
@@ -186,9 +190,18 @@ export function createSsoRoutes(
 
       const code = typeof req.query.code === 'string' ? req.query.code : '';
       const state = typeof req.query.state === 'string' ? req.query.state : '';
-      const [expected = '', verifier = ''] = (readCookie(req, STATE_COOKIE) ?? '').split('.');
+      const parts = (readCookie(req, STATE_COOKIE) ?? '').split('.');
+      const [cookieProvider = '', expected = '', verifier = ''] = parts.length === 3 ? parts : [];
       clearCookie(res, STATE_COOKIE, { path: STATE_PATH });
-      if (!code || !state || !expected || !verifier || !sameText(state, expected)) {
+      if (
+        !code ||
+        !state ||
+        !cookieProvider ||
+        !expected ||
+        !verifier ||
+        !sameText(cookieProvider, provider.id) ||
+        !sameText(state, expected)
+      ) {
         throw new Error('Invalid or expired SSO state. Start the sign-in again.');
       }
 
@@ -198,9 +211,11 @@ export function createSsoRoutes(
         provider: provider.id,
         subject: signIn.subject,
         email: signIn.email,
+        autoProvision: await settings.autoProvision(),
       });
       if (resolved.kind === 'link_required') {
         const pending: PendingLink = {
+          purpose: 'sso_link',
           userId: resolved.userId,
           email: resolved.email,
           provider: resolved.provider,
@@ -251,7 +266,14 @@ export function createSsoRoutes(
       sendError(res, 'invalid_input', 'Your link session expired. Start SSO sign-in again.');
       return;
     }
-    if (!pending?.userId || !pending.provider || !pending.subject || Date.now() > pending.exp) {
+    if (
+      pending?.purpose !== 'sso_link' ||
+      !pending.userId ||
+      !pending.provider ||
+      !pending.subject ||
+      typeof pending.exp !== 'number' ||
+      Date.now() > pending.exp
+    ) {
       clearCookie(res, LINK_COOKIE, { path: STATE_PATH });
       sendError(res, 'invalid_input', 'Your link session expired. Start SSO sign-in again.');
       return;
@@ -269,11 +291,17 @@ export function createSsoRoutes(
         subject: pending.subject,
         email: pending.email,
         allowAdmins: pending.allowAdmins,
+        address: req.ip,
       });
       clearCookie(res, LINK_COOKIE, { path: STATE_PATH });
       setSessionCookie(res, token);
       res.send({ ok: true, user });
     } catch (error: unknown) {
+      if (error instanceof SignInLockedError) {
+        res.header('Retry-After', String(Math.ceil(error.retryAfterMs / 1000)));
+        sendError(res, 'rate_limited', error.message);
+        return;
+      }
       sendError(res, 'unauthenticated', safeSsoError(error));
     }
   });

@@ -38,12 +38,12 @@ const jwt = (claims: object) =>
 
 /** Answer the token request, then each later request in order. */
 function stubFetch(token: object, ...later: Array<{ ok?: boolean; json: unknown }>) {
-  const calls: Array<{ url: string; body?: string }> = [];
+  const calls: Array<{ url: string; body?: string; redirect?: RequestRedirect; signal?: AbortSignal | null }> = [];
   const replies = [{ ok: true, json: token }, ...later];
   vi.stubGlobal(
     'fetch',
-    vi.fn(async (url: string, init?: { body?: string }) => {
-      calls.push({ url, body: init?.body });
+    vi.fn(async (url: string, init?: RequestInit) => {
+      calls.push({ url, body: init?.body as string | undefined, redirect: init?.redirect, signal: init?.signal });
       const next = replies.shift()!;
       return { ok: next.ok ?? true, status: next.ok === false ? 500 : 200, json: async () => next.json };
     })
@@ -160,5 +160,174 @@ describe('Microsoft', () => {
   it('reads no claims from a malformed token', () => {
     expect(idTokenClaims('not-a-jwt')).toEqual({});
     expect(idTokenClaims(undefined)).toEqual({});
+  });
+});
+
+describe('Clerk OAuth Application compatibility & OIDC hardening', () => {
+  const clerkProvider: SsoProviderConfig = {
+    id: 'clerk',
+    label: 'Clerk',
+    clientId: 'clerk_oauth_client',
+    clientSecret: 'clerk_oauth_secret',
+    issuer: 'https://welcome-stork-5840.clerk.accounts.dev',
+    source: 'app',
+  };
+
+  it('requests default Clerk OAuth scopes (profile email, without openid)', () => {
+    const url = new URL(authorizeUrl(clerkProvider, 'https://fox.test/api/auth/sso/clerk/callback', 'st', 'ch'));
+    expect(url.searchParams.get('scope')).toBe('profile email');
+  });
+
+  it('extracts subject from ui.sub first, falls back to ui.user_id, then id_token sub, and sets redirect/timeout guards', async () => {
+    // 1. ui.sub preferred when both sub and user_id exist
+    const calls = stubFetch(
+      { access_token: 'tok' },
+      { json: { email: 'User@Acme.com', email_verified: true, sub: 'user_sub_1', user_id: 'user_id_other' } }
+    );
+    await expect(exchangeSignInCode(clerkProvider, 'c', 'r', 'v')).resolves.toEqual({
+      email: 'user@acme.com',
+      subject: 'user_sub_1',
+    });
+    expect(calls[0]!.redirect).toBe('error');
+    expect(calls[0]!.signal).toBeInstanceOf(AbortSignal);
+    expect(calls[1]!.redirect).toBe('error');
+    expect(calls[1]!.signal).toBeInstanceOf(AbortSignal);
+
+    // 2. Clerk OAuth default (no openid scope): userinfo returns user_id without sub or id_token
+    stubFetch(
+      { access_token: 'tok' },
+      { json: { email: 'User@Acme.com', email_verified: true, user_id: 'user_2abcXYZ' } }
+    );
+    await expect(exchangeSignInCode(clerkProvider, 'c', 'r', 'v')).resolves.toEqual({
+      email: 'user@acme.com',
+      subject: 'user_2abcXYZ',
+    });
+
+    // 3. Fallback to id_token sub when userinfo omits both sub and user_id
+    stubFetch(
+      {
+        access_token: 'tok',
+        id_token: jwt({ iss: 'https://welcome-stork-5840.clerk.accounts.dev/', sub: 'user_from_id_token' }),
+      },
+      { json: { email: 'User@Acme.com', email_verified: true } }
+    );
+    await expect(exchangeSignInCode(clerkProvider, 'c', 'r', 'v')).resolves.toEqual({
+      email: 'user@acme.com',
+      subject: 'user_from_id_token',
+    });
+  });
+
+  it('rejects ID token issuer mismatch and ID token / userinfo subject mismatch', async () => {
+    stubFetch(
+      {
+        access_token: 'tok',
+        id_token: jwt({ iss: 'https://evil-other.clerk.accounts.dev', sub: 'user_123' }),
+      },
+      { json: { email: 'user@acme.com', email_verified: true, user_id: 'user_123' } }
+    );
+    await expect(exchangeSignInCode(clerkProvider, 'c', 'r', 'v')).rejects.toThrow('OIDC ID token issuer mismatch.');
+
+    stubFetch(
+      {
+        access_token: 'tok',
+        id_token: jwt({ iss: 'https://welcome-stork-5840.clerk.accounts.dev', sub: 'user_999' }),
+      },
+      { json: { email: 'user@acme.com', email_verified: true, user_id: 'user_123' } }
+    );
+    await expect(exchangeSignInCode(clerkProvider, 'c', 'r', 'v')).rejects.toThrow(
+      'OIDC subject mismatch between ID token and userinfo.'
+    );
+  });
+
+  it('blocks outbound token exchange when Clerk issuer DNS resolves to a private/metadata IP', async () => {
+    const calls = stubFetch(
+      { access_token: 'tok' },
+      { json: { email: 'user@acme.com', email_verified: true, user_id: 'user_123' } }
+    );
+    await expect(
+      exchangeSignInCode(clerkProvider, 'c', 'r', 'v', {
+        lookup: async () => [{ address: '169.254.169.254' }],
+      })
+    ).rejects.toThrow(/private or reserved IP/i);
+    expect(calls).toHaveLength(0);
+  });
+
+  it('rejects loopback Clerk issuer under NODE_ENV=production during exchangeSignInCode', async () => {
+    const prevNodeEnv = process.env.NODE_ENV;
+    const prevAllowLocal = process.env.FOX_ALLOW_LOCAL_ISSUER;
+    process.env.NODE_ENV = 'production';
+    delete process.env.FOX_ALLOW_LOCAL_ISSUER;
+    try {
+      const calls = stubFetch(
+        { access_token: 'tok' },
+        { json: { email: 'user@acme.com', email_verified: true, user_id: 'user_123' } }
+      );
+      await expect(
+        exchangeSignInCode(
+          { ...clerkProvider, issuer: 'http://127.0.0.1:4000' },
+          'c',
+          'r',
+          'v'
+        )
+      ).rejects.toThrow('Clerk issuer URL cannot use localhost or 127.0.0.1 in production.');
+      await expect(
+        exchangeSignInCode(
+          { ...clerkProvider, issuer: 'https://localhost.:4000' },
+          'c',
+          'r',
+          'v'
+        )
+      ).rejects.toThrow('Clerk issuer URL cannot use localhost or 127.0.0.1 in production.');
+      expect(calls).toHaveLength(0);
+    } finally {
+      if (prevNodeEnv === undefined) delete process.env.NODE_ENV;
+      else process.env.NODE_ENV = prevNodeEnv;
+      if (prevAllowLocal === undefined) delete process.env.FOX_ALLOW_LOCAL_ISSUER;
+      else process.env.FOX_ALLOW_LOCAL_ISSUER = prevAllowLocal;
+    }
+  });
+
+  it('verifies ID token audience (aud) when present on Clerk id_token', async () => {
+    stubFetch(
+      {
+        access_token: 'tok',
+        id_token: jwt({
+          iss: 'https://welcome-stork-5840.clerk.accounts.dev',
+          sub: 'user_123',
+          aud: 'other_client_id',
+        }),
+      },
+      { json: { email: 'user@acme.com', email_verified: true, user_id: 'user_123' } }
+    );
+    await expect(exchangeSignInCode(clerkProvider, 'c', 'r', 'v')).rejects.toThrow('OIDC ID token audience mismatch.');
+
+    stubFetch(
+      {
+        access_token: 'tok',
+        id_token: jwt({
+          iss: 'https://welcome-stork-5840.clerk.accounts.dev',
+          sub: 'user_123',
+          aud: ['other_client_a', 'other_client_b'],
+        }),
+      },
+      { json: { email: 'user@acme.com', email_verified: true, user_id: 'user_123' } }
+    );
+    await expect(exchangeSignInCode(clerkProvider, 'c', 'r', 'v')).rejects.toThrow('OIDC ID token audience mismatch.');
+
+    stubFetch(
+      {
+        access_token: 'tok',
+        id_token: jwt({
+          iss: 'https://welcome-stork-5840.clerk.accounts.dev',
+          sub: 'user_123',
+          aud: ['other_client', clerkProvider.clientId],
+        }),
+      },
+      { json: { email: 'user@acme.com', email_verified: true, user_id: 'user_123' } }
+    );
+    await expect(exchangeSignInCode(clerkProvider, 'c', 'r', 'v')).resolves.toEqual({
+      email: 'user@acme.com',
+      subject: 'user_123',
+    });
   });
 });

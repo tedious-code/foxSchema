@@ -8,7 +8,7 @@
  * - Sign up, the first time: until an account can sign in, the install asks
  *   for its administrator account. On an install used before, that claims
  *   the existing local account, so connections and history stay.
- * - Sign in, with email and password or Google / Microsoft / GitHub.
+ * - Sign in, with email and password or Google / Microsoft / GitHub / Clerk.
  * - Forgot password, and a code from an invite or reset email.
  *
  * There is no open registration: after the first account, people join when
@@ -32,7 +32,7 @@ import { apiCancelSsoLink, apiLinkSsoAccount } from '../api/authApi';
 function readSsoError(): string | null {
   if (typeof window === 'undefined') return null;
   const err = new URLSearchParams(window.location.search).get('sso_error');
-  return err ? decodeURIComponent(err) : null;
+  return err || null;
 }
 
 interface PendingSsoLink {
@@ -148,6 +148,13 @@ export const AuthPage: React.FC = () => {
             <LinkSsoAccountForm
               email={pendingSsoLink.email}
               provider={pendingSsoLink.provider}
+              onForgot={() => {
+                void apiCancelSsoLink();
+                setEmail(pendingSsoLink.email);
+                setPendingSsoLink(null);
+                window.history.replaceState(null, '', window.location.pathname + window.location.hash);
+                go('forgot');
+              }}
               onCancel={() => {
                 void apiCancelSsoLink();
                 setPendingSsoLink(null);
@@ -391,8 +398,9 @@ export const FirstAccountForm: React.FC = () => {
 const LinkSsoAccountForm: React.FC<{
   email: string;
   provider: string;
+  onForgot: () => void;
   onCancel: () => void;
-}> = ({ email, provider, onCancel }) => {
+}> = ({ email, provider, onForgot, onCancel }) => {
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -418,17 +426,27 @@ const LinkSsoAccountForm: React.FC<{
 
   return (
     <form onSubmit={submit} data-testid="auth-sso-link-form" className="flex flex-col gap-4">
-      <div className="rounded-md border border-cyan-500/30 bg-cyan-950/20 px-3 py-2 text-xs text-cyan-100">
-        An account for <strong className="font-semibold">{email}</strong> already uses a password.
-        Enter it once to link <strong className="font-semibold">{provider}</strong> sign-in.
+      <div
+        id="auth-sso-link-desc"
+        className="rounded-md border border-cyan-500/30 bg-cyan-950/20 px-3 py-2.5 text-xs text-cyan-100 leading-relaxed"
+      >
+        An account for <strong className="font-semibold">{email}</strong> already uses a password. Enter it once to
+        confirm it&apos;s yours and link <strong className="font-semibold">{provider}</strong> — after this, you can
+        sign in with either <strong className="font-semibold">{provider}</strong> or your password.
       </div>
       <div className="flex flex-col gap-1">
-        <label htmlFor="auth-link-password" className={authLabelCls}>
-          Existing password
-        </label>
+        <div className="flex items-baseline justify-between">
+          <label htmlFor="auth-link-password" className={authLabelCls}>
+            Existing password
+          </label>
+          <button type="button" onClick={onForgot} className={authLinkCls} data-testid="auth-sso-link-forgot">
+            Forgot password?
+          </button>
+        </div>
         <PasswordInput
           id="auth-link-password"
           data-testid="auth-sso-link-password"
+          aria-describedby="auth-sso-link-desc"
           required
           autoFocus
           value={password}

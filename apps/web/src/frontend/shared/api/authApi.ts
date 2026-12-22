@@ -287,6 +287,12 @@ export interface MailSettings {
   from: string;
 }
 
+export interface SsoAutoProvisionSettings {
+  enabled: boolean;
+  allowedDomains: string[];
+  source: SettingSource | null;
+}
+
 export interface SignInSettingsState {
   publicUrl: string;
   publicUrlSource: SettingSource | null;
@@ -301,6 +307,8 @@ export interface SignInSettingsState {
    * `dedicatedClient`: GCP_OAUTH_CLIENT_ID is set, so it never does.
    */
   googleCloud: { enabled: boolean; source: SettingSource | null; dedicatedClient: boolean };
+  /** Opt-in SSO auto-provisioning for verified direct OAuth/OIDC sign-ins. */
+  autoProvision: SsoAutoProvisionSettings;
 }
 
 export async function apiSignInSettings(): Promise<SignInSettingsState> {
@@ -365,6 +373,13 @@ export async function apiSetSignInServiceAdmins(admins: boolean): Promise<void> 
 
 export async function apiSavePublicUrl(url: string): Promise<void> {
   await api.put('/admin/sign-in/public-url', { url }, EMPTY_OK);
+}
+
+export async function apiSaveSsoAutoProvision(input: {
+  enabled?: boolean;
+  allowedDomains?: string[];
+}): Promise<void> {
+  await api.put('/admin/sign-in/auto-provision', input, EMPTY_OK);
 }
 
 export async function apiAdminSetUserRole(userId: string, role: AppRole): Promise<void> {

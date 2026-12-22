@@ -62,6 +62,7 @@ const ROUTES: RouteExpectation[] = [
   { method: 'GET', path: '/api/admin/signups', status: 200 },
   { method: 'POST', path: '/api/admin/signups/retry', status: 200 },
   { method: 'GET', path: '/api/admin/sign-in', status: 200 },
+  { method: 'PUT', path: '/api/admin/sign-in/auto-provision', status: 400 },
   { method: 'PUT', path: '/api/admin/sign-in/demo', status: 200 },
   { method: 'PUT', path: '/api/admin/sign-in/broker', status: 400 },
   { method: 'PUT', path: '/api/admin/sign-in/google-cloud', status: 400 },

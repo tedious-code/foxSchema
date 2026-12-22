@@ -48,7 +48,7 @@ function stubGoogle(token: Record<string, unknown>, email: string) {
       const url = String(input);
       const json = (body: unknown) => new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } });
       if (url.startsWith('https://oauth2.googleapis.com/token')) return json({ access_token: 'ya29.signin', ...token });
-      if (url.startsWith('https://openidconnect.googleapis.com/')) return json({ email, email_verified: true });
+      if (url.startsWith('https://openidconnect.googleapis.com/')) return json({ sub: `google-${email}`, email, email_verified: true });
       return realFetch(input, init);
     })
   );
@@ -90,8 +90,8 @@ beforeAll(async () => {
   const setup = await call('POST', '/auth/setup', { email: 'boss@example.com', password: 'blue-lantern-42' });
   admin = setup.cookies.find((c) => c.startsWith('sid='))!;
   const { AuthModule } = await import('../../platform/identity/auth.service');
-  await new AuthModule().createUser('pat@example.com', 'amber-forest-8', 'editor');
-  await new AuthModule().createUser('lee@example.com', 'amber-forest-8', 'editor');
+  await new AuthModule().inviteUser('pat@example.com', 'editor');
+  await new AuthModule().inviteUser('lee@example.com', 'editor');
 }, 120_000);
 
 afterEach(() => vi.unstubAllGlobals());

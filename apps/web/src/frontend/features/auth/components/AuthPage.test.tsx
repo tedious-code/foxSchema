@@ -19,6 +19,8 @@ const apiLogin = vi.fn();
 const apiForgotPassword = vi.fn();
 const apiInspectCode = vi.fn();
 const apiRedeemCode = vi.fn();
+const apiCancelSsoLink = vi.fn();
+const apiLinkSsoAccount = vi.fn();
 
 vi.mock('@/shared/api/authApi', () => ({
   apiSetupState: (...a: unknown[]) => apiSetupState(...a),
@@ -39,6 +41,10 @@ vi.mock('@/shared/api/authApi', () => ({
   apiPutPreferences: vi.fn(async () => ({})),
 }));
 vi.mock('./SsoButtons', () => ({ SsoButtons: () => null }));
+vi.mock('../api/authApi', () => ({
+  apiCancelSsoLink: (...a: unknown[]) => apiCancelSsoLink(...a),
+  apiLinkSsoAccount: (...a: unknown[]) => apiLinkSsoAccount(...a),
+}));
 
 import { useAuthStore } from '@/platform/authStore';
 import { AuthPage } from './AuthPage';
@@ -49,9 +55,21 @@ const ADMIN = { id: 'u1', email: 'owner@example.com', onboardingCompleted: true,
 const GOOD = 'blue-lantern-42';
 
 beforeEach(() => {
-  for (const m of [apiSetupState, apiSetup, apiAnnounceSetupCode, apiMe, apiLogin, apiForgotPassword, apiInspectCode, apiRedeemCode]) {
+  for (const m of [
+    apiSetupState,
+    apiSetup,
+    apiAnnounceSetupCode,
+    apiMe,
+    apiLogin,
+    apiForgotPassword,
+    apiInspectCode,
+    apiRedeemCode,
+    apiCancelSsoLink,
+    apiLinkSsoAccount,
+  ]) {
     m.mockReset();
   }
+  apiCancelSsoLink.mockResolvedValue(undefined);
   useAuthStore.setState({ status: 'loading', user: null, error: null, busy: false, setupState: null });
   window.history.replaceState(null, '', '/');
 });
@@ -374,5 +392,29 @@ describe('an emailed link in a browser that is already signed in', () => {
       modSpy.mockRestore();
       errorSpy.mockRestore();
     }
+  });
+});
+
+describe('SSO account linking', () => {
+  it('explains why password confirmation is needed once and lets a user recover a forgotten password without getting stuck', async () => {
+    window.history.replaceState(null, '', '/?sso_link=1&email=ana%40example.com&provider=Clerk');
+    useAuthStore.setState({ status: 'anon', setupState: null });
+    render(<AuthPage />);
+
+    const form = screen.getByTestId('auth-sso-link-form');
+    expect(form.textContent).toMatch(/after this, you can sign in with either Clerk or your password/);
+    expect(window.location.search).toBe('');
+
+    fireEvent.click(screen.getByTestId('auth-sso-link-forgot'));
+    expect(apiCancelSsoLink).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('auth-forgot-form')).toBeTruthy();
+    expect((screen.getByLabelText(/^email$/i) as HTMLInputElement).value).toBe('ana@example.com');
+  });
+
+  it('renders percent-containing ?sso_error values without double-decoding or throwing URIError', () => {
+    window.history.replaceState(null, '', '/?sso_error=100%25%20failed');
+    useAuthStore.setState({ status: 'anon', setupState: null });
+    render(<AuthPage />);
+    expect(screen.getByRole('alert').textContent).toBe('100% failed');
   });
 });

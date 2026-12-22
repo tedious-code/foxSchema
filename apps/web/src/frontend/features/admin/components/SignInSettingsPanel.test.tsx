@@ -17,6 +17,7 @@ const apiSetSignInService = vi.fn();
 const apiSetSignInServiceAdmins = vi.fn();
 const apiSaveDemoMode = vi.fn();
 const apiSetGoogleCloudAtSignIn = vi.fn();
+const apiSaveSsoAutoProvision = vi.fn();
 
 vi.mock('@/shared/api/authApi', () => ({
   apiSignInSettings: (...a: unknown[]) => apiSignInSettings(...a),
@@ -30,6 +31,7 @@ vi.mock('@/shared/api/authApi', () => ({
   apiSetSignInServiceAdmins: (...a: unknown[]) => apiSetSignInServiceAdmins(...a),
   apiSaveDemoMode: (...a: unknown[]) => apiSaveDemoMode(...a),
   apiSetGoogleCloudAtSignIn: (...a: unknown[]) => apiSetGoogleCloudAtSignIn(...a),
+  apiSaveSsoAutoProvision: (...a: unknown[]) => apiSaveSsoAutoProvision(...a),
 }));
 
 import { SignInSettingsPanel } from './SignInSettingsPanel';
@@ -56,15 +58,18 @@ beforeEach(() => {
       provider('google', 'Google', { configured: true, source: 'env', clientId: 'env-id', hasSecret: true }),
       provider('microsoft', 'Microsoft', { tenant: '' }),
       provider('github', 'GitHub', { configured: true, source: 'app', clientId: 'gh', hasSecret: true }),
+      provider('clerk', 'Clerk', { issuer: '' }),
     ],
     mail: { configured: false, source: null, host: '', port: 587, security: 'starttls', username: '', hasPassword: false, from: '' },
     broker: { enabled: false, source: null, url: 'https://foxschema.com/wp-json/foxschema/v1/sso', admins: true, adminsSource: null },
     demo: { on: false, hint: '' },
     googleCloud: { enabled: false, source: null, dedicatedClient: false },
+    autoProvision: { enabled: false, allowedDomains: [], source: null },
   });
   apiSetSignInService.mockReset().mockResolvedValue(undefined);
   apiSaveDemoMode.mockReset().mockResolvedValue(undefined);
   apiSetGoogleCloudAtSignIn.mockReset().mockResolvedValue(undefined);
+  apiSaveSsoAutoProvision.mockReset().mockResolvedValue(undefined);
 });
 
 describe('sign-in settings', () => {
@@ -176,5 +181,150 @@ describe('SignInSettingsPanel · demo mode', () => {
     fireEvent.change(screen.getByTestId('sign-in-demo-hint'), { target: { value: 'Demo login: demo@x.com / try-fox' } });
     fireEvent.click(save);
     await waitFor(() => expect(apiSaveDemoMode).toHaveBeenCalledWith({ hint: 'Demo login: demo@x.com / try-fox' }));
+  });
+});
+
+describe('SignInSettingsPanel · Clerk OIDC & SSO auto-provisioning', () => {
+  it('guides Clerk OAuth setup and warns inline when pk_/sk_ API keys are pasted instead of OAuth credentials', async () => {
+    render(<SignInSettingsPanel />);
+    const clerk = await screen.findByTestId('sign-in-provider-clerk');
+    expect(clerk.textContent).toMatch(/Redirect URIs/);
+    expect(clerk.textContent).toMatch(/Add URI/);
+    expect(clerk.textContent).toMatch(/Discovery URL/);
+    expect(screen.queryByTestId('sign-in-clerk-api-key-hint')).toBeNull();
+
+    const clientInput = screen.getByTestId('sign-in-provider-client-id-clerk');
+    const secretInput = screen.getByTestId('sign-in-provider-secret-clerk');
+    const issuerInput = screen.getByTestId('sign-in-clerk-issuer');
+
+    fireEvent.change(clientInput, { target: { value: 'pk_test_mistaken_publishable_key' } });
+    const hint = screen.getByTestId('sign-in-clerk-api-key-hint');
+    expect(hint.getAttribute('role')).toBe('status');
+    expect(hint.textContent).toMatch(/Configure → OAuth applications/);
+
+    // Replacing Client ID with an OAuth client ID clears the hint; pasting sk_live_ into secret triggers it again.
+    fireEvent.change(clientInput, { target: { value: 'clerk_oauth_client_123' } });
+    expect(screen.queryByTestId('sign-in-clerk-api-key-hint')).toBeNull();
+
+    fireEvent.change(secretInput, { target: { value: 'sk_live_mistaken_secret_key' } });
+    expect(screen.getByTestId('sign-in-clerk-api-key-hint')).toBeTruthy();
+
+    fireEvent.change(secretInput, { target: { value: 'clerk_oauth_secret_456' } });
+    expect(screen.queryByTestId('sign-in-clerk-api-key-hint')).toBeNull();
+
+    fireEvent.change(issuerInput, {
+      target: { value: 'https://acme.clerk.accounts.dev/.well-known/openid-configuration' },
+    });
+    fireEvent.click(screen.getByTestId('sign-in-provider-save-clerk'));
+    await waitFor(() =>
+      expect(apiSaveSsoProvider).toHaveBeenCalledWith('clerk', {
+        clientId: 'clerk_oauth_client_123',
+        clientSecret: 'clerk_oauth_secret_456',
+        issuer: 'https://acme.clerk.accounts.dev/.well-known/openid-configuration',
+      })
+    );
+  });
+
+  it('toggles opt-in SSO auto-provisioning and saves parsed allowed email domains', async () => {
+    render(<SignInSettingsPanel />);
+    const section = await screen.findByTestId('sign-in-auto-provision');
+    expect(section.textContent).toMatch(/Viewer/);
+    expect(section.textContent).toMatch(/never through foxschema\.com/);
+    expect(section.textContent).toMatch(/never with Admin privileges/);
+
+    const toggle = screen.getByTestId('sign-in-auto-provision-toggle') as HTMLInputElement;
+    expect(toggle.checked).toBe(false);
+    fireEvent.click(toggle);
+    await waitFor(() => expect(apiSaveSsoAutoProvision).toHaveBeenCalledWith({ enabled: true }));
+
+    const saveBtn = screen.getByTestId('sign-in-auto-provision-save') as HTMLButtonElement;
+    expect(saveBtn.disabled).toBe(true);
+
+    const domainsInput = screen.getByTestId('sign-in-auto-provision-domains');
+    fireEvent.change(domainsInput, { target: { value: ' acme.com , acme.io ,  ' } });
+    expect(saveBtn.disabled).toBe(false);
+
+    fireEvent.click(saveBtn);
+    await waitFor(() =>
+      expect(apiSaveSsoAutoProvision).toHaveBeenCalledWith({
+        allowedDomains: ['acme.com', 'acme.io'],
+      })
+    );
+  });
+
+  it('shows SSO auto-provisioning read-only when configured via server environment variables', async () => {
+    apiSignInSettings.mockResolvedValue({
+      ...(await apiSignInSettings()),
+      autoProvision: { enabled: true, allowedDomains: ['acme.com', 'acme.io'], source: 'env' },
+    });
+    render(<SignInSettingsPanel />);
+    const section = await screen.findByTestId('sign-in-auto-provision');
+    expect(screen.queryByTestId('sign-in-auto-provision-toggle')).toBeNull();
+    expect(screen.queryByTestId('sign-in-auto-provision-domains')).toBeNull();
+    expect(section.textContent).toMatch(/acme\.com, acme\.io/);
+    expect(section.textContent).toMatch(/SSO_AUTO_PROVISION \/ SSO_ALLOWED_DOMAINS/);
+  });
+
+  it('syncs normalized Clerk issuer after save and preserves typed secret when save fails', async () => {
+    const initial = await apiSignInSettings();
+    const afterSave = {
+      ...initial,
+      providers: initial.providers.map((p: { id: string }) =>
+        p.id === 'clerk'
+          ? {
+              ...p,
+              configured: true,
+              source: 'app',
+              clientId: 'clerk_oauth_client_123',
+              hasSecret: true,
+              issuer: 'https://acme.clerk.accounts.dev',
+            }
+          : p
+      ),
+    };
+    apiSignInSettings.mockResolvedValueOnce(initial).mockResolvedValueOnce(afterSave);
+
+    render(<SignInSettingsPanel />);
+    await screen.findByTestId('sign-in-provider-clerk');
+
+    const clientInput = screen.getByTestId('sign-in-provider-client-id-clerk') as HTMLInputElement;
+    const secretInput = screen.getByTestId('sign-in-provider-secret-clerk') as HTMLInputElement;
+    const issuerInput = screen.getByTestId('sign-in-clerk-issuer') as HTMLInputElement;
+
+    // 1. Failed save must preserve the typed secret so the admin does not have to re-paste it.
+    apiSaveSsoProvider.mockRejectedValueOnce(new Error('Issuer URL must start with https://.'));
+    fireEvent.change(clientInput, { target: { value: 'clerk_oauth_client_123' } });
+    fireEvent.change(secretInput, { target: { value: 'clerk_oauth_secret_456' } });
+    fireEvent.change(issuerInput, { target: { value: 'http://bad.example.com' } });
+    fireEvent.click(screen.getByTestId('sign-in-provider-save-clerk'));
+
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('Issuer URL must start with https://.'));
+    expect(secretInput.value).toBe('clerk_oauth_secret_456');
+
+    // 2. Successful save clears secret and syncs the server-normalized issuer URL back into the input.
+    apiSaveSsoProvider.mockResolvedValueOnce(undefined);
+    fireEvent.change(issuerInput, {
+      target: { value: 'https://acme.clerk.accounts.dev/.well-known/openid-configuration' },
+    });
+    fireEvent.click(screen.getByTestId('sign-in-provider-save-clerk'));
+
+    await waitFor(() => expect(issuerInput.value).toBe('https://acme.clerk.accounts.dev'));
+    expect(secretInput.value).toBe('');
+  });
+
+  it('normalizes case, leading @, and duplicates in allowed domains so Save domains is not stuck enabled', async () => {
+    const initial = await apiSignInSettings();
+    apiSignInSettings.mockResolvedValue({
+      ...initial,
+      autoProvision: { enabled: true, allowedDomains: ['acme.com'], source: 'app' },
+    });
+    render(<SignInSettingsPanel />);
+    const domainsInput = (await screen.findByTestId('sign-in-auto-provision-domains')) as HTMLInputElement;
+    const saveBtn = screen.getByTestId('sign-in-auto-provision-save') as HTMLButtonElement;
+
+    expect(saveBtn.disabled).toBe(true);
+    // Case/leading-@/duplicate-only edit matches stored 'acme.com' -> stays clean
+    fireEvent.change(domainsInput, { target: { value: ' @ACME.COM , acme.com ' } });
+    expect(saveBtn.disabled).toBe(true);
   });
 });

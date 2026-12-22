@@ -107,6 +107,20 @@ function assertUserActive(row: UserRow): void {
   }
 }
 
+function isUniqueConstraintError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const e = err as { code?: unknown; errno?: unknown; message?: unknown };
+  const code = typeof e.code === 'string' ? e.code : '';
+  const msg = typeof e.message === 'string' ? e.message : '';
+  return (
+    code.startsWith('SQLITE_CONSTRAINT') ||
+    code === '23505' ||
+    code === 'ER_DUP_ENTRY' ||
+    e.errno === 1062 ||
+    /UNIQUE constraint failed|duplicate key|ER_DUP_ENTRY/i.test(msg)
+  );
+}
+
 /** The account an install that ran without sign-in stored everything under. */
 const LEGACY_LOCAL_EMAIL = 'local@foxschema.app';
 
@@ -500,6 +514,31 @@ export class AuthModule {
     return { user: await this.toAuthUser(row), token: await this.createSession(row.id) };
   }
 
+  private async insertSsoIdentityIdempotent(
+    store: Awaited<ReturnType<typeof getStore>>,
+    userId: string,
+    provider: string,
+    subject: string,
+    email: string,
+    now: string
+  ): Promise<void> {
+    try {
+      await store.run(
+        'INSERT INTO user_identities (id, user_id, provider, subject, email, verified_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+        [randomUUID(), userId, provider, subject, email, now, now]
+      );
+    } catch (err) {
+      if (!isUniqueConstraintError(err)) throw err;
+      const existing = await store.get<{ user_id: string }>(
+        'SELECT user_id FROM user_identities WHERE provider = ? AND subject = ?',
+        [provider, subject]
+      );
+      if (!existing || existing.user_id !== userId) {
+        throw new Error('This SSO account is already linked to a different user.');
+      }
+    }
+  }
+
   /**
    * Resolve an SSO/OIDC sign-in safely against `user_identities` and `users`.
    *
@@ -517,6 +556,7 @@ export class AuthModule {
     subject?: string;
     email: string;
     allowAdmins?: boolean;
+    autoProvision?: { enabled: boolean; allowedDomains?: string[] };
   }): Promise<
     | { kind: 'ok'; user: AuthUser; token: string }
     | { kind: 'link_required'; userId: string; email: string; provider: string; subject: string }
@@ -526,6 +566,9 @@ export class AuthModule {
     const subject = (input.subject ?? '').trim();
     const normalized = (input.email ?? '').trim().toLowerCase();
     if (!normalized.includes('@')) throw new Error('SSO did not return a valid email.');
+    if ((await this.setupState()).setupRequired) {
+      throw new Error('Complete first-run administrator setup before signing in with SSO.');
+    }
 
     if (provider && subject) {
       const linked = await store.get<{ user_id: string }>(
@@ -554,7 +597,64 @@ export class AuthModule {
       [normalized]
     );
     if (!row) {
-      throw new Error(`No account for ${normalized}. Ask an administrator to add you.`);
+      if (!input.autoProvision?.enabled) {
+        throw new Error(`No account for ${normalized}. Ask an administrator to add you.`);
+      }
+      if (!provider || !subject) {
+        throw new Error('SSO provider did not return a stable account identifier.');
+      }
+      assertEmail(normalized);
+      const allowed = (input.autoProvision.allowedDomains ?? [])
+        .map((d) => d.trim().toLowerCase().replace(/^@/, ''))
+        .filter(Boolean);
+      if (allowed.length > 0) {
+        const domain = normalized.split('@')[1] ?? '';
+        if (!allowed.includes(domain)) {
+          throw new Error(
+            `Sign-in with ${normalized} is not allowed on this install. Use an approved email domain or ask an administrator to invite you.`
+          );
+        }
+      }
+      const now = new Date().toISOString();
+      const userId = randomUUID();
+      const defaultRole: AppRole = 'viewer';
+      const passwordHash = await hashPassword(randomUUID());
+      let targetRow: (UserRow & { password_set?: number | null }) | undefined;
+      try {
+        await store.run(
+          'INSERT INTO users (id, email, password_hash, created_at, app_role, password_set, email_verified_at) VALUES (?, ?, ?, ?, ?, 0, ?)',
+          [userId, normalized, passwordHash, now, defaultRole, now]
+        );
+        await ensurePersonalWorkspace(store, userId, normalized, defaultRole);
+        targetRow = {
+          id: userId,
+          email: normalized,
+          onboarding_completed: 0,
+          app_role: defaultRole,
+          active: 1,
+          password_set: 0,
+        };
+      } catch (err) {
+        if (!isUniqueConstraintError(err)) throw err;
+        targetRow = await store.get<UserRow & { password_set?: number | null }>(
+          'SELECT id, email, onboarding_completed, app_role, active, password_set FROM users WHERE email = ?',
+          [normalized]
+        );
+        if (!targetRow) throw err;
+        assertUserActive(targetRow);
+        if (input.allowAdmins === false && toAppRole(targetRow.app_role) === 'admin') {
+          throw new Error(
+            'Admin accounts cannot sign in through this service here. Use your password or this install’s own sign-in.'
+          );
+        }
+        if (Number(targetRow.password_set ?? 0) === 1) {
+          return { kind: 'link_required', userId: targetRow.id, email: normalized, provider, subject };
+        }
+        await ensurePersonalWorkspace(store, targetRow.id, normalized, toAppRole(targetRow.app_role));
+      }
+      await this.insertSsoIdentityIdempotent(store, targetRow.id, provider, subject, normalized, now);
+      const user = await this.toAuthUser(targetRow);
+      return { kind: 'ok', user, token: await this.createSession(targetRow.id) };
     }
     assertUserActive(row);
     if (input.allowAdmins === false && toAppRole(row.app_role) === 'admin') {
@@ -563,18 +663,23 @@ export class AuthModule {
       );
     }
 
-    if (provider && subject) {
-      if (Number(row.password_set ?? 0) === 1) {
-        return { kind: 'link_required', userId: row.id, email: normalized, provider, subject };
+    if (Number(row.password_set ?? 0) === 1) {
+      if (!provider || !subject) {
+        throw new Error('SSO provider did not return a stable account identifier.');
       }
+      return { kind: 'link_required', userId: row.id, email: normalized, provider, subject };
+    }
+
+    if (provider && subject) {
       const now = new Date().toISOString();
-      await store.run(
-        'INSERT INTO user_identities (id, user_id, provider, subject, email, verified_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
-        [randomUUID(), row.id, provider, subject, normalized, now, now]
-      );
+      await this.insertSsoIdentityIdempotent(store, row.id, provider, subject, normalized, now);
       await store.run(
         'UPDATE users SET email_verified_at = COALESCE(email_verified_at, ?) WHERE id = ?',
         [now, row.id]
+      );
+      await store.run(
+        "DELETE FROM auth_codes WHERE user_id = ? AND purpose = 'invite' AND used_at IS NULL",
+        [row.id]
       );
     }
 
@@ -592,11 +697,13 @@ export class AuthModule {
     subject: string;
     email: string;
     allowAdmins?: boolean;
+    address?: string;
   }): Promise<{ user: AuthUser; token: string }> {
     const store = await getStore();
     const provider = (input.provider ?? '').trim().toLowerCase();
     const subject = (input.subject ?? '').trim();
     const normalized = (input.email ?? '').trim().toLowerCase();
+    const address = input.address ?? '';
     if (!provider || !subject || !normalized.includes('@')) {
       throw new Error('Invalid or expired SSO link request. Start the sign-in again.');
     }
@@ -613,12 +720,12 @@ export class AuthModule {
       );
     }
 
-    const locked = lockedFor(row.email);
+    const locked = lockedFor(row.email, address);
     if (locked > 0) throw new SignInLockedError(locked);
 
     const ok = row.password_hash ? await verifyPassword(input.password ?? '', row.password_hash) : false;
     if (!ok) {
-      recordFailure(row.email);
+      recordFailure(row.email, address);
       throw new Error('Incorrect password.');
     }
     clearFailures(row.email);
@@ -632,10 +739,7 @@ export class AuthModule {
     }
     const now = new Date().toISOString();
     if (!existing) {
-      await store.run(
-        'INSERT INTO user_identities (id, user_id, provider, subject, email, verified_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
-        [randomUUID(), row.id, provider, subject, normalized, now, now]
-      );
+      await this.insertSsoIdentityIdempotent(store, row.id, provider, subject, normalized, now);
     }
     await store.run(
       'UPDATE users SET email_verified_at = COALESCE(email_verified_at, ?) WHERE id = ?',

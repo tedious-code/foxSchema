@@ -8,7 +8,7 @@ or `TestIds` for the same tree with autocomplete. `{name}` marks a part filled i
 time; "in FilterPicker" marks an ID a shared component draws from the prop written here.
 How to write a test with them: [WRITING_E2E.md](WRITING_E2E.md).
 
-Every control has a test ID: **1265** buttons, text boxes, selects and textareas.
+Every control has a test ID: **1269** buttons, text boxes, selects and textareas.
 
 ## access
 
@@ -353,8 +353,13 @@ Every control has a test ID: **1265** buttons, text boxes, selects and textareas
   - `admin-issued-code-value` · code
 - **SignInSettingsPanel** · `features/admin/components/SignInSettingsPanel.tsx`
   - `admin-sign-in-settings` · div · Sign in with…
+  - `sign-in-auto-provision` · section · Automatic account creation for SSO
+  - `sign-in-auto-provision-domains` · input · acme.com, acme.io
+  - `sign-in-auto-provision-save` · button · Save domains
+  - `sign-in-auto-provision-toggle` · input
+  - `sign-in-clerk-api-key-hint` · div
   - `sign-in-clerk-issuer` · input · https://your-app.clerk.accounts.dev
-  - `sign-in-copy` · button · Copy
+  - `sign-in-copy` · button · Copy redirect URL
   - `sign-in-demo` · section · Demo mode
   - `sign-in-demo-hint` · textarea · Demo login: demo@example.com / its password
   - `sign-in-demo-save` · button · Save hint
@@ -365,6 +370,8 @@ Every control has a test ID: **1265** buttons, text boxes, selects and textareas
   - `sign-in-mail` · section · Email for invites and password resets
   - `sign-in-mail-from` · input · Fox &lt;fox@example.com>
   - `sign-in-mail-host` · input · smtp.example.com
+  - `sign-in-mail-password` · input in PasswordInput · Password
+  - `sign-in-mail-password-reveal` · button in PasswordInput · Hold to show password
   - `sign-in-mail-port` · input · Port
   - `sign-in-mail-preset-{label}` · button
   - `sign-in-mail-save` · button · Save
@@ -377,6 +384,8 @@ Every control has a test ID: **1265** buttons, text boxes, selects and textareas
   - `sign-in-provider-{id}` · div
   - `sign-in-provider-client-id-{id}` · input
   - `sign-in-provider-save-{id}` · button · Save
+  - `sign-in-provider-secret-{id}` · input in PasswordInput
+  - `sign-in-provider-secret-{id}-reveal` · button in PasswordInput · Hold to show password
   - `sign-in-provider-turn-off-{id}` · button · Turn off
   - `sign-in-public-url` · input · https://fox.example.com
   - `sign-in-public-url-save` · button · Save
@@ -527,6 +536,7 @@ Every control has a test ID: **1265** buttons, text boxes, selects and textareas
   - `auth-setup-form` · form
   - `auth-setup-submit` · button · Create account
   - `auth-sso-link-cancel` · button · Cancel and return to sign in
+  - `auth-sso-link-forgot` · button · Forgot password?
   - `auth-sso-link-form` · form
   - `auth-sso-link-password` · input in PasswordInput · ••••••••
   - `auth-sso-link-password-reveal` · button in PasswordInput · Hold to show password

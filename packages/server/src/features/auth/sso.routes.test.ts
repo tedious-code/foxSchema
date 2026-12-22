@@ -1,0 +1,276 @@
+/**
+ * Fox Schema (foxschema)
+ * Copyright 2024-2026 Huy Phan <huyplb@gmail.com>
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * HTTP route security tests for direct OAuth/OIDC SSO:
+ * - Cross-provider `sso_state` replay rejection
+ * - `sso_link` cookie purpose separation & per-IP 429 lockout (`Retry-After`)
+ * - Admin `PUT /api/admin/sign-in/auto-provision` & direct OAuth auto-provisioning
+ */
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import type { FastifyInstance } from 'fastify';
+import { encryptSecret } from '../../platform/crypto/crypto';
+import { resetSignInThrottle } from '../../platform/identity/sign-in-throttle';
+import { safeSsoError } from './sso.routes';
+
+process.env.APP_DB_PATH = ':memory:';
+process.env.APP_ENCRYPTION_KEY ||= '0'.repeat(64);
+
+const realFetch = globalThis.fetch;
+let app: FastifyInstance;
+let base = '';
+let adminCookie = '';
+let adminUserId = '';
+
+async function call(
+  method: string,
+  path: string,
+  body?: unknown,
+  cookie = '',
+  extraHeaders: Record<string, string> = {}
+) {
+  const res = await realFetch(`${base}${path}`, {
+    method,
+    redirect: 'manual',
+    headers: {
+      ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
+      ...(cookie ? { cookie } : {}),
+      ...extraHeaders,
+    },
+    ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+  });
+  const json = (await res.json().catch(() => null)) as Record<string, unknown> | null;
+  return {
+    status: res.status,
+    json,
+    headers: res.headers,
+    location: res.headers.get('location') ?? '',
+    cookies: res.headers.getSetCookie().map((c) => c.split(';')[0]!),
+  };
+}
+
+beforeAll(async () => {
+  const { createFastifyApp } = await import('../../api/fastify-server');
+  app = await createFastifyApp({});
+  await app.listen({ port: 0, host: '127.0.0.1' });
+  base = `http://127.0.0.1:${(app.server.address() as { port: number }).port}/api`;
+  const setup = await call('POST', '/auth/setup', { email: 'admin@acme.com', password: 'blue-lantern-42' });
+  adminCookie = setup.cookies.find((c) => c.startsWith('sid='))!;
+  adminUserId = (setup.json?.user as { id: string }).id;
+
+  // Configure GitHub and Clerk (using Discovery URL paste auto-normalization)
+  expect(
+    (
+      await call(
+        'PUT',
+        '/admin/sign-in/providers/github',
+        { clientId: 'gh_client', clientSecret: 'gh_secret' },
+        adminCookie
+      )
+    ).status
+  ).toBe(200);
+  expect(
+    (
+      await call(
+        'PUT',
+        '/admin/sign-in/providers/clerk',
+        {
+          clientId: 'clerk_oauth_id',
+          clientSecret: 'clerk_oauth_secret',
+          issuer: 'https://welcome-stork-5840.clerk.accounts.dev/.well-known/openid-configuration',
+        },
+        adminCookie
+      )
+    ).status
+  ).toBe(200);
+}, 120_000);
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  resetSignInThrottle();
+});
+
+afterAll(async () => {
+  await app?.close();
+});
+
+describe('SSO routes security hardening', () => {
+  it('binds provider.id into sso_state and rejects cross-provider callback replay', async () => {
+    const startGh = await call('GET', '/auth/sso/github/start');
+    expect(startGh.status).toBe(302);
+    const ghAuthorize = new URL(startGh.location);
+    const stateParam = ghAuthorize.searchParams.get('state')!;
+    const stateCookie = startGh.cookies.find((c) => c.startsWith('sso_state='))!;
+    expect(stateCookie.startsWith(`sso_state=github.${stateParam}.`)).toBe(true);
+
+    // Replaying GitHub's state cookie against Clerk's callback MUST be rejected before token exchange.
+    const fetchSpy = vi.fn();
+    vi.stubGlobal('fetch', fetchSpy);
+    const replay = await call(
+      'GET',
+      `/auth/sso/clerk/callback?code=stolen_code&state=${encodeURIComponent(stateParam)}`,
+      undefined,
+      stateCookie
+    );
+    expect(replay.status).toBe(302);
+    expect(decodeURIComponent(replay.location)).toContain('Invalid or expired SSO state');
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('requires purpose === sso_link on the sso_link cookie and returns 429 Retry-After on lockout', async () => {
+    // Ciphertext encrypted under the install key WITHOUT purpose: 'sso_link' must be rejected
+    const forgedPayload = encryptSecret(
+      JSON.stringify({
+        userId: adminUserId,
+        email: 'admin@acme.com',
+        provider: 'clerk',
+        subject: 'user_forged',
+        exp: Date.now() + 60_000,
+      })
+    );
+    const forgedRes = await call(
+      'POST',
+      '/auth/sso/link',
+      { password: 'blue-lantern-42' },
+      `sso_link=${encodeURIComponent(forgedPayload)}`
+    );
+    expect(forgedRes.status).toBe(400);
+    expect(forgedRes.json?.code).toBe('invalid_input');
+
+    // Run real Clerk callback for existing password account -> sets valid sso_link cookie
+    const startClerk = await call('GET', '/auth/sso/clerk/start');
+    const clerkUrl = new URL(startClerk.location);
+    expect(clerkUrl.searchParams.get('scope')).toBe('profile email');
+    const stateParam = clerkUrl.searchParams.get('state')!;
+    const stateCookie = startClerk.cookies.find((c) => c.startsWith('sso_state='))!;
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        const json = (b: unknown) => new Response(JSON.stringify(b), { headers: { 'content-type': 'application/json' } });
+        if (url === 'https://welcome-stork-5840.clerk.accounts.dev/oauth/token') {
+          return json({ access_token: 'clerk_at' });
+        }
+        if (url === 'https://welcome-stork-5840.clerk.accounts.dev/oauth/userinfo') {
+          return json({ email: 'admin@acme.com', email_verified: true, user_id: 'user_clerk_admin' });
+        }
+        return realFetch(input, init);
+      })
+    );
+
+    const cb = await call(
+      'GET',
+      `/auth/sso/clerk/callback?code=ok_code&state=${encodeURIComponent(stateParam)}`,
+      undefined,
+      stateCookie
+    );
+    vi.unstubAllGlobals();
+    expect(cb.location).toContain('sso_link=1');
+    const linkCookie = cb.cookies.find((c) => c.startsWith('sso_link='))!;
+    expect(linkCookie).toBeTruthy();
+
+    // 5 failed password attempts trigger lockout on the 6th with 429 + Retry-After
+    for (let i = 0; i < 5; i += 1) {
+      const bad = await call('POST', '/auth/sso/link', { password: 'wrong-password-1' }, linkCookie);
+      expect(bad.status).toBe(401);
+    }
+    const locked = await call('POST', '/auth/sso/link', { password: 'blue-lantern-42' }, linkCookie);
+    expect(locked.status).toBe(429);
+    expect(locked.json?.code).toBe('rate_limited');
+    expect(Number(locked.headers.get('retry-after'))).toBeGreaterThan(0);
+
+    // Clear throttle and verify valid link succeeds
+    resetSignInThrottle();
+    const ok = await call('POST', '/auth/sso/link', { password: 'blue-lantern-42' }, linkCookie);
+    expect(ok.status).toBe(200);
+    expect((ok.json?.user as { email: string }).email).toBe('admin@acme.com');
+  });
+
+  it('validates PUT /admin/sign-in/auto-provision and auto-provisions approved direct Clerk users as non-admin', async () => {
+    // Empty body rejected with 400 invalid_input
+    const empty = await call('PUT', '/admin/sign-in/auto-provision', {}, adminCookie);
+    expect(empty.status).toBe(400);
+    expect(empty.json?.code).toBe('invalid_input');
+
+    // Enable auto-provision for acme.com only
+    const saved = await call(
+      'PUT',
+      '/admin/sign-in/auto-provision',
+      { enabled: true, allowedDomains: ['@Acme.com'] },
+      adminCookie
+    );
+    expect(saved.status).toBe(200);
+    expect(saved.json?.autoProvision).toEqual({
+      enabled: true,
+      allowedDomains: ['acme.com'],
+      source: 'app',
+    });
+
+    const clerkLogin = async (email: string, userId: string) => {
+      const startClerk = await call('GET', '/auth/sso/clerk/start');
+      const clerkUrl = new URL(startClerk.location);
+      const stateParam = clerkUrl.searchParams.get('state')!;
+      const stateCookie = startClerk.cookies.find((c) => c.startsWith('sso_state='))!;
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+          const url = String(input);
+          const json = (b: unknown) =>
+            new Response(JSON.stringify(b), { headers: { 'content-type': 'application/json' } });
+          if (url === 'https://welcome-stork-5840.clerk.accounts.dev/oauth/token') {
+            return json({ access_token: 'clerk_at' });
+          }
+          if (url === 'https://welcome-stork-5840.clerk.accounts.dev/oauth/userinfo') {
+            return json({ email, email_verified: true, user_id: userId });
+          }
+          return realFetch(input, init);
+        })
+      );
+      const back = await call(
+        'GET',
+        `/auth/sso/clerk/callback?code=ok&state=${encodeURIComponent(stateParam)}`,
+        undefined,
+        stateCookie
+      );
+      vi.unstubAllGlobals();
+      return back;
+    };
+
+    // Unapproved domain refused
+    const denied = await clerkLogin('intruder@other.org', 'user_intruder');
+    expect(decodeURIComponent(denied.location)).toContain('is not allowed on this install');
+    expect(denied.cookies.find((c) => c.startsWith('sid=') && c !== 'sid=')).toBeUndefined();
+
+    // Approved domain auto-provisions a non-admin account and signs in
+    const allowed = await clerkLogin('teammate@acme.com', 'user_teammate_1');
+    expect(allowed.location).toBe('/');
+    const sid = allowed.cookies.find((c) => c.startsWith('sid=') && c !== 'sid=')!;
+    expect(sid).toBeTruthy();
+
+    const me = await call('GET', '/auth/me', undefined, sid);
+    expect(me.status).toBe(200);
+    const user = me.json?.user as { email: string; role: string };
+    expect(user.email).toBe('teammate@acme.com');
+    expect(user.role).toBe('viewer');
+    expect(user.role).not.toBe('admin');
+
+    // Non-admin user cannot access /admin/sign-in/auto-provision (403)
+    const forbidden = await call('PUT', '/admin/sign-in/auto-provision', { enabled: false }, sid);
+    expect(forbidden.status).toBe(403);
+  });
+
+  it('scrubs raw SQL/driver errors in safeSsoError instead of leaking table or column names', () => {
+    expect(safeSsoError(new Error('SQLITE_CONSTRAINT: UNIQUE constraint failed: users.email'))).toBe(
+      'SSO sign-in failed. Please try again.'
+    );
+    expect(safeSsoError(new Error('duplicate key value violates unique constraint "user_identities_pkey"'))).toBe(
+      'SSO sign-in failed. Please try again.'
+    );
+    expect(safeSsoError(new Error('ER_DUP_ENTRY: Duplicate entry for key users.email'))).toBe(
+      'SSO sign-in failed. Please try again.'
+    );
+    expect(safeSsoError(new Error('Incorrect password.'))).toBe('Incorrect password.');
+  });
+});

@@ -145,7 +145,7 @@ describe('safe SSO ↔ manual account linking', () => {
   });
 
   it('invalidates unused invite codes when an invited passwordless account links via SSO', async () => {
-    const { user, invite } = await auth.inviteUser('invited@example.com', 'editor');
+    const { invite } = await auth.inviteUser('invited@example.com', 'editor');
     expect(await auth.inspectCode(invite.code)).toMatchObject({ email: 'invited@example.com', purpose: 'invite' });
 
     const resolved = await auth.resolveSsoSignIn({

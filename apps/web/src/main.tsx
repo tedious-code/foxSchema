@@ -7,6 +7,7 @@ import { getSignupState } from '@/features/auth/api/authApi'
 import { useAuthStore } from '@/platform/authStore'
 import { useUiStore } from '@/platform/uiStore'
 import { prefetchView } from '@/app/features/featureRegistry'
+import { captureFrontendException, initFrontendSentry } from '@/shared/lib/sentry'
 import './style.css'
 
 const rootEl = document.getElementById('app')
@@ -17,6 +18,7 @@ if (!rootEl) {
 const root = ReactDOM.createRoot(rootEl)
 
 function renderFatal(err: unknown) {
+  captureFrontendException(err, { phase: 'boot' })
   const message = err instanceof Error ? err.message : String(err)
   const stack = err instanceof Error ? err.stack ?? '' : ''
   root.render(
@@ -123,6 +125,7 @@ async function boot() {
   )
 
   await resolveApiBase()
+  initFrontendSentry()
   await afterApiReady()
 }
 

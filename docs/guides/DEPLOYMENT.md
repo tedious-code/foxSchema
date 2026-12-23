@@ -227,6 +227,7 @@ started; it does not start it. The Workflow rail item is on (`NAV_FLAGS.workflow
 | `FOXFLOW_PLUGINS_ALLOWLIST` | empty (load nothing) | `name@sha256:<hex>` pins. A name without a digest is ignored. |
 | `WORKFLOW_LOG_DIR` | `workflow-logs/` next to the engine database | Directory for the JSON / text run-event sinks. A sink target is a file name inside it, never a path. |
 | `FOXFLOW_ALLOW_PRIVATE_HTTP` | off | `true` lets HTTP / HTTP Multi pipes call private LAN addresses. Loopback and cloud metadata stay blocked. See [workflow.md](workflow.md#constraints-and-pitfalls). |
+| `FOXFLOW_AMBIENT_POSTGRES` | off | `1` / `true` lets a PostgreSQL workflow step with no credential use the server's `POSTGRES_*` login. Off: those steps fail (and the sandbox is not given `POSTGRES_*`). Development with nothing set still uses the `docker compose` database. Never on a shared install. |
 
 `Disabled` refuses new runs, `Draining` finishes work in flight, and
 `Max parallel runs` caps runs executing at once. Full runbook: [workflow.md](workflow.md).

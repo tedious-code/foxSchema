@@ -779,6 +779,29 @@ const MIGRATIONS: Migration[] = [
       ];
     },
   },
+  {
+    id: 34,
+    name: 'user_identities',
+    statements: (d) => {
+      const t = types(d);
+      return [
+        // External SSO/OIDC identities linked to a FoxSchema user account.
+        // Keyed by immutable (provider, subject) so email changes at the IdP
+        // do not break sign-in or hijack another account.
+        `CREATE TABLE IF NOT EXISTS user_identities (
+           id ${t.id} PRIMARY KEY,
+           user_id ${t.id} NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+           provider ${t.str} NOT NULL,
+           subject ${t.str} NOT NULL,
+           email ${t.str} NOT NULL,
+           verified_at ${t.ts},
+           created_at ${t.ts} NOT NULL,
+           UNIQUE (provider, subject)
+         )`,
+        `CREATE INDEX idx_user_identities_user ON user_identities(user_id)`,
+      ];
+    },
+  },
 ];
 
 const SIGNUP_WIZARD_SHOWN_KEY = 'signup.wizard_shown';

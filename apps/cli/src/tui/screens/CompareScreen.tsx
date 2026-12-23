@@ -76,7 +76,7 @@ export function CompareScreen({ source, target, onSelectDiff, onMigrate }: Props
       ) : (
         <SelectInput
           items={items}
-          itemComponent={({ label, isSelected }) => {
+          itemComponent={({ label, isSelected }: { label: string; isSelected?: boolean }) => {
             if (label.startsWith('→')) {
               return (
                 <Text color={isSelected ? 'cyan' : 'yellow'} bold>

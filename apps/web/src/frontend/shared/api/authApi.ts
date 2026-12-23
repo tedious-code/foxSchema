@@ -260,7 +260,7 @@ export async function apiAdminTransferAdmin(
 }
 
 // --- Sign-in settings (SSO providers, email, public URL) --------------------
-export type SsoProviderId = 'google' | 'microsoft' | 'github';
+export type SsoProviderId = 'google' | 'microsoft' | 'github' | 'clerk';
 export type SettingSource = 'env' | 'app';
 
 export interface SsoProviderSettings {
@@ -271,6 +271,7 @@ export interface SsoProviderSettings {
   clientId: string;
   hasSecret: boolean;
   tenant?: string;
+  issuer?: string;
   /** The callback URL to register with the provider. */
   redirectUri: string;
 }
@@ -320,7 +321,7 @@ export async function apiSaveDemoMode(input: { on?: boolean; hint?: string }): P
 
 export async function apiSaveSsoProvider(
   id: SsoProviderId,
-  input: { clientId: string; clientSecret?: string; tenant?: string }
+  input: { clientId: string; clientSecret?: string; tenant?: string; issuer?: string }
 ): Promise<void> {
   await api.put(`/admin/sign-in/providers/${id}`, input, EMPTY_OK);
 }

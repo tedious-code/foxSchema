@@ -11,6 +11,7 @@
 export const CODE_CELL_KIND_LABEL = {
   js: { short: 'JS', long: 'JavaScript' },
   ts: { short: 'TS', long: 'TypeScript' },
+  py: { short: 'PY', long: 'Python' },
   node: { short: 'NODE', long: 'Node.js' },
   nodets: { short: 'NODE-TS', long: 'Node TypeScript' },
 } as const satisfies Record<string, { short: string; long: string }>;

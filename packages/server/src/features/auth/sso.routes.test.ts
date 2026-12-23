@@ -78,7 +78,7 @@ beforeAll(async () => {
         {
           clientId: 'clerk_oauth_id',
           clientSecret: 'clerk_oauth_secret',
-          issuer: 'https://welcome-stork-5840.clerk.accounts.dev/.well-known/openid-configuration',
+          issuer: 'https://clerk.foxschema.com/.well-known/openid-configuration',
         },
         adminCookie
       )
@@ -101,8 +101,8 @@ describe('SSO routes security hardening', () => {
     expect(startGh.status).toBe(302);
     const ghAuthorize = new URL(startGh.location);
     const stateParam = ghAuthorize.searchParams.get('state')!;
-    const stateCookie = startGh.cookies.find((c) => c.startsWith('sso_state='))!;
-    expect(stateCookie.startsWith(`sso_state=github.${stateParam}.`)).toBe(true);
+    const stateCookie = startGh.cookies.find((c) => c.startsWith('sso_state_'))!;
+    expect(stateCookie.startsWith(`sso_state_${stateParam.slice(0, 16)}=github.${stateParam}.`)).toBe(true);
 
     // Replaying GitHub's state cookie against Clerk's callback MUST be rejected before token exchange.
     const fetchSpy = vi.fn();
@@ -143,17 +143,17 @@ describe('SSO routes security hardening', () => {
     const clerkUrl = new URL(startClerk.location);
     expect(clerkUrl.searchParams.get('scope')).toBe('profile email');
     const stateParam = clerkUrl.searchParams.get('state')!;
-    const stateCookie = startClerk.cookies.find((c) => c.startsWith('sso_state='))!;
+    const stateCookie = startClerk.cookies.find((c) => c.startsWith('sso_state_'))!;
 
     vi.stubGlobal(
       'fetch',
       vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
         const url = String(input);
         const json = (b: unknown) => new Response(JSON.stringify(b), { headers: { 'content-type': 'application/json' } });
-        if (url === 'https://welcome-stork-5840.clerk.accounts.dev/oauth/token') {
+        if (url === 'https://clerk.foxschema.com/oauth/token') {
           return json({ access_token: 'clerk_at' });
         }
-        if (url === 'https://welcome-stork-5840.clerk.accounts.dev/oauth/userinfo') {
+        if (url === 'https://clerk.foxschema.com/oauth/userinfo') {
           return json({ email: 'admin@acme.com', email_verified: true, user_id: 'user_clerk_admin' });
         }
         return realFetch(input, init);
@@ -212,17 +212,17 @@ describe('SSO routes security hardening', () => {
       const startClerk = await call('GET', '/auth/sso/clerk/start');
       const clerkUrl = new URL(startClerk.location);
       const stateParam = clerkUrl.searchParams.get('state')!;
-      const stateCookie = startClerk.cookies.find((c) => c.startsWith('sso_state='))!;
+      const stateCookie = startClerk.cookies.find((c) => c.startsWith('sso_state_'))!;
       vi.stubGlobal(
         'fetch',
         vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
           const url = String(input);
           const json = (b: unknown) =>
             new Response(JSON.stringify(b), { headers: { 'content-type': 'application/json' } });
-          if (url === 'https://welcome-stork-5840.clerk.accounts.dev/oauth/token') {
+          if (url === 'https://clerk.foxschema.com/oauth/token') {
             return json({ access_token: 'clerk_at' });
           }
-          if (url === 'https://welcome-stork-5840.clerk.accounts.dev/oauth/userinfo') {
+          if (url === 'https://clerk.foxschema.com/oauth/userinfo') {
             return json({ email, email_verified: true, user_id: userId });
           }
           return realFetch(input, init);
@@ -256,13 +256,18 @@ describe('SSO routes security hardening', () => {
     expect(user.role).toBe('viewer');
     expect(user.role).not.toBe('admin');
 
+    // With Clerk's page as the sign-in page, the way back says a session was made.
+    await call('PUT', '/admin/sign-in/clerk-page', { enabled: true }, adminCookie);
+    expect((await clerkLogin('teammate@acme.com', 'user_teammate_1')).location).toBe('/?signed_in=1');
+    await call('PUT', '/admin/sign-in/clerk-page', { enabled: false }, adminCookie);
+
     // Non-admin user cannot access /admin/sign-in/auto-provision (403)
     const forbidden = await call('PUT', '/admin/sign-in/auto-provision', { enabled: false }, sid);
     expect(forbidden.status).toBe(403);
   });
 
   describe('linked logins', () => {
-    const ISSUER_A = 'https://welcome-stork-5840.clerk.accounts.dev';
+    const ISSUER_A = 'https://clerk.foxschema.com';
     const ISSUER_B = 'https://other-heron-11.clerk.accounts.dev';
     const useIssuer = async (issuer: string) =>
       expect(
@@ -364,6 +369,103 @@ describe('SSO routes security hardening', () => {
       expect((await call('GET', '/auth/sso/link')).json).toEqual({ pending: null });
       expect((await call('GET', '/auth/sso/link', undefined, 'sso_link=forged')).json).toEqual({ pending: null });
     });
+  });
+
+  it("signs in through Fox's own Clerk app without a secret, and only from a registered address", async () => {
+    const saved = await call('DELETE', '/admin/sign-in/providers/clerk', undefined, adminCookie);
+    expect(saved.status).toBe(200);
+    try {
+      // This test server's address is not registered with Clerk, so the switch says so.
+      expect((await call('GET', '/admin/sign-in', undefined, adminCookie)).json?.clerkSignInPage).toMatchObject({ builtIn: true, works: false });
+      expect((await call('GET', '/admin/sign-in', undefined, adminCookie)).json?.enterpriseSso).toBe(false);
+      vi.stubEnv('EDITION', 'enterprise');
+      expect((await call('GET', '/admin/sign-in', undefined, adminCookie)).json?.enterpriseSso).toBe(true);
+      const refused = await call('PUT', '/admin/sign-in/clerk-page', { enabled: true }, adminCookie);
+      expect(refused.status).toBe(400);
+
+      vi.stubEnv('APP_PUBLIC_URL', 'https://web.foxschema.com');
+      expect((await call('PUT', '/admin/sign-in/clerk-page', { enabled: true }, adminCookie)).status).toBe(200);
+      expect((await call('GET', '/auth/setup')).json?.signInPage).toBe('clerk');
+      const start = await call('GET', '/auth/sso/clerk/start');
+      const url = new URL(start.location);
+      expect(url.searchParams.get('redirect_uri')).toBe('https://web.foxschema.com/api/auth/sso/clerk/callback');
+      expect(url.searchParams.get('code_challenge_method')).toBe('S256');
+
+      let sent = '';
+      vi.stubGlobal('fetch', async (_url: string, init: { body: string }) => {
+        sent = init.body;
+        return new Response('{}', { status: 400 });
+      });
+      const state = url.searchParams.get('state')!;
+      await call('GET', `/auth/sso/clerk/callback?code=ok&state=${encodeURIComponent(state)}`, undefined, start.cookies[0]);
+      const body = new URLSearchParams(sent);
+      expect(body.get('code_verifier')).toBeTruthy();
+      expect(body.has('client_secret')).toBe(false);
+
+      // Reached at an unregistered address, it explains itself rather than sending people to a Clerk error.
+      vi.stubEnv('APP_PUBLIC_URL', 'https://fox.acme.com');
+      expect((await call('GET', '/auth/setup')).json?.signInPage).toBeNull();
+      expect(decodeURIComponent((await call('GET', '/auth/sso/clerk/start')).location)).toContain('not at https://fox.acme.com');
+    } finally {
+      vi.unstubAllEnvs();
+      await call('PUT', '/admin/sign-in/clerk-page', { enabled: false }, adminCookie);
+      await call('PUT', '/admin/sign-in/providers/clerk', { clientId: 'clerk_oauth_id', clientSecret: 'clerk_oauth_secret', issuer: 'https://clerk.foxschema.com' }, adminCookie);
+    }
+  });
+
+  it('a second tab starting a sign-in does not break the one under way in the first', async () => {
+    const start = async (cookie = '') => {
+      const res = await call('GET', '/auth/sso/clerk/start', undefined, cookie);
+      return { state: new URL(res.location).searchParams.get('state')!, cookies: res.cookies };
+    };
+    const back = (state: string, cookie: string) =>
+      call('GET', `/auth/sso/clerk/callback?code=ok&state=${encodeURIComponent(state)}`, undefined, cookie);
+    // The provider refuses the code: reaching it at all proves the state was accepted.
+    const exchange = vi.fn(async () => new Response('{"error":"invalid_grant"}', { status: 400 }));
+    vi.stubGlobal('fetch', exchange);
+
+    const first = await start();
+    const second = await start(first.cookies[0]);
+    // As a browser keeps them: a later cookie replaces an earlier one of the same name.
+    const kept = new Map([first.cookies[0]!, second.cookies[0]!].map((c) => [c.split('=')[0], c]));
+    const jar = [...kept.values()].join('; ');
+    const done = await back(first.state, jar);
+    expect(decodeURIComponent(done.location)).not.toContain('Invalid or expired SSO state');
+    expect(exchange).toHaveBeenCalledTimes(1);
+    // Used up: only the first tab's cookie is cleared, and its state is no use without it.
+    expect(done.cookies).toEqual([`${first.cookies[0]!.split('=')[0]}=`]);
+    expect(decodeURIComponent((await back(first.state, second.cookies[0]!)).location)).toContain('Invalid or expired');
+
+    // Abandoned sign-ins do not pile up without end.
+    const names = Array.from({ length: 10 }, (_, i) => `sso_state_${'x'.repeat(15)}${i}`);
+    const crowded = await start(names.map((n) => `${n}=v`).join('; '));
+    // The three oldest go, so that with the new one eight are left.
+    expect(crowded.cookies.slice(0, -1)).toEqual(names.slice(0, 3).map((n) => `${n}=`));
+  });
+
+  it("says Clerk's page is the sign-in page only when an admin turned it on and Clerk is set up", async () => {
+    const page = async () => (await call('GET', '/auth/setup')).json?.signInPage;
+    const put = (b: unknown, cookie = adminCookie) => call('PUT', '/admin/sign-in/clerk-page', b, cookie);
+    expect(await page()).toBeNull();
+    expect((await put({ enabled: true }, '')).status).toBe(401);
+    expect((await put({ enabled: 'yes' })).status).toBe(400);
+    try {
+      expect((await put({ enabled: true })).status).toBe(200);
+      expect(await page()).toBe('clerk');
+      expect((await call('GET', '/admin/sign-in', undefined, adminCookie)).json?.clerkSignInPage).toEqual({
+        enabled: true,
+        source: 'app',
+        builtIn: false,
+        works: true,
+      });
+      vi.stubEnv('SSO_CLERK_SIGN_IN_PAGE', 'off');
+      expect(await page()).toBeNull();
+      expect((await put({ enabled: true })).status).toBe(400);
+    } finally {
+      vi.unstubAllEnvs();
+      await put({ enabled: false });
+    }
+    expect(await page()).toBeNull();
   });
 
   it('refuses to turn auto-provisioning on without saying who may get in', async () => {

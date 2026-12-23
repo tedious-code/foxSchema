@@ -58,7 +58,7 @@ function stubGoogle(token: Record<string, unknown>, email: string) {
 async function signIn(token: Record<string, unknown>, email: string) {
   const start = await call('GET', '/auth/sso/google/start');
   const authorize = new URL(start.location);
-  const state = start.cookies.find((c) => c.startsWith('sso_state='))!;
+  const state = start.cookies.find((c) => c.startsWith('sso_state_'))!;
   stubGoogle(token, email);
   const back = await call('GET', `/auth/sso/google/callback?code=c&state=${authorize.searchParams.get('state')}`, undefined, state);
   vi.unstubAllGlobals();

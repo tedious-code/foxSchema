@@ -106,6 +106,15 @@ export function redirectUri(req: AppRequest, providerId: string, publicUrl: stri
   return `${base.replace(/\/$/, '')}/api/auth/sso/${providerId}/callback`;
 }
 
+/** The address people reach this install at, by the same rule; empty for a Host header that is no host. */
+export function installOrigin(req: AppRequest, publicUrl: string): string {
+  try {
+    return new URL(redirectUri(req, 'clerk', publicUrl)).origin;
+  } catch {
+    return '';
+  }
+}
+
 /** A PKCE verifier, and the challenge sent with the authorize request. */
 export function newPkce(): { verifier: string; challenge: string } {
   const verifier = randomBytes(32).toString('base64url');
@@ -143,6 +152,9 @@ export function authorizeUrl(
     params.set('prompt', 'select_account');
   }
   if (p.id === 'microsoft') params.set('prompt', 'select_account');
+  // Clerk stays signed in after Fox signs out, and would hand the same person
+  // back without asking. This shows its sign-in page and ends that session.
+  if (p.id === 'clerk') params.set('prompt', 'login');
   return `${e.authorize}?${params.toString()}`;
 }
 
@@ -270,7 +282,8 @@ async function exchangeWith(
     headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
     body: new URLSearchParams({
       client_id: p.clientId,
-      client_secret: p.clientSecret,
+      // A public client has none, and proves itself with the PKCE verifier.
+      ...(p.clientSecret ? { client_secret: p.clientSecret } : {}),
       code,
       redirect_uri: redirect,
       grant_type: 'authorization_code',

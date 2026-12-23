@@ -82,14 +82,27 @@ machine itself, the code is skipped only when the browser opened Fox as
 `localhost`, `127.0.0.1` or `[::1]`; any other name for it asks for the code.
 After that, only an administrator can add people by default; there is no open self-registration.
 
-**Single Sign-On (Google, Microsoft, GitHub, and Clerk):** Administrators can
-configure direct OAuth/OIDC apps under account menu → **App users & roles** →
-**Sign-in** (or via `SSO_*` environment variables). For **Clerk**, create an OAuth application under
-*Clerk Dashboard → Configure → OAuth applications*, add the Redirect URL shown
-in Fox (`/api/auth/sso/clerk/callback`), and paste the Client ID, Client Secret,
-and Discovery or Issuer URL (Fox trims `/.well-known/openid-configuration` or
-`/oauth/*` suffixes automatically, and Clerk's default `profile` and `email`
-scopes work out of the box). When an SSO sign-in matches an existing account
+**Sign in with Google, GitHub, Microsoft or email:** an administrator opens
+account menu → **App users & roles** → **Sign-in** and turns on **Let people sign in
+with these**. There are no keys to enter: opening Fox then goes straight to the
+Clerk sign-in page. This works at `https://web.foxschema.com` and
+`http://localhost:3210`; any other address needs a Clerk app of your own (below).
+Which buttons the page shows is set in the Clerk app, not in Fox. Signing out of
+Fox opens that page again and signs you out of Clerk too. It does not sign you out
+of Google, GitHub or Microsoft themselves. If Clerk is unavailable, a Fox password
+still works at `/?password=1`.
+
+Email for invites, the public URL and demo mode are under **Advanced**.
+
+**Enterprise SSO:** Google, Microsoft, GitHub or Clerk apps of your own. The tab
+shows this section only when the server runs with `EDITION=enterprise`; in other
+editions, apps already set up stay under **Sign-in already set up**. `SSO_*` environment variables
+work in every edition. For **Clerk**,
+create an OAuth application under *Clerk Dashboard → Configure → OAuth
+applications*, add the Redirect URL shown in Fox
+(`/api/auth/sso/clerk/callback`) with **Add URI** and then **Save**, and paste
+the Client ID, Client Secret, and Discovery or Issuer URL.
+When an SSO sign-in matches an existing account
 that already has a password, Fox asks you to confirm your existing password
 once to link the provider safely (with a **Forgot password?** option if needed);
 future SSO sign-ins go straight in. **App users** shows which SSO logins each
@@ -98,7 +111,7 @@ signed out and confirms their password again next time. A password reset removes
 them too. To keep out someone who has no password, deactivate the account.
 A Clerk login belongs to one Clerk instance: after changing the issuer URL,
 people confirm their password once more. Administrators can also opt in to
-**Automatic account creation for SSO** (`SSO_AUTO_PROVISION` / `SSO_ALLOWED_DOMAINS`)
+automatic accounts for **New people** (`SSO_AUTO_PROVISION` / `SSO_ALLOWED_DOMAINS`)
 on the same screen, so verified users signing in through this install's own
 configured SSO apps automatically receive a least-privilege **Viewer** account
 and personal workspace. It needs the email domains that may get an account; `*`

@@ -53,7 +53,7 @@ async function call(method: string, path: string, body?: unknown, cookie = '') {
 async function start(provider: string) {
   const res = await call('GET', `/auth/sso/${provider}/start`);
   const url = new URL(res.location);
-  const state = res.cookies.find((c) => c.startsWith('sso_state='))!;
+  const state = res.cookies.find((c) => c.startsWith('sso_state_'))!;
   return { url, state, returnTo: url.searchParams.get('return_to')!, nonce: url.searchParams.get('state')! };
 }
 
@@ -107,7 +107,7 @@ describe('the Fox sign-in service', () => {
     expect(url.pathname).toBe('/wp-json/foxschema/v1/sso/start');
     expect(url.searchParams.get('provider')).toBe('github');
     expect(returnTo).toMatch(/\/api\/auth\/sso\/broker\/callback$/);
-    expect(state).toBe(`sso_state=${nonce}.broker`);
+    expect(state).toBe(`sso_state_${nonce.slice(0, 16)}=${nonce}.broker`);
   });
 
   it('signs in an existing account from a valid assertion', async () => {

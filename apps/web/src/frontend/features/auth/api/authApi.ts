@@ -74,8 +74,10 @@ export async function fetchSsoProviders(): Promise<SsoProvider[]> {
 }
 
 /** Full-page redirect into the provider's OAuth flow (returns to the app on success). */
-export function startSso(id: SsoProviderId): void {
-  window.location.href = `${getApiBase()}/auth/sso/${id}/start`;
+export function startSso(id: SsoProviderId, opts: { replace?: boolean } = {}): void {
+  const url = `${getApiBase()}/auth/sso/${id}/start`;
+  if (opts.replace) window.location.replace(url);
+  else window.location.href = url;
 }
 
 /** Whose link is waiting for a password in this browser, or null when there is none (any more). */

@@ -5,8 +5,8 @@ import { Router } from '../../platform/http/router';
 import { AuthModule, SignInLockedError, type AuthUser } from '../../platform/identity/auth.service';
 import { decryptSecret, encryptSecret, newToken } from '../../platform/crypto/crypto';
 import { readCookie, secureCookie, setSessionCookie } from '../../platform/identity/auth.guard';
-import { authorizeUrl, exchangeSignInCode, identityProviderKey, newPkce, redirectUri } from '../../platform/identity/sso.service';
-import { SignInSettings } from '../../platform/identity/sign-in-settings.service';
+import { authorizeUrl, exchangeSignInCode, identityProviderKey, installOrigin, newPkce, redirectUri } from '../../platform/identity/sso.service';
+import { DEFAULT_CLERK_ORIGINS, defaultClerkAddressError, SignInSettings } from '../../platform/identity/sign-in-settings.service';
 import { SsoBroker } from '../../platform/identity/sso-broker';
 import { sendError } from '../../platform/http/respond';
 import { setCookie, clearCookie } from '../../platform/http/reply';
@@ -17,6 +17,33 @@ const STATE_COOKIE = 'sso_state';
 const LINK_COOKIE = 'sso_link';
 const STATE_PATH = '/api/auth/sso';
 const LINK_TTL_MS = 10 * 60 * 1000;
+/** Long enough to sign up at the provider, confirm an email and come back. */
+const STATE_TTL_MS = 60 * 60 * 1000;
+/** Sign-ins one browser may have open at once; the oldest is dropped after that. */
+const MAX_OPEN_SIGN_INS = 8;
+
+/**
+ * Each sign-in keeps its own cookie, named after its state. One shared cookie
+ * meant that a second Fox tab broke the sign-in under way in the first.
+ */
+const stateCookieName = (state: string) => `${STATE_COOKIE}_${state.slice(0, 16)}`;
+
+/** Sign-ins this browser has open, oldest first (the order browsers send cookies in). */
+function openSignIns(req: AppRequest): string[] {
+  return String(req.headers.cookie ?? '')
+    .split(';')
+    .map((part) => part.split('=')[0]!.trim())
+    .filter((name) => /^sso_state_[\w-]{16}$/.test(name));
+}
+
+/** Read and use up the cookie of the sign-in that `state` belongs to: its parts, or none. */
+function takeState(req: AppRequest, res: FastifyReply, state: string, parts: number): string[] {
+  const name = stateCookieName(state);
+  if (!openSignIns(req).includes(name)) return [];
+  const value = (readCookie(req, name) ?? '').split('.');
+  clearCookie(res, name, { path: STATE_PATH });
+  return value.length === parts ? value : [];
+}
 
 interface PendingLink {
   purpose: 'sso_link';
@@ -126,14 +153,16 @@ export function createSsoRoutes(
 
   const router = Router();
   const ssoLimiter = rateLimit({ name: 'sso', windowMs: 15 * 60 * 1000, max: 60 });
-  const stateCookie = (res: FastifyReply, value: string) =>
-    setCookie(res, STATE_COOKIE, value, {
+  const stateCookie = (req: AppRequest, res: FastifyReply, state: string, value: string) => {
+    for (const old of openSignIns(req).slice(0, -(MAX_OPEN_SIGN_INS - 1))) clearCookie(res, old, { path: STATE_PATH });
+    setCookie(res, stateCookieName(state), value, {
       httpOnly: true,
       sameSite: 'lax',
       secure: secureCookie(res),
-      maxAge: 10 * 60 * 1000,
+      maxAge: STATE_TTL_MS,
       path: STATE_PATH,
     });
+  };
 
   /**
    * Providers the Fox sign-in service adds: only when an admin turned it on,
@@ -166,7 +195,7 @@ export function createSsoRoutes(
       // Through the Fox sign-in service: its assertion must come back carrying
       // this nonce, which only this browser holds.
       const nonce = newToken();
-      stateCookie(res, `${nonce}.broker`);
+      stateCookie(req, res, nonce, `${nonce}.broker`);
       const { url } = await settings.publicUrl();
       res.redirect(broker.startUrl(id, redirectUri(req, BROKER_CALLBACK, url), nonce));
       return;
@@ -178,10 +207,15 @@ export function createSsoRoutes(
       sendError(res, 'not_found', 'Unknown or unconfigured SSO provider');
       return;
     }
+    const { url } = await settings.publicUrl();
+    const origin = installOrigin(req, url);
+    if (provider.builtIn && !DEFAULT_CLERK_ORIGINS.includes(origin)) {
+      res.redirect('/?sso_error=' + encodeURIComponent(defaultClerkAddressError(origin)));
+      return;
+    }
     const state = newToken();
     const pkce = newPkce();
-    stateCookie(res, `${provider.id}.${state}.${pkce.verifier}`);
-    const { url } = await settings.publicUrl();
+    stateCookie(req, res, state, `${provider.id}.${state}.${pkce.verifier}`);
     const googleCloud = await googleCloudAtSignIn(provider.id);
     res.redirect(authorizeUrl(provider, redirectUri(req, provider.id, url), state, pkce.challenge, { googleCloud }));
   });
@@ -193,9 +227,7 @@ export function createSsoRoutes(
       const error = typeof req.query.error === 'string' ? req.query.error : '';
       const assertion = typeof req.query.assertion === 'string' ? req.query.assertion : '';
       const state = typeof req.query.state === 'string' ? req.query.state : '';
-      const brokerParts = (readCookie(req, STATE_COOKIE) ?? '').split('.');
-      const [nonce = '', kind = ''] = brokerParts.length === 2 ? brokerParts : [];
-      clearCookie(res, STATE_COOKIE, { path: STATE_PATH });
+      const [nonce = '', kind = ''] = takeState(req, res, state, 2);
       if (error) throw new Error(brokerErrorMessage(error));
       if (!assertion || !state || !nonce || kind !== 'broker' || !sameText(state, nonce)) {
         throw new Error('Invalid or expired SSO state. Start the sign-in again.');
@@ -221,9 +253,7 @@ export function createSsoRoutes(
 
       const code = typeof req.query.code === 'string' ? req.query.code : '';
       const state = typeof req.query.state === 'string' ? req.query.state : '';
-      const parts = (readCookie(req, STATE_COOKIE) ?? '').split('.');
-      const [cookieProvider = '', expected = '', verifier = ''] = parts.length === 3 ? parts : [];
-      clearCookie(res, STATE_COOKIE, { path: STATE_PATH });
+      const [cookieProvider = '', expected = '', verifier = ''] = takeState(req, res, state, 3);
       if (
         !code ||
         !state ||
@@ -270,7 +300,10 @@ export function createSsoRoutes(
       const { user, token } = resolved;
       if (signIn.googleCloud) await saveGoogleCloud(req, user, signIn.googleCloud.refreshToken, signIn.email);
       setSessionCookie(res, token);
-      res.redirect('/');
+      // When Fox opens Clerk's page by itself, the page must be able to tell a
+      // session the browser did not keep from one never started, or it would
+      // send the person round again without end.
+      res.redirect((await settings.signInPage(installOrigin(req, url))) === provider.id ? '/?signed_in=1' : '/');
     } catch (error: unknown) {
       res.redirect('/?sso_error=' + encodeURIComponent(safeSsoError(error)));
     }

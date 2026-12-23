@@ -37,6 +37,8 @@ export interface SetupState {
   setupCodeRequired: boolean;
   /** Whether the install is a demo; absent from a server that predates demo mode. */
   demo?: DemoModeInfo;
+  /** `clerk`: people sign in on Clerk's page. Absent from a server that predates it. */
+  signInPage?: 'clerk' | null;
 }
 
 const NO_SETUP: SetupState = { setupRequired: false, setupEmail: null, setupCodeRequired: false };
@@ -311,6 +313,17 @@ export interface SignInSettingsState {
   googleCloud: { enabled: boolean; source: SettingSource | null; dedicatedClient: boolean };
   /** Opt-in SSO auto-provisioning for verified direct OAuth/OIDC sign-ins. */
   autoProvision: SsoAutoProvisionSettings;
+  /** Whether opening Fox goes straight to Clerk's sign-in page. */
+  /** Whether to offer sign-in apps of one's own (EDITION=enterprise on the server). */
+  enterpriseSso: boolean;
+  clerkSignInPage: {
+    enabled: boolean;
+    source: SettingSource | null;
+    /** It uses Fox's own Clerk app, because this install has none. */
+    builtIn: boolean;
+    /** False when that app cannot send people back to this address. */
+    works: boolean;
+  };
 }
 
 export async function apiSignInSettings(): Promise<SignInSettingsState> {
@@ -371,6 +384,11 @@ export async function apiSetGoogleCloudAtSignIn(enabled: boolean): Promise<void>
 /** Whether admin accounts may sign in through the Fox sign-in service. */
 export async function apiSetSignInServiceAdmins(admins: boolean): Promise<void> {
   await api.put('/admin/sign-in/broker', { admins }, EMPTY_OK);
+}
+
+/** Whether opening Fox goes straight to Clerk's sign-in page. */
+export async function apiSetClerkSignInPage(enabled: boolean): Promise<void> {
+  await api.put('/admin/sign-in/clerk-page', { enabled }, EMPTY_OK);
 }
 
 export async function apiSavePublicUrl(url: string): Promise<void> {

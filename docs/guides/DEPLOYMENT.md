@@ -374,6 +374,8 @@ automatic accounts are on:
 
 | Variable | Default | Meaning |
 |---|---|---|
+| `EDITION` | `community` | `enterprise`: the **Sign-in** tab also offers sign-in apps of your own (Enterprise SSO). It changes only what the tab shows: `SSO_*` works in every edition. |
+| `SSO_CLERK_SIGN_IN_PAGE` | off | `on`: opening Fox goes straight to Clerk's sign-in page (also the first switch on the **Sign-in** tab). Without `SSO_CLERK_*` it uses Fox's own Clerk app, which works only at `https://web.foxschema.com`, `http://localhost:3210` and `http://localhost:5173`. Fox passwords still work at `/?password=1`. |
 | `SSO_AUTO_PROVISION` | off | `on`: a verified SSO sign-in without an account gets a **Viewer** account and a personal workspace. Never through the Fox sign-in service. |
 | `SSO_ALLOWED_DOMAINS` | none | The email domains that may get one, such as `acme.com, acme.io`. Without it `SSO_AUTO_PROVISION` stays off. `*` allows any verified email: only when the provider limits who can sign in. |
 | `FOX_ALLOW_LOCAL_ISSUER` | off | `1`: accept a Clerk issuer on `localhost` / `127.0.0.1` with `NODE_ENV=production`. For testing. |

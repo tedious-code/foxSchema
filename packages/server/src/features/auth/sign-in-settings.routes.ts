@@ -13,9 +13,9 @@ import type { AuthedRequest } from '../../platform/http/types';
 import { requirePermissions } from '../../platform/authorization/rbac.guard';
 import { sendError } from '../../platform/http/respond';
 import { rateLimit } from '../../platform/guards/rate-limit';
-import { isSsoProviderId, SignInSettings } from '../../platform/identity/sign-in-settings.service';
+import { DEFAULT_CLERK_ORIGINS, enterpriseSso, isSsoProviderId, SignInSettings } from '../../platform/identity/sign-in-settings.service';
 import { AuthMailer } from '../../platform/identity/auth-mail';
-import { redirectUri } from '../../platform/identity/sso.service';
+import { installOrigin, redirectUri } from '../../platform/identity/sso.service';
 import { DemoMode } from '../../platform/identity/demo-mode.service';
 
 export function createSignInSettingsRoutes(
@@ -34,7 +34,9 @@ export function createSignInSettingsRoutes(
     const [summary, demoState] = await Promise.all([settings.summary(), demo.get()]);
     // The callback URL to register with each provider.
     const providers = summary.providers.map((p) => ({ ...p, redirectUri: redirectUri(req, p.id, summary.publicUrl) }));
-    res.send({ ...summary, providers, demo: demoState });
+    const page = summary.clerkSignInPage;
+    const works = !page.builtIn || DEFAULT_CLERK_ORIGINS.includes(installOrigin(req, summary.publicUrl));
+    res.send({ ...summary, providers, clerkSignInPage: { ...page, works }, enterpriseSso: enterpriseSso(), demo: demoState });
   });
 
   router.put('/providers/:id', guard, async (req: AuthedRequest, res: FastifyReply) => {
@@ -117,6 +119,21 @@ export function createSignInSettingsRoutes(
     }
     try {
       await settings.setGoogleCloudAtSignIn(enabled);
+      res.send({ ok: true });
+    } catch (error: unknown) {
+      fail(res, error);
+    }
+  });
+
+  /** Whether opening Fox goes straight to Clerk's sign-in page. */
+  router.put('/clerk-page', guard, async (req: AuthedRequest, res: FastifyReply) => {
+    const { enabled } = (req.body ?? {}) as { enabled?: unknown };
+    if (typeof enabled !== 'boolean') {
+      sendError(res, 'invalid_input', 'enabled must be true or false.');
+      return;
+    }
+    try {
+      await settings.setClerkSignInPage(enabled, installOrigin(req, (await settings.publicUrl()).url));
       res.send({ ok: true });
     } catch (error: unknown) {
       fail(res, error);

@@ -671,9 +671,11 @@ export const TestIds = {
       adminIssuedCodeValue: 'admin-issued-code-value',
     },
     SignInSettingsPanel: {
-      /** div · Sign in with… */
+      /** div */
       adminSignInSettings: 'admin-sign-in-settings',
-      /** section · Automatic account creation for SSO */
+      /** details · Advanced */
+      signInAdvanced: 'sign-in-advanced',
+      /** section · New people */
       signInAutoProvision: 'sign-in-auto-provision',
       /** p */
       signInAutoProvisionAnyWarning: 'sign-in-auto-provision-any-warning',
@@ -687,6 +689,8 @@ export const TestIds = {
       signInClerkApiKeyHint: 'sign-in-clerk-api-key-hint',
       /** input · https://your-app.clerk.accounts.dev */
       signInClerkIssuer: 'sign-in-clerk-issuer',
+      /** input */
+      signInClerkPageToggle: 'sign-in-clerk-page-toggle',
       /** button · Copy redirect URL */
       signInCopy: 'sign-in-copy',
       /** section · Demo mode */
@@ -697,6 +701,10 @@ export const TestIds = {
       signInDemoSave: 'sign-in-demo-save',
       /** input */
       signInDemoToggle: 'sign-in-demo-toggle',
+      /** section · Google, GitHub, Microsoft and email */
+      signInEasy: 'sign-in-easy',
+      /** details */
+      signInEnterprise: 'sign-in-enterprise',
       /** div */
       signInGoogleCloud: 'sign-in-google-cloud',
       /** p */
@@ -1029,6 +1037,18 @@ export const TestIds = {
       authSsoLinkPasswordReveal: 'auth-sso-link-password-reveal',
       /** button · Link & sign in */
       authSsoLinkSubmit: 'auth-sso-link-submit',
+    },
+    ClerkSignIn: {
+      /** button · Sign in */
+      authClerkContinue: 'auth-clerk-continue',
+      /** button · Have an invite or reset code? */
+      authClerkHaveCode: 'auth-clerk-have-code',
+      /** div */
+      authClerkOpening: 'auth-clerk-opening',
+      /** div */
+      authClerkSignin: 'auth-clerk-signin',
+      /** button · Use a Fox password instead */
+      authClerkUsePassword: 'auth-clerk-use-password',
     },
     NewPasswordFields: {
       /** input */
@@ -5187,6 +5207,11 @@ export type TestId =
   | 'app-toast'
   | 'applies-git-btn'
   | 'applies-git-commit'
+  | 'auth-clerk-continue'
+  | 'auth-clerk-have-code'
+  | 'auth-clerk-opening'
+  | 'auth-clerk-signin'
+  | 'auth-clerk-use-password'
   | 'auth-code'
   | 'auth-code-back'
   | 'auth-code-continue'
@@ -6286,6 +6311,7 @@ export type TestId =
   | 'settings-workspace'
   | 'shortcuts-close-btn'
   | 'shortcuts-modal'
+  | 'sign-in-advanced'
   | 'sign-in-auto-provision'
   | 'sign-in-auto-provision-any-warning'
   | 'sign-in-auto-provision-domains'
@@ -6293,11 +6319,14 @@ export type TestId =
   | 'sign-in-auto-provision-toggle'
   | 'sign-in-clerk-api-key-hint'
   | 'sign-in-clerk-issuer'
+  | 'sign-in-clerk-page-toggle'
   | 'sign-in-copy'
   | 'sign-in-demo'
   | 'sign-in-demo-hint'
   | 'sign-in-demo-save'
   | 'sign-in-demo-toggle'
+  | 'sign-in-easy'
+  | 'sign-in-enterprise'
   | 'sign-in-google-cloud'
   | 'sign-in-google-cloud-dedicated'
   | 'sign-in-google-cloud-toggle'

@@ -21,6 +21,7 @@ import { apiAnnounceSetupCode } from '@/shared/api/authApi';
 import { Brand } from '@/shared/components/Brand';
 import { PasswordInput } from '@/shared/components/PasswordInput';
 import { SsoButtons } from './SsoButtons';
+import { ClerkRedirect, ClerkSignIn } from './ClerkSignIn';
 import { AuthError } from './AuthError';
 import { NewPasswordFields, NewsOptIn, newPasswordError, useCapsLock, CapsLockHint } from './NewPasswordFields';
 import { ForgotPasswordView, RedeemCodeView } from './PasswordRecovery';
@@ -33,6 +34,11 @@ function readSsoError(): string | null {
   if (typeof window === 'undefined') return null;
   const err = new URLSearchParams(window.location.search).get('sso_error');
   return err || null;
+}
+
+/** `?password=1`: Fox's own sign-in form, when Clerk's page is the usual one. */
+function wantsPasswordForm(): boolean {
+  return typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('password') === '1';
 }
 
 interface PendingSsoLink {
@@ -80,7 +86,7 @@ function linkCodeOnce(): string {
 
 type View = 'signin' | 'forgot' | 'code' | 'link';
 
-const TITLES: Record<View | 'setup' | 'due', { title: string; subtitle: string }> = {
+const TITLES: Record<View | 'setup' | 'due' | 'signedOut', { title: string; subtitle: string }> = {
   setup: {
     title: 'Create your account',
     subtitle: 'The first account on this install is its administrator. Saved connections and history stay as they are.',
@@ -91,6 +97,7 @@ const TITLES: Record<View | 'setup' | 'due', { title: string; subtitle: string }
       'You have used Fox without an account long enough. Create it now: your connections and history stay as they are.',
   },
   signin: { title: 'Sign in to your workspace', subtitle: 'Welcome back.' },
+  signedOut: { title: 'You are signed out', subtitle: '' },
   forgot: { title: 'Forgot your password?', subtitle: '' },
   code: { title: 'Use your code', subtitle: '' },
   link: {
@@ -100,13 +107,19 @@ const TITLES: Record<View | 'setup' | 'due', { title: string; subtitle: string }
 };
 
 export const AuthPage: React.FC = () => {
-  const { status, setupState, launch } = useAuthStore();
+  const { status, setupState, launch, signInPage, openSignInPage, demo, error } = useAuthStore();
   const settingUp = status === 'setup' && !!setupState;
   const [linkCode, setLinkCode] = useState(linkCodeOnce);
   const [pendingSsoLink, setPendingSsoLink] = useState<PendingSsoLink | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [view, setView] = useState<View>(linkCode ? 'code' : hasSsoLinkQuery() ? 'link' : 'signin');
+  const [ssoError, setSsoError] = useState<string | null>(readSsoError);
+  const [passwordForm, setPasswordForm] = useState(wantsPasswordForm);
   const loadingLink = view === 'link' && !pendingSsoLink;
+  // Drop `?sso_error` from the address bar once shown, so a reload is clean.
+  useEffect(() => {
+    if (readSsoError()) clearQuery();
+  }, []);
   useEffect(() => {
     if (!loadingLink) return;
     let current = true;
@@ -148,10 +161,16 @@ export const AuthPage: React.FC = () => {
   const go = (next: View) => {
     clearError();
     setNotice(null);
+    setSsoError(null);
     setView(next);
   };
 
-  const heading = TITLES[settingUp ? (launch ? 'due' : 'setup') : view];
+  const onClerk = !settingUp && view === 'signin' && signInPage === 'clerk' && !passwordForm;
+  const clerkMessage = error || ssoError || notice;
+  if (onClerk && openSignInPage && !clerkMessage) return <ClerkRedirect />;
+
+  const signedOut = onClerk && !openSignInPage && !clerkMessage && !demo?.on;
+  const heading = TITLES[settingUp ? (launch ? 'due' : 'setup') : signedOut ? 'signedOut' : view];
 
   return (
     <div className="min-h-screen flex items-center justify-center bg-slate-950 text-slate-100 p-4">
@@ -191,13 +210,24 @@ export const AuthPage: React.FC = () => {
             <ForgotPasswordView initialEmail={email} onBack={() => go('signin')} onHaveCode={() => go('code')} />
           ) : view === 'code' ? (
             <RedeemCodeView key={linkCode} initialCode={linkCode} onBack={() => go('signin')} />
+          ) : onClerk ? (
+            <ClerkSignIn
+              message={clerkMessage}
+              onPassword={() => {
+                clearError();
+                setSsoError(null);
+                setNotice(null);
+                setPasswordForm(true);
+              }}
+              onHaveCode={() => go('code')}
+            />
           ) : (
             <SignInForm
               email={email}
               onEmail={setEmail}
               onForgot={() => go('forgot')}
               onHaveCode={() => go('code')}
-              notice={notice}
+              notice={ssoError || notice}
             />
           )}
         </div>
@@ -211,19 +241,13 @@ const SignInForm: React.FC<{
   onEmail: (v: string) => void;
   onForgot: () => void;
   onHaveCode: () => void;
-  /** Why the person is back here, e.g. a link that ran out. */
+  /** Why the person is back here, e.g. a link that ran out or an SSO sign-in that failed. */
   notice: string | null;
 }> = ({ email, onEmail, onForgot, onHaveCode, notice }) => {
   const { login, error, busy } = useAuthStore();
   const [password, setPassword] = useState('');
-  const [ssoError] = useState<string | null>(readSsoError);
   const caps = useCapsLock();
   const demo = useAuthStore((s) => s.demo);
-
-  // Drop `?sso_error` from the address bar once shown, so a reload is clean.
-  useEffect(() => {
-    if (ssoError) window.history.replaceState(null, '', window.location.pathname + window.location.hash);
-  }, [ssoError]);
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -279,7 +303,7 @@ const SignInForm: React.FC<{
         <CapsLockHint on={caps.capsLock} />
       </div>
 
-      <AuthError message={error || ssoError || notice} />
+      <AuthError message={error || notice} />
 
       <button data-testid="auth-login-submit" type="submit" disabled={busy} className={authSubmitCls}>
         {busy && <Loader2 className="w-4 h-4 animate-spin" />}

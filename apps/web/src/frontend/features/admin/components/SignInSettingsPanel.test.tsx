@@ -18,6 +18,7 @@ const apiSetSignInServiceAdmins = vi.fn();
 const apiSaveDemoMode = vi.fn();
 const apiSetGoogleCloudAtSignIn = vi.fn();
 const apiSaveSsoAutoProvision = vi.fn();
+const apiSetClerkSignInPage = vi.fn();
 
 vi.mock('@/shared/api/authApi', () => ({
   apiSignInSettings: (...a: unknown[]) => apiSignInSettings(...a),
@@ -32,6 +33,7 @@ vi.mock('@/shared/api/authApi', () => ({
   apiSaveDemoMode: (...a: unknown[]) => apiSaveDemoMode(...a),
   apiSetGoogleCloudAtSignIn: (...a: unknown[]) => apiSetGoogleCloudAtSignIn(...a),
   apiSaveSsoAutoProvision: (...a: unknown[]) => apiSaveSsoAutoProvision(...a),
+  apiSetClerkSignInPage: (...a: unknown[]) => apiSetClerkSignInPage(...a),
 }));
 
 import { SignInSettingsPanel } from './SignInSettingsPanel';
@@ -65,11 +67,14 @@ beforeEach(() => {
     demo: { on: false, hint: '' },
     googleCloud: { enabled: false, source: null, dedicatedClient: false },
     autoProvision: { enabled: false, allowedDomains: [], source: null },
+    enterpriseSso: true,
+    clerkSignInPage: { enabled: false, source: null, builtIn: true, works: true },
   });
   apiSetSignInService.mockReset().mockResolvedValue(undefined);
   apiSaveDemoMode.mockReset().mockResolvedValue(undefined);
   apiSetGoogleCloudAtSignIn.mockReset().mockResolvedValue(undefined);
   apiSaveSsoAutoProvision.mockReset().mockResolvedValue(undefined);
+  apiSetClerkSignInPage.mockReset().mockResolvedValue(undefined);
 });
 
 describe('sign-in settings', () => {
@@ -225,12 +230,72 @@ describe('SignInSettingsPanel · Clerk OIDC & SSO auto-provisioning', () => {
     );
   });
 
+  it('turns on Google, GitHub, Microsoft and email with one switch and no keys', async () => {
+    render(<SignInSettingsPanel />);
+    fireEvent.click(await screen.findByTestId('sign-in-clerk-page-toggle'));
+    await waitFor(() => expect(apiSetClerkSignInPage).toHaveBeenCalledWith(true));
+  });
+
+  it('folds away general settings, and sign-in apps of your own as Enterprise SSO', async () => {
+    render(<SignInSettingsPanel />);
+    const advanced = (await screen.findByTestId('sign-in-advanced')) as HTMLDetailsElement;
+    const enterprise = screen.getByTestId('sign-in-enterprise') as HTMLDetailsElement;
+    expect([advanced.open, enterprise.open]).toEqual([false, false]);
+    for (const id of ['sign-in-mail', 'sign-in-public-url', 'sign-in-demo']) {
+      expect(advanced.contains(screen.getByTestId(id))).toBe(true);
+    }
+    for (const id of ['sign-in-provider-google', 'sign-in-provider-clerk', 'sign-in-service']) {
+      expect(enterprise.contains(screen.getByTestId(id))).toBe(true);
+    }
+  });
+
+  it('never mentions Enterprise in other editions, and keeps what is already set up', async () => {
+    const state = await apiSignInSettings();
+    apiSignInSettings.mockResolvedValue({ ...state, enterpriseSso: false });
+    const first = render(<SignInSettingsPanel />);
+    const own = await screen.findByTestId('sign-in-enterprise');
+    expect(own.textContent).toContain('Sign-in already set up');
+    expect(document.body.textContent).not.toMatch(/enterprise/i);
+    // Google and GitHub are in use here; Microsoft, Clerk and the relay are not.
+    expect(screen.getByTestId('sign-in-provider-google')).toBeTruthy();
+    expect(screen.getByTestId('sign-in-provider-github')).toBeTruthy();
+    for (const id of ['sign-in-provider-microsoft', 'sign-in-provider-clerk', 'sign-in-service']) {
+      expect(screen.queryByTestId(id)).toBeNull();
+    }
+    first.unmount();
+
+    apiSignInSettings.mockResolvedValue({ ...state, enterpriseSso: false, providers: [provider('google', 'Google')] });
+    render(<SignInSettingsPanel />);
+    await screen.findByTestId('sign-in-easy');
+    expect(screen.queryByTestId('sign-in-enterprise')).toBeNull();
+    expect(document.body.textContent).not.toMatch(/enterprise/i);
+  });
+
+  it('says why the switch is off limits at an address the built-in sign-in cannot return to', async () => {
+    apiSignInSettings.mockResolvedValue({
+      ...(await apiSignInSettings()),
+      clerkSignInPage: { enabled: false, source: null, builtIn: true, works: false },
+    });
+    render(<SignInSettingsPanel />);
+    expect(((await screen.findByTestId('sign-in-clerk-page-toggle')) as HTMLInputElement).disabled).toBe(true);
+    expect(screen.getByTestId('sign-in-easy').textContent).toMatch(/Not available at this address\. Add your own Clerk app/);
+  });
+
+  it('does not point at Enterprise from there in other editions', async () => {
+    apiSignInSettings.mockResolvedValue({
+      ...(await apiSignInSettings()),
+      enterpriseSso: false,
+      clerkSignInPage: { enabled: false, source: null, builtIn: true, works: false },
+    });
+    render(<SignInSettingsPanel />);
+    const easy = await screen.findByTestId('sign-in-easy');
+    expect(easy.textContent).toMatch(/Not available at this address\.$/);
+  });
+
   it('toggles opt-in SSO auto-provisioning and saves parsed allowed email domains', async () => {
     render(<SignInSettingsPanel />);
     const section = await screen.findByTestId('sign-in-auto-provision');
     expect(section.textContent).toMatch(/Viewer/);
-    expect(section.textContent).toMatch(/never through foxschema\.com/);
-    expect(section.textContent).toMatch(/never with Admin privileges/);
 
     const toggle = screen.getByTestId('sign-in-auto-provision-toggle') as HTMLInputElement;
     expect(toggle.checked).toBe(false);

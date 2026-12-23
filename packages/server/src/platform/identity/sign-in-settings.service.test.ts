@@ -7,12 +7,13 @@
  * admin screen. Secrets are stored encrypted and never read back out; the
  * environment wins and cannot be changed from the screen.
  */
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 process.env.APP_DB_PATH = ':memory:';
 process.env.APP_ENCRYPTION_KEY ||= '0'.repeat(64);
 
 import {
+  defaultClerkAddressError,
   assertPublicOidcHost,
   isPrivateOrReservedIp,
   normalizeAllowedDomains,
@@ -184,7 +185,7 @@ describe('Google Cloud at Google sign-in', () => {
 
 describe('Clerk OAuth compatibility & SSRF hardening', () => {
   it('auto-normalizes Clerk Discovery and OAuth endpoint URLs to the base issuer URL', () => {
-    const base = 'https://welcome-stork-5840.clerk.accounts.dev';
+    const base = 'https://clerk.foxschema.com';
     expect(normalizeIssuerUrl(`${base}/.well-known/openid-configuration`)).toBe(base);
     expect(normalizeIssuerUrl(`${base}/.well-known/openid-configuration/`)).toBe(base);
     expect(normalizeIssuerUrl(`${base}/oauth/authorize`)).toBe(base);
@@ -253,7 +254,7 @@ describe('Clerk OAuth compatibility & SSRF hardening', () => {
 
   it('blocks DNS rebinding to private/metadata IPs via assertPublicOidcHost', async () => {
     await expect(
-      assertPublicOidcHost('welcome-stork-5840.clerk.accounts.dev', async () => [{ address: '93.184.216.34' }])
+      assertPublicOidcHost('clerk.foxschema.com', async () => [{ address: '93.184.216.34' }])
     ).resolves.toBeUndefined();
 
     await expect(
@@ -275,7 +276,7 @@ describe('Clerk OAuth compatibility & SSRF hardening', () => {
         settings.saveProvider('clerk', {
           clientId: badId,
           clientSecret: 'oauth_secret_valid',
-          issuer: 'https://welcome-stork-5840.clerk.accounts.dev',
+          issuer: 'https://clerk.foxschema.com',
         })
       ).rejects.toThrow(/Clerk Dashboard → Configure → OAuth applications \(not pk_\/sk_ API keys\)/);
     }
@@ -284,7 +285,7 @@ describe('Clerk OAuth compatibility & SSRF hardening', () => {
         settings.saveProvider('clerk', {
           clientId: 'oauth_client_valid',
           clientSecret: badSecret,
-          issuer: 'https://welcome-stork-5840.clerk.accounts.dev',
+          issuer: 'https://clerk.foxschema.com',
         })
       ).rejects.toThrow(/Clerk Dashboard → Configure → OAuth applications \(not pk_\/sk_ API keys\)/);
     }
@@ -292,11 +293,11 @@ describe('Clerk OAuth compatibility & SSRF hardening', () => {
     await settings.saveProvider('clerk', {
       clientId: 'oauth_client_valid',
       clientSecret: 'oauth_secret_valid',
-      issuer: 'https://welcome-stork-5840.clerk.accounts.dev/.well-known/openid-configuration',
+      issuer: 'https://clerk.foxschema.com/.well-known/openid-configuration',
     });
     expect(await settings.provider('clerk')).toMatchObject({
       clientId: 'oauth_client_valid',
-      issuer: 'https://welcome-stork-5840.clerk.accounts.dev',
+      issuer: 'https://clerk.foxschema.com',
     });
   });
 
@@ -372,6 +373,47 @@ describe('Clerk OAuth compatibility & SSRF hardening', () => {
   });
 });
 
+describe("Clerk's page as the sign-in page", () => {
+  const WEB = 'https://web.foxschema.com';
+  const OTHER = 'https://fox.acme.com';
+
+  it("uses Fox's own Clerk app without any keys, only at the addresses registered with it", async () => {
+    expect(await settings.provider('clerk')).toBeNull();
+    await expect(settings.setClerkSignInPage(true, OTHER)).rejects.toThrow(/not at https:\/\/fox\.acme\.com/);
+    await settings.setClerkSignInPage(true, WEB);
+    expect(await settings.provider('clerk')).toMatchObject({ builtIn: true, clientSecret: '' });
+    expect(await settings.signInPage(WEB)).toBe('clerk');
+    // Reached at another address, Clerk would refuse to send people back: keep Fox's own page.
+    expect(await settings.signInPage(OTHER)).toBeNull();
+    // The Clerk card is for an app of one's own, and there is none.
+    expect((await settings.summary()).providers.find((p) => p.id === 'clerk')?.configured).toBe(false);
+    await settings.setClerkSignInPage(false, WEB);
+    expect(await settings.provider('clerk')).toBeNull();
+  });
+
+  it('prefers an own Clerk app at any address, and turning that off does not move people to the built-in one', async () => {
+    await settings.saveProvider('clerk', { clientId: 'c', clientSecret: 's', issuer: 'https://a.clerk.accounts.dev' });
+    expect(await settings.signInPage(OTHER)).toBeNull();
+    await settings.setClerkSignInPage(true, OTHER);
+    expect(await settings.signInPage(OTHER)).toBe('clerk');
+    expect(await settings.provider('clerk')).toMatchObject({ clientId: 'c' });
+    await settings.removeProvider('clerk');
+    expect(await settings.signInPage(WEB)).toBeNull();
+    expect(await settings.provider('clerk')).toBeNull();
+  });
+
+  it('does not fall back to the built-in app when an own one is only half set', async () => {
+    vi.stubEnv('SSO_CLERK_CLIENT_ID', 'only-the-id');
+    vi.stubEnv('SSO_CLERK_SIGN_IN_PAGE', 'on');
+    try {
+      expect(await settings.provider('clerk')).toBeNull();
+      expect(await settings.signInPage(WEB)).toBeNull();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+});
+
 describe('opt-in SSO auto-provisioning settings', () => {
   it('defaults to disabled (Safe-App invite-only) and normalizes allowedDomains', async () => {
     expect(await settings.autoProvision()).toEqual({ enabled: false, allowedDomains: [], source: null });
@@ -417,5 +459,17 @@ describe('opt-in SSO auto-provisioning settings', () => {
     expect(await settings.autoProvision()).toEqual({ enabled: false, allowedDomains: [], source: 'env' });
     process.env.SSO_ALLOWED_DOMAINS = '*';
     expect(await settings.autoProvision()).toEqual({ enabled: true, allowedDomains: ['*'], source: 'env' });
+  });
+});
+
+describe('defaultClerkAddressError', () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it('mentions Enterprise only in the Enterprise edition', () => {
+    vi.stubEnv('EDITION', '');
+    expect(defaultClerkAddressError('https://fox.test')).toContain('not at https://fox.test');
+    expect(defaultClerkAddressError('https://fox.test')).not.toMatch(/enterprise/i);
+    vi.stubEnv('EDITION', 'enterprise');
+    expect(defaultClerkAddressError('https://fox.test')).toMatch(/Enterprise SSO/);
   });
 });

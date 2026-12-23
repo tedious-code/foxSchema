@@ -169,12 +169,14 @@ describe('Clerk OAuth Application compatibility & OIDC hardening', () => {
     label: 'Clerk',
     clientId: 'clerk_oauth_client',
     clientSecret: 'clerk_oauth_secret',
-    issuer: 'https://welcome-stork-5840.clerk.accounts.dev',
+    issuer: 'https://clerk.foxschema.com',
     source: 'app',
   };
 
   it('requests default Clerk OAuth scopes (profile email, without openid)', () => {
     const url = new URL(authorizeUrl(clerkProvider, 'https://fox.test/api/auth/sso/clerk/callback', 'st', 'ch'));
+    // Without it, signing out of Fox and back in skips Clerk's sign-in page.
+    expect(url.searchParams.get('prompt')).toBe('login');
     expect(url.searchParams.get('scope')).toBe('profile email');
   });
 
@@ -207,7 +209,7 @@ describe('Clerk OAuth Application compatibility & OIDC hardening', () => {
     stubFetch(
       {
         access_token: 'tok',
-        id_token: jwt({ iss: 'https://welcome-stork-5840.clerk.accounts.dev/', sub: 'user_from_id_token' }),
+        id_token: jwt({ iss: 'https://clerk.foxschema.com/', sub: 'user_from_id_token' }),
       },
       { json: { email: 'User@Acme.com', email_verified: true } }
     );
@@ -230,7 +232,7 @@ describe('Clerk OAuth Application compatibility & OIDC hardening', () => {
     stubFetch(
       {
         access_token: 'tok',
-        id_token: jwt({ iss: 'https://welcome-stork-5840.clerk.accounts.dev', sub: 'user_999' }),
+        id_token: jwt({ iss: 'https://clerk.foxschema.com', sub: 'user_999' }),
       },
       { json: { email: 'user@acme.com', email_verified: true, user_id: 'user_123' } }
     );
@@ -288,7 +290,7 @@ describe('Clerk OAuth Application compatibility & OIDC hardening', () => {
       {
         access_token: 'tok',
         id_token: jwt({
-          iss: 'https://welcome-stork-5840.clerk.accounts.dev',
+          iss: 'https://clerk.foxschema.com',
           sub: 'user_123',
           aud: 'other_client_id',
         }),
@@ -301,7 +303,7 @@ describe('Clerk OAuth Application compatibility & OIDC hardening', () => {
       {
         access_token: 'tok',
         id_token: jwt({
-          iss: 'https://welcome-stork-5840.clerk.accounts.dev',
+          iss: 'https://clerk.foxschema.com',
           sub: 'user_123',
           aud: ['other_client_a', 'other_client_b'],
         }),
@@ -314,7 +316,7 @@ describe('Clerk OAuth Application compatibility & OIDC hardening', () => {
       {
         access_token: 'tok',
         id_token: jwt({
-          iss: 'https://welcome-stork-5840.clerk.accounts.dev',
+          iss: 'https://clerk.foxschema.com',
           sub: 'user_123',
           aud: ['other_client', clerkProvider.clientId],
         }),

@@ -45,13 +45,32 @@ const ENV: Record<SsoProviderId, { id: string; secret: string; tenant?: string; 
   },
 };
 
+/**
+ * Fox's own Clerk app, used when this install has none of its own, so that
+ * turning sign-in on asks for no keys. It is a public OAuth client: there is
+ * no secret to ship, and PKCE protects the exchange. Clerk sends people back
+ * only to addresses registered with the app, which are these.
+ */
+const DEFAULT_CLERK = {
+  clientId: 'PDE5gt59FwS663M6',
+  issuer: 'https://clerk.foxschema.com',
+};
+export const DEFAULT_CLERK_ORIGINS: readonly string[] = [
+  'https://web.foxschema.com',
+  'http://localhost:3210',
+  'http://localhost:5173',
+];
+
 export type SettingSource = 'env' | 'app';
 
 export interface SsoProviderConfig {
   id: SsoProviderId;
   label: string;
   clientId: string;
+  /** Empty for a public client: Fox's own Clerk app. */
   clientSecret: string;
+  /** Fox's own Clerk app rather than one this install set up. */
+  builtIn?: boolean;
   /** Microsoft only: a tenant id or domain, or `common` / `organizations` / `consumers`. */
   tenant?: string;
   /** Clerk only: the Clerk Frontend API / OIDC issuer URL (e.g. `https://your-app.clerk.accounts.dev`). */
@@ -116,6 +135,14 @@ export interface SsoAutoProvisionSummary {
   source: SettingSource | null;
 }
 
+export interface ClerkSignInPage {
+  /** Opening Fox goes straight to Clerk's page, once Clerk is configured. */
+  enabled: boolean;
+  source: SettingSource | null;
+  /** Whether it uses Fox's own Clerk app, because this install has none. */
+  builtIn: boolean;
+}
+
 export interface SignInSettingsSummary {
   publicUrl: string;
   publicUrlSource: SettingSource | null;
@@ -126,6 +153,8 @@ export interface SignInSettingsSummary {
   googleCloud: GoogleCloudAtSignIn;
   /** Whether verified direct SSO sign-ins may auto-create non-admin accounts. */
   autoProvision: SsoAutoProvisionSummary;
+  /** Whether Clerk's page is this install's sign-in page. */
+  clerkSignInPage: ClerkSignInPage;
 }
 
 interface StoredAutoProvision {
@@ -156,6 +185,7 @@ const BROKER_KEY = 'auth.broker';
 const BROKER_ADMINS_KEY = 'auth.broker.admins';
 const GOOGLE_CLOUD_KEY = 'auth.sso.google.cloud';
 const AUTO_PROVISION_KEY = 'auth.sso.auto_provision';
+const CLERK_PAGE_KEY = 'auth.sso.clerk.sign_in_page';
 const SECURITIES: SmtpSecurity[] = ['tls', 'starttls', 'none'];
 
 const CLERK_API_KEY_PREFIX = /^(pk_test_|pk_live_|sk_test_|sk_live_)/i;
@@ -211,6 +241,21 @@ function parse<T>(raw: string | undefined): T | null {
   } catch {
     return null;
   }
+}
+
+/**
+ * Whether the Sign-in tab offers Enterprise SSO: sign-in apps of one's own and
+ * the foxschema.com relay. It decides what the tab shows, not what works: a
+ * provider already set up, or set by SSO_*, keeps working in any edition.
+ */
+export function enterpriseSso(): boolean {
+  return env('EDITION').toLowerCase() === 'enterprise';
+}
+
+/** Why Fox's own Clerk app cannot be used at `origin`, and what to do. */
+export function defaultClerkAddressError(origin: string): string {
+  const own = enterpriseSso() ? ' To use this address, add your own Clerk app under Enterprise SSO.' : '';
+  return `Fox's built-in sign-in works at ${DEFAULT_CLERK_ORIGINS.join(', ')}, not at ${origin}.${own}`;
 }
 
 export function isSsoProviderId(id: string): id is SsoProviderId {
@@ -465,9 +510,33 @@ export class SignInSettings {
     return parse<StoredProvider>(await this.settings.get(providerKey(id)));
   }
 
-  /** One provider with its secret, for the sign-in flow; null when not configured. */
+  /**
+   * One provider with its secret, for the sign-in flow; null when not
+   * configured. Clerk falls back to Fox's own app once its page is turned on.
+   */
   async provider(id: string): Promise<SsoProviderConfig | null> {
     if (!isSsoProviderId(id)) return null;
+    if (id === 'clerk' && (await this.usesDefaultClerk())) {
+      return (await this.clerkSignInPage()).enabled ? this.defaultClerk() : null;
+    }
+    return this.ownProvider(id);
+  }
+
+  private defaultClerk(): SsoProviderConfig {
+    return { id: 'clerk', label: LABELS.clerk, ...DEFAULT_CLERK, clientSecret: '', builtIn: true, source: 'app' };
+  }
+
+  /**
+   * True when nobody started setting up a Clerk app here. A half-set or
+   * unreadable one is a mistake to report, not a reason to switch to another
+   * Clerk, whose users are different people.
+   */
+  private async usesDefaultClerk(): Promise<boolean> {
+    return !env(ENV.clerk.id) && !(await this.storedProvider('clerk'))?.clientId;
+  }
+
+  /** A provider this install set up itself. */
+  private async ownProvider(id: SsoProviderId): Promise<SsoProviderConfig | null> {
     const fromEnv = this.envProvider(id);
     if (fromEnv) return fromEnv;
     const stored = await this.storedProvider(id);
@@ -540,6 +609,8 @@ export class SignInSettings {
 
   async removeProvider(id: SsoProviderId): Promise<void> {
     await this.settings.set(providerKey(id), '');
+    // Never move people to Fox's own Clerk app unasked: its users are others.
+    if (id === 'clerk') await this.settings.set(CLERK_PAGE_KEY, 'off');
   }
 
   private envMail(): MailConfig | null {
@@ -700,6 +771,43 @@ export class SignInSettings {
   }
 
   /**
+   * Whether Clerk's page is this install's sign-in page. Off until an admin
+   * turns it on. SSO_CLERK_SIGN_IN_PAGE=on|off sets it on the server.
+   */
+  async clerkSignInPage(): Promise<ClerkSignInPage> {
+    const fromEnv = env('SSO_CLERK_SIGN_IN_PAGE').toLowerCase();
+    const builtIn = await this.usesDefaultClerk();
+    if (fromEnv === 'on' || fromEnv === 'true') return { enabled: true, source: 'env', builtIn };
+    if (fromEnv === 'off' || fromEnv === 'false') return { enabled: false, source: 'env', builtIn };
+    const stored = await this.settings.get(CLERK_PAGE_KEY);
+    return { enabled: stored === 'on', source: stored ? 'app' : null, builtIn };
+  }
+
+  /** `origin`: the address people reach this install at. */
+  async setClerkSignInPage(enabled: boolean, origin: string): Promise<void> {
+    if (env('SSO_CLERK_SIGN_IN_PAGE')) {
+      throw new Error("Using Clerk's page to sign in is set by SSO_CLERK_SIGN_IN_PAGE on the server.");
+    }
+    if (enabled) {
+      if (await this.usesDefaultClerk()) {
+        if (!DEFAULT_CLERK_ORIGINS.includes(origin)) throw new Error(defaultClerkAddressError(origin));
+      } else if (!(await this.ownProvider('clerk'))) {
+        throw new Error('Finish setting up your own Clerk app, or turn it off.');
+      }
+    }
+    await this.settings.set(CLERK_PAGE_KEY, enabled ? 'on' : 'off');
+  }
+
+  /** The page people sign in on, for the browser: null is Fox's own. */
+  async signInPage(origin: string): Promise<'clerk' | null> {
+    if (!(await this.clerkSignInPage()).enabled) return null;
+    const clerk = await this.provider('clerk');
+    // Clerk would refuse to send people back here, and they could not get in.
+    if (!clerk || (clerk.builtIn && !DEFAULT_CLERK_ORIGINS.includes(origin))) return null;
+    return 'clerk';
+  }
+
+  /**
    * Opt-in SSO auto-provisioning: off by default (invite-only). When enabled,
    * direct OAuth/OIDC sign-ins with a verified email in `allowedDomains` may
    * create a non-admin member account automatically. With no domains it stays
@@ -761,7 +869,7 @@ export class SignInSettings {
       SSO_PROVIDER_IDS.map(async (id): Promise<SsoProviderSummary> => {
         const fromEnv = this.envProvider(id);
         const stored = fromEnv ? null : await this.storedProvider(id);
-        const active = await this.provider(id);
+        const active = await this.ownProvider(id);
         return {
           id,
           label: LABELS[id],
@@ -797,6 +905,7 @@ export class SignInSettings {
       broker: { ...broker, url: brokerUrl(), admins: admins.allowed, adminsSource: admins.source },
       googleCloud: await this.googleCloudAtSignIn(),
       autoProvision: await this.autoProvision(),
+      clerkSignInPage: await this.clerkSignInPage(),
     };
   }
 }

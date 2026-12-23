@@ -1,0 +1,10 @@
+# Findings already checked and known to be safe, one per line:
+#   commit:file:rule:line
+# Each entry covers a single line of a single old commit, so a new key in the
+# same file is still reported. Never list a real secret here: revoke it instead.
+
+# Fake private keys (seven characters of filler) in the first version of the
+# Google Cloud secrets tests.
+8972b387e93556b7a7667e48b1f054444c198ab9:packages/server/src/features/admin/cloud-provider-credentials.service.test.ts:private-key:99
+8972b387e93556b7a7667e48b1f054444c198ab9:packages/server/src/internal/cloud-secrets.test.ts:private-key:55
+8972b387e93556b7a7667e48b1f054444c198ab9:packages/workflow-engine/src/common/credentials/gcp-service-account.test.ts:private-key:21

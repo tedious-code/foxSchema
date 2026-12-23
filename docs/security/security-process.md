@@ -187,8 +187,9 @@ Real secret found:
 3. Force-push and notify all team members to re-clone.
 
 False positive:
-1. Add to `.gitleaks.toml` allowlist with a rationale comment.
-2. Never add a broad regex that could suppress real findings.
+1. If only an old commit is flagged, add that finding's fingerprint (`commit:file:rule:line`) to `.gitleaksignore` with a comment saying why it is safe. A new secret in the same file is still reported.
+2. If the value is still in the code, add it to the `.gitleaks.toml` allowlist with a rationale comment.
+3. Never add a broad regex that could suppress real findings.
 
 ### Responding to a CodeQL finding
 

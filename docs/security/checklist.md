@@ -35,7 +35,7 @@ a clean lint says nothing about correctness. It is not a code review.
       messages.
 - [ ] New settings are added to `.env.example` with an **empty** value. Real
       values go in `.env`, which git ignores.
-- [ ] A new `.gitleaks.toml` allowlist entry has a comment saying why the value
+- [ ] A new `.gitleaks.toml` or `.gitleaksignore` entry has a comment saying why the value
       is safe (for example, a local Docker credential that is not used in
       production).
 - [ ] If a secret was ever pushed, rotate it. Removing the commit is not enough.

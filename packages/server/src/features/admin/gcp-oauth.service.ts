@@ -48,7 +48,7 @@ export const GCP_OAUTH_STATE_PATH = '/api/app-secrets/providers/gcp/oauth';
 export const GCP_OAUTH_DEFAULT_NAME = 'Google Cloud';
 
 const GOOGLE_NOT_CONFIGURED =
-  'Connect Google Cloud needs this install’s own Google OAuth client (Access control → Sign-in → Google). The Fox sign-in service cannot access Secret Manager.';
+  'Connect Google Cloud needs this install’s own Google OAuth client (Access control → Sign-in → Google).';
 
 function sameText(a: string, b: string): boolean {
   const x = Buffer.from(a);

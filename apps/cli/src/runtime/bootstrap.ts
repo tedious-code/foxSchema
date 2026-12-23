@@ -14,7 +14,9 @@ export function applyEnv(): boolean {
   const dek = process.env.FOXSCHEMA_KEY || getDek(c.email) || '';
   if (dek) process.env.APP_ENCRYPTION_KEY = dek;
   if (c.email) process.env.APP_USER_EMAIL = c.email;
-  process.env.APP_KEY_SCHEME = c.keyScheme;
+  // The email-bound scheme needs an email. A key from the environment comes
+  // without one until `fox setup`, and then nothing could be encrypted.
+  process.env.APP_KEY_SCHEME = c.email || process.env.APP_USER_EMAIL ? c.keyScheme : 'v1';
   process.env.APP_DB_ENGINE = c.dbEngine;
   if (c.dbEngine === 'sqlite') {
     const dbPath = c.dbPath || DEFAULT_DB_PATH;

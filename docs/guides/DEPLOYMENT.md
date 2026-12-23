@@ -33,17 +33,17 @@ Every install requires sign-in with an email and password — Docker and the CLI
   it controls at 127.0.0.1 (DNS rebinding), so a connection from this machine
   alone does not prove that someone at it asked. Behind a reverse proxy every
   visitor counts as remote.
-- **No self-registration.** Admins invite people under **Profile → Access
-  control → App users**: an invite sends a one-time code, and the person chooses
+- **No self-registration** by default. Admins invite people under **Profile →
+  App users & roles → App users**: an invite sends a one-time code, and the person chooses
   their own password. (A starting password to hand over still works.)
 - **Forgot password** on the sign-in page sends a one-time reset code (30
   minutes, works once, ends every other session). Admins can also send one from
   the user's row. See [Email for invites and resets](#email-for-invites-and-resets).
-- **Google, Microsoft and GitHub** sign in an existing account whose email the
-  provider has verified. Set them up under **Access control → Sign-in**, or with
-  the `SSO_*` variables. Once the sign-in page has loaded the provider list,
-  Google and GitHub stay on the page through a brief broker or network error
-  (`SsoButtons` caches `GET /api/auth/sso/providers` and retries).
+- **Google, GitHub, Microsoft and email through Clerk** is one switch under
+  **Access control → Sign-in**, with no keys to enter. Sign-in apps of your own
+  use the `SSO_*` variables. Either way it opens an existing account whose email
+  the provider has verified, unless automatic accounts are on. See
+  [Access: sign-in + SSO](#access-sign-in--sso).
 - **Sign-in is rate-limited** per address (20 per 15 minutes). After 5 wrong
   passwords for one email from one address, that address is locked out of that
   email for 15 minutes; after 50 from any addresses together, the email is
@@ -53,7 +53,7 @@ Every install requires sign-in with an email and password — Docker and the CLI
 - **Workspace invites are rate-limited** per inviter (20 per 15 minutes): an
   invite can create an account and email it a code.
 - First UI open can still show the **email subscriber wizard** (public; before sign-in).
-- Admins configure role permissions and assign users under **Profile → Access control**.
+- Admins configure role permissions and assign users under **Profile → App users & roles**.
   **Admins: One / Several** lives there (`FOX_ADMIN_POLICY` overrides it). Saved
   connections, snapshots, runs and secrets belong to a **workspace**; every
   account has a personal one. Admins see every workspace and open one only by
@@ -146,14 +146,11 @@ docker compose -f docker-compose.app.yml up -d
 | `FOX_DUCKDB_BACKUP_DIR` | `./backups` (under the server's working directory) | The one folder DuckDB SQL may write to or read from, so **Run backup now** can `EXPORT DATABASE` there. Every other file is off limits to DuckDB SQL. Fox creates it on the first backup if it is missing (only this folder, never a path from the SQL). |
 | `FOX_INSECURE_DEV` | off | `1` lets a development server (no `NODE_ENV=production`) listen on a network address. Such a server encrypts saved credentials with a development key when `APP_ENCRYPTION_KEY` is unset and sends its session cookie without the Secure flag (unless the request came over HTTPS), so use it only on a network you trust. |
 | `FOX_SESSION_IDLE_HOURS` | `8` | A session unused this long ends, whatever its 7-day expiry. `0` turns the idle limit off. People can also end their other sessions from the profile menu (**Sign out other sessions**). |
-| `SSO_*` | — | OAuth for Google / Microsoft / GitHub (see below). Can also be set under Access control → Sign-in. |
+| `SSO_*` | — | Clerk's page as the sign-in page, and sign-in apps of your own: Google / Microsoft / GitHub / Clerk. See [Access: sign-in + SSO](#access-sign-in--sso). |
 | `GCP_OAUTH_CLIENT_ID`, `GCP_OAUTH_CLIENT_SECRET` | — | A Google OAuth client just for **Connect Google Cloud** (Secret Manager). Unset: it uses the Google sign-in client. Its only redirect URI is `{APP_PUBLIC_URL}/api/app-secrets/providers/gcp/oauth/callback`. |
 | `SSO_GOOGLE_CONNECT_GCP` | off | `on`: signing in with this install's own Google app also asks for read-only Google Cloud access and, on the first grant, saves a **Google Cloud** connection in the person's personal workspace (see **Google Cloud Secret Manager (OAuth)** below). Also a switch on the Google card under Access control → Sign-in. |
 | `APP_PUBLIC_URL` | — | The URL people reach Fox at (`https://fox.example.com`). Invite and reset emails link here; SSO callbacks use it. `SSO_REDIRECT_BASE` is read as a fallback. Can also be set on the Sign-in screen. |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURITY`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM` | — | Relay for invite and password-reset emails. `SMTP_SECURITY` is `tls` (465), `starttls` (587, default) or `none`. Needs at least `SMTP_HOST` and `SMTP_FROM`. See [Email for invites and resets](#email-for-invites-and-resets). |
-| `FOX_SSO_BROKER` | off | `on` lets people sign in with Google / GitHub **through the Fox sign-in service** on foxschema.com, with no OAuth app of your own (also a switch under Access control → Sign-in). See [Fox sign-in service](#fox-sign-in-service). |
-| `FOX_SSO_BROKER_ADMINS` | on | `off` keeps admin accounts from signing in through the Fox sign-in service, so whoever controls foxschema.com or its signing key cannot sign in as an admin here. Also a checkbox under Access control → Sign-in. |
-| `FOX_SSO_BROKER_URL` | `https://foxschema.com/wp-json/foxschema/v1/sso` | Where the sign-in service lives. |
 | `FOX_GIT_DIR` | beside the metadata DB (`<dir>/git`), else `~/.foxschema/git` | Where Fox keeps local copies of the Git repositories migrations are committed to (bare clones; safe to delete — they are fetched again). |
 | `FOX_GIT_ALLOW_HTTP` | off | Development only: accept `http://` Git remotes. Ignored when `NODE_ENV=production`; production remotes are always `https://`. |
 | `FOX_TRUST_PROXY` | `loopback, linklocal, uniquelocal` | Which peers' `X-Forwarded-*` headers are believed. Only a proxy may say who the client is; trusting everyone let any client pick its own address and skip rate limits. Set to your proxy's address or CIDR if it is on a public IP, or `true` / `false`. A trusted peer that forwards for others is also charged as one connection on the sign-in, setup and reset limits, at ten clients' worth, so a client in a trusted range that invents `X-Forwarded-For` addresses cannot step around them. |
@@ -329,7 +326,6 @@ What is held in memory:
 | State | Where |
 |---|---|
 | Failed sign-in counts and lockouts | `packages/server/src/platform/identity/sign-in-throttle.ts` |
-| Fox sign-in service assertions already used (replay check) | `packages/server/src/platform/identity/sso-broker.ts` |
 | First-run setup, one at a time | `packages/server/src/platform/identity/auth.service.ts` |
 | Rate-limit buckets | `packages/server/src/platform/guards/rate-limit-core.ts` |
 | Idempotency keys for retried writes | `packages/server/src/platform/guards/idempotency.ts` |
@@ -349,7 +345,15 @@ another machine needs the one-time code from the server log. Complete setup
 before exposing a new deployment, and still keep internet-facing installs behind
 TLS and, ideally, a VPN or your platform's access controls.
 
-For a shared deployment, declare it and add SSO if you use one:
+**The simple way:** an admin turns on **Let people sign in with these** (Access
+control → Sign-in), or the server sets `SSO_CLERK_SIGN_IN_PAGE=on`. People then
+sign in with Google, GitHub, Microsoft or email on Clerk's page, through Fox's
+own Clerk app. That app is a public OAuth client with PKCE, so there is no secret
+to set or leak. It works only at `https://web.foxschema.com`,
+`http://localhost:3210` and `http://localhost:5173`.
+
+**At any other address,** or to use your own apps, declare the shared deployment
+and set them up:
 
 ```bash
 LOCAL_SINGLE_USER=false
@@ -363,11 +367,26 @@ SSO_GITHUB_CLIENT_SECRET=...
 SSO_MICROSOFT_CLIENT_ID=...
 SSO_MICROSOFT_CLIENT_SECRET=...
 SSO_MICROSOFT_TENANT=common
+SSO_CLERK_CLIENT_ID=...                       # the OAuth application's, not a pk_/sk_ key
+SSO_CLERK_CLIENT_SECRET=...
+SSO_CLERK_ISSUER=https://your-app.clerk.accounts.dev   # or the Discovery URL
 ```
 
 Set each provider's OAuth redirect/callback to `${SSO_REDIRECT_BASE}/api/auth/sso/<provider>/callback`
 (the Sign-in screen shows it, ready to copy).
-SSO proves who someone is; an admin still has to add their account first.
+SSO proves who someone is; an admin still has to add their account first, unless
+automatic accounts are on:
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `EDITION` | `community` | `enterprise`: the **Sign-in** tab also offers sign-in apps of your own (Enterprise SSO). It changes only what the tab shows: `SSO_*` works in every edition. |
+| `SSO_CLERK_SIGN_IN_PAGE` | off | `on`: opening Fox goes straight to Clerk's sign-in page (also the first switch on the **Sign-in** tab). Without `SSO_CLERK_*` it uses Fox's own Clerk app, which works only at `https://web.foxschema.com`, `http://localhost:3210` and `http://localhost:5173`. Fox passwords still work at `/?password=1`. |
+| `SSO_AUTO_PROVISION` | off | `on`: a verified SSO sign-in without an account gets a **Viewer** account and a personal workspace. |
+| `SSO_ALLOWED_DOMAINS` | none | The email domains that may get one, such as `acme.com, acme.io`. Without it `SSO_AUTO_PROVISION` stays off. `*` allows any verified email: only when the provider limits who can sign in. |
+| `FOX_ALLOW_LOCAL_ISSUER` | off | `1`: accept a Clerk issuer on `localhost` / `127.0.0.1` with `NODE_ENV=production`. For testing. |
+
+Fox reaches the Clerk issuer only at public addresses, and connects to the address
+it checked.
 
 Which email SSO trusts, per provider — the part that decides whose account opens:
 
@@ -375,30 +394,10 @@ Which email SSO trusts, per provider — the part that decides whose account ope
 |---|---|
 | Google | only with `email_verified: true` |
 | GitHub | the account's **primary, verified** address from `/user/emails` |
+| Clerk | only with `email_verified: true`; the login is tied to that Clerk instance |
 | Microsoft | a personal Microsoft account; a work account whose domain Microsoft marks verified (`xms_edov`); or any account of the tenant in `SSO_MICROSOFT_TENANT` when it is a single tenant ID. With `common` / `organizations`, an unverified work-account email is refused — any tenant's admin can type any address into it. |
 
 The flow uses PKCE (S256) and a state cookie compared in constant time.
-
-### Fox sign-in service
-
-Registering a Google client and a GitHub app is a chore for a single install.
-Instead, an admin can turn on **Use the Fox sign-in service** (Access control →
-Sign-in, or `FOX_SSO_BROKER=on`): the Google and GitHub buttons then go through
-foxschema.com, which holds one app for each.
-
-1. Fox sends the browser to `…/sso/start` with a random nonce, also kept in an
-   HttpOnly cookie in that browser, and its own callback URL.
-2. foxschema.com signs the person in with the provider (PKCE), keeps only a
-   provider-verified email (Google `email_verified`; GitHub's verified primary
-   address), and sends the browser back with an **Ed25519-signed assertion**
-   valid for two minutes.
-3. Fox checks the signature against `…/sso/jwks`, that the assertion is for
-   **its own callback URL** and **this browser's nonce**, that it is fresh and
-   unused, and then signs in an **existing** account with that email.
-
-Turning it on trusts foxschema.com to say who is signing in, and it sees the
-emails used (it does not store them). It is off by default for that reason.
-An install's own Google or GitHub app, when configured, is used instead.
 
 ### Using Fox before creating an account
 
@@ -534,7 +533,7 @@ authorized redirect URI on that Google Cloud OAuth app:
 ```
 
 That is separate from the sign-in callback (`/api/auth/sso/google/callback`).
-The Fox sign-in service cannot grant Secret Manager. The Google user still needs
+Signing in through Clerk does not grant Secret Manager. The Google user still needs
 IAM `secretmanager.secretAccessor` (and `secretmanager.viewer` to list) on the
 chosen secrets. Do not download a service-account JSON key. For CI / headless,
 use **Workload Identity Federation** (`external_account` client config on the
@@ -562,7 +561,7 @@ already in use there is never replaced, a grant the person turns down on
 Google's screen saves nothing, and the sign-in succeeds either way. Google
 sends no refresh token on later sign-ins, so someone who deletes that
 connection reconnects with **Connect Google Cloud**. It needs this install's
-own Google app: the Fox sign-in service cannot grant Google Cloud access. And it
+own Google app. And it
 does nothing while `GCP_OAUTH_CLIENT_ID` / `GCP_OAUTH_CLIENT_SECRET` give Google
 Cloud a client of its own: Fox refreshes the token with that client, and Google
 refuses a token granted to another one. The admin card says so.

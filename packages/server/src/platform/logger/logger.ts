@@ -56,7 +56,7 @@ const REDACT_PATHS = [
 
 /**
  * Query parameters whose values are one-time credentials: an OAuth `code` and
- * `state`, the Fox sign-in service's signed `assertion`, and tokens a provider
+ * `state`, a signed `assertion`, and tokens a provider
  * may put in a URL. A browser brings them back on a GET redirect, so without
  * this they land in the access log with the rest of the URL.
  */

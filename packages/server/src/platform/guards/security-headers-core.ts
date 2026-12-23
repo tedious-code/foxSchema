@@ -23,16 +23,32 @@ export interface SecurityHeaderOptions {
   isProduction?: boolean;
   /** Opt-in: allow the pinned Pyodide WASM CDN for browser `-- @py` cells. Defaults to FOX_PYODIDE_CDN=1. */
   allowPyodideCdn?: boolean;
+  /** Opt-in: allow the configured Sentry ingest origin when frontend Sentry is active in production. */
+  sentryIngestOrigin?: string;
 }
 
 const PYODIDE_CDN_PREFIX = 'https://cdn.jsdelivr.net/pyodide/v0.27.5/full/';
 
-function cspFor(isProduction: boolean, allowPyodideCdn: boolean): string {
+function isSafeOrigin(raw: string | undefined): raw is string {
+  if (!raw || /[\s;,'"]/.test(raw)) return false;
+  try {
+    const parsed = new URL(raw);
+    return (parsed.protocol === 'https:' || parsed.protocol === 'http:') && parsed.origin === raw;
+  } catch {
+    return false;
+  }
+}
+
+function cspFor(isProduction: boolean, allowPyodideCdn: boolean, sentryIngestOrigin?: string): string {
   const scriptSrc = allowPyodideCdn
     ? `script-src 'self' 'wasm-unsafe-eval' ${PYODIDE_CDN_PREFIX}`
     : "script-src 'self'";
-  const connectBase = isProduction ? "connect-src 'self'" : "connect-src 'self' ws: wss:";
-  const connectSrc = allowPyodideCdn ? `${connectBase} ${PYODIDE_CDN_PREFIX}` : connectBase;
+  const connectParts = [isProduction ? "connect-src 'self'" : "connect-src 'self' ws: wss:"];
+  if (allowPyodideCdn) connectParts.push(PYODIDE_CDN_PREFIX);
+  if (isSafeOrigin(sentryIngestOrigin)) {
+    connectParts.push(sentryIngestOrigin);
+  }
+  const connectSrc = connectParts.join(' ');
   return [
     "default-src 'self'",
     scriptSrc,
@@ -66,6 +82,7 @@ export function securityHeadersFor(
     hsts = false,
     isProduction = process.env.NODE_ENV === 'production',
     allowPyodideCdn = process.env.FOX_PYODIDE_CDN === '1',
+    sentryIngestOrigin,
   } = options;
   const isApi = path.startsWith('/api');
 
@@ -92,7 +109,7 @@ export function securityHeadersFor(
     headers['Strict-Transport-Security'] = 'max-age=31536000; includeSubDomains';
   }
   if (servesUi && !isApi) {
-    headers['Content-Security-Policy'] = cspFor(isProduction, allowPyodideCdn);
+    headers['Content-Security-Policy'] = cspFor(isProduction, allowPyodideCdn, sentryIngestOrigin);
   }
   return headers;
 }

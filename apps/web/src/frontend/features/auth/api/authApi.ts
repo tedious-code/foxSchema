@@ -74,8 +74,20 @@ export async function fetchSsoProviders(): Promise<SsoProvider[]> {
 }
 
 /** Full-page redirect into the provider's OAuth flow (returns to the app on success). */
-export function startSso(id: SsoProviderId): void {
-  window.location.href = `${getApiBase()}/auth/sso/${id}/start`;
+export function startSso(id: SsoProviderId, opts: { replace?: boolean } = {}): void {
+  const url = `${getApiBase()}/auth/sso/${id}/start`;
+  if (opts.replace) window.location.replace(url);
+  else window.location.href = url;
+}
+
+/** Whose link is waiting for a password in this browser, or null when there is none (any more). */
+export async function apiPendingSsoLink(): Promise<{ email: string; provider: string } | null> {
+  try {
+    const res = await fetch(`${getApiBase()}/auth/sso/link`, { credentials: 'include', cache: 'no-store' });
+    return (await parseJsonResponse<{ pending: { email: string; provider: string } | null }>(res)).pending;
+  } catch {
+    return null;
+  }
 }
 
 /** Confirm the existing account password to link a pending SSO/Clerk identity. */

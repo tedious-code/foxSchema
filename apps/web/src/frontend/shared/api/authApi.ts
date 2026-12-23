@@ -37,6 +37,8 @@ export interface SetupState {
   setupCodeRequired: boolean;
   /** Whether the install is a demo; absent from a server that predates demo mode. */
   demo?: DemoModeInfo;
+  /** `clerk`: people sign in on Clerk's page. Absent from a server that predates it. */
+  signInPage?: 'clerk' | null;
 }
 
 const NO_SETUP: SetupState = { setupRequired: false, setupEmail: null, setupCodeRequired: false };
@@ -187,6 +189,8 @@ export async function apiAdminListUsers(): Promise<{
     active: boolean;
     /** False while an invite has not been accepted. */
     passwordSet?: boolean;
+    /** Providers whose sign-in is linked to this account. */
+    ssoProviders?: string[];
     createdAt: string;
     permissions: Permission[];
   }>;
@@ -287,13 +291,17 @@ export interface MailSettings {
   from: string;
 }
 
+export interface SsoAutoProvisionSettings {
+  enabled: boolean;
+  allowedDomains: string[];
+  source: SettingSource | null;
+}
+
 export interface SignInSettingsState {
   publicUrl: string;
   publicUrlSource: SettingSource | null;
   providers: SsoProviderSettings[];
   mail: MailSettings;
-  /** Google / GitHub through the Fox sign-in service on foxschema.com. */
-  broker: { enabled: boolean; source: SettingSource | null; url: string; admins: boolean; adminsSource: SettingSource | null };
   /** Demo mode: a banner on every page and `hint` on the sign-in page. */
   demo: { on: boolean; hint: string };
   /**
@@ -301,6 +309,19 @@ export interface SignInSettingsState {
    * `dedicatedClient`: GCP_OAUTH_CLIENT_ID is set, so it never does.
    */
   googleCloud: { enabled: boolean; source: SettingSource | null; dedicatedClient: boolean };
+  /** Opt-in SSO auto-provisioning for verified direct OAuth/OIDC sign-ins. */
+  autoProvision: SsoAutoProvisionSettings;
+  /** Whether to offer sign-in apps of one's own (EDITION=enterprise on the server). */
+  enterpriseSso: boolean;
+  /** Whether opening Fox goes straight to Clerk's sign-in page. */
+  clerkSignInPage: {
+    enabled: boolean;
+    source: SettingSource | null;
+    /** It uses Fox's own Clerk app, because this install has none. */
+    builtIn: boolean;
+    /** False when that app cannot send people back to this address. */
+    works: boolean;
+  };
 }
 
 export async function apiSignInSettings(): Promise<SignInSettingsState> {
@@ -349,22 +370,25 @@ export async function apiSendTestEmail(to: string): Promise<void> {
   await api.post('/admin/sign-in/mail/test', { to }, EMPTY_OK);
 }
 
-export async function apiSetSignInService(enabled: boolean): Promise<void> {
-  await api.put('/admin/sign-in/broker', { enabled }, EMPTY_OK);
-}
-
 /** Whether Google sign-in also asks for Google Cloud access and saves a connection. */
 export async function apiSetGoogleCloudAtSignIn(enabled: boolean): Promise<void> {
   await api.put('/admin/sign-in/google-cloud', { enabled }, EMPTY_OK);
 }
 
-/** Whether admin accounts may sign in through the Fox sign-in service. */
-export async function apiSetSignInServiceAdmins(admins: boolean): Promise<void> {
-  await api.put('/admin/sign-in/broker', { admins }, EMPTY_OK);
+/** Whether opening Fox goes straight to Clerk's sign-in page. */
+export async function apiSetClerkSignInPage(enabled: boolean): Promise<void> {
+  await api.put('/admin/sign-in/clerk-page', { enabled }, EMPTY_OK);
 }
 
 export async function apiSavePublicUrl(url: string): Promise<void> {
   await api.put('/admin/sign-in/public-url', { url }, EMPTY_OK);
+}
+
+export async function apiSaveSsoAutoProvision(input: {
+  enabled?: boolean;
+  allowedDomains?: string[];
+}): Promise<void> {
+  await api.put('/admin/sign-in/auto-provision', input, EMPTY_OK);
 }
 
 export async function apiAdminSetUserRole(userId: string, role: AppRole): Promise<void> {
@@ -373,6 +397,11 @@ export async function apiAdminSetUserRole(userId: string, role: AppRole): Promis
 
 export async function apiAdminSetUserActive(userId: string, active: boolean): Promise<void> {
   await api.put(`/admin/users/${encodeURIComponent(userId)}/active`, { active }, EMPTY_OK);
+}
+
+/** Remove a user's linked SSO logins; their sessions end. */
+export async function apiAdminUnlinkSso(userId: string): Promise<void> {
+  await api.delete(`/admin/users/${encodeURIComponent(userId)}/sso`, undefined, EMPTY_OK);
 }
 
 export async function apiAdminSetUserPassword(userId: string, password: string): Promise<void> {

@@ -49,6 +49,7 @@ export {
 
 /** Logging, so a host process writes into the same stream as the server. */
 export { getLogger } from './platform/logger/logger';
+export { initSentryServer, flushSentry } from './platform/logger/sentry';
 
 /** Signed Cloudflare CDN UI bundle lifecycle (used by CLI `foxschema ui`). */
 export {

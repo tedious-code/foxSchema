@@ -24,6 +24,7 @@ import {
   type AuthCodePurpose,
   type PasswordCodePurpose,
 } from './auth-codes';
+import { ANY_DOMAIN } from './sign-in-settings.service';
 import { clearFailures, lockedFor, recordFailure } from './sign-in-throttle';
 import { AppSettingsStore } from '../settings/app-settings.service';
 
@@ -105,6 +106,20 @@ function assertUserActive(row: UserRow): void {
   if (Number(row.active) === 0) {
     throw new Error('This account has been deactivated. Contact an administrator.');
   }
+}
+
+function isUniqueConstraintError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const e = err as { code?: unknown; errno?: unknown; message?: unknown };
+  const code = typeof e.code === 'string' ? e.code : '';
+  const msg = typeof e.message === 'string' ? e.message : '';
+  return (
+    code.startsWith('SQLITE_CONSTRAINT') ||
+    code === '23505' ||
+    code === 'ER_DUP_ENTRY' ||
+    e.errno === 1062 ||
+    /UNIQUE constraint failed|duplicate key|ER_DUP_ENTRY/i.test(msg)
+  );
 }
 
 /** The account an install that ran without sign-in stored everything under. */
@@ -341,7 +356,7 @@ export class AuthModule {
       await hashPassword(password),
       found.user_id,
     ]);
-    await store.run('DELETE FROM sessions WHERE user_id = ?', [found.user_id]);
+    await this.dropLinkedLogins(found.user_id);
     await store.run('DELETE FROM auth_codes WHERE user_id = ? AND used_at IS NULL', [found.user_id]);
     clearFailures(found.email);
     const row = await store.get<UserRow>(
@@ -474,30 +489,52 @@ export class AuthModule {
       await hashPassword(password),
       userId,
     ]);
-    await store.run('DELETE FROM sessions WHERE user_id = ?', [userId]);
+    await this.dropLinkedLogins(userId);
   }
 
   /**
-   * Log in via a verified external identity (SSO). The identity provider
-   * proves who someone is; whether they may use this install is still an
-   * admin's decision, so only an existing account signs in.
+   * Remove every linked SSO login and end the account's sessions. A password
+   * reset does this too: whoever knew the old password could have linked a
+   * login of their own, and it would outlive the reset. The next SSO sign-in
+   * links again after confirming the password; an account without a password
+   * links again by its email, so to keep someone out, deactivate it.
    */
-  async loginWithEmail(email: string, options: { allowAdmins?: boolean } = {}): Promise<{ user: AuthUser; token: string }> {
+  private async dropLinkedLogins(userId: string): Promise<void> {
     const store = await getStore();
-    const normalized = (email ?? '').trim().toLowerCase();
-    if (!normalized.includes('@')) throw new Error('SSO did not return a valid email.');
-    const row = await store.get<UserRow>(
-      'SELECT id, email, onboarding_completed, app_role, active FROM users WHERE email = ?',
-      [normalized]
-    );
-    if (!row) {
-      throw new Error(`No account for ${normalized}. Ask an administrator to add you.`);
+    await store.run('DELETE FROM user_identities WHERE user_id = ?', [userId]);
+    await store.run('DELETE FROM sessions WHERE user_id = ?', [userId]);
+  }
+
+  /** Admin removes a user's linked SSO logins (Access control). */
+  async adminUnlinkSso(userId: string): Promise<void> {
+    const exists = await (await getStore()).get<{ id: string }>('SELECT id FROM users WHERE id = ?', [userId]);
+    if (!exists) throw new Error('User not found.');
+    await this.dropLinkedLogins(userId);
+  }
+
+  private async insertSsoIdentityIdempotent(
+    store: Awaited<ReturnType<typeof getStore>>,
+    userId: string,
+    provider: string,
+    subject: string,
+    email: string,
+    now: string
+  ): Promise<void> {
+    try {
+      await store.run(
+        'INSERT INTO user_identities (id, user_id, provider, subject, email, verified_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+        [randomUUID(), userId, provider, subject, email, now, now]
+      );
+    } catch (err) {
+      if (!isUniqueConstraintError(err)) throw err;
+      const existing = await store.get<{ user_id: string }>(
+        'SELECT user_id FROM user_identities WHERE provider = ? AND subject = ?',
+        [provider, subject]
+      );
+      if (!existing || existing.user_id !== userId) {
+        throw new Error('This SSO account is already linked to a different user.');
+      }
     }
-    assertUserActive(row);
-    if (options.allowAdmins === false && toAppRole(row.app_role) === 'admin') {
-      throw new Error('Admin accounts cannot sign in through this service here. Use your password or this install’s own sign-in.');
-    }
-    return { user: await this.toAuthUser(row), token: await this.createSession(row.id) };
   }
 
   /**
@@ -516,7 +553,7 @@ export class AuthModule {
     provider: string;
     subject?: string;
     email: string;
-    allowAdmins?: boolean;
+    autoProvision?: { enabled: boolean; allowedDomains?: string[] };
   }): Promise<
     | { kind: 'ok'; user: AuthUser; token: string }
     | { kind: 'link_required'; userId: string; email: string; provider: string; subject: string }
@@ -526,6 +563,9 @@ export class AuthModule {
     const subject = (input.subject ?? '').trim();
     const normalized = (input.email ?? '').trim().toLowerCase();
     if (!normalized.includes('@')) throw new Error('SSO did not return a valid email.');
+    if ((await this.setupState()).setupRequired) {
+      throw new Error('Complete first-run administrator setup before signing in with SSO.');
+    }
 
     if (provider && subject) {
       const linked = await store.get<{ user_id: string }>(
@@ -539,11 +579,6 @@ export class AuthModule {
         );
         if (row) {
           assertUserActive(row);
-          if (input.allowAdmins === false && toAppRole(row.app_role) === 'admin') {
-            throw new Error(
-              'Admin accounts cannot sign in through this service here. Use your password or this install’s own sign-in.'
-            );
-          }
           return { kind: 'ok', user: await this.toAuthUser(row), token: await this.createSession(row.id) };
         }
       }
@@ -554,27 +589,77 @@ export class AuthModule {
       [normalized]
     );
     if (!row) {
-      throw new Error(`No account for ${normalized}. Ask an administrator to add you.`);
+      if (!input.autoProvision?.enabled) {
+        throw new Error(`No account for ${normalized}. Ask an administrator to add you.`);
+      }
+      if (!provider || !subject) {
+        throw new Error('SSO provider did not return a stable account identifier.');
+      }
+      assertEmail(normalized);
+      const allowed = (input.autoProvision.allowedDomains ?? [])
+        .map((d) => d.trim().toLowerCase().replace(/^@/, ''))
+        .filter(Boolean);
+      const domain = normalized.split('@')[1] ?? '';
+      if (!allowed.includes(ANY_DOMAIN) && !allowed.includes(domain)) {
+        throw new Error(
+          `Sign-in with ${normalized} is not allowed on this install. Use an approved email domain or ask an administrator to invite you.`
+        );
+      }
+      const now = new Date().toISOString();
+      const userId = randomUUID();
+      const defaultRole: AppRole = 'viewer';
+      const passwordHash = await hashPassword(randomUUID());
+      let targetRow: (UserRow & { password_set?: number | null }) | undefined;
+      try {
+        await store.run(
+          'INSERT INTO users (id, email, password_hash, created_at, app_role, password_set, email_verified_at) VALUES (?, ?, ?, ?, ?, 0, ?)',
+          [userId, normalized, passwordHash, now, defaultRole, now]
+        );
+        await ensurePersonalWorkspace(store, userId, normalized, defaultRole);
+        targetRow = {
+          id: userId,
+          email: normalized,
+          onboarding_completed: 0,
+          app_role: defaultRole,
+          active: 1,
+          password_set: 0,
+        };
+      } catch (err) {
+        if (!isUniqueConstraintError(err)) throw err;
+        targetRow = await store.get<UserRow & { password_set?: number | null }>(
+          'SELECT id, email, onboarding_completed, app_role, active, password_set FROM users WHERE email = ?',
+          [normalized]
+        );
+        if (!targetRow) throw err;
+        assertUserActive(targetRow);
+        if (Number(targetRow.password_set ?? 0) === 1) {
+          return { kind: 'link_required', userId: targetRow.id, email: normalized, provider, subject };
+        }
+        await ensurePersonalWorkspace(store, targetRow.id, normalized, toAppRole(targetRow.app_role));
+      }
+      await this.insertSsoIdentityIdempotent(store, targetRow.id, provider, subject, normalized, now);
+      const user = await this.toAuthUser(targetRow);
+      return { kind: 'ok', user, token: await this.createSession(targetRow.id) };
     }
     assertUserActive(row);
-    if (input.allowAdmins === false && toAppRole(row.app_role) === 'admin') {
-      throw new Error(
-        'Admin accounts cannot sign in through this service here. Use your password or this install’s own sign-in.'
-      );
+
+    if (Number(row.password_set ?? 0) === 1) {
+      if (!provider || !subject) {
+        throw new Error('SSO provider did not return a stable account identifier.');
+      }
+      return { kind: 'link_required', userId: row.id, email: normalized, provider, subject };
     }
 
     if (provider && subject) {
-      if (Number(row.password_set ?? 0) === 1) {
-        return { kind: 'link_required', userId: row.id, email: normalized, provider, subject };
-      }
       const now = new Date().toISOString();
-      await store.run(
-        'INSERT INTO user_identities (id, user_id, provider, subject, email, verified_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
-        [randomUUID(), row.id, provider, subject, normalized, now, now]
-      );
+      await this.insertSsoIdentityIdempotent(store, row.id, provider, subject, normalized, now);
       await store.run(
         'UPDATE users SET email_verified_at = COALESCE(email_verified_at, ?) WHERE id = ?',
         [now, row.id]
+      );
+      await store.run(
+        "DELETE FROM auth_codes WHERE user_id = ? AND purpose = 'invite' AND used_at IS NULL",
+        [row.id]
       );
     }
 
@@ -591,12 +676,13 @@ export class AuthModule {
     provider: string;
     subject: string;
     email: string;
-    allowAdmins?: boolean;
+    address?: string;
   }): Promise<{ user: AuthUser; token: string }> {
     const store = await getStore();
     const provider = (input.provider ?? '').trim().toLowerCase();
     const subject = (input.subject ?? '').trim();
     const normalized = (input.email ?? '').trim().toLowerCase();
+    const address = input.address ?? '';
     if (!provider || !subject || !normalized.includes('@')) {
       throw new Error('Invalid or expired SSO link request. Start the sign-in again.');
     }
@@ -607,18 +693,13 @@ export class AuthModule {
     );
     if (!row) throw new Error('Account not found.');
     assertUserActive(row);
-    if (input.allowAdmins === false && toAppRole(row.app_role) === 'admin') {
-      throw new Error(
-        'Admin accounts cannot sign in through this service here. Use your password or this install’s own sign-in.'
-      );
-    }
 
-    const locked = lockedFor(row.email);
+    const locked = lockedFor(row.email, address);
     if (locked > 0) throw new SignInLockedError(locked);
 
     const ok = row.password_hash ? await verifyPassword(input.password ?? '', row.password_hash) : false;
     if (!ok) {
-      recordFailure(row.email);
+      recordFailure(row.email, address);
       throw new Error('Incorrect password.');
     }
     clearFailures(row.email);
@@ -632,10 +713,7 @@ export class AuthModule {
     }
     const now = new Date().toISOString();
     if (!existing) {
-      await store.run(
-        'INSERT INTO user_identities (id, user_id, provider, subject, email, verified_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
-        [randomUUID(), row.id, provider, subject, normalized, now, now]
-      );
+      await this.insertSsoIdentityIdempotent(store, row.id, provider, subject, normalized, now);
     }
     await store.run(
       'UPDATE users SET email_verified_at = COALESCE(email_verified_at, ?) WHERE id = ?',

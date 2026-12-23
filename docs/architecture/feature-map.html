@@ -688,13 +688,13 @@ const AREAS = [
 
 const FEATURES = [
   { id: 'platform.auth', area: 'platform', name: 'Sign-in & accounts',
-    subs: ['Password sign-in', 'Register', 'First-run setup code', 'Launch session', 'Email verification', 'Forgot / reset password', 'SSO: Google, Microsoft, GitHub, broker (buttons stay after a brief broker error)', 'Sign out other sessions', 'Onboarding wizard'],
-    ui: 'Sign-in page, account banners', api: '/api/auth (18), /api/signup (3)',
+    subs: ['Password sign-in', 'Register', 'First-run setup code', 'Launch session', 'Email verification', 'Forgot / reset password', 'Clerk sign-in page: Google, GitHub, Microsoft, email', 'Own SSO apps (Enterprise)', 'Sign out other sessions', 'Onboarding wizard'],
+    ui: 'Sign-in page, account banners', api: '/api/auth (20), /api/signup (3)',
     code: 'server auth, users, platform/identity · web auth', perms: 'public routes',
     tables: 'users, sessions, auth_codes, user_preferences, email_signups', tests: 'server 9 · web 3 · e2e auth-recovery, smoke' },
   { id: 'platform.admin', area: 'platform', name: 'Administration',
-    subs: ['Users: create, invite, role, activate, set password, issue code', 'Hand over admin', 'Role → permission matrix', 'One admin or several', 'Sign-in settings: providers, mail, broker, public URL', 'Every workspace, restore archived', 'Demo role and demo mode: banner, sign-in hint'],
-    ui: 'Profile → Access control', api: '/api/admin (23)',
+    subs: ['Users: create, invite, role, activate, set password, issue code', 'Hand over admin', 'Role → permission matrix', 'One admin or several', 'Sign-in settings: Clerk page, automatic accounts, own SSO apps, mail, public URL', 'Every workspace, restore archived', 'Demo role and demo mode: banner, sign-in hint'],
+    ui: 'Profile → App users & roles', api: '/api/admin (25)',
     code: 'server admin · web admin', perms: 'admin.users, admin.roles',
     tables: 'users, role_permissions, app_settings', tests: 'server 4 · web 5 · e2e admin-policy, demo-role' },
   { id: 'platform.workspaces', area: 'platform', name: 'Workspaces',

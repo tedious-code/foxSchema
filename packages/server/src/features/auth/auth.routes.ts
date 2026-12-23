@@ -10,6 +10,8 @@ import { Router } from '../../platform/http/router';
 import { AuthModule, SESSION_COOKIE, SignInLockedError, type AuthUser } from '../../platform/identity/auth.service';
 import { AuthMailer } from '../../platform/identity/auth-mail';
 import { DemoMode } from '../../platform/identity/demo-mode.service';
+import { SignInSettings } from '../../platform/identity/sign-in-settings.service';
+import { installOrigin } from '../../platform/identity/sso.service';
 import { SignupModule } from '../users';
 import { AppSettingsStore } from '../../platform/settings/app-settings.service';
 import { sendError } from '../../platform/http/respond';
@@ -24,7 +26,8 @@ export function createAuthRoutes(
   auth: AuthModule,
   mailer = new AuthMailer(),
   signup = new SignupModule(new AppSettingsStore()),
-  demo = new DemoMode()
+  demo = new DemoMode(),
+  settings = new SignInSettings()
 ): Router {
   const router = Router();
 
@@ -58,10 +61,14 @@ export function createAuthRoutes(
    * the install is a demo (with, only then, the admin's sign-in hint).
    */
   router.get('/setup', async (req: AppRequest, res: FastifyReply) => {
-    const [state, demoView] = await Promise.all([auth.setupState(), demo.publicView()]);
+    const [state, demoView, signInPage] = await Promise.all([
+      auth.setupState(),
+      demo.publicView(),
+      settings.publicUrl().then(({ url }) => settings.signInPage(installOrigin(req, url))),
+    ]);
     const codeRequired = state.setupRequired && !isDirectLocalRequest(req);
     if (codeRequired) announceSetupCode();
-    res.send({ ...state, setupCodeRequired: codeRequired, demo: demoView });
+    res.send({ ...state, setupCodeRequired: codeRequired, demo: demoView, signInPage });
   });
 
   router.post('/setup', signInLimiter, async (req: AppRequest, res: FastifyReply) => {

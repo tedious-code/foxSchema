@@ -16,7 +16,7 @@ Current map of the product: [CODE_MAP.md](../architecture/CODE_MAP.md). How to i
 - Snapshots (schema history) and Applies (migration runs) are separate rail items. Utils is its own view.
 - Connections, snapshots, secrets, and migration history belong to a workspace. One workspace is active at a time.
 - Every install requires sign-in. `foxschema open` on a personal machine can start with a one-time launch link, then asks you to create an account.
-- Invites, forgot-password, and Google / GitHub / Microsoft sign-in. SSO accepts only verified emails.
+- Invites, forgot-password, and Google / GitHub / Microsoft / email sign-in through Clerk, with no keys to enter. SSO accepts only verified emails.
 - Migrations in Git, and Utils → Backup & Restore.
 - Send feedback opens a pre-filled GitHub issue. Fox Schema does not post it.
 - Schema history uses the same definition comparison as Compare.

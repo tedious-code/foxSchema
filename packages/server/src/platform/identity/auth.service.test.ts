@@ -68,9 +68,13 @@ describe('AuthModule', () => {
 
   it('SSO signs in an existing account and never creates one', async () => {
     const created = await auth.createUser('sso-user@example.com', 'correct-horse-9', 'editor');
-    const { user } = await auth.loginWithEmail('SSO-User@example.com');
-    expect(user.id).toBe(created.id);
-    await expect(auth.loginWithEmail('stranger@example.com')).rejects.toThrow(/Ask an administrator/);
+    const sso = { provider: 'google', subject: 'google-1' };
+    // It has a password, so the person confirms it once before the login is linked.
+    expect(await auth.resolveSsoSignIn({ ...sso, email: 'SSO-User@example.com' })).toMatchObject({
+      kind: 'link_required',
+      userId: created.id,
+    });
+    await expect(auth.resolveSsoSignIn({ ...sso, email: 'stranger@example.com' })).rejects.toThrow(/Ask an administrator/);
   });
 
   it('invalidates the session on logout', async () => {

@@ -13,9 +13,9 @@ import type { AuthedRequest } from '../../platform/http/types';
 import { requirePermissions } from '../../platform/authorization/rbac.guard';
 import { sendError } from '../../platform/http/respond';
 import { rateLimit } from '../../platform/guards/rate-limit';
-import { isSsoProviderId, SignInSettings } from '../../platform/identity/sign-in-settings.service';
+import { DEFAULT_CLERK_ORIGINS, enterpriseSso, isSsoProviderId, SignInSettings } from '../../platform/identity/sign-in-settings.service';
 import { AuthMailer } from '../../platform/identity/auth-mail';
-import { redirectUri } from '../../platform/identity/sso.service';
+import { installOrigin, redirectUri } from '../../platform/identity/sso.service';
 import { DemoMode } from '../../platform/identity/demo-mode.service';
 
 export function createSignInSettingsRoutes(
@@ -34,7 +34,9 @@ export function createSignInSettingsRoutes(
     const [summary, demoState] = await Promise.all([settings.summary(), demo.get()]);
     // The callback URL to register with each provider.
     const providers = summary.providers.map((p) => ({ ...p, redirectUri: redirectUri(req, p.id, summary.publicUrl) }));
-    res.send({ ...summary, providers, demo: demoState });
+    const page = summary.clerkSignInPage;
+    const works = !page.builtIn || DEFAULT_CLERK_ORIGINS.includes(installOrigin(req, summary.publicUrl));
+    res.send({ ...summary, providers, clerkSignInPage: { ...page, works }, enterpriseSso: enterpriseSso(), demo: demoState });
   });
 
   router.put('/providers/:id', guard, async (req: AuthedRequest, res: FastifyReply) => {
@@ -92,22 +94,6 @@ export function createSignInSettingsRoutes(
     }
   });
 
-  /** Turn Google / GitHub through the Fox sign-in service on or off. */
-  router.put('/broker', guard, async (req: AuthedRequest, res: FastifyReply) => {
-    const { enabled, admins } = (req.body ?? {}) as { enabled?: unknown; admins?: unknown };
-    if ((enabled !== undefined && typeof enabled !== 'boolean') || (admins !== undefined && typeof admins !== 'boolean') || (enabled === undefined && admins === undefined)) {
-      sendError(res, 'invalid_input', 'enabled and admins must be true or false.');
-      return;
-    }
-    try {
-      if (typeof enabled === 'boolean') await settings.setBroker(enabled);
-      if (typeof admins === 'boolean') await settings.setBrokerAdmins(admins);
-      res.send({ ok: true });
-    } catch (error: unknown) {
-      fail(res, error);
-    }
-  });
-
   /** Whether Google sign-in also connects Google Cloud for secrets. */
   router.put('/google-cloud', guard, async (req: AuthedRequest, res: FastifyReply) => {
     const { enabled } = (req.body ?? {}) as { enabled?: unknown };
@@ -117,6 +103,21 @@ export function createSignInSettingsRoutes(
     }
     try {
       await settings.setGoogleCloudAtSignIn(enabled);
+      res.send({ ok: true });
+    } catch (error: unknown) {
+      fail(res, error);
+    }
+  });
+
+  /** Whether opening Fox goes straight to Clerk's sign-in page. */
+  router.put('/clerk-page', guard, async (req: AuthedRequest, res: FastifyReply) => {
+    const { enabled } = (req.body ?? {}) as { enabled?: unknown };
+    if (typeof enabled !== 'boolean') {
+      sendError(res, 'invalid_input', 'enabled must be true or false.');
+      return;
+    }
+    try {
+      await settings.setClerkSignInPage(enabled, installOrigin(req, (await settings.publicUrl()).url));
       res.send({ ok: true });
     } catch (error: unknown) {
       fail(res, error);
@@ -137,6 +138,30 @@ export function createSignInSettingsRoutes(
   router.put('/demo', guard, async (req: AuthedRequest, res: FastifyReply) => {
     try {
       res.send({ demo: await demo.save((req.body ?? {}) as { on?: unknown; hint?: unknown }) });
+    } catch (error: unknown) {
+      fail(res, error);
+    }
+  });
+
+  /** Opt-in SSO auto-provisioning for verified direct OAuth/OIDC sign-ins. */
+  router.put('/auto-provision', guard, async (req: AuthedRequest, res: FastifyReply) => {
+    const body = (req.body ?? {}) as { enabled?: unknown; allowedDomains?: unknown };
+    const hasEnabled = typeof body.enabled === 'boolean';
+    const hasDomains = body.allowedDomains !== undefined;
+    if (
+      (body.enabled !== undefined && !hasEnabled) ||
+      (hasDomains && !Array.isArray(body.allowedDomains) && typeof body.allowedDomains !== 'string') ||
+      (!hasEnabled && !hasDomains)
+    ) {
+      sendError(res, 'invalid_input', 'Provide enabled (true or false) and/or allowedDomains.');
+      return;
+    }
+    try {
+      const autoProvision = await settings.saveAutoProvision({
+        ...(hasEnabled ? { enabled: body.enabled as boolean } : {}),
+        ...(hasDomains ? { allowedDomains: body.allowedDomains as string[] | string } : {}),
+      });
+      res.send({ ok: true, autoProvision });
     } catch (error: unknown) {
       fail(res, error);
     }

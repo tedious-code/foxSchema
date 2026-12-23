@@ -1,7 +1,7 @@
 {
   "name": "@foxschema/web",
   "private": true,
-  "version": "0.3.79",
+  "version": "0.3.80",
   "type": "module",
   "exports": {
     "./package.json": "./package.json"
@@ -32,6 +32,7 @@
     "@foxschema/ui-shared": "*",
     "@foxschema/workflow-engine": "*",
     "@monaco-editor/react": "4.7.0",
+    "@sentry/browser": "11.29.0",
     "@xyflow/react": "13.1.0",
     "ajv": "8.20.0",
     "better-sqlite3": "13.2.0",
@@ -63,11 +64,11 @@
     "ibm_db": "4.1.0"
   },
   "devDependencies": {
+    "@tailwindcss/vite": "4.3.5",
     "@types/lodash-es": "4.17.12",
     "@types/node": "26.6.12",
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
-    "@tailwindcss/vite": "4.3.5",
     "@vitejs/plugin-react": "6.3.1",
     "concurrently": "10.1.0",
     "cross-env": "10.1.0",

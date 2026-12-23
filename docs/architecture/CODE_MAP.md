@@ -310,7 +310,7 @@ the page-epoch guard, bookmarks and recents, SQL variables.
 |---|---|
 | `access` | Permission builder, inspector and report |
 | `admin` | User and role administration |
-| `auth` | Sign-in, SSO buttons (`SsoButtons` keeps Google/GitHub visible through a brief broker or network error once the provider list has loaded), onboarding |
+| `auth` | Sign-in, SSO buttons (`ClerkSignIn` opens Clerk's page when it is the sign-in page; `SsoButtons` lists the install's own apps and retries after a network error), onboarding |
 | `compare` | The Compare workspace: its store (connection pair, compare result, deploy selections), toolbar, schema tree, object detail panel, browse bar, deploy dialogs and migration progress. `lib/executeGate.ts` decides whether Execute may run and what a click opens (missing-FK / narrowing review vs confirm). |
 | `connections` | Connection modal (login method: password / Windows / LDAP), credential manager with cloud provider credentials, database settings |
 | `lokee-weave` | Schema history graph and version compare (Snapshots workspace) |

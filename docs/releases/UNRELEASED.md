@@ -3,6 +3,28 @@
 Notes for the next release. At ship time, rename this file to that version's
 `RELEASE_<version>.md` and use it as the GitHub Release body.
 
+## Sign in with Google, GitHub, Microsoft or email
+
+One switch, **Let people sign in with these** (profile menu → App users & roles →
+Sign-in), makes Clerk's page Fox's sign-in page. There are no keys to enter. It
+works at `https://web.foxschema.com` and `http://localhost:3210`; other addresses
+need a Clerk app of their own (`SSO_CLERK_*`). Fox passwords keep working at
+`/?password=1`, and signing out opens the sign-in page again.
+
+An admin can also let new people in automatically, as **Viewer**, for the email
+domains they name. It is off by default.
+
+Setting up Google, Microsoft, GitHub or Clerk apps of your own on the Sign-in tab
+is now an Enterprise option (`EDITION=enterprise`). Apps already set up keep
+working and stay editable there, and `SSO_*` works in every edition.
+
+**Removed: the Fox sign-in service** (Google and GitHub through foxschema.com,
+`FOX_SSO_BROKER*`). If your install used it, those two buttons disappear after
+the upgrade. Turn on the switch above if your address supports it, or set up your
+own app with `SSO_*`. Until then people sign in with their Fox password. Someone
+who never had one can use **Forgot password**; an admin locked out can run
+`foxschema reset-password` on the server.
+
 ## Workflow: correct totals, de-duplication and values between databases
 
 Found by running a 2,500-row PostgreSQL ↔ MySQL migration through the engine;
@@ -58,7 +80,7 @@ in with Google then also asks for read-only Google Cloud access, and the first
 grant saves a **Google Cloud** connection in the person's personal workspace,
 ready for **Secrets → Fetch**. Off by default. A connection already there is
 never replaced, turning the access down still signs you in, and it needs the
-install's own Google app (the Fox sign-in service cannot grant it). With a
+install's own Google app. With a
 dedicated Google Cloud client (`GCP_OAUTH_CLIENT_ID`) it stays off, because the
 token would not refresh with that client.
 
@@ -82,8 +104,7 @@ Google, then deletes the credential.
 
 Register the callback
 `{public URL}/api/app-secrets/providers/gcp/oauth/callback` on the same Google
-OAuth app as Access control → Sign-in → Google. The Fox sign-in service
-(foxschema.com) cannot access Secret Manager.
+OAuth app as Access control → Sign-in → Google.
 
 Google Cloud warns that downloaded service-account keys pose a risk if
 compromised. New named GCP credentials **refuse** a `private_key` JSON.
@@ -131,8 +152,8 @@ uses the same rule (`FOX_CODE_CELL_ALLOW_PRIVATE_FETCH=true` for lab use).
 Press **?** or the toolbar help button for shortcuts (command palette, SQL
 Editor run / format / bookmark / Safe mode, Workflow save / box-select /
 delete). **Applies** searches by connection or script and filters by status.
-Google and GitHub stay on the sign-in page through a brief broker or network
-error once the provider list has loaded.
+Sign-in buttons stay on the sign-in page through a brief network error once the
+provider list has loaded.
 
 ## Workflow DBA pipelines, new transform pipes, and SQL Editor shortcuts
 

@@ -15,6 +15,7 @@ const apiAdminRolePermissions = vi.fn();
 const apiAdminSetRolePermissions = vi.fn();
 const apiAdminSetUserActive = vi.fn();
 const apiAdminSetUserPassword = vi.fn();
+const apiAdminUnlinkSso = vi.fn();
 const apiAdminSetUserRole = vi.fn();
 const apiAdminIssueCode = vi.fn();
 const apiAdminGetPolicy = vi.fn();
@@ -30,6 +31,7 @@ vi.mock('@/shared/api/authApi', () => ({
   apiAdminSetRolePermissions: (...args: unknown[]) => apiAdminSetRolePermissions(...args),
   apiAdminSetUserActive: (...args: unknown[]) => apiAdminSetUserActive(...args),
   apiAdminSetUserPassword: (...args: unknown[]) => apiAdminSetUserPassword(...args),
+  apiAdminUnlinkSso: (...args: unknown[]) => apiAdminUnlinkSso(...args),
   apiAdminSetUserRole: (...args: unknown[]) => apiAdminSetUserRole(...args),
   apiAdminIssueCode: (...args: unknown[]) => apiAdminIssueCode(...args),
   apiAdminGetPolicy: (...args: unknown[]) => apiAdminGetPolicy(...args),
@@ -144,6 +146,27 @@ describe('AdminAccessPanel', () => {
     const notice = await screen.findByTestId('admin-issued-code');
     expect(notice.textContent).toMatch(/pass this invite to new@example.com yourself/i);
     expect(screen.getByTestId('admin-issued-code-value').textContent).toBe('ABCD-EFGH-JKMN');
+  });
+
+  it('shows linked SSO logins and removes them after a confirm', async () => {
+    const pat = { ...localUser, id: 'pat', email: 'pat@example.com', role: 'viewer', passwordSet: false, ssoProviders: ['clerk', 'google'] };
+    apiAdminListUsers.mockResolvedValue({ users: [localUser, pat] });
+    apiAdminUnlinkSso.mockResolvedValue(undefined);
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    render(<AdminAccessPanel open onClose={() => undefined} />);
+    expect((await screen.findByTestId('admin-user-sso-pat')).textContent).toMatch(/Clerk, Google/);
+    // Signed in through SSO, so no longer an open invite.
+    expect(screen.queryByTestId('admin-user-invited-pat')).toBeNull();
+    expect(screen.queryByTestId(`admin-user-sso-${localUser.id}`)).toBeNull();
+
+    fireEvent.click(screen.getByTestId('admin-unlink-sso-pat'));
+    expect(confirm.mock.calls[0]![0]).toMatch(/deactivate the account/);
+    expect(apiAdminUnlinkSso).not.toHaveBeenCalled();
+
+    confirm.mockReturnValue(true);
+    fireEvent.click(screen.getByTestId('admin-unlink-sso-pat'));
+    await waitFor(() => expect(apiAdminUnlinkSso).toHaveBeenCalledWith('pat'));
+    confirm.mockRestore();
   });
 
   it('marks an unaccepted invite, and issues a fresh code for it', async () => {

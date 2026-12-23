@@ -40,6 +40,13 @@ interface AuthState {
   setupState: SetupState | null;
   /** Whether the install is a demo (banner, sign-in hint); read with the setup state at startup. */
   demo: DemoModeInfo | null;
+  /** `clerk`: people sign in on Clerk's page; read with the setup state at startup. */
+  signInPage: 'clerk' | null;
+  /**
+   * Fox was just opened with no one signed in, so the sign-in page may open by
+   * itself. Not after signing out: Clerk would sign the person straight back in.
+   */
+  openSignInPage: boolean;
   /** The owner, in by `foxschema open` launch link, with no account yet. */
   launch: boolean;
   /** For a launch session: when the account is due. */
@@ -83,6 +90,22 @@ function takeLaunchToken(): string {
   window.history.replaceState(null, '', window.location.pathname + window.location.search);
   return decodeURIComponent(match[1]!);
 }
+
+/**
+ * `?signed_in=1`: the server just signed this browser in on the provider's
+ * page. Read once and removed from the address bar.
+ */
+function takeSignedInMark(): boolean {
+  if (typeof window === 'undefined') return false;
+  const query = new URLSearchParams(window.location.search);
+  if (query.get('signed_in') !== '1') return false;
+  query.delete('signed_in');
+  const rest = query.toString();
+  window.history.replaceState(null, '', window.location.pathname + (rest ? `?${rest}` : '') + window.location.hash);
+  return true;
+}
+
+const SESSION_NOT_KEPT = 'You signed in, but this browser did not keep it. Allow cookies for this site, then try again.';
 
 /**
  * Where the app starts, given the setup state and the session.
@@ -148,6 +171,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   busy: false,
   setupState: null,
   demo: null,
+  signInPage: null,
+  openSignInPage: false,
   ...SIGNED_OUT,
   registerDialogOpen: false,
   setRegisterDialogOpen: (open) => set({ registerDialogOpen: open }),
@@ -169,7 +194,17 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       if (launchToken) await apiLaunch(launchToken).catch(() => undefined);
       const [setupState, session] = await Promise.all([apiSetupState(), apiSession()]);
       if (followSessionWorkspace(session)) return;
-      set({ ...startState(setupState, session), demo: setupState.demo ?? null });
+      const start = startState(setupState, session);
+      const signInPage = setupState.signInPage ?? null;
+      const notKept = takeSignedInMark() && start.status === 'anon';
+      set({
+        ...start,
+        demo: setupState.demo ?? null,
+        signInPage,
+        // A demo's sign-in page shows the login to use, so it stays on screen.
+        openSignInPage: start.status === 'anon' && !!signInPage && !setupState.demo?.on && !notKept,
+        ...(notKept ? { error: SESSION_NOT_KEPT } : {}),
+      });
     })().finally(() => {
       initRun = null;
     })),
@@ -241,11 +276,18 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
   logout: async () => {
     await apiLogout().catch(() => undefined);
-    set({ user: null, status: 'anon', error: null, ...SIGNED_OUT });
-    // A launch session leaves the install with no account: setup, not sign-in.
-    const setupState = await apiSetupState();
-    set({ demo: setupState.demo ?? null });
-    if (setupState.setupRequired) set({ setupState, status: 'setup' });
+    // Asked before leaving the page, so the right one follows at once. A launch
+    // session leaves the install with no account: setup, not sign-in.
+    const setupState = await apiSetupState().catch(() => null);
+    const signInPage = setupState?.signInPage ?? null;
+    set({
+      user: null,
+      error: null,
+      ...SIGNED_OUT,
+      ...(setupState ? { demo: setupState.demo ?? null, signInPage } : {}),
+      ...(setupState?.setupRequired ? { setupState, status: 'setup' } : { status: 'anon' }),
+      openSignInPage: !!signInPage && !setupState?.setupRequired && !setupState?.demo?.on,
+    });
   },
 
   completeOnboarding: async (prefs) => {

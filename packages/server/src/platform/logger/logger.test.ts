@@ -3,8 +3,8 @@
  * Copyright 2024-2026 Huy Phan <huyplb@gmail.com>
  * SPDX-License-Identifier: Apache-2.0
  *
- * One-time sign-in values arrive in URLs (OAuth `code`/`state`, the Fox
- * sign-in service's `assertion`) and must not reach the request log.
+ * One-time sign-in values arrive in URLs (OAuth `code`/`state`, a
+ * signed `assertion`) and must not reach the request log.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Writable } from 'node:stream';
@@ -14,8 +14,8 @@ import { loggerConfig, redactUrl } from './logger';
 
 describe('redactUrl', () => {
   it('blanks one-time sign-in values and keeps the rest of the URL', () => {
-    expect(redactUrl('/api/auth/sso/broker/callback?assertion=eyJ.abc.def&state=n0nce')).toBe(
-      '/api/auth/sso/broker/callback?assertion=[REDACTED]&state=[REDACTED]'
+    expect(redactUrl('/api/auth/sso/clerk/callback?assertion=eyJ.abc.def&state=n0nce')).toBe(
+      '/api/auth/sso/clerk/callback?assertion=[REDACTED]&state=[REDACTED]'
     );
     expect(redactUrl('/api/auth/sso/github/callback?code=gh-code&state=s&scope=read')).toBe(
       '/api/auth/sso/github/callback?code=[REDACTED]&state=[REDACTED]&scope=read'
@@ -52,7 +52,7 @@ describe('the request log', () => {
     const config = loggerConfig({ pretty: false, level: 'info' });
     delete (config as { transport?: unknown }).transport;
     app = Fastify({ logger: { ...config, stream } });
-    app.get('/api/auth/sso/broker/callback', async () => ({ ok: true }));
+    app.get('/api/auth/sso/clerk/callback', async () => ({ ok: true }));
     await app.ready();
   });
 
@@ -62,7 +62,7 @@ describe('the request log', () => {
 
   it('still logs (and answers) a request whose query name is malformed', async () => {
     const before = lines.length;
-    const res = await app.inject({ url: '/api/auth/sso/broker/callback?%E0%A4%A=1&assertion=eyJBAD.x.y' });
+    const res = await app.inject({ url: '/api/auth/sso/clerk/callback?%E0%A4%A=1&assertion=eyJBAD.x.y' });
     expect(res.statusCode).toBe(200);
     const logged = lines.slice(before).join('\n');
     expect(logged).toContain('assertion=[REDACTED]');
@@ -70,9 +70,9 @@ describe('the request log', () => {
   });
 
   it('logs the sign-in callback without its assertion or state', async () => {
-    await app.inject({ url: '/api/auth/sso/broker/callback?assertion=eyJSECRET.part.sig&state=NONCE123' });
+    await app.inject({ url: '/api/auth/sso/clerk/callback?assertion=eyJSECRET.part.sig&state=NONCE123' });
     const logged = lines.join('\n');
-    expect(logged).toContain('/api/auth/sso/broker/callback?assertion=[REDACTED]&state=[REDACTED]');
+    expect(logged).toContain('/api/auth/sso/clerk/callback?assertion=[REDACTED]&state=[REDACTED]');
     expect(logged).not.toContain('eyJSECRET');
     expect(logged).not.toContain('NONCE123');
   });

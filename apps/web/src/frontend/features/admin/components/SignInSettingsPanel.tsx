@@ -3,9 +3,9 @@
  * Copyright 2024-2026 Huy Phan <huyplb@gmail.com>
  * SPDX-License-Identifier: Apache-2.0
  *
- * Admin → Sign-in: Google / Microsoft / GitHub sign-in, the email relay that
- * sends invite and reset codes, the public URL their links point to, and demo
- * mode for a published demo.
+ * Admin → Sign-in: Google / Microsoft / GitHub / Clerk sign-in, opt-in SSO
+ * auto-provisioning, the email relay that sends invite and reset codes, the
+ * public URL their links point to, and demo mode for a published demo.
  *
  * Secrets are write-only: the server says whether one is stored, never what
  * it is, so an empty secret field on save keeps the stored one. Anything set
@@ -13,21 +13,22 @@
  */
 import React, { useCallback, useEffect, useState } from 'react';
 import { DEMO_HINT_MAX } from '@foxschema/shared';
-import { Check, Copy, Loader2 } from 'lucide-react';
+import { AlertTriangle, Check, Copy, Loader2 } from 'lucide-react';
 import {
   apiRemoveMailSettings,
   apiRemoveSsoProvider,
   apiSaveDemoMode,
   apiSaveMailSettings,
   apiSavePublicUrl,
+  apiSaveSsoAutoProvision,
+  apiSetClerkSignInPage,
   apiSaveSsoProvider,
   apiSendTestEmail,
   apiSetGoogleCloudAtSignIn,
-  apiSetSignInService,
-  apiSetSignInServiceAdmins,
   apiSignInSettings,
   type MailSettings,
   type SignInSettingsState,
+  type SsoAutoProvisionSettings,
   type SsoProviderSettings,
 } from '@/shared/api/authApi';
 import { PasswordInput } from '@/shared/components/PasswordInput';
@@ -37,7 +38,7 @@ const inputCls =
   'w-full rounded-md border border-slate-800 bg-slate-950 px-2 py-1.5 text-xs outline-none accent-focus disabled:opacity-60';
 const labelCls = 'text-[10px] font-semibold uppercase tracking-wider text-slate-400';
 const buttonCls =
-  'rounded-md border border-slate-700 bg-slate-950 px-2.5 py-1 text-xs text-slate-300 hover:border-slate-500 hover:text-white disabled:opacity-40';
+  'rounded-md border border-slate-700 bg-slate-950 px-2.5 py-1 text-xs text-slate-300 hover:border-slate-500 hover:text-white accent-focus disabled:opacity-40';
 const primaryCls = 'rounded-md accent-grad on-accent-fg px-3 py-1 text-xs font-bold disabled:opacity-60';
 
 /** Where to create each provider's OAuth app. */
@@ -71,18 +72,20 @@ const Status: React.FC<{ configured: boolean; source: 'env' | 'app' | null }> = 
 function CopyText({ text }: { text: string }) {
   const [copied, setCopied] = useState(false);
   return (
-    <button data-testid="sign-in-copy"
+    <button
+      data-testid="sign-in-copy"
       type="button"
-      title="Copy"
+      aria-label="Copy redirect URL"
+      title={copied ? 'Copied' : 'Copy redirect URL'}
       onClick={() =>
         void navigator.clipboard?.writeText(text).then(() => {
           setCopied(true);
           setTimeout(() => setCopied(false), 1500);
         })
       }
-      className="text-slate-400 hover:text-slate-100"
+      className="text-slate-400 hover:text-slate-100 rounded p-0.5 accent-focus"
     >
-      {copied ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+      {copied ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
     </button>
   );
 }
@@ -131,33 +134,32 @@ export const SignInSettingsPanel: React.FC = () => {
 
   return (
     <div data-testid="admin-sign-in-settings" className="space-y-4">
-      <p className="text-[11px] text-slate-400 leading-snug">
-        How people sign in. Everyone needs an account an admin invited; Google, Microsoft and GitHub sign
-        in an existing account whose email the provider has verified.
-      </p>
-      {error && (
-        <div role="alert" className="text-xs text-rose-300 border border-rose-500/30 bg-rose-950/30 rounded-md px-3 py-2">
-          {error}
+      {/* Stays in view: the Save that caused it may be far down the panel. */}
+      {(error || notice) && (
+        <div className="sticky top-0 z-10">
+          {error ? (
+            <div role="alert" className="text-xs text-rose-200 border border-rose-500/40 bg-rose-950 rounded-md px-3 py-2">
+              {error}
+            </div>
+          ) : (
+            <div role="status" className="text-xs text-emerald-200 border border-emerald-500/40 bg-emerald-950 rounded-md px-3 py-2">
+              {notice}
+            </div>
+          )}
         </div>
       )}
-      {notice && <div className="text-xs text-emerald-300">{notice}</div>}
 
-      <SignInServiceSection state={state} run={run} />
+      <EasySignInSection page={state.clerkSignInPage} enterprise={state.enterpriseSso} run={run} />
 
-      <PublicUrlSection state={state} run={run} />
+      <SsoAutoProvisionSection autoProvision={state.autoProvision} run={run} />
 
-      <section className="space-y-2">
-        <h3 className="text-xs font-bold text-slate-200">Sign in with…</h3>
-        {state.providers.map((p) => (
-          <ProviderCard key={p.id} provider={p} run={run}>
-            {p.id === 'google' && <GoogleCloudAtSignIn state={state} configured={p.configured} run={run} />}
-          </ProviderCard>
-        ))}
-      </section>
+      <Folded testId="sign-in-advanced" title="Advanced" about="Email for invites, public URL, demo mode">
+        <MailSection mail={state.mail} run={run} />
+        <PublicUrlSection state={state} run={run} />
+        <DemoSection demo={state.demo} run={run} />
+      </Folded>
 
-      <MailSection mail={state.mail} run={run} />
-
-      <DemoSection demo={state.demo} run={run} />
+      <EnterpriseSso state={state} run={run} />
     </div>
   );
 };
@@ -225,75 +227,47 @@ const DemoSection: React.FC<{ demo: SignInSettingsState['demo']; run: Run }> = (
   );
 };
 
-type Run = (action: () => Promise<void>, done: string) => Promise<void>;
+/** A closed section: there for whoever needs it, out of the way for everyone else. */
+const Folded: React.FC<{ testId: string; title: string; about: string; children: React.ReactNode }> = ({
+  testId,
+  title,
+  about,
+  children,
+}) => (
+  <details data-testid={testId} className="rounded-lg border border-slate-800">
+    <summary className="px-3 py-2.5 text-xs font-bold text-slate-200 cursor-pointer rounded-lg accent-focus">
+      {title}
+      <span className="ml-2 font-normal text-[11px] text-slate-500">{about}</span>
+    </summary>
+    <div className="space-y-4 border-t border-slate-800 p-3">{children}</div>
+  </details>
+);
 
 /**
- * Google and GitHub with no OAuth app of your own, through foxschema.com.
- * Off by default: turning it on trusts foxschema.com to say who is signing in.
+ * Sign-in apps of one's own: an Enterprise feature, not mentioned in other editions. What an install already had set up
+ * stays, under a plain name, so an admin can still change it or turn it off.
  */
-const SignInServiceSection: React.FC<{ state: SignInSettingsState; run: Run }> = ({ state, run }) => {
-  const { enabled, source } = state.broker;
-  const locked = source === 'env';
+const EnterpriseSso: React.FC<{ state: SignInSettingsState; run: Run }> = ({ state, run }) => {
+  const all = state.enterpriseSso;
+  // `source` as well as `configured`: one that stopped working is still theirs to fix.
+  const providers = state.providers.filter((p) => all || p.configured || p.source);
+  if (providers.length === 0) return null;
   return (
-    <section data-testid="sign-in-service" className="rounded-lg border border-slate-800 bg-slate-950/40 px-3 py-2.5 space-y-2">
-      <div className="flex items-center gap-2">
-        <h3 className="text-xs font-bold text-slate-200 flex-1">Google and GitHub through foxschema.com</h3>
-        <Status configured={enabled} source={source} />
-      </div>
-      <p className="text-[11px] text-slate-400 leading-snug">
-        Sign in with Google or GitHub without creating your own OAuth apps. foxschema.com does the sign-in
-        and sends back a signed, single-use confirmation of the verified email; this install still decides
-        who has an account. Turning it on means <b className="text-slate-200">trusting foxschema.com to say
-        who is signing in</b>, and it sees the emails used (it does not keep them). Your own Google or
-        GitHub app, if set below, is used instead.
-      </p>
-      {!locked && (
-        <label className="inline-flex items-center gap-2 text-xs text-slate-200 cursor-pointer">
-          <input
-            type="checkbox"
-            data-testid="sign-in-service-toggle"
-            checked={enabled}
-            onChange={(e) =>
-              void run(
-                () => apiSetSignInService(e.target.checked),
-                e.target.checked ? 'Google and GitHub sign-in through foxschema.com is on.' : 'Sign-in through foxschema.com is off.'
-              )
-            }
-          />
-          Use the Fox sign-in service
-        </label>
-      )}
-      {locked && <p className="text-[11px] text-slate-500">Set on the server (FOX_SSO_BROKER).</p>}
-      {enabled && (
-        <div className="space-y-1">
-          {state.broker.adminsSource !== 'env' ? (
-            <label className="inline-flex items-center gap-2 text-xs text-slate-200 cursor-pointer">
-              <input
-                type="checkbox"
-                data-testid="sign-in-service-admins"
-                checked={state.broker.admins}
-                onChange={(e) =>
-                  void run(
-                    () => apiSetSignInServiceAdmins(e.target.checked),
-                    e.target.checked ? 'Admins can sign in through foxschema.com.' : 'Admins now sign in with a password or this install’s own apps.'
-                  )
-                }
-              />
-              Let admin accounts sign in through it
-            </label>
-          ) : (
-            <p className="text-[11px] text-slate-500">
-              Admin accounts {state.broker.admins ? 'may' : 'may not'} use it (FOX_SSO_BROKER_ADMINS).
-            </p>
-          )}
-          <p className="text-[11px] text-slate-500 leading-snug">
-            Off, whoever controls foxschema.com or its signing key cannot sign in as an admin here.
-          </p>
-        </div>
-      )}
-    </section>
+    <Folded
+      testId="sign-in-enterprise"
+      title={all ? 'Enterprise SSO' : 'Sign-in already set up'}
+      about={all ? 'Your own Google, Microsoft, GitHub or Clerk app' : 'Change it or turn it off'}
+    >
+      {providers.map((p) => (
+        <ProviderCard key={p.id} provider={p} run={run}>
+          {p.id === 'google' && <GoogleCloudAtSignIn state={state} configured={p.configured} run={run} />}
+        </ProviderCard>
+      ))}
+    </Folded>
   );
 };
+
+type Run = (action: () => Promise<void>, done: string) => Promise<void>;
 
 const PublicUrlSection: React.FC<{ state: SignInSettingsState; run: Run }> = ({ state, run }) => {
   const [url, setUrl] = useState(state.publicUrl);
@@ -366,7 +340,7 @@ const GoogleCloudAtSignIn: React.FC<{ state: SignInSettingsState; configured: bo
         Fox saves a <b className="text-slate-300">Google Cloud</b> connection in their personal workspace for
         fetching secrets. One they already have is never replaced, and turning the access down on Google’s
         screen still signs them in.
-        {!configured && ' Needs this install’s own Google app above: the Fox sign-in service cannot grant it.'}
+        {!configured && ' Needs this install’s own Google app above.'}
       </p>
       {dedicatedClient && (
         <p data-testid="sign-in-google-cloud-dedicated" className="text-[11px] text-amber-300 leading-snug">
@@ -375,6 +349,160 @@ const GoogleCloudAtSignIn: React.FC<{ state: SignInSettingsState; configured: bo
         </p>
       )}
     </div>
+  );
+};
+
+const CLERK_API_KEY_PREFIX = /^(pk|sk)_(test|live)_/i;
+
+const parseAllowedDomains = (raw: string): string[] => {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const part of raw.split(',')) {
+    const cleaned = part.trim().toLowerCase().replace(/^@/, '');
+    if (!cleaned || seen.has(cleaned)) continue;
+    seen.add(cleaned);
+    out.push(cleaned);
+  }
+  return out;
+};
+
+/**
+ * Opt-in SSO auto-provisioning: creates a least-privilege Viewer account +
+ * personal workspace for verified users signing in via direct configured SSO.
+ */
+const SsoAutoProvisionSection: React.FC<{ autoProvision: SsoAutoProvisionSettings; run: Run }> = ({
+  autoProvision,
+  run,
+}) => {
+  const storedDomains = autoProvision.allowedDomains.join(', ');
+  const [domainsText, setDomainsText] = useState(storedDomains);
+  const locked = autoProvision.source === 'env';
+
+  useEffect(() => {
+    setDomainsText(storedDomains);
+  }, [storedDomains]);
+
+  const parsedDomains = parseAllowedDomains(domainsText);
+  const domainsDirty = parsedDomains.join(', ') !== storedDomains;
+
+  const anyDomain = parsedDomains.includes('*');
+  const saveDomains = () =>
+    void run(
+      async () => {
+        await apiSaveSsoAutoProvision({ allowedDomains: parsedDomains });
+        setDomainsText(parsedDomains.join(', '));
+      },
+      anyDomain
+        ? 'Saved: any verified email may get an account.'
+        : parsedDomains.length > 0
+          ? `Allowed SSO domains saved (${parsedDomains.join(', ')}).`
+          : 'Allowed SSO domains cleared.'
+    );
+
+  return (
+    <section
+      data-testid="sign-in-auto-provision"
+      className="rounded-lg border border-slate-800 bg-slate-950/40 px-3 py-2.5 space-y-2"
+    >
+      <div className="flex items-center gap-2">
+        <h3 className="text-xs font-bold text-slate-200 flex-1">New people</h3>
+        <Status configured={autoProvision.enabled} source={autoProvision.source} />
+      </div>
+      <p className="text-[11px] text-slate-400 leading-snug">
+        Off: only people you invite. On: anyone at the domains below gets a{' '}
+        <b className="text-slate-200">Viewer</b> account the first time they sign in.
+      </p>
+      {!locked ? (
+        <>
+          <label className="inline-flex items-center gap-2 text-xs text-slate-200 cursor-pointer">
+            <input
+              type="checkbox"
+              data-testid="sign-in-auto-provision-toggle"
+              checked={autoProvision.enabled}
+              disabled={!autoProvision.enabled && parsedDomains.length === 0}
+              aria-describedby="sign-in-auto-provision-domains-help"
+              onChange={(e) =>
+                void run(
+                  () =>
+                    apiSaveSsoAutoProvision(
+                      e.target.checked ? { enabled: true, allowedDomains: parsedDomains } : { enabled: false }
+                    ),
+                  e.target.checked
+                    ? 'Automatic SSO account creation is on.'
+                    : 'Automatic SSO account creation is off.'
+                )
+              }
+            />
+            Create accounts automatically
+          </label>
+          <div className="space-y-1.5 pt-0.5">
+            <label htmlFor="sign-in-auto-provision-domains" className={`block ${labelCls}`}>
+              Allowed email domains
+            </label>
+            <div className="flex gap-2">
+              <input
+                id="sign-in-auto-provision-domains"
+                data-testid="sign-in-auto-provision-domains"
+                aria-describedby="sign-in-auto-provision-domains-help"
+                value={domainsText}
+                onChange={(e) => setDomainsText(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && domainsDirty) {
+                    e.preventDefault();
+                    saveDomains();
+                  }
+                }}
+                placeholder="acme.com, acme.io"
+                className={inputCls}
+              />
+              <button
+                type="button"
+                data-testid="sign-in-auto-provision-save"
+                className={`${buttonCls} shrink-0`}
+                disabled={!domainsDirty}
+                onClick={saveDomains}
+              >
+                Save domains
+              </button>
+            </div>
+            <p id="sign-in-auto-provision-domains-help" className="text-[11px] text-slate-500 leading-snug">
+              Enter{' '}
+              <code className="text-slate-400">*</code> to allow any verified email.
+            </p>
+            {anyDomain && (
+              <p
+                role="alert"
+                data-testid="sign-in-auto-provision-any-warning"
+                className="flex items-start gap-2 rounded-md border border-amber-500/30 bg-amber-950/30 px-2.5 py-2 text-[11px] text-amber-200 leading-snug"
+              >
+                <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5 text-amber-300" aria-hidden="true" />
+                Anyone who can sign in with your configured providers gets an account, and can make this server
+                connect to databases they enter. Use this only when the provider itself limits who can sign in.
+              </p>
+            )}
+          </div>
+        </>
+      ) : (
+        <div className="rounded-md border border-slate-800 bg-slate-950/60 px-2.5 py-2 text-[11px] text-slate-400 space-y-1">
+          <p>
+            Automatic account creation is{' '}
+            <strong className="text-slate-200">{autoProvision.enabled ? 'on' : 'off'}</strong>
+            {autoProvision.allowedDomains.includes('*') ? (
+              ' for any verified email your configured SSO apps permit.'
+            ) : autoProvision.allowedDomains.length > 0 ? (
+              <>
+                {' '}
+                for verified emails at <code className="text-slate-200">{autoProvision.allowedDomains.join(', ')}</code>
+                .
+              </>
+            ) : (
+              '. It needs SSO_ALLOWED_DOMAINS: your domains, or * for any verified email.'
+            )}
+          </p>
+          <p className="text-slate-500">Set on the server (SSO_AUTO_PROVISION / SSO_ALLOWED_DOMAINS).</p>
+        </div>
+      )}
+    </section>
   );
 };
 
@@ -387,19 +515,28 @@ const ProviderCard: React.FC<{ provider: SsoProviderSettings; run: Run; children
   const [secret, setSecret] = useState('');
   const [tenant, setTenant] = useState(p.tenant ?? '');
   const [issuer, setIssuer] = useState(p.issuer ?? '');
+
+  useEffect(() => {
+    setClientId(p.clientId);
+    setTenant(p.tenant ?? '');
+    setIssuer(p.issuer ?? '');
+  }, [p.clientId, p.tenant, p.issuer]);
+
   const locked = p.source === 'env';
   const providerConsole = CONSOLES[p.id];
+  const looksLikeClerkApiKey =
+    p.id === 'clerk' &&
+    (CLERK_API_KEY_PREFIX.test(clientId.trim()) || CLERK_API_KEY_PREFIX.test(secret.trim()));
   const save = () =>
-    run(
-      () =>
-        apiSaveSsoProvider(p.id, {
-          clientId,
-          ...(secret ? { clientSecret: secret } : {}),
-          ...(p.id === 'microsoft' ? { tenant } : {}),
-          ...(p.id === 'clerk' ? { issuer } : {}),
-        }),
-      `${p.label} sign-in saved.`
-    ).then(() => setSecret(''));
+    run(async () => {
+      await apiSaveSsoProvider(p.id, {
+        clientId,
+        ...(secret ? { clientSecret: secret } : {}),
+        ...(p.id === 'microsoft' ? { tenant } : {}),
+        ...(p.id === 'clerk' ? { issuer } : {}),
+      });
+      setSecret('');
+    }, `${p.label} sign-in saved.`);
 
   return (
     <div data-testid={`sign-in-provider-${p.id}`} className="rounded-lg border border-slate-800 bg-slate-950/40 px-3 py-2.5 space-y-2">
@@ -418,6 +555,13 @@ const ProviderCard: React.FC<{ provider: SsoProviderSettings; run: Run; children
         <code className="flex-1 break-all font-mono text-[11px] text-slate-300">{p.redirectUri}</code>
         <CopyText text={p.redirectUri} />
       </div>
+      {p.id === 'clerk' && (
+        <p className="text-[11px] text-slate-500 leading-snug">
+          Paste this URL under <strong className="text-slate-300">Redirect URIs</strong> and click{' '}
+          <strong className="text-slate-300">Add URI</strong> in your Clerk OAuth application, then{' '}
+          <strong className="text-slate-300">Save</strong> in the bar that appears.
+        </p>
+      )}
       <div className="grid gap-2 sm:grid-cols-2">
         <div className="flex flex-col gap-1">
           <label htmlFor={`sso-${p.id}-client`} className={labelCls}>
@@ -430,6 +574,7 @@ const ProviderCard: React.FC<{ provider: SsoProviderSettings; run: Run; children
             Client secret
           </label>
           <PasswordInput
+            data-testid={`sign-in-provider-secret-${p.id}`}
             id={`sso-${p.id}-secret`}
             value={secret}
             disabled={locked}
@@ -439,6 +584,22 @@ const ProviderCard: React.FC<{ provider: SsoProviderSettings; run: Run; children
             className={inputCls}
           />
         </div>
+        {looksLikeClerkApiKey && (
+          <div
+            role="status"
+            data-testid="sign-in-clerk-api-key-hint"
+            className="sm:col-span-2 flex items-start gap-2 rounded-md border border-amber-500/30 bg-amber-950/30 px-2.5 py-2 text-[11px] text-amber-200 leading-snug"
+          >
+            <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5 text-amber-300" aria-hidden="true" />
+            <p>
+              Values starting with <code className="font-mono text-amber-100">pk_</code> or{' '}
+              <code className="font-mono text-amber-100">sk_</code> are Clerk API keys. For SSO, open{' '}
+              <strong className="font-semibold text-amber-100">Configure → OAuth applications</strong> in Clerk to copy
+              your OAuth <strong className="font-semibold text-amber-100">Client ID</strong> and{' '}
+              <strong className="font-semibold text-amber-100">Client Secret</strong>.
+            </p>
+          </div>
+        )}
         {p.id === 'microsoft' && (
           <div className="flex flex-col gap-1 sm:col-span-2">
             <label htmlFor="sso-microsoft-tenant" className={labelCls}>
@@ -454,27 +615,32 @@ const ProviderCard: React.FC<{ provider: SsoProviderSettings; run: Run; children
             />
             <p className="text-[11px] text-slate-500">
               Empty or <code>common</code>: personal Microsoft accounts only, plus work accounts whose domain
-              Microsoft has verified. Enter your organization's tenant ID to let its work accounts sign in.
+              Microsoft has verified. Enter your organization&apos;s tenant ID to let its work accounts sign in.
             </p>
           </div>
         )}
         {p.id === 'clerk' && (
           <div className="flex flex-col gap-1 sm:col-span-2">
             <label htmlFor="sso-clerk-issuer" className={labelCls}>
-              Clerk Issuer URL (Frontend API)
+              Clerk Discovery or Issuer URL
             </label>
             <input
               data-testid="sign-in-clerk-issuer"
               id="sso-clerk-issuer"
+              aria-describedby="sso-clerk-issuer-help"
               value={issuer}
               disabled={locked}
               onChange={(e) => setIssuer(e.target.value)}
               placeholder="https://your-app.clerk.accounts.dev"
               className={inputCls}
             />
-            <p className="text-[11px] text-slate-500">
-              Your Clerk instance&apos;s Frontend API URL (from Clerk Dashboard → API Keys). Used for OAuth2/OIDC
-              authorization, token exchange, and verified-email userinfo.
+            <p id="sso-clerk-issuer-help" className="text-[11px] text-slate-500 leading-snug">
+              Paste the <strong className="text-slate-300">Discovery URL</strong> (
+              <code className="text-slate-400">…/.well-known/openid-configuration</code>) or{' '}
+              <strong className="text-slate-300">Authorize URL</strong> copied straight from your Clerk OAuth
+              application — Fox trims the endpoint suffix automatically. Clerk&apos;s default{' '}
+              <code className="text-slate-400">profile</code> and <code className="text-slate-400">email</code> scopes
+              work out of the box.
             </p>
           </div>
         )}
@@ -500,6 +666,50 @@ const ProviderCard: React.FC<{ provider: SsoProviderSettings; run: Run; children
   );
 };
 
+/** The one switch most installs need: Clerk's page as the sign-in page, with no keys to enter. */
+const EasySignInSection: React.FC<{
+  page: SignInSettingsState['clerkSignInPage'];
+  enterprise: boolean;
+  run: Run;
+}> = ({ page, enterprise, run }) => (
+  <section data-testid="sign-in-easy" className="rounded-lg border border-slate-800 bg-slate-950/40 px-3 py-2.5 space-y-2">
+    <div className="flex items-center gap-2">
+      <h3 className="text-xs font-bold text-slate-200 flex-1">Google, GitHub, Microsoft and email</h3>
+      <Status configured={page.enabled && page.works} source={page.source} />
+    </div>
+    <label className="inline-flex items-center gap-2 text-xs text-slate-200 cursor-pointer">
+      <input
+        type="checkbox"
+        data-testid="sign-in-clerk-page-toggle"
+        aria-describedby="sign-in-clerk-page-help"
+        checked={page.enabled}
+        disabled={page.source === 'env' || (!page.works && !page.enabled)}
+        onChange={(e) =>
+          void run(
+            () => apiSetClerkSignInPage(e.target.checked),
+            e.target.checked ? 'Sign-in with Google, GitHub, Microsoft and email is on.' : 'Fox shows its own sign-in page again.'
+          )
+        }
+      />
+      Let people sign in with these
+    </label>
+    <p id="sign-in-clerk-page-help" className="text-[11px] text-slate-500 leading-snug">
+      {page.works ? (
+        <>
+          Fox opens the Clerk sign-in page{page.builtIn ? '' : ' of your own Clerk app'}. Fox passwords keep working at{' '}
+          <code className="text-slate-400">/?password=1</code>.
+        </>
+      ) : (
+        <>
+          Not available at this address.
+          {enterprise && ' Add your own Clerk app under Enterprise SSO to use it here.'}
+        </>
+      )}
+      {page.source === 'env' && ' Set on the server (SSO_CLERK_SIGN_IN_PAGE).'}
+    </p>
+  </section>
+);
+
 const MailSection: React.FC<{ mail: MailSettings; run: Run }> = ({ mail, run }) => {
   const me = useAuthStore((s) => s.user?.email ?? '');
   const [host, setHost] = useState(mail.host);
@@ -520,18 +730,17 @@ const MailSection: React.FC<{ mail: MailSettings; run: Run }> = ({ mail, run }) 
   };
 
   const save = () =>
-    run(
-      () =>
-        apiSaveMailSettings({
-          host,
-          port: Number(port),
-          security,
-          username,
-          ...(password ? { password } : {}),
-          from,
-        }),
-      'Email settings saved.'
-    ).then(() => setPassword(''));
+    run(async () => {
+      await apiSaveMailSettings({
+        host,
+        port: Number(port),
+        security,
+        username,
+        ...(password ? { password } : {}),
+        from,
+      });
+      setPassword('');
+    }, 'Email settings saved.');
 
   return (
     <section data-testid="sign-in-mail" className="rounded-lg border border-slate-800 bg-slate-950/40 px-3 py-2.5 space-y-2">
@@ -592,6 +801,7 @@ const MailSection: React.FC<{ mail: MailSettings; run: Run }> = ({ mail, run }) 
             Password
           </label>
           <PasswordInput
+            data-testid="sign-in-mail-password"
             id="mail-password"
             value={password}
             disabled={locked}

@@ -104,6 +104,9 @@ The rules for which email each provider is trusted for are in
 - [ ] GitHub: only the primary, verified address.
 - [ ] Microsoft: an unverified work-account email is refused under the `common`
       and `organizations` tenants.
+- [ ] Clerk: only `email_verified: true`, and the login is tied to its issuer.
+- [ ] Fox's built-in Clerk app stays a public client: no client secret or
+      `sk_` key in the code, a release or a log.
 - [ ] Codes and session tokens are stored only as hashes.
 
 ## 8. Data and migrations

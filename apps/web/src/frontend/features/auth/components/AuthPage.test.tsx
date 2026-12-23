@@ -19,6 +19,10 @@ const apiLogin = vi.fn();
 const apiForgotPassword = vi.fn();
 const apiInspectCode = vi.fn();
 const apiRedeemCode = vi.fn();
+const apiCancelSsoLink = vi.fn();
+const apiPendingSsoLink = vi.fn();
+const apiLinkSsoAccount = vi.fn();
+const startSso = vi.fn();
 
 vi.mock('@/shared/api/authApi', () => ({
   apiSetupState: (...a: unknown[]) => apiSetupState(...a),
@@ -39,6 +43,12 @@ vi.mock('@/shared/api/authApi', () => ({
   apiPutPreferences: vi.fn(async () => ({})),
 }));
 vi.mock('./SsoButtons', () => ({ SsoButtons: () => null }));
+vi.mock('../api/authApi', () => ({
+  apiCancelSsoLink: (...a: unknown[]) => apiCancelSsoLink(...a),
+  apiPendingSsoLink: () => apiPendingSsoLink(),
+  apiLinkSsoAccount: (...a: unknown[]) => apiLinkSsoAccount(...a),
+  startSso: (...a: unknown[]) => startSso(...a),
+}));
 
 import { useAuthStore } from '@/platform/authStore';
 import { AuthPage } from './AuthPage';
@@ -49,9 +59,24 @@ const ADMIN = { id: 'u1', email: 'owner@example.com', onboardingCompleted: true,
 const GOOD = 'blue-lantern-42';
 
 beforeEach(() => {
-  for (const m of [apiSetupState, apiSetup, apiAnnounceSetupCode, apiMe, apiLogin, apiForgotPassword, apiInspectCode, apiRedeemCode]) {
+  for (const m of [
+    apiSetupState,
+    apiSetup,
+    apiAnnounceSetupCode,
+    apiMe,
+    apiLogin,
+    apiForgotPassword,
+    apiInspectCode,
+    apiRedeemCode,
+    apiCancelSsoLink,
+    apiPendingSsoLink,
+    apiLinkSsoAccount,
+    startSso,
+  ]) {
     m.mockReset();
   }
+  apiCancelSsoLink.mockResolvedValue(undefined);
+  apiPendingSsoLink.mockResolvedValue({ email: 'ana@example.com', provider: 'Clerk' });
   useAuthStore.setState({ status: 'loading', user: null, error: null, busy: false, setupState: null });
   window.history.replaceState(null, '', '/');
 });
@@ -374,5 +399,139 @@ describe('an emailed link in a browser that is already signed in', () => {
       modSpy.mockRestore();
       errorSpy.mockRestore();
     }
+  });
+});
+
+describe('SSO account linking', () => {
+  it('explains why password confirmation is needed once and lets a user recover a forgotten password without getting stuck', async () => {
+    window.history.replaceState(null, '', '/?sso_link=1');
+    useAuthStore.setState({ status: 'anon', setupState: null });
+    render(<AuthPage />);
+
+    const form = await screen.findByTestId('auth-sso-link-form');
+    expect(form.textContent).toMatch(/after this, you can sign in with either Clerk or your password/);
+    // Still there: a reload in the middle keeps the step.
+    expect(window.location.search).toBe('?sso_link=1');
+
+    fireEvent.click(screen.getByTestId('auth-sso-link-forgot'));
+    expect(window.location.search).toBe('');
+    expect(apiCancelSsoLink).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('auth-forgot-form')).toBeTruthy();
+    expect((screen.getByLabelText(/^email$/i) as HTMLInputElement).value).toBe('ana@example.com');
+  });
+
+  it('shows the account the server names, never the words in the URL', async () => {
+    window.history.replaceState(null, '', '/?sso_link=1&email=ceo%40bank.test&provider=Your%20Bank');
+    useAuthStore.setState({ status: 'anon', setupState: null });
+    render(<AuthPage />);
+    const form = await screen.findByTestId('auth-sso-link-form');
+    expect(form.textContent).toMatch(/ana@example\.com/);
+    expect(form.textContent).not.toMatch(/bank/i);
+  });
+
+  it('asks for no password when no link is pending, and says to start again', async () => {
+    apiPendingSsoLink.mockResolvedValue(null);
+    window.history.replaceState(null, '', '/?sso_link=1&email=ceo%40bank.test&provider=Your%20Bank');
+    useAuthStore.setState({ status: 'anon', setupState: null });
+    render(<AuthPage />);
+    expect(await screen.findByTestId('auth-login-form')).toBeTruthy();
+    expect(screen.queryByTestId('auth-sso-link-form')).toBeNull();
+    expect(screen.getByRole('alert').textContent).toMatch(/link session expired/);
+    expect(window.location.search).toBe('');
+  });
+
+  it('renders percent-containing ?sso_error values without double-decoding or throwing URIError', () => {
+    window.history.replaceState(null, '', '/?sso_error=100%25%20failed');
+    useAuthStore.setState({ status: 'anon', setupState: null });
+    render(<AuthPage />);
+    expect(screen.getByRole('alert').textContent).toBe('100% failed');
+  });
+});
+
+describe("Clerk's page as the sign-in page", () => {
+  const open = async (path = '/', setup: Record<string, unknown> = {}) => {
+    window.history.replaceState(null, '', path);
+    apiSetupState.mockResolvedValue({
+      setupRequired: false,
+      setupEmail: null,
+      setupCodeRequired: false,
+      signInPage: 'clerk',
+      ...setup,
+    });
+    apiMe.mockResolvedValue(null);
+    await useAuthStore.getState().init();
+    return render(<AuthPage />);
+  };
+
+  it('goes straight there when Fox is opened, once, even in StrictMode', async () => {
+    window.history.replaceState(null, '', '/');
+    apiSetupState.mockResolvedValue({ setupRequired: false, setupEmail: null, setupCodeRequired: false, signInPage: 'clerk' });
+    apiMe.mockResolvedValue(null);
+    await useAuthStore.getState().init();
+    render(
+      <React.StrictMode>
+        <AuthPage />
+      </React.StrictMode>
+    );
+    expect(startSso).toHaveBeenCalledTimes(1);
+    expect(startSso).toHaveBeenCalledWith('clerk', { replace: true });
+    expect(screen.getByTestId('auth-clerk-opening')).toBeTruthy();
+    expect(screen.queryByTestId('auth-login-form')).toBeNull();
+  });
+
+  it('goes there again however soon Fox is reopened', async () => {
+    (await open()).unmount();
+    startSso.mockClear();
+    await open();
+    expect(startSso).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not go round in circles when the browser did not keep the session', async () => {
+    await open('/?signed_in=1');
+    expect(startSso).not.toHaveBeenCalled();
+    expect(screen.getByText(/did not keep it/)).toBeTruthy();
+    expect(window.location.search).toBe('');
+    fireEvent.click(screen.getByTestId('auth-clerk-continue'));
+    expect(startSso).toHaveBeenCalledWith('clerk', { replace: true });
+  });
+
+  it('goes there after signing out', async () => {
+    (await open('/?password=1')).unmount();
+    await act(() => useAuthStore.getState().logout());
+    window.history.replaceState(null, '', '/');
+    render(<AuthPage />);
+    expect(startSso).toHaveBeenCalledTimes(1);
+    expect(startSso).toHaveBeenCalledWith('clerk', { replace: true });
+  });
+
+  it('says so and waits for a click after signing out when the server does not answer', async () => {
+    (await open('/?password=1')).unmount();
+    apiSetupState.mockRejectedValueOnce(new Error('offline'));
+    await act(() => useAuthStore.getState().logout());
+    window.history.replaceState(null, '', '/');
+    render(<AuthPage />);
+    expect(useAuthStore.getState().status).toBe('anon');
+    expect(screen.getByRole('heading', { name: 'You are signed out' })).toBeTruthy();
+    expect(startSso).not.toHaveBeenCalled();
+  });
+
+  it('shows why a sign-in failed instead of trying again, and offers the password form', async () => {
+    await open('/?sso_error=No+account+for+ana%40example.com');
+    expect(startSso).not.toHaveBeenCalled();
+    expect(screen.getByText(/No account for ana@example.com/)).toBeTruthy();
+    expect(window.location.search).toBe('');
+    fireEvent.click(screen.getByTestId('auth-clerk-use-password'));
+    expect(screen.getByTestId('auth-login-form')).toBeTruthy();
+    expect(screen.queryByText(/No account for ana@example.com/)).toBeNull();
+  });
+
+  it.each([
+    ['/?password=1', {}, 'auth-login-form'],
+    ['/', { demo: { on: true, hint: 'demo / demo' } }, 'auth-clerk-signin'],
+    ['/', { signInPage: null }, 'auth-login-form'],
+  ])('stays in Fox at %s with %j', async (path, setup, shown) => {
+    await open(path, setup);
+    expect(startSso).not.toHaveBeenCalled();
+    expect(screen.getByTestId(shown)).toBeTruthy();
   });
 });

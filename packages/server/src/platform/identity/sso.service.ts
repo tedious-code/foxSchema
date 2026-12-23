@@ -22,8 +22,15 @@
  *              (`xms_edov`).
  */
 import { createHash, randomBytes } from 'node:crypto';
+import { isIP } from 'node:net';
 import type { AppRequest } from '../http/types';
-import type { SsoProviderConfig } from './sign-in-settings.service';
+import { createPublicFetch, type PublicFetch, type PublicFetchLookup } from '../http/public-fetch';
+import {
+  allowLocalOidcIssuer,
+  assertPublicOidcHost,
+  isPrivateOrReservedIp,
+  type SsoProviderConfig,
+} from './sign-in-settings.service';
 
 export type { SsoProviderConfig, SsoProviderId } from './sign-in-settings.service';
 
@@ -77,7 +84,9 @@ function endpoints(p: SsoProviderConfig): Endpoints {
         authorize: `${base}/oauth/authorize`,
         token: `${base}/oauth/token`,
         userinfo: `${base}/oauth/userinfo`,
-        scope: 'openid email profile',
+        // Clerk OAuth Applications enable `profile`, `email`, and `offline_access`
+        // by default (`openid` is off unless manually enabled, causing `invalid_scope`).
+        scope: 'profile email',
       };
     }
   }
@@ -95,6 +104,15 @@ function endpoints(p: SsoProviderConfig): Endpoints {
 export function redirectUri(req: AppRequest, providerId: string, publicUrl: string): string {
   const base = publicUrl || `${req.protocol}://${req.host}`;
   return `${base.replace(/\/$/, '')}/api/auth/sso/${providerId}/callback`;
+}
+
+/** The address people reach this install at, by the same rule; empty for a Host header that is no host. */
+export function installOrigin(req: AppRequest, publicUrl: string): string {
+  try {
+    return new URL(redirectUri(req, 'clerk', publicUrl)).origin;
+  } catch {
+    return '';
+  }
 }
 
 /** A PKCE verifier, and the challenge sent with the authorize request. */
@@ -134,6 +152,9 @@ export function authorizeUrl(
     params.set('prompt', 'select_account');
   }
   if (p.id === 'microsoft') params.set('prompt', 'select_account');
+  // Clerk stays signed in after Fox signs out, and would hand the same person
+  // back without asking. This shows its sign-in page and ends that session.
+  if (p.id === 'clerk') params.set('prompt', 'login');
   return `${e.authorize}?${params.toString()}`;
 }
 
@@ -197,25 +218,79 @@ export async function fetchVerifiedEmail(
   return (await exchangeSignInCode(p, code, redirect, codeVerifier)).email;
 }
 
+const OUTBOUND_TIMEOUT_MS = 10_000;
+
+/**
+ * Who vouches for a subject, as `user_identities.provider` stores it. A Clerk
+ * user id means something only within its own Clerk instance, so the issuer is
+ * part of the key: pointing Fox at another instance must not let that one's
+ * ids open accounts linked under the first.
+ */
+export function identityProviderKey(p: Pick<SsoProviderConfig, 'id' | 'issuer'>): string {
+  return p.id === 'clerk' ? `clerk:${(p.issuer ?? '').trim().replace(/\/+$/, '').toLowerCase()}` : p.id;
+}
+
+/**
+ * How to reach a Clerk issuer: an admin typed its address, so only a public
+ * host, connected to at the address that was checked. A loopback issuer is
+ * for local development and uses plain `fetch`.
+ */
+async function clerkFetch(tokenUrl: string, lookup?: PublicFetchLookup): Promise<PublicFetch | null> {
+  const host = new URL(tokenUrl).hostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.+$/, '');
+  if (host === 'localhost' || host === '127.0.0.1') {
+    if (allowLocalOidcIssuer()) return null;
+    throw new Error('Clerk issuer URL cannot use localhost or 127.0.0.1 in production.');
+  }
+  const pub = await createPublicFetch({ isBlocked: isPrivateOrReservedIp, ...(lookup ? { lookup } : {}) });
+  try {
+    // A literal address never reaches the lookup, and without the pinned
+    // connector the check has to come first.
+    if (!pub.pinned || isIP(host) !== 0) await assertPublicOidcHost(host, lookup);
+  } catch (error: unknown) {
+    await pub.close();
+    throw error;
+  }
+  return pub;
+}
+
 /** Exchange the auth code for tokens: the verified email, and a Google Cloud grant if one came with it. */
 export async function exchangeSignInCode(
+  p: SsoProviderConfig,
+  code: string,
+  redirect: string,
+  codeVerifier: string,
+  opts?: { lookup?: PublicFetchLookup }
+): Promise<SignInResult> {
+  const pub = p.id === 'clerk' ? await clerkFetch(endpoints(p).token, opts?.lookup) : null;
+  try {
+    return await exchangeWith(pub?.fetch ?? ((url, init) => fetch(url, init)), p, code, redirect, codeVerifier);
+  } finally {
+    await pub?.close();
+  }
+}
+
+async function exchangeWith(
+  request: PublicFetch['fetch'],
   p: SsoProviderConfig,
   code: string,
   redirect: string,
   codeVerifier: string
 ): Promise<SignInResult> {
   const e = endpoints(p);
-  const tokenRes = await fetch(e.token, {
+  const tokenRes = await request(e.token, {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
     body: new URLSearchParams({
       client_id: p.clientId,
-      client_secret: p.clientSecret,
+      // A public client has none, and proves itself with the PKCE verifier.
+      ...(p.clientSecret ? { client_secret: p.clientSecret } : {}),
       code,
       redirect_uri: redirect,
       grant_type: 'authorization_code',
       code_verifier: codeVerifier,
     }).toString(),
+    redirect: 'error',
+    signal: AbortSignal.timeout(OUTBOUND_TIMEOUT_MS),
   });
   if (!tokenRes.ok) throw new Error(`Token exchange failed (${tokenRes.status})`);
   const tok = (await tokenRes.json()) as JsonRecord;
@@ -226,13 +301,21 @@ export async function exchangeSignInCode(
   let email = '';
   let subject = '';
   if (p.id === 'github') {
-    const emRes = await fetch('https://api.github.com/user/emails', { headers });
+    const emRes = await request('https://api.github.com/user/emails', {
+      headers,
+      redirect: 'error',
+      signal: AbortSignal.timeout(OUTBOUND_TIMEOUT_MS),
+    });
     if (!emRes.ok) throw new Error(`Could not read your GitHub email addresses (${emRes.status})`);
     const emails = (await emRes.json()) as { email: string; primary: boolean; verified: boolean }[];
     email = emails.find((x) => x.primary && x.verified)?.email ?? '';
     if (!email) throw new Error('Your GitHub account has no verified primary email address.');
     try {
-      const userRes = await fetch(e.userinfo, { headers });
+      const userRes = await request(e.userinfo, {
+        headers,
+        redirect: 'error',
+        signal: AbortSignal.timeout(OUTBOUND_TIMEOUT_MS),
+      });
       if (userRes?.ok) {
         const profile = (await userRes.json()) as JsonRecord;
         if (profile.id !== undefined && profile.id !== null) subject = String(profile.id);
@@ -241,18 +324,50 @@ export async function exchangeSignInCode(
       // Optional immutable subject lookup; verified primary email still proceeds.
     }
   } else if (p.id === 'google' || p.id === 'clerk') {
-    const uiRes = await fetch(e.userinfo, { headers });
+    const uiRes = await request(e.userinfo, {
+      headers,
+      redirect: 'error',
+      signal: AbortSignal.timeout(OUTBOUND_TIMEOUT_MS),
+    });
     if (!uiRes.ok) throw new Error(`Could not read profile (${uiRes.status})`);
     const ui = (await uiRes.json()) as JsonRecord;
     if (ui.email_verified !== true && ui.email_verified !== 'true') throw new Error(UNVERIFIED);
     email = String(ui.email ?? '');
-    if (typeof ui.sub === 'string' && ui.sub.trim()) subject = ui.sub.trim();
-    if (p.id === 'clerk' && !subject) {
-      const claims = idTokenClaims(tok.id_token);
-      if (typeof claims.sub === 'string' && claims.sub.trim()) subject = claims.sub.trim();
+    let userinfoSubject = '';
+    if (typeof ui.sub === 'string' && ui.sub.trim()) {
+      userinfoSubject = ui.sub.trim();
+    } else if (p.id === 'clerk' && typeof ui.user_id === 'string' && ui.user_id.trim()) {
+      userinfoSubject = ui.user_id.trim();
     }
-    if (p.id === 'clerk' && !subject) {
-      throw new Error('Clerk did not return a user subject identifier.');
+    subject = userinfoSubject;
+    if (p.id === 'clerk') {
+      if (typeof tok.id_token === 'string' && tok.id_token) {
+        const claims = idTokenClaims(tok.id_token);
+        if (typeof claims.iss === 'string' && claims.iss.trim()) {
+          const tokenIss = claims.iss.trim().replace(/\/+$/, '');
+          const expectedIss = (p.issuer ?? '').trim().replace(/\/+$/, '');
+          if (tokenIss !== expectedIss) {
+            throw new Error('OIDC ID token issuer mismatch.');
+          }
+        }
+        if (claims.aud !== undefined && claims.aud !== null) {
+          const audMatches =
+            claims.aud === p.clientId || (Array.isArray(claims.aud) && claims.aud.includes(p.clientId));
+          if (!audMatches) {
+            throw new Error('OIDC ID token audience mismatch.');
+          }
+        }
+        const claimSub = typeof claims.sub === 'string' ? claims.sub.trim() : '';
+        if (claimSub && userinfoSubject && claimSub !== userinfoSubject) {
+          throw new Error('OIDC subject mismatch between ID token and userinfo.');
+        }
+        if (!subject && claimSub) {
+          subject = claimSub;
+        }
+      }
+      if (!subject) {
+        throw new Error('Clerk did not return a user subject identifier.');
+      }
     }
   } else {
     const claims = idTokenClaims(tok.id_token);

@@ -1614,9 +1614,20 @@ writes still run.
 
 **“This batch can't run as one transaction.”** A statement in the Run would
 commit mid-batch (DDL on MySQL / MariaDB / TiDB / Oracle / CockroachDB, Db2
-`ADMIN_CMD`, `SET autocommit`). Turn **One transaction** off, or run that
-statement on its own. The status bar already says **1-Tx off (…)** before you
-run.
+`ADMIN_CMD`, `SET autocommit`), or the batch already has its own BEGIN / COMMIT
+/ ROLLBACK. Turn **One transaction** off, or run that statement on its own.
+T-SQL `IF` / `WHILE` … `BEGIN` … `END` is not treated as your own transaction.
+The status bar already says **1-Tx off (…)** before you run.
+
+**“Use a saved connection: entering connection details here needs the right to
+add connections.”** A Viewer, Demo, or anyone who cannot save connections in
+this workspace cannot send host/port details inline (compare, execute, migrate,
+history). Pick a saved connection instead.
+
+**Run stopped with HTTP 429.** The editor sends up to 25 statements per request
+and allows 120 SQL requests a minute per user. Results before the refused
+batch stay; the run names the statement that was refused. Wait a minute, or
+run fewer Destinations at once.
 
 **Top-SQL Profiler empty / “not available”.** On PostgreSQL / YugabyteDB enable
 `pg_stat_statements` (`shared_preload_libraries` and `CREATE EXTENSION`). On

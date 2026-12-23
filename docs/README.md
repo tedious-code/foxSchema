@@ -116,6 +116,7 @@ Finished or in-progress implementation plans. Each starts with its status. Do no
 | Topic | Document |
 | --- | --- |
 | Feature and dialect test plan, and its first results | [2026-10-25-feature-and-dialect-test-plan.md](testing/test-plans/2026-10-25-feature-and-dialect-test-plan.md), [2026-10-26-feature-and-dialect-test-results.md](testing/test-plans/2026-10-26-feature-and-dialect-test-results.md) |
+| Later dialect walks and leftover batches | [2026-12-02](testing/test-plans/2026-12-02-feature-and-dialect-test-results.md), [2026-12-07](testing/test-plans/2026-12-07-feature-and-dialect-test-results.md), [P0 2026-12-13](testing/test-plans/2026-12-13-p0-bugfix-report.md), [security leftovers](testing/test-plans/2026-12-13-security-leftovers-bugfix-report.md), [P1](testing/test-plans/2026-12-19-p1-leftovers-bugfix-report.md), [P2](testing/test-plans/2026-12-20-p2-leftovers-bugfix-report.md) |
 | Review features across every engine | [2026-10-06-review-features-test-plan.md](testing/test-plans/2026-10-06-review-features-test-plan.md) |
 | Seed test matrix, and the migration-ordering bugs it found | [2026-07-01-seed-test-matrix.md](testing/test-plans/2026-07-01-seed-test-matrix.md), [2026-07-01-migration-ordering-bugs.md](testing/test-plans/2026-07-01-migration-ordering-bugs.md) |
 | Manual test: Google Cloud secrets and Drop Type | [2026-11-12-manual-test-gcp-and-drop-type.md](testing/manual/2026-11-12-manual-test-gcp-and-drop-type.md) |

@@ -125,7 +125,10 @@ Pino, configured in `packages/server/src/platform/logger/logger.ts`.
   a CLI, where there is no platform collector. **In containers
   prefer stdout.**
 - Redaction covers `password`, `option.password`, `connectionString`, `token`,
-  `secret`, `apiKey`, and auth/cookie headers. Verified by test.
+  `secret`, `apiKey`, and auth/cookie headers. The error serializer also
+  rewrites credentials **inside strings** (a driver DSN quoted in
+  `error.message`, `Password=…`, URL userinfo) via `redactCredentials` —
+  `REDACT_PATHS` cannot reach a password in a sentence. Verified by test.
 
 ### The database package does not depend on Pino
 
@@ -192,14 +195,18 @@ backend/
     migration       DDL migration + run history
     data-migrate    data movement + run history
     sql-editor      SQL editor, code cells, sandboxed execution,
-                    editor sessions (one connection per tab while needed)
+                    editor sessions (one connection per tab while needed),
+                    Viewer/Demo read-only session
     access          permissions inspector, DBA utilities, index maintenance
     git             migration repositories
     backup          backup defaults
-    workflow        engine settings, proxy, grants, internal routes
+    workflow        engine settings, proxy, grants, credential owners,
+                    internal routes
   platform/       capabilities every feature uses; never imports a feature
                     identity/       auth service, sessions, auth.guard, SSO, mail
-                    authorization/  RBAC, requirePermissions, admin policy
+                    authorization/  RBAC, requirePermissions, admin policy,
+                                    inline connection details
+                                    (connection-access.ts)
                     settings/       install-wide settings
                     connections/    saved-connection store, ref resolver
                     workspaces/     the workspace a request acts in

@@ -27,6 +27,7 @@
     "@foxschema/shared": "*",
     "@foxschema/sql": "*",
     "@foxschema/workflow-engine": "*",
+    "@sentry/node": "11.29.0",
     "esbuild": "0.28.2",
     "fastify": "5.12.9",
     "isomorphic-git": "1.45.7",

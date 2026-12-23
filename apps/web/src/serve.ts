@@ -2,7 +2,7 @@ import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
-import { startUiServer, getLogger } from '@foxschema/server';
+import { startUiServer, getLogger, initSentryServer, flushSentry } from '@foxschema/server';
 
 /**
  * Production web entry (Docker / self-host / CLI child process).
@@ -18,6 +18,8 @@ try {
 } catch {
   /* no .env file — fine */
 }
+
+initSentryServer();
 
 // Ensure an install encryption key exists on first boot so initial installs
 // work without manual env setup, and share it with the workflow engine when
@@ -68,6 +70,7 @@ getLogger().info(
 const shutdown = async (signal: string) => {
   getLogger().info({ component: 'server', signal }, 'shutting down — closing connection pools');
   await close();
+  await flushSentry();
   process.exit(0);
 };
 process.on('SIGTERM', () => void shutdown('SIGTERM'));

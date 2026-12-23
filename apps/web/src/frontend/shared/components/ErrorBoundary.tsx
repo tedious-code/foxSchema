@@ -1,5 +1,6 @@
 import React from 'react';
 import { AlertTriangle } from 'lucide-react';
+import { captureFrontendException } from '@/shared/lib/sentry';
 
 interface Props {
   children: React.ReactNode;
@@ -19,6 +20,7 @@ export class ErrorBoundary extends React.Component<Props, State> {
 
   componentDidCatch(error: Error, info: React.ErrorInfo) {
     console.error('UI render error:', error, info);
+    captureFrontendException(error, { componentStack: info.componentStack ?? '' });
   }
 
   render() {

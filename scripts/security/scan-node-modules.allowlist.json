@@ -92,7 +92,8 @@
     "gaxios",
     "gcp-metadata",
     "duplexify",
-    "why-is-node-running"
+    "why-is-node-running",
+    "@sentry/node"
   ],
   "ignorePathGlobs": [
     "**/node_modules/**/node_modules/**/test/**",

@@ -30,6 +30,7 @@ import {
 } from './drivers.service';
 import { keySchemeInfo } from '../../platform/crypto/crypto';
 import { getMetadataDbConfig, SUPPORTED_ENGINES, type DbEngine } from '../../database/config';
+import { resolveFrontendSentryConfig } from '../../platform/logger/sentry';
 import { createMetadataStore } from '../../database/stores/registry';
 import {
   applyNpmGlobalUpdate,
@@ -53,7 +54,11 @@ export function createSystemPublicRoutes(): Router {
   // Kept for clients built before sign-in became mandatory: every install now
   // signs in. First-run setup state is GET /api/auth/setup.
   root.get('/config', (_req: AppRequest, res: FastifyReply) => {
-    res.send({ localSingleUser: false });
+    const sentry = resolveFrontendSentryConfig(process.env, resolveAppVersion());
+    res.send({
+      localSingleUser: false,
+      ...(sentry ? { sentry: { dsn: sentry.dsn, environment: sentry.environment, release: sentry.release } } : {}),
+    });
   });
 
   return root;

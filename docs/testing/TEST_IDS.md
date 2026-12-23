@@ -8,7 +8,7 @@ or `TestIds` for the same tree with autocomplete. `{name}` marks a part filled i
 time; "in FilterPicker" marks an ID a shared component draws from the prop written here.
 How to write a test with them: [WRITING_E2E.md](WRITING_E2E.md).
 
-Every control has a test ID: **1265** buttons, text boxes, selects and textareas.
+Every control has a test ID: **1272** buttons, text boxes, selects and textareas.
 
 ## access
 
@@ -322,6 +322,7 @@ Every control has a test ID: **1265** buttons, text boxes, selects and textareas
   - `admin-tab-users-roles` · button · Users and Roles
   - `admin-tab-workspaces` · button · Workspaces
   - `admin-transfer-admin-{id}` · button · Hand the admin role to this account. You become an owner.
+  - `admin-unlink-sso-{id}` · button · Remove linked SSO logins
   - `admin-unsaved` · span
   - `admin-user-expand-{id}` · button
   - `admin-user-group-{role}` · section
@@ -333,6 +334,7 @@ Every control has a test ID: **1265** buttons, text boxes, selects and textareas
   - `admin-user-perms-{id}` · div
   - `admin-user-role-{id}` · select
   - `admin-user-row-{id}` · li
+  - `admin-user-sso-{id}` · span
   - `admin-users-roles-panel` · div
   - `admin-users-status` · p
 - **AdminWorkspacesPanel** · `features/admin/components/AdminWorkspacesPanel.tsx`
@@ -352,19 +354,32 @@ Every control has a test ID: **1265** buttons, text boxes, selects and textareas
   - `admin-issued-code-dismiss` · button · Dismiss
   - `admin-issued-code-value` · code
 - **SignInSettingsPanel** · `features/admin/components/SignInSettingsPanel.tsx`
-  - `admin-sign-in-settings` · div · Sign in with…
+  - `{testId}` · details · passed in by the parent
+  - `admin-sign-in-settings` · div
+  - `sign-in-advanced` · details in Folded · Advanced
+  - `sign-in-auto-provision` · section · New people
+  - `sign-in-auto-provision-any-warning` · p
+  - `sign-in-auto-provision-domains` · input · acme.com, acme.io
+  - `sign-in-auto-provision-save` · button · Save domains
+  - `sign-in-auto-provision-toggle` · input
+  - `sign-in-clerk-api-key-hint` · div
   - `sign-in-clerk-issuer` · input · https://your-app.clerk.accounts.dev
-  - `sign-in-copy` · button · Copy
+  - `sign-in-clerk-page-toggle` · input
+  - `sign-in-copy` · button · Copy redirect URL
   - `sign-in-demo` · section · Demo mode
   - `sign-in-demo-hint` · textarea · Demo login: demo@example.com / its password
   - `sign-in-demo-save` · button · Save hint
   - `sign-in-demo-toggle` · input
+  - `sign-in-easy` · section · Google, GitHub, Microsoft and email
+  - `sign-in-enterprise` · details in Folded
   - `sign-in-google-cloud` · div
   - `sign-in-google-cloud-dedicated` · p
   - `sign-in-google-cloud-toggle` · input
   - `sign-in-mail` · section · Email for invites and password resets
   - `sign-in-mail-from` · input · Fox &lt;fox@example.com>
   - `sign-in-mail-host` · input · smtp.example.com
+  - `sign-in-mail-password` · input in PasswordInput · Password
+  - `sign-in-mail-password-reveal` · button in PasswordInput · Hold to show password
   - `sign-in-mail-port` · input · Port
   - `sign-in-mail-preset-{label}` · button
   - `sign-in-mail-save` · button · Save
@@ -377,12 +392,11 @@ Every control has a test ID: **1265** buttons, text boxes, selects and textareas
   - `sign-in-provider-{id}` · div
   - `sign-in-provider-client-id-{id}` · input
   - `sign-in-provider-save-{id}` · button · Save
+  - `sign-in-provider-secret-{id}` · input in PasswordInput
+  - `sign-in-provider-secret-{id}-reveal` · button in PasswordInput · Hold to show password
   - `sign-in-provider-turn-off-{id}` · button · Turn off
   - `sign-in-public-url` · input · https://fox.example.com
   - `sign-in-public-url-save` · button · Save
-  - `sign-in-service` · section · Google and GitHub through foxschema.com
-  - `sign-in-service-admins` · input
-  - `sign-in-service-toggle` · input
 
 ## app
 
@@ -527,10 +541,17 @@ Every control has a test ID: **1265** buttons, text boxes, selects and textareas
   - `auth-setup-form` · form
   - `auth-setup-submit` · button · Create account
   - `auth-sso-link-cancel` · button · Cancel and return to sign in
+  - `auth-sso-link-forgot` · button · Forgot password?
   - `auth-sso-link-form` · form
   - `auth-sso-link-password` · input in PasswordInput · ••••••••
   - `auth-sso-link-password-reveal` · button in PasswordInput · Hold to show password
   - `auth-sso-link-submit` · button · Link & sign in
+- **ClerkSignIn** · `features/auth/components/ClerkSignIn.tsx`
+  - `auth-clerk-continue` · button · Sign in
+  - `auth-clerk-have-code` · button · Have an invite or reset code?
+  - `auth-clerk-opening` · div
+  - `auth-clerk-signin` · div
+  - `auth-clerk-use-password` · button · Use a Fox password instead
 - **NewPasswordFields** · `features/auth/components/NewPasswordFields.tsx`
   - `auth-news-opt-in` · input
   - `auth-password-copy-generated` · button

@@ -14,10 +14,11 @@
  * Stored in `app_settings` as JSON; client secrets and the SMTP password are
  * encrypted with the install key, and nothing here ever returns them.
  */
+import { lookup as dnsLookup } from 'node:dns/promises';
+import { isIP } from 'node:net';
 import type { SmtpOptions, SmtpSecurity } from '@foxschema/db/mail';
 import { AppSettingsStore } from '../settings/app-settings.service';
 import { decryptSecret, encryptSecret } from '../crypto/crypto';
-import { brokerUrl } from './sso-broker';
 
 export type SsoProviderId = 'google' | 'microsoft' | 'github' | 'clerk';
 export const SSO_PROVIDER_IDS: SsoProviderId[] = ['google', 'microsoft', 'github', 'clerk'];
@@ -43,13 +44,32 @@ const ENV: Record<SsoProviderId, { id: string; secret: string; tenant?: string; 
   },
 };
 
+/**
+ * Fox's own Clerk app, used when this install has none of its own, so that
+ * turning sign-in on asks for no keys. It is a public OAuth client: there is
+ * no secret to ship, and PKCE protects the exchange. Clerk sends people back
+ * only to addresses registered with the app, which are these.
+ */
+const DEFAULT_CLERK = {
+  clientId: 'PDE5gt59FwS663M6',
+  issuer: 'https://clerk.foxschema.com',
+};
+export const DEFAULT_CLERK_ORIGINS: readonly string[] = [
+  'https://web.foxschema.com',
+  'http://localhost:3210',
+  'http://localhost:5173',
+];
+
 export type SettingSource = 'env' | 'app';
 
 export interface SsoProviderConfig {
   id: SsoProviderId;
   label: string;
   clientId: string;
+  /** Empty for a public client: Fox's own Clerk app. */
   clientSecret: string;
+  /** Fox's own Clerk app rather than one this install set up. */
+  builtIn?: boolean;
   /** Microsoft only: a tenant id or domain, or `common` / `organizations` / `consumers`. */
   tenant?: string;
   /** Clerk only: the Clerk Frontend API / OIDC issuer URL (e.g. `https://your-app.clerk.accounts.dev`). */
@@ -87,16 +107,6 @@ export interface MailSummary {
   from: string;
 }
 
-export interface BrokerSummary {
-  /** Google / GitHub through the Fox sign-in service on foxschema.com. */
-  enabled: boolean;
-  source: SettingSource | null;
-  url: string;
-  /** Whether admin accounts may sign in through it. */
-  admins: boolean;
-  adminsSource: SettingSource | null;
-}
-
 export interface GoogleCloudAtSignIn {
   enabled: boolean;
   source: SettingSource | null;
@@ -108,14 +118,36 @@ export interface GoogleCloudAtSignIn {
   dedicatedClient: boolean;
 }
 
+export interface SsoAutoProvisionSummary {
+  enabled: boolean;
+  allowedDomains: string[];
+  source: SettingSource | null;
+}
+
+export interface ClerkSignInPage {
+  /** Opening Fox goes straight to Clerk's page, once Clerk is configured. */
+  enabled: boolean;
+  source: SettingSource | null;
+  /** Whether it uses Fox's own Clerk app, because this install has none. */
+  builtIn: boolean;
+}
+
 export interface SignInSettingsSummary {
   publicUrl: string;
   publicUrlSource: SettingSource | null;
   providers: SsoProviderSummary[];
   mail: MailSummary;
-  broker: BrokerSummary;
   /** Whether Google sign-in also connects Google Cloud for secrets. */
   googleCloud: GoogleCloudAtSignIn;
+  /** Whether verified direct SSO sign-ins may auto-create non-admin accounts. */
+  autoProvision: SsoAutoProvisionSummary;
+  /** Whether Clerk's page is this install's sign-in page. */
+  clerkSignInPage: ClerkSignInPage;
+}
+
+interface StoredAutoProvision {
+  enabled: boolean;
+  allowedDomains?: string[];
 }
 
 interface StoredProvider {
@@ -137,10 +169,52 @@ interface StoredMail {
 const providerKey = (id: SsoProviderId) => `auth.sso.${id}`;
 const MAIL_KEY = 'auth.mail';
 const PUBLIC_URL_KEY = 'auth.public_url';
-const BROKER_KEY = 'auth.broker';
-const BROKER_ADMINS_KEY = 'auth.broker.admins';
 const GOOGLE_CLOUD_KEY = 'auth.sso.google.cloud';
+const AUTO_PROVISION_KEY = 'auth.sso.auto_provision';
+const CLERK_PAGE_KEY = 'auth.sso.clerk.sign_in_page';
 const SECURITIES: SmtpSecurity[] = ['tls', 'starttls', 'none'];
+
+const CLERK_API_KEY_PREFIX = /^(pk_test_|pk_live_|sk_test_|sk_live_)/i;
+const CLERK_API_KEY_ERROR =
+  'Use the OAuth Client ID and Client Secret from Clerk Dashboard → Configure → OAuth applications (not pk_/sk_ API keys).';
+
+const CLERK_ENDPOINT_SUFFIXES = [
+  '/.well-known/openid-configuration',
+  '/oauth/authorize',
+  '/oauth/token_info',
+  '/oauth/token',
+  '/oauth/userinfo',
+] as const;
+
+const V4_PRIVATE_CIDRS: ReadonlyArray<readonly [string, number]> = [
+  ['0.0.0.0', 8],
+  ['10.0.0.0', 8],
+  ['100.64.0.0', 10],
+  ['127.0.0.0', 8],
+  ['169.254.0.0', 16],
+  ['172.16.0.0', 12],
+  ['192.0.0.0', 24],
+  ['192.168.0.0', 16],
+  ['198.18.0.0', 15],
+  ['224.0.0.0', 4],
+  ['240.0.0.0', 4],
+];
+
+function isValidDomainLabel(label: string): boolean {
+  return (
+    label.length >= 1 &&
+    label.length <= 63 &&
+    !label.startsWith('-') &&
+    !label.endsWith('-') &&
+    /^[a-z0-9-]+$/.test(label)
+  );
+}
+
+function isValidMultiLabelDomain(domain: string): boolean {
+  if (!domain || domain.length > 253) return false;
+  const labels = domain.split('.');
+  return labels.length >= 2 && labels.every(isValidDomainLabel);
+}
 
 function env(name: string | undefined): string {
   return name ? (process.env[name] ?? '').trim() : '';
@@ -153,6 +227,21 @@ function parse<T>(raw: string | undefined): T | null {
   } catch {
     return null;
   }
+}
+
+/**
+ * Whether the Sign-in tab offers Enterprise SSO: sign-in apps of one's own. It
+ * decides what the tab shows, not what works: a
+ * provider already set up, or set by SSO_*, keeps working in any edition.
+ */
+export function enterpriseSso(): boolean {
+  return env('EDITION').toLowerCase() === 'enterprise';
+}
+
+/** Why Fox's own Clerk app cannot be used at `origin`, and what to do. */
+export function defaultClerkAddressError(origin: string): string {
+  const own = enterpriseSso() ? ' To use this address, add your own Clerk app under Enterprise SSO.' : '';
+  return `Fox's built-in sign-in works at ${DEFAULT_CLERK_ORIGINS.join(', ')}, not at ${origin}.${own}`;
 }
 
 export function isSsoProviderId(id: string): id is SsoProviderId {
@@ -183,6 +272,153 @@ export function normalizePublicUrl(raw: string): string {
   return `${url.origin}${url.pathname.replace(/\/+$/, '')}`;
 }
 
+function ipv4ToInt(ip: string): number {
+  return ip.split('.').reduce((acc, part) => (acc << 8) + Number(part), 0) >>> 0;
+}
+
+function parseIpv6Hextets(address: string): number[] | null {
+  let a = address.toLowerCase().replace(/^\[|\]$/g, '').replace(/%.*$/, '');
+  const dotted = /(\d+)\.(\d+)\.(\d+)\.(\d+)$/.exec(a);
+  if (dotted) {
+    const o = dotted.slice(1).map(Number);
+    if (o.some((n) => n > 255)) return null;
+    a = `${a.slice(0, dotted.index)}${((o[0]! << 8) | o[1]!).toString(16)}:${((o[2]! << 8) | o[3]!).toString(16)}`;
+  }
+  const halves = a.split('::');
+  if (halves.length > 2) return null;
+  const head = halves[0] ? halves[0].split(':') : [];
+  const tail = halves.length === 2 && halves[1] ? halves[1].split(':') : [];
+  const missing = 8 - head.length - tail.length;
+  if (halves.length === 1 ? missing !== 0 : missing < 1) return null;
+  const parts = [...head, ...Array<string>(halves.length === 2 ? missing : 0).fill('0'), ...tail];
+  if (parts.length !== 8 || parts.some((p) => !/^[0-9a-f]{1,4}$/.test(p))) return null;
+  return parts.map((p) => parseInt(p, 16));
+}
+
+/** True when `ip` is private, loopback, link-local, CGNAT, multicast, cloud-metadata, or reserved. */
+export function isPrivateOrReservedIp(ip: string): boolean {
+  const raw = (ip ?? '').trim();
+  if (!raw || raw.includes('%')) return true;
+  const bare = raw.replace(/^\[|\]$/g, '');
+  const family = isIP(bare);
+  if (family === 4) {
+    const n = ipv4ToInt(bare);
+    return V4_PRIVATE_CIDRS.some(([base, bits]) => {
+      const mask = bits === 0 ? 0 : (~0 << (32 - bits)) >>> 0;
+      return (n & mask) === (ipv4ToInt(base) & mask);
+    });
+  }
+  if (family === 6) {
+    const h = parseIpv6Hextets(bare);
+    if (!h) return true;
+    const toV4 = (hi: number, lo: number) => `${hi >> 8}.${hi & 255}.${lo >> 8}.${lo & 255}`;
+    const zeroUntil = (n: number) => h.slice(0, n).every((x) => x === 0);
+    if (h.every((x) => x === 0)) return true; // ::
+    if (zeroUntil(7) && h[7] === 1) return true; // ::1
+    if (zeroUntil(5) && h[5] === 0xffff) return isPrivateOrReservedIp(toV4(h[6]!, h[7]!)); // ::ffff:x.y.z.w
+    if (zeroUntil(6)) return isPrivateOrReservedIp(toV4(h[6]!, h[7]!)); // IPv4-compatible ::x.y.z.w
+    if (h[0] === 0x64 && h[1] === 0xff9b) {
+      // NAT64 64:ff9b::/96 (and local-use 64:ff9b:1::/48)
+      if (!h.slice(2, 6).every((x) => x === 0)) return true;
+      return isPrivateOrReservedIp(toV4(h[6]!, h[7]!));
+    }
+    if (h[0] === 0x2002) {
+      // 6to4 2002::/16 embeds IPv4 in h[1..2]
+      return isPrivateOrReservedIp(toV4(h[1]!, h[2]!));
+    }
+    const first = h[0]!;
+    return (
+      (first & 0xfe00) === 0xfc00 || // unique-local fc00::/7
+      (first & 0xffc0) === 0xfe80 || // link-local fe80::/10
+      (first & 0xffc0) === 0xfec0 || // site-local fec0::/10
+      (first & 0xff00) === 0xff00 // multicast ff00::/8
+    );
+  }
+  return true;
+}
+
+function isBlockedInternalHostname(bareHost: string): boolean {
+  return (
+    bareHost === 'localhost' ||
+    bareHost.endsWith('.localhost') ||
+    bareHost === 'local' ||
+    bareHost.endsWith('.local') ||
+    bareHost === 'internal' ||
+    bareHost.endsWith('.internal') ||
+    bareHost === 'metadata.google.internal' ||
+    bareHost === 'metadata.goog'
+  );
+}
+
+/** True when local loopback OIDC issuers (localhost / 127.0.0.1) are permitted. */
+export function allowLocalOidcIssuer(): boolean {
+  return process.env.NODE_ENV !== 'production' || process.env.FOX_ALLOW_LOCAL_ISSUER === '1';
+}
+
+/**
+ * Resolve `hostname` and ensure every resolved A/AAAA address is a public IP
+ * (defends outbound OIDC token/userinfo fetches against DNS rebinding to internal networks).
+ */
+export async function assertPublicOidcHost(
+  hostname: string,
+  lookupFn: (host: string) => Promise<Array<{ address: string }>> = (host) => dnsLookup(host, { all: true })
+): Promise<void> {
+  const bare = (hostname ?? '').trim().toLowerCase().replace(/^\[|\]$/g, '').replace(/\.+$/, '');
+  if (!bare || isBlockedInternalHostname(bare)) {
+    throw new Error(`OIDC issuer host "${bare || hostname}" is not a public hostname.`);
+  }
+  if (isIP(bare) !== 0 || bare.includes(':')) {
+    if (isPrivateOrReservedIp(bare)) {
+      throw new Error(`OIDC issuer host "${bare}" resolves to a private or reserved IP address.`);
+    }
+    return;
+  }
+  const records = await lookupFn(bare);
+  if (!records || records.length === 0) {
+    throw new Error(`Could not resolve OIDC issuer host "${bare}".`);
+  }
+  for (const record of records) {
+    if (isPrivateOrReservedIp(record.address)) {
+      throw new Error(`OIDC issuer host "${bare}" resolves to a private or reserved IP address.`);
+    }
+  }
+}
+
+/** In place of a domain list: any email the provider verified. Said out loud, never the default. */
+export const ANY_DOMAIN = '*';
+
+/**
+ * Normalize and validate an allowlist of email domains for opt-in SSO auto-provisioning.
+ */
+export function normalizeAllowedDomains(raw: string[] | string): string[] {
+  const items = typeof raw === 'string' ? raw.split(/[\n,]+/) : raw;
+  if (!Array.isArray(items)) {
+    throw new Error('Allowed domains must be a list of domain names such as acme.com.');
+  }
+  const named = items.map((d) => (typeof d === 'string' ? d.trim() : d)).filter((d) => d !== '');
+  if (named.includes(ANY_DOMAIN)) {
+    if (named.length > 1) throw new Error('Use * on its own (any verified email), or list domains such as acme.com.');
+    return [ANY_DOMAIN];
+  }
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of items) {
+    if (typeof item !== 'string') {
+      throw new Error('Each allowed domain must be a domain name such as acme.com.');
+    }
+    const cleaned = item.trim().toLowerCase().replace(/^@/, '');
+    if (!cleaned) continue;
+    if (!isValidMultiLabelDomain(cleaned)) {
+      throw new Error(`Invalid email domain "${item.trim()}". Enter a valid domain such as acme.com.`);
+    }
+    if (!seen.has(cleaned)) {
+      seen.add(cleaned);
+      out.push(cleaned);
+    }
+  }
+  return out;
+}
+
 /** Validate a Clerk OIDC issuer URL: https:// (http:// allowed on loopback for local dev). */
 export function normalizeIssuerUrl(raw: string): string {
   const trimmed = (raw ?? '').trim();
@@ -193,14 +429,38 @@ export function normalizeIssuerUrl(raw: string): string {
   } catch {
     throw new Error('Issuer URL must be a valid URL, such as https://your-app.clerk.accounts.dev.');
   }
-  const isLoopback = url.hostname === 'localhost' || url.hostname === '127.0.0.1';
-  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && isLoopback)) {
-    throw new Error('Issuer URL must start with https://.');
-  }
   if (url.username || url.password) {
     throw new Error('Issuer URL must not contain a user name or password.');
   }
-  return `${url.origin}${url.pathname.replace(/\/+$/, '')}`;
+  if (url.search || url.hash) {
+    throw new Error('Issuer URL must not contain a query string or fragment.');
+  }
+  const bareHost = url.hostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.+$/, '');
+  const isLoopback = bareHost === 'localhost' || bareHost === '127.0.0.1';
+  const allowLocalIssuer = allowLocalOidcIssuer();
+  if (isLoopback && !allowLocalIssuer) {
+    throw new Error('Localhost and loopback issuer URLs are not allowed in production.');
+  }
+  const isDevLoopback = isLoopback && allowLocalIssuer;
+  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && isDevLoopback)) {
+    throw new Error('Issuer URL must start with https://.');
+  }
+  if (!isDevLoopback) {
+    if (isBlockedInternalHostname(bareHost)) {
+      throw new Error('Issuer URL must use a public hostname.');
+    }
+    if ((isIP(bareHost) !== 0 || bareHost.includes(':')) && isPrivateOrReservedIp(bareHost)) {
+      throw new Error('Issuer URL must not point to a private, loopback, or reserved IP address.');
+    }
+  }
+  let pathname = url.pathname.replace(/\/+$/, '');
+  for (const suffix of CLERK_ENDPOINT_SUFFIXES) {
+    if (pathname.toLowerCase().endsWith(suffix)) {
+      pathname = pathname.slice(0, -suffix.length).replace(/\/+$/, '');
+      break;
+    }
+  }
+  return `${url.origin}${pathname}`;
 }
 
 export class SignInSettings {
@@ -236,14 +496,47 @@ export class SignInSettings {
     return parse<StoredProvider>(await this.settings.get(providerKey(id)));
   }
 
-  /** One provider with its secret, for the sign-in flow; null when not configured. */
+  /**
+   * One provider with its secret, for the sign-in flow; null when not
+   * configured. Clerk falls back to Fox's own app once its page is turned on.
+   */
   async provider(id: string): Promise<SsoProviderConfig | null> {
     if (!isSsoProviderId(id)) return null;
+    if (id === 'clerk' && (await this.usesDefaultClerk())) {
+      return (await this.clerkSignInPage()).enabled ? this.defaultClerk() : null;
+    }
+    return this.ownProvider(id);
+  }
+
+  private defaultClerk(): SsoProviderConfig {
+    return { id: 'clerk', label: LABELS.clerk, ...DEFAULT_CLERK, clientSecret: '', builtIn: true, source: 'app' };
+  }
+
+  /**
+   * True when nobody started setting up a Clerk app here. A half-set or
+   * unreadable one is a mistake to report, not a reason to switch to another
+   * Clerk, whose users are different people.
+   */
+  private async usesDefaultClerk(): Promise<boolean> {
+    return !env(ENV.clerk.id) && !(await this.storedProvider('clerk'))?.clientId;
+  }
+
+  /** A provider this install set up itself. */
+  private async ownProvider(id: SsoProviderId): Promise<SsoProviderConfig | null> {
     const fromEnv = this.envProvider(id);
     if (fromEnv) return fromEnv;
     const stored = await this.storedProvider(id);
     if (!stored?.clientId || !stored.secret) return null;
-    if (id === 'clerk' && !stored.issuer) return null;
+    let issuer: string | undefined;
+    if (id === 'clerk') {
+      if (!stored.issuer) return null;
+      try {
+        issuer = normalizeIssuerUrl(stored.issuer);
+      } catch {
+        return null;
+      }
+      if (!issuer) return null;
+    }
     let clientSecret: string;
     try {
       clientSecret = decryptSecret(stored.secret);
@@ -256,7 +549,7 @@ export class SignInSettings {
       clientId: stored.clientId,
       clientSecret,
       tenant: id === 'microsoft' ? stored.tenant || 'common' : undefined,
-      issuer: id === 'clerk' ? stored.issuer : undefined,
+      issuer,
       source: 'app',
     };
   }
@@ -276,6 +569,9 @@ export class SignInSettings {
     if (!clientId) throw new Error('Client ID is required.');
     const existing = await this.storedProvider(id);
     const newSecret = (input.clientSecret ?? '').trim();
+    if (id === 'clerk' && (CLERK_API_KEY_PREFIX.test(clientId) || CLERK_API_KEY_PREFIX.test(newSecret))) {
+      throw new Error(CLERK_API_KEY_ERROR);
+    }
     const secret = newSecret ? encryptSecret(newSecret) : existing?.secret;
     if (!secret) throw new Error('Client secret is required.');
     const tenant = (input.tenant ?? '').trim();
@@ -284,6 +580,9 @@ export class SignInSettings {
     if (id === 'clerk') {
       issuer = normalizeIssuerUrl(input.issuer ?? existing?.issuer ?? '');
       if (!issuer) throw new Error('Issuer URL is required for Clerk.');
+      if (existing?.issuer && existing.issuer !== issuer && !newSecret) {
+        throw new Error('Enter the client secret when changing the Clerk issuer URL.');
+      }
     }
     const stored: StoredProvider = {
       clientId,
@@ -296,6 +595,8 @@ export class SignInSettings {
 
   async removeProvider(id: SsoProviderId): Promise<void> {
     await this.settings.set(providerKey(id), '');
+    // Never move people to Fox's own Clerk app unasked: its users are others.
+    if (id === 'clerk') await this.settings.set(CLERK_PAGE_KEY, 'off');
   }
 
   private envMail(): MailConfig | null {
@@ -395,43 +696,6 @@ export class SignInSettings {
   }
 
   /**
-   * Whether this install signs people in with Google / GitHub through the
-   * Fox sign-in service. Off until an admin turns it on (or FOX_SSO_BROKER=on):
-   * it means trusting foxschema.com to say who is signing in.
-   */
-  async broker(): Promise<{ enabled: boolean; source: SettingSource | null }> {
-    const fromEnv = env('FOX_SSO_BROKER').toLowerCase();
-    if (fromEnv === 'on' || fromEnv === 'true') return { enabled: true, source: 'env' };
-    if (fromEnv === 'off' || fromEnv === 'false') return { enabled: false, source: 'env' };
-    const stored = await this.settings.get(BROKER_KEY);
-    return { enabled: stored === 'on', source: stored ? 'app' : null };
-  }
-
-  async setBroker(enabled: boolean): Promise<void> {
-    if (env('FOX_SSO_BROKER')) throw new Error('The Fox sign-in service is set by FOX_SSO_BROKER on the server.');
-    await this.settings.set(BROKER_KEY, enabled ? 'on' : 'off');
-  }
-
-  /**
-   * Whether admin accounts may sign in through the Fox sign-in service. On by
-   * default; turned off, whoever controls foxschema.com or its signing key
-   * still cannot sign in as an admin here, only as people with less power.
-   * FOX_SSO_BROKER_ADMINS=off sets it on the server.
-   */
-  async brokerAdmins(): Promise<{ allowed: boolean; source: SettingSource | null }> {
-    const fromEnv = env('FOX_SSO_BROKER_ADMINS').toLowerCase();
-    if (fromEnv === 'on' || fromEnv === 'true') return { allowed: true, source: 'env' };
-    if (fromEnv === 'off' || fromEnv === 'false') return { allowed: false, source: 'env' };
-    const stored = await this.settings.get(BROKER_ADMINS_KEY);
-    return { allowed: stored !== 'off', source: stored ? 'app' : null };
-  }
-
-  async setBrokerAdmins(allowed: boolean): Promise<void> {
-    if (env('FOX_SSO_BROKER_ADMINS')) throw new Error('Whether admins may use the Fox sign-in service is set by FOX_SSO_BROKER_ADMINS on the server.');
-    await this.settings.set(BROKER_ADMINS_KEY, allowed ? 'on' : 'off');
-  }
-
-  /**
    * Whether signing in with this install's own Google app also asks for
    * read-only Google Cloud access and, the first time someone grants it,
    * saves a "Google Cloud" connection in their personal workspace. Off by
@@ -455,13 +719,106 @@ export class SignInSettings {
     await this.settings.set(GOOGLE_CLOUD_KEY, enabled ? 'on' : 'off');
   }
 
+  /**
+   * Whether Clerk's page is this install's sign-in page. Off until an admin
+   * turns it on. SSO_CLERK_SIGN_IN_PAGE=on|off sets it on the server.
+   */
+  async clerkSignInPage(): Promise<ClerkSignInPage> {
+    const fromEnv = env('SSO_CLERK_SIGN_IN_PAGE').toLowerCase();
+    const builtIn = await this.usesDefaultClerk();
+    if (fromEnv === 'on' || fromEnv === 'true') return { enabled: true, source: 'env', builtIn };
+    if (fromEnv === 'off' || fromEnv === 'false') return { enabled: false, source: 'env', builtIn };
+    const stored = await this.settings.get(CLERK_PAGE_KEY);
+    return { enabled: stored === 'on', source: stored ? 'app' : null, builtIn };
+  }
+
+  /** `origin`: the address people reach this install at. */
+  async setClerkSignInPage(enabled: boolean, origin: string): Promise<void> {
+    if (env('SSO_CLERK_SIGN_IN_PAGE')) {
+      throw new Error("Using Clerk's page to sign in is set by SSO_CLERK_SIGN_IN_PAGE on the server.");
+    }
+    if (enabled) {
+      if (await this.usesDefaultClerk()) {
+        if (!DEFAULT_CLERK_ORIGINS.includes(origin)) throw new Error(defaultClerkAddressError(origin));
+      } else if (!(await this.ownProvider('clerk'))) {
+        throw new Error('Finish setting up your own Clerk app, or turn it off.');
+      }
+    }
+    await this.settings.set(CLERK_PAGE_KEY, enabled ? 'on' : 'off');
+  }
+
+  /** The page people sign in on, for the browser: null is Fox's own. */
+  async signInPage(origin: string): Promise<'clerk' | null> {
+    if (!(await this.clerkSignInPage()).enabled) return null;
+    const clerk = await this.provider('clerk');
+    // Clerk would refuse to send people back here, and they could not get in.
+    if (!clerk || (clerk.builtIn && !DEFAULT_CLERK_ORIGINS.includes(origin))) return null;
+    return 'clerk';
+  }
+
+  /**
+   * Opt-in SSO auto-provisioning: off by default (invite-only). When enabled,
+   * direct OAuth/OIDC sign-ins with a verified email in `allowedDomains` may
+   * create a non-admin member account automatically. With no domains it stays
+   * off: "anyone with a Google account" has to be asked for, as `*`.
+   */
+  async autoProvision(): Promise<SsoAutoProvisionSummary> {
+    const rawEnabled = env('SSO_AUTO_PROVISION').toLowerCase();
+    const rawDomains = env('SSO_ALLOWED_DOMAINS');
+    if (rawEnabled || rawDomains) {
+      const enabled = rawEnabled === '1' || rawEnabled === 'true' || rawEnabled === 'on';
+      let allowedDomains: string[] = [];
+      if (rawDomains) {
+        try {
+          allowedDomains = normalizeAllowedDomains(rawDomains);
+        } catch {
+          // Fail closed if server env allowlist is malformed.
+          return { enabled: false, allowedDomains: [], source: 'env' };
+        }
+      }
+      return { enabled: enabled && allowedDomains.length > 0, allowedDomains, source: 'env' };
+    }
+    const stored = parse<StoredAutoProvision>(await this.settings.get(AUTO_PROVISION_KEY));
+    if (!stored) return { enabled: false, allowedDomains: [], source: null };
+    let allowedDomains: string[] = [];
+    if (Array.isArray(stored.allowedDomains)) {
+      try {
+        allowedDomains = normalizeAllowedDomains(stored.allowedDomains);
+      } catch {
+        return { enabled: false, allowedDomains: [], source: 'app' };
+      }
+    }
+    return { enabled: stored.enabled === true && allowedDomains.length > 0, allowedDomains, source: 'app' };
+  }
+
+  async saveAutoProvision(input: {
+    enabled?: boolean;
+    allowedDomains?: string[] | string;
+  }): Promise<SsoAutoProvisionSummary> {
+    if (env('SSO_AUTO_PROVISION') || env('SSO_ALLOWED_DOMAINS')) {
+      throw new Error('SSO auto-provisioning is configured by server environment variables.');
+    }
+    const existing = parse<StoredAutoProvision>(await this.settings.get(AUTO_PROVISION_KEY));
+    const enabled = typeof input.enabled === 'boolean' ? input.enabled : existing?.enabled === true;
+    const allowedDomains =
+      input.allowedDomains !== undefined
+        ? normalizeAllowedDomains(input.allowedDomains)
+        : normalizeAllowedDomains(existing?.allowedDomains ?? []);
+    if (enabled && allowedDomains.length === 0) {
+      throw new Error('List the email domains that may get an account, or enter * to allow any verified email.');
+    }
+    const stored: StoredAutoProvision = { enabled, allowedDomains };
+    await this.settings.set(AUTO_PROVISION_KEY, JSON.stringify(stored));
+    return { enabled, allowedDomains, source: 'app' };
+  }
+
   async summary(): Promise<SignInSettingsSummary> {
     const { url, source } = await this.publicUrl();
     const providers = await Promise.all(
       SSO_PROVIDER_IDS.map(async (id): Promise<SsoProviderSummary> => {
         const fromEnv = this.envProvider(id);
         const stored = fromEnv ? null : await this.storedProvider(id);
-        const active = await this.provider(id);
+        const active = await this.ownProvider(id);
         return {
           id,
           label: LABELS[id],
@@ -487,15 +844,14 @@ export class SignInSettings {
       hasPassword: !!mailSmtp?.password,
       from: envMail?.from ?? storedMail?.from ?? '',
     };
-    const broker = await this.broker();
-    const admins = await this.brokerAdmins();
     return {
       publicUrl: url,
       publicUrlSource: source,
       providers,
       mail,
-      broker: { ...broker, url: brokerUrl(), admins: admins.allowed, adminsSource: admins.source },
       googleCloud: await this.googleCloudAtSignIn(),
+      autoProvision: await this.autoProvision(),
+      clerkSignInPage: await this.clerkSignInPage(),
     };
   }
 }

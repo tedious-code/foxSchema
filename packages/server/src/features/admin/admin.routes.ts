@@ -299,6 +299,20 @@ export function createAdminRoutes(
     }
   );
 
+  /** Remove a user's linked SSO logins and end their sessions. */
+  router.delete(
+    '/users/:id/sso',
+    requirePermissions('admin.users'),
+    async (req: AuthedRequest, res: FastifyReply) => {
+      try {
+        await auth.adminUnlinkSso(String(req.params.id ?? ''));
+        res.send({ ok: true });
+      } catch (error: unknown) {
+        refuse(res, error);
+      }
+    }
+  );
+
   /**
    * A new one-time code for someone who forgot their password, or whose
    * invite expired: a reset when they have chosen a password, otherwise a

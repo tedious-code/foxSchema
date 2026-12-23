@@ -20,7 +20,7 @@ function hasEnvSsoConfigured(): boolean {
     process.env.SSO_GOOGLE_CLIENT_ID?.trim() ||
       process.env.SSO_MICROSOFT_CLIENT_ID?.trim() ||
       process.env.SSO_GITHUB_CLIENT_ID?.trim() ||
-      process.env.SSO_BROKER_URL?.trim()
+      process.env.SSO_CLERK_CLIENT_ID?.trim()
   );
 }
 

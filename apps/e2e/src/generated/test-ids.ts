@@ -607,6 +607,8 @@ export const TestIds = {
       adminTabWorkspaces: 'admin-tab-workspaces',
       /** button · Hand the admin role to this account. You become an owner. */
       adminTransferAdmin: (id: string | number) => `admin-transfer-admin-${id}`,
+      /** button · Remove linked SSO logins */
+      adminUnlinkSso: (id: string | number) => `admin-unlink-sso-${id}`,
       /** span */
       adminUnsaved: 'admin-unsaved',
       /** button */
@@ -629,6 +631,8 @@ export const TestIds = {
       adminUserRole: (id: string | number) => `admin-user-role-${id}`,
       /** li */
       adminUserRow: (id: string | number) => `admin-user-row-${id}`,
+      /** span */
+      adminUserSso: (id: string | number) => `admin-user-sso-${id}`,
       /** div */
       adminUsersRolesPanel: 'admin-users-roles-panel',
       /** p */
@@ -667,11 +671,27 @@ export const TestIds = {
       adminIssuedCodeValue: 'admin-issued-code-value',
     },
     SignInSettingsPanel: {
-      /** div · Sign in with… */
+      /** div */
       adminSignInSettings: 'admin-sign-in-settings',
+      /** details · Advanced */
+      signInAdvanced: 'sign-in-advanced',
+      /** section · New people */
+      signInAutoProvision: 'sign-in-auto-provision',
+      /** p */
+      signInAutoProvisionAnyWarning: 'sign-in-auto-provision-any-warning',
+      /** input · acme.com, acme.io */
+      signInAutoProvisionDomains: 'sign-in-auto-provision-domains',
+      /** button · Save domains */
+      signInAutoProvisionSave: 'sign-in-auto-provision-save',
+      /** input */
+      signInAutoProvisionToggle: 'sign-in-auto-provision-toggle',
+      /** div */
+      signInClerkApiKeyHint: 'sign-in-clerk-api-key-hint',
       /** input · https://your-app.clerk.accounts.dev */
       signInClerkIssuer: 'sign-in-clerk-issuer',
-      /** button · Copy */
+      /** input */
+      signInClerkPageToggle: 'sign-in-clerk-page-toggle',
+      /** button · Copy redirect URL */
       signInCopy: 'sign-in-copy',
       /** section · Demo mode */
       signInDemo: 'sign-in-demo',
@@ -681,6 +701,10 @@ export const TestIds = {
       signInDemoSave: 'sign-in-demo-save',
       /** input */
       signInDemoToggle: 'sign-in-demo-toggle',
+      /** section · Google, GitHub, Microsoft and email */
+      signInEasy: 'sign-in-easy',
+      /** details */
+      signInEnterprise: 'sign-in-enterprise',
       /** div */
       signInGoogleCloud: 'sign-in-google-cloud',
       /** p */
@@ -693,6 +717,10 @@ export const TestIds = {
       signInMailFrom: 'sign-in-mail-from',
       /** input · smtp.example.com */
       signInMailHost: 'sign-in-mail-host',
+      /** input · Password */
+      signInMailPassword: 'sign-in-mail-password',
+      /** button · Hold to show password */
+      signInMailPasswordReveal: 'sign-in-mail-password-reveal',
       /** input · Port */
       signInMailPort: 'sign-in-mail-port',
       /** button */
@@ -717,18 +745,16 @@ export const TestIds = {
       signInProviderClientId: (id: string | number) => `sign-in-provider-client-id-${id}`,
       /** button · Save */
       signInProviderSave: (id: string | number) => `sign-in-provider-save-${id}`,
+      /** input */
+      signInProviderSecret: (id: string | number) => `sign-in-provider-secret-${id}`,
+      /** button · Hold to show password */
+      signInProviderSecretReveal: (id: string | number) => `sign-in-provider-secret-${id}-reveal`,
       /** button · Turn off */
       signInProviderTurnOff: (id: string | number) => `sign-in-provider-turn-off-${id}`,
       /** input · https://fox.example.com */
       signInPublicUrl: 'sign-in-public-url',
       /** button · Save */
       signInPublicUrlSave: 'sign-in-public-url-save',
-      /** section · Google and GitHub through foxschema.com */
-      signInService: 'sign-in-service',
-      /** input */
-      signInServiceAdmins: 'sign-in-service-admins',
-      /** input */
-      signInServiceToggle: 'sign-in-service-toggle',
     },
   },
   app: {
@@ -995,6 +1021,8 @@ export const TestIds = {
       authSetupSubmit: 'auth-setup-submit',
       /** button · Cancel and return to sign in */
       authSsoLinkCancel: 'auth-sso-link-cancel',
+      /** button · Forgot password? */
+      authSsoLinkForgot: 'auth-sso-link-forgot',
       /** form */
       authSsoLinkForm: 'auth-sso-link-form',
       /** input · •••••••• */
@@ -1003,6 +1031,18 @@ export const TestIds = {
       authSsoLinkPasswordReveal: 'auth-sso-link-password-reveal',
       /** button · Link & sign in */
       authSsoLinkSubmit: 'auth-sso-link-submit',
+    },
+    ClerkSignIn: {
+      /** button · Sign in */
+      authClerkContinue: 'auth-clerk-continue',
+      /** button · Have an invite or reset code? */
+      authClerkHaveCode: 'auth-clerk-have-code',
+      /** div */
+      authClerkOpening: 'auth-clerk-opening',
+      /** div */
+      authClerkSignin: 'auth-clerk-signin',
+      /** button · Use a Fox password instead */
+      authClerkUsePassword: 'auth-clerk-use-password',
     },
     NewPasswordFields: {
       /** input */
@@ -5132,6 +5172,7 @@ export type TestId =
   | 'admin-tab-users-roles'
   | 'admin-tab-workspaces'
   | `admin-transfer-admin-${string}`
+  | `admin-unlink-sso-${string}`
   | 'admin-unsaved'
   | `admin-user-expand-${string}`
   | `admin-user-group-${string}`
@@ -5143,6 +5184,7 @@ export type TestId =
   | `admin-user-perms-${string}`
   | `admin-user-role-${string}`
   | `admin-user-row-${string}`
+  | `admin-user-sso-${string}`
   | 'admin-users-roles-panel'
   | 'admin-users-status'
   | `admin-workspace-${string}`
@@ -5159,6 +5201,11 @@ export type TestId =
   | 'app-toast'
   | 'applies-git-btn'
   | 'applies-git-commit'
+  | 'auth-clerk-continue'
+  | 'auth-clerk-have-code'
+  | 'auth-clerk-opening'
+  | 'auth-clerk-signin'
+  | 'auth-clerk-use-password'
   | 'auth-code'
   | 'auth-code-back'
   | 'auth-code-continue'
@@ -5196,6 +5243,7 @@ export type TestId =
   | 'auth-setup-submit'
   | `auth-sso-buttons-continue-${string}`
   | 'auth-sso-link-cancel'
+  | 'auth-sso-link-forgot'
   | 'auth-sso-link-form'
   | 'auth-sso-link-password'
   | 'auth-sso-link-password-reveal'
@@ -6257,18 +6305,30 @@ export type TestId =
   | 'settings-workspace'
   | 'shortcuts-close-btn'
   | 'shortcuts-modal'
+  | 'sign-in-advanced'
+  | 'sign-in-auto-provision'
+  | 'sign-in-auto-provision-any-warning'
+  | 'sign-in-auto-provision-domains'
+  | 'sign-in-auto-provision-save'
+  | 'sign-in-auto-provision-toggle'
+  | 'sign-in-clerk-api-key-hint'
   | 'sign-in-clerk-issuer'
+  | 'sign-in-clerk-page-toggle'
   | 'sign-in-copy'
   | 'sign-in-demo'
   | 'sign-in-demo-hint'
   | 'sign-in-demo-save'
   | 'sign-in-demo-toggle'
+  | 'sign-in-easy'
+  | 'sign-in-enterprise'
   | 'sign-in-google-cloud'
   | 'sign-in-google-cloud-dedicated'
   | 'sign-in-google-cloud-toggle'
   | 'sign-in-mail'
   | 'sign-in-mail-from'
   | 'sign-in-mail-host'
+  | 'sign-in-mail-password'
+  | 'sign-in-mail-password-reveal'
   | 'sign-in-mail-port'
   | `sign-in-mail-preset-${string}`
   | 'sign-in-mail-save'
@@ -6281,12 +6341,11 @@ export type TestId =
   | `sign-in-provider-${string}`
   | `sign-in-provider-client-id-${string}`
   | `sign-in-provider-save-${string}`
+  | `sign-in-provider-secret-${string}`
+  | `sign-in-provider-secret-${string}-reveal`
   | `sign-in-provider-turn-off-${string}`
   | 'sign-in-public-url'
   | 'sign-in-public-url-save'
-  | 'sign-in-service'
-  | 'sign-in-service-admins'
-  | 'sign-in-service-toggle'
   | 'signup-wizard'
   | 'signup-wizard-email'
   | 'signup-wizard-error'

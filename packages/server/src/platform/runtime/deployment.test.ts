@@ -16,7 +16,7 @@ afterEach(() => {
     'SSO_GOOGLE_CLIENT_ID',
     'SSO_MICROSOFT_CLIENT_ID',
     'SSO_GITHUB_CLIENT_ID',
-    'SSO_BROKER_URL',
+    'SSO_CLERK_CLIENT_ID',
   ]) {
     if (saved[name] === undefined) delete process.env[name];
     else process.env[name] = saved[name];
@@ -58,7 +58,7 @@ describe('isLocalSingleUser', () => {
     'SSO_GOOGLE_CLIENT_ID',
     'SSO_MICROSOFT_CLIENT_ID',
     'SSO_GITHUB_CLIENT_ID',
-    'SSO_BROKER_URL',
+    'SSO_CLERK_CLIENT_ID',
   ] as const)('defaults to false when %s is configured unless LOCAL_SINGLE_USER=true', (envKey) => {
     process.env.NODE_ENV = 'development';
     delete process.env.LOCAL_SINGLE_USER;

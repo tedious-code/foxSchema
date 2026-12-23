@@ -67,6 +67,7 @@ import {
   requestOriginFrom,
 } from '../platform/guards/origin-policy';
 import { loggerConfig } from '../platform/logger/logger';
+import { captureServerException, resolveFrontendSentryConfig } from '../platform/logger/sentry';
 
 import { securityHeadersFor } from '../platform/guards/security-headers-core';
 import { pathOf } from '../platform/http/reply';
@@ -207,7 +208,8 @@ export async function createFastifyApp(
   // An onRequest hook covers 404s, rate-limit rejections and error responses,
   // which is exactly where Express middleware ordering tends to leave gaps.
   app.addHook('onRequest', async (req: FastifyRequest, reply: FastifyReply) => {
-    for (const [key, value] of Object.entries(securityHeadersFor(pathOf(req), { hsts }))) {
+    const sentryIngestOrigin = resolveFrontendSentryConfig()?.ingestOrigin;
+    for (const [key, value] of Object.entries(securityHeadersFor(pathOf(req), { hsts, sentryIngestOrigin }))) {
       reply.header(key, value);
     }
     reply.removeHeader('x-powered-by');
@@ -320,6 +322,7 @@ export async function createFastifyApp(
     // error makes the level meaningless.
     if (code >= 500) {
       req.log.error({ err: error, method: req.method, url: req.url }, 'request failed');
+      captureServerException(error, { method: req.method, url: req.url, reqId: req.id, component: 'http' });
     } else {
       req.log.debug({ err: error, method: req.method, url: req.url }, 'request rejected');
     }

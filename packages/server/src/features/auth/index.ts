@@ -22,7 +22,7 @@ export const authFeature: ServerFeatureModule = {
       access: 'public',
       routes: (ctx) => {
         const gcp = new GcpOAuthService();
-        return createSsoRoutes(ctx.auth, undefined, undefined, async (user, grant) => {
+        return createSsoRoutes(ctx.auth, undefined, async (user, grant) => {
           const workspaceId = await ctx.auth.personalWorkspaceId(user);
           await gcp.connectAtSignIn({ userId: user.id, workspaceId }, grant);
         });

@@ -18,6 +18,7 @@ import {
   apiAdminSetRolePermissions,
   apiAdminSetUserActive,
   apiAdminSetUserPassword,
+  apiAdminUnlinkSso,
   apiAdminSetMembersCanCreateWorkspaces,
   apiAdminSetOwnersCanInviteNew,
   apiAdminSetPolicy,
@@ -55,6 +56,8 @@ import { sectionLabelCls } from '@/shared/components/surfaces';
 
 type Tab = 'users' | 'roles' | 'users-roles' | 'sign-in' | 'git' | 'workspaces';
 
+const SSO_NAMES: Record<string, string> = { google: 'Google', microsoft: 'Microsoft', github: 'GitHub', clerk: 'Clerk' };
+
 type AdminUserRow = {
   id: string;
   email: string;
@@ -62,6 +65,8 @@ type AdminUserRow = {
   active: boolean;
   /** False while an invite has not been accepted. */
   passwordSet?: boolean;
+  /** Providers whose sign-in is linked to this account. */
+  ssoProviders?: string[];
   createdAt: string;
   permissions: Permission[];
 };
@@ -374,6 +379,27 @@ export const AdminAccessPanel: React.FC<{ open: boolean; onClose: () => void }> 
       setIssued({ ...code, email: u.email, purpose });
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Could not issue a code');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  /** Remove someone's linked SSO logins, e.g. after a login that was not theirs. */
+  const unlinkSso = async (u: AdminUserRow) => {
+    const next =
+      u.passwordSet === false
+        ? 'They have no password, so their next SSO sign-in links again by email. To keep them out, deactivate the account.'
+        : 'Their next SSO sign-in asks for their Fox password once.';
+    if (!window.confirm(`Remove the linked SSO logins of ${u.email}? They are signed out everywhere. ${next}`)) return;
+    setBusy(true);
+    setError(null);
+    setSavedMsg(null);
+    try {
+      await apiAdminUnlinkSso(u.id);
+      setSavedMsg(`Removed the linked logins of ${u.email}`);
+      await load();
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Could not remove the linked logins');
     } finally {
       setBusy(false);
     }
@@ -730,7 +756,7 @@ export const AdminAccessPanel: React.FC<{ open: boolean; onClose: () => void }> 
                               </button>
                               <span className="text-xs text-slate-200 font-mono flex-1 min-w-[10rem]">
                                 {u.email}
-                                {u.passwordSet === false && (
+                                {u.passwordSet === false && !u.ssoProviders?.length && (
                                   <span
                                     data-testid={`admin-user-invited-${u.id}`}
                                     className="ml-2 font-sans text-[10px] font-semibold uppercase tracking-wide text-amber-300 border border-amber-500/30 rounded-full px-1.5 py-0.5"
@@ -739,6 +765,25 @@ export const AdminAccessPanel: React.FC<{ open: boolean; onClose: () => void }> 
                                   </span>
                                 )}
                               </span>
+                              {(u.ssoProviders?.length ?? 0) > 0 && (
+                                <span
+                                  data-testid={`admin-user-sso-${u.id}`}
+                                  className="inline-flex items-center gap-1.5 text-[10px] text-slate-300 border border-slate-700 rounded-full pl-2 pr-1 py-0.5"
+                                >
+                                  SSO: {u.ssoProviders!.map((id) => SSO_NAMES[id] ?? id).join(', ')}
+                                  <button
+                                    type="button"
+                                    data-testid={`admin-unlink-sso-${u.id}`}
+                                    disabled={busy}
+                                    onClick={() => void unlinkSso(u)}
+                                    aria-label={`Remove linked SSO logins of ${u.email}`}
+                                    title="Remove linked SSO logins"
+                                    className="p-0.5 rounded-full text-slate-400 hover:text-rose-300 disabled:opacity-40"
+                                  >
+                                    <X className="w-3 h-3" />
+                                  </button>
+                                </span>
+                              )}
                               <span
                                 data-testid={`admin-user-perm-count-${u.id}`}
                                 className="text-[10px] font-semibold tabular-nums text-slate-400 border border-slate-700 rounded-full px-2 py-0.5"

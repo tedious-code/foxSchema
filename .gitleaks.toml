@@ -21,6 +21,8 @@ useDefault = true
     '''FoxPass123!''',
     # Non-secret password generator character set (NewPasswordFields.tsx, commit 96070d645c)
     '''abcdefghjkmnpqrstuvwxyzABCDEFGHJKMNPQRSTUVWXYZ23456789''',
+    # Made-up password in the SSO linking tests (sso.routes.test.ts)
+    '''violet-harbor-31''',
   ]
 
 # Fine-tune rule severity so the SARIF report is useful without noise.

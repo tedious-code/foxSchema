@@ -80,7 +80,43 @@ install encryption key and printed in the server log (`docker logs <container>`
 on Docker), or you can paste your `APP_ENCRYPTION_KEY` directly. On the
 machine itself, the code is skipped only when the browser opened Fox as
 `localhost`, `127.0.0.1` or `[::1]`; any other name for it asks for the code.
-After that, only an administrator can add people; there is no self-registration.
+After that, only an administrator can add people by default; there is no open self-registration.
+
+**Sign in with Google, GitHub, Microsoft or email:** an administrator opens
+account menu → **App users & roles** → **Sign-in** and turns on **Let people sign in
+with these**. There are no keys to enter: opening Fox then goes straight to the
+Clerk sign-in page. This works at `https://web.foxschema.com` and
+`http://localhost:3210`; any other address needs a Clerk app of your own (below).
+Which buttons the page shows is set in the Clerk app, not in Fox. Signing out of
+Fox opens that page again and signs you out of Clerk too. It does not sign you out
+of Google, GitHub or Microsoft themselves. If Clerk is unavailable, a Fox password
+still works at `/?password=1`.
+
+Email for invites, the public URL and demo mode are under **Advanced**.
+
+**Enterprise SSO:** Google, Microsoft, GitHub or Clerk apps of your own. The tab
+shows this section only when the server runs with `EDITION=enterprise`; in other
+editions, apps already set up stay under **Sign-in already set up**. `SSO_*` environment variables
+work in every edition. For **Clerk**,
+create an OAuth application under *Clerk Dashboard → Configure → OAuth
+applications*, add the Redirect URL shown in Fox
+(`/api/auth/sso/clerk/callback`) with **Add URI** and then **Save**, and paste
+the Client ID, Client Secret, and Discovery or Issuer URL.
+When an SSO sign-in matches an existing account
+that already has a password, Fox asks you to confirm your existing password
+once to link the provider safely (with a **Forgot password?** option if needed);
+future SSO sign-ins go straight in. **App users** shows which SSO logins each
+account has linked, and an administrator can remove them there: the person is
+signed out and confirms their password again next time. A password reset removes
+them too. To keep out someone who has no password, deactivate the account.
+A Clerk login belongs to one Clerk instance: after changing the issuer URL,
+people confirm their password once more. Administrators can also opt in to
+automatic accounts for **New people** (`SSO_AUTO_PROVISION` / `SSO_ALLOWED_DOMAINS`)
+on the same screen, so verified users signing in through Clerk or an
+SSO app of your own automatically receive a least-privilege **Viewer** account
+and personal workspace. It needs the email domains that may get an account; `*`
+allows any verified email, which is safe only when the provider itself limits who
+can sign in, because a Viewer can add connections in their own workspace.
 
 **Opened with `foxschema open`** on your own machine, Fox skips that page the
 first time: it opens straight into the workspace, signed in as the install's
@@ -1280,7 +1316,7 @@ chrome.
 
 ## Access control
 
-On a multi-user install, **Profile → Access control** assigns Fox Schema
+On a multi-user install, **Profile → App users & roles** assigns Fox Schema
 **account** roles (`demo` / `viewer` / `editor` / `owner` / `admin`) and permission keys —
 that is **app** access, not GRANT on a connected database. What you may do to
 saved connections and schema in the current workspace also follows your
@@ -1578,9 +1614,20 @@ writes still run.
 
 **“This batch can't run as one transaction.”** A statement in the Run would
 commit mid-batch (DDL on MySQL / MariaDB / TiDB / Oracle / CockroachDB, Db2
-`ADMIN_CMD`, `SET autocommit`). Turn **One transaction** off, or run that
-statement on its own. The status bar already says **1-Tx off (…)** before you
-run.
+`ADMIN_CMD`, `SET autocommit`), or the batch already has its own BEGIN / COMMIT
+/ ROLLBACK. Turn **One transaction** off, or run that statement on its own.
+T-SQL `IF` / `WHILE` … `BEGIN` … `END` is not treated as your own transaction.
+The status bar already says **1-Tx off (…)** before you run.
+
+**“Use a saved connection: entering connection details here needs the right to
+add connections.”** A Viewer, Demo, or anyone who cannot save connections in
+this workspace cannot send host/port details inline (compare, execute, migrate,
+history). Pick a saved connection instead.
+
+**Run stopped with HTTP 429.** The editor sends up to 25 statements per request
+and allows 120 SQL requests a minute per user. Results before the refused
+batch stay; the run names the statement that was refused. Wait a minute, or
+run fewer Destinations at once.
 
 **Top-SQL Profiler empty / “not available”.** On PostgreSQL / YugabyteDB enable
 `pg_stat_statements` (`shared_preload_libraries` and `CREATE EXTENSION`). On
@@ -1594,10 +1641,11 @@ DuckDB, CockroachDB, and Redshift have no digest view — use **SQL Tracer**
 not use B-tree indexes (SORTKEY / MergeTree). Other SQL engines list unused,
 duplicate, and unindexed-FK findings from the loaded schema.
 
-**Google / GitHub buttons vanished on sign-in.** They stay on the page once the
-providers list has loaded, including through a brief broker or network error.
+**Sign-in buttons vanished.** They stay on the page once the providers list has
+loaded, including through a brief network error. Installs that used the Fox
+sign-in service (Google and GitHub through foxschema.com) lost those two buttons
+when it was removed: turn on **Let people sign in with these** instead.
 A first visit with an empty cache still waits on `GET /api/auth/sso/providers`;
-if that never succeeds, check Access control → Sign-in (or `SSO_*` /
-`FOX_SSO_BROKER`).
+if that never succeeds, check Access control → Sign-in (or `SSO_*`).
 
 Still stuck? Open a GitHub issue with what you did and the error you saw.

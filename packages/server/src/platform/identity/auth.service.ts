@@ -501,6 +501,151 @@ export class AuthModule {
   }
 
   /**
+   * Resolve an SSO/OIDC sign-in safely against `user_identities` and `users`.
+   *
+   * 1. Looks up `(provider, subject)` first (immune to IdP email changes).
+   * 2. If not yet linked, looks up the existing user by verified lowercase email:
+   *    - If the existing account has a password (`password_set = 1`), NEVER
+   *      silently auto-link (prevents pre-account takeover and preserves the
+   *      user's choice). Return `link_required` so the user confirms their
+   *      existing password once.
+   *    - If the existing account has no password (`password_set = 0`), link
+   *      `(provider, subject)` directly and sign in.
+   */
+  async resolveSsoSignIn(input: {
+    provider: string;
+    subject?: string;
+    email: string;
+    allowAdmins?: boolean;
+  }): Promise<
+    | { kind: 'ok'; user: AuthUser; token: string }
+    | { kind: 'link_required'; userId: string; email: string; provider: string; subject: string }
+  > {
+    const store = await getStore();
+    const provider = (input.provider ?? '').trim().toLowerCase();
+    const subject = (input.subject ?? '').trim();
+    const normalized = (input.email ?? '').trim().toLowerCase();
+    if (!normalized.includes('@')) throw new Error('SSO did not return a valid email.');
+
+    if (provider && subject) {
+      const linked = await store.get<{ user_id: string }>(
+        'SELECT user_id FROM user_identities WHERE provider = ? AND subject = ?',
+        [provider, subject]
+      );
+      if (linked) {
+        const row = await store.get<UserRow>(
+          'SELECT id, email, onboarding_completed, app_role, active FROM users WHERE id = ?',
+          [linked.user_id]
+        );
+        if (row) {
+          assertUserActive(row);
+          if (input.allowAdmins === false && toAppRole(row.app_role) === 'admin') {
+            throw new Error(
+              'Admin accounts cannot sign in through this service here. Use your password or this install’s own sign-in.'
+            );
+          }
+          return { kind: 'ok', user: await this.toAuthUser(row), token: await this.createSession(row.id) };
+        }
+      }
+    }
+
+    const row = await store.get<UserRow & { password_set?: number | null }>(
+      'SELECT id, email, onboarding_completed, app_role, active, password_set FROM users WHERE email = ?',
+      [normalized]
+    );
+    if (!row) {
+      throw new Error(`No account for ${normalized}. Ask an administrator to add you.`);
+    }
+    assertUserActive(row);
+    if (input.allowAdmins === false && toAppRole(row.app_role) === 'admin') {
+      throw new Error(
+        'Admin accounts cannot sign in through this service here. Use your password or this install’s own sign-in.'
+      );
+    }
+
+    if (provider && subject) {
+      if (Number(row.password_set ?? 0) === 1) {
+        return { kind: 'link_required', userId: row.id, email: normalized, provider, subject };
+      }
+      const now = new Date().toISOString();
+      await store.run(
+        'INSERT INTO user_identities (id, user_id, provider, subject, email, verified_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+        [randomUUID(), row.id, provider, subject, normalized, now, now]
+      );
+      await store.run(
+        'UPDATE users SET email_verified_at = COALESCE(email_verified_at, ?) WHERE id = ?',
+        [now, row.id]
+      );
+    }
+
+    return { kind: 'ok', user: await this.toAuthUser(row), token: await this.createSession(row.id) };
+  }
+
+  /**
+   * Link a verified SSO identity to an existing password-based account after
+   * the user proves ownership of the existing password.
+   */
+  async linkIdentityWithPassword(input: {
+    userId: string;
+    password: string;
+    provider: string;
+    subject: string;
+    email: string;
+    allowAdmins?: boolean;
+  }): Promise<{ user: AuthUser; token: string }> {
+    const store = await getStore();
+    const provider = (input.provider ?? '').trim().toLowerCase();
+    const subject = (input.subject ?? '').trim();
+    const normalized = (input.email ?? '').trim().toLowerCase();
+    if (!provider || !subject || !normalized.includes('@')) {
+      throw new Error('Invalid or expired SSO link request. Start the sign-in again.');
+    }
+
+    const row = await store.get<UserRow & { password_hash: string | null }>(
+      'SELECT id, email, password_hash, onboarding_completed, app_role, active FROM users WHERE id = ?',
+      [input.userId]
+    );
+    if (!row) throw new Error('Account not found.');
+    assertUserActive(row);
+    if (input.allowAdmins === false && toAppRole(row.app_role) === 'admin') {
+      throw new Error(
+        'Admin accounts cannot sign in through this service here. Use your password or this install’s own sign-in.'
+      );
+    }
+
+    const locked = lockedFor(row.email);
+    if (locked > 0) throw new SignInLockedError(locked);
+
+    const ok = row.password_hash ? await verifyPassword(input.password ?? '', row.password_hash) : false;
+    if (!ok) {
+      recordFailure(row.email);
+      throw new Error('Incorrect password.');
+    }
+    clearFailures(row.email);
+
+    const existing = await store.get<{ id: string; user_id: string }>(
+      'SELECT id, user_id FROM user_identities WHERE provider = ? AND subject = ?',
+      [provider, subject]
+    );
+    if (existing && existing.user_id !== row.id) {
+      throw new Error('This SSO account is already linked to a different user.');
+    }
+    const now = new Date().toISOString();
+    if (!existing) {
+      await store.run(
+        'INSERT INTO user_identities (id, user_id, provider, subject, email, verified_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+        [randomUUID(), row.id, provider, subject, normalized, now, now]
+      );
+    }
+    await store.run(
+      'UPDATE users SET email_verified_at = COALESCE(email_verified_at, ?) WHERE id = ?',
+      [now, row.id]
+    );
+
+    return { user: await this.toAuthUser(row), token: await this.createSession(row.id) };
+  }
+
+  /**
    * The install's owner, for the CLI.
    *
    * The CLI works on the metadata database directly, so whoever can run it

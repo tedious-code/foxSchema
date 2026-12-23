@@ -26,12 +26,28 @@ import { NewPasswordFields, NewsOptIn, newPasswordError, useCapsLock, CapsLockHi
 import { ForgotPasswordView, RedeemCodeView } from './PasswordRecovery';
 import { authInputCls, authLabelCls, authLinkCls, authSubmitCls } from './authStyles';
 import { clearLinkCode, peekLinkCode } from '../lib/linkCode';
+import { apiCancelSsoLink, apiLinkSsoAccount } from '../api/authApi';
 
 /** Surface an `?sso_error=…` returned by a failed SSO callback. */
 function readSsoError(): string | null {
   if (typeof window === 'undefined') return null;
   const err = new URLSearchParams(window.location.search).get('sso_error');
   return err ? decodeURIComponent(err) : null;
+}
+
+interface PendingSsoLink {
+  email: string;
+  provider: string;
+}
+
+/** Surface `?sso_link=1&email=…&provider=…` when SSO matches an existing password account. */
+function readPendingSsoLink(): PendingSsoLink | null {
+  if (typeof window === 'undefined') return null;
+  const qs = new URLSearchParams(window.location.search);
+  if (qs.get('sso_link') !== '1') return null;
+  const email = qs.get('email') ?? '';
+  const provider = qs.get('provider') ?? 'SSO';
+  return email ? { email, provider } : null;
 }
 
 /**
@@ -59,7 +75,7 @@ function linkCodeOnce(): string {
   return pendingLinkCode;
 }
 
-type View = 'signin' | 'forgot' | 'code';
+type View = 'signin' | 'forgot' | 'code' | 'link';
 
 const TITLES: Record<View | 'setup' | 'due', { title: string; subtitle: string }> = {
   setup: {
@@ -74,13 +90,20 @@ const TITLES: Record<View | 'setup' | 'due', { title: string; subtitle: string }
   signin: { title: 'Sign in to your workspace', subtitle: 'Welcome back.' },
   forgot: { title: 'Forgot your password?', subtitle: '' },
   code: { title: 'Use your code', subtitle: '' },
+  link: {
+    title: 'Link your SSO account',
+    subtitle: 'Confirm your existing password once to enable SSO sign-in for this account.',
+  },
 };
 
 export const AuthPage: React.FC = () => {
   const { status, setupState, launch } = useAuthStore();
   const settingUp = status === 'setup' && !!setupState;
   const [linkCode, setLinkCode] = useState(linkCodeOnce);
-  const [view, setView] = useState<View>(linkCode ? 'code' : 'signin');
+  const [pendingSsoLink, setPendingSsoLink] = useState<PendingSsoLink | null>(readPendingSsoLink);
+  const [view, setView] = useState<View>(
+    linkCode ? 'code' : readPendingSsoLink() ? 'link' : 'signin'
+  );
   // Mounted with it: a later visit to this page starts without it.
   useEffect(() => {
     pendingLinkCode = null;
@@ -121,6 +144,17 @@ export const AuthPage: React.FC = () => {
         <div className="bg-slate-900/60 border border-slate-800 rounded-xl p-6">
           {settingUp ? (
             <FirstAccountForm />
+          ) : view === 'link' && pendingSsoLink ? (
+            <LinkSsoAccountForm
+              email={pendingSsoLink.email}
+              provider={pendingSsoLink.provider}
+              onCancel={() => {
+                void apiCancelSsoLink();
+                setPendingSsoLink(null);
+                window.history.replaceState(null, '', window.location.pathname + window.location.hash);
+                go('signin');
+              }}
+            />
           ) : view === 'forgot' ? (
             <ForgotPasswordView initialEmail={email} onBack={() => go('signin')} onHaveCode={() => go('code')} />
           ) : view === 'code' ? (
@@ -349,6 +383,70 @@ export const FirstAccountForm: React.FC = () => {
       <button data-testid="auth-setup-submit" type="submit" disabled={busy || (attempted && !!problem)} className={authSubmitCls}>
         {busy && <Loader2 className="w-4 h-4 animate-spin" />}
         Create account
+      </button>
+    </form>
+  );
+};
+
+const LinkSsoAccountForm: React.FC<{
+  email: string;
+  provider: string;
+  onCancel: () => void;
+}> = ({ email, provider, onCancel }) => {
+  const [password, setPassword] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const caps = useCapsLock();
+
+  useEffect(() => {
+    window.history.replaceState(null, '', window.location.pathname + window.location.hash);
+  }, []);
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      await apiLinkSsoAccount(password);
+      await useAuthStore.getState().init();
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Could not link account.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <form onSubmit={submit} data-testid="auth-sso-link-form" className="flex flex-col gap-4">
+      <div className="rounded-md border border-cyan-500/30 bg-cyan-950/20 px-3 py-2 text-xs text-cyan-100">
+        An account for <strong className="font-semibold">{email}</strong> already uses a password.
+        Enter it once to link <strong className="font-semibold">{provider}</strong> sign-in.
+      </div>
+      <div className="flex flex-col gap-1">
+        <label htmlFor="auth-link-password" className={authLabelCls}>
+          Existing password
+        </label>
+        <PasswordInput
+          id="auth-link-password"
+          data-testid="auth-sso-link-password"
+          required
+          autoFocus
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+          {...caps.inputProps}
+          placeholder="••••••••"
+          autoComplete="current-password"
+          className={`w-full ${authInputCls}`}
+        />
+        <CapsLockHint on={caps.capsLock} />
+      </div>
+      <AuthError message={error} />
+      <button data-testid="auth-sso-link-submit" type="submit" disabled={busy} className={authSubmitCls}>
+        {busy && <Loader2 className="w-4 h-4 animate-spin" />}
+        Link {provider} &amp; sign in
+      </button>
+      <button type="button" onClick={onCancel} className={authLinkCls} data-testid="auth-sso-link-cancel">
+        Cancel and return to sign in
       </button>
     </form>
   );

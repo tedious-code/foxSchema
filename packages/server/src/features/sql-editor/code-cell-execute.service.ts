@@ -6,7 +6,6 @@
 import { randomBytes } from 'node:crypto';
 import type { ChildProcess } from 'node:child_process';
 import { serialize } from 'node:v8';
-import type { BrowserCodeCellKind } from '@foxschema/db';
 import { isCodeCellLast, isCodeCellVars } from '@foxschema/features';
 import type { CodeCellLast, CodeCellResult, CodeCellVars } from './code-cell-node-exec.service';
 import {
@@ -28,7 +27,7 @@ import {
 import { getLogger } from '../../platform/logger/logger';
 import { clampMaxRows } from './sql-execute.service';
 import { createBeamSqlCap } from '@foxschema/shared';
-import { errorMessage } from '@foxschema/sql';
+import { errorMessage, type NodeCodeCellWireKind } from '@foxschema/sql';
 
 /** Runs one bridged statement for a cell and returns rows as objects. */
 export type CellQueryRunner = (
@@ -108,7 +107,7 @@ function serializedBytes(value: unknown): number {
 }
 
 /** Wire language for Node cells (fence `node`/`nodets` already mapped client-side). */
-export type CodeCellKindLang = BrowserCodeCellKind;
+export type CodeCellKindLang = NodeCodeCellWireKind;
 
 export type CodeCellRequestBody = {
   body?: unknown;

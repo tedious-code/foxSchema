@@ -8,7 +8,7 @@ or `TestIds` for the same tree with autocomplete. `{name}` marks a part filled i
 time; "in FilterPicker" marks an ID a shared component draws from the prop written here.
 How to write a test with them: [WRITING_E2E.md](WRITING_E2E.md).
 
-Every control has a test ID: **1274** buttons, text boxes, selects and textareas.
+Every control has a test ID: **1272** buttons, text boxes, selects and textareas.
 
 ## access
 
@@ -397,9 +397,6 @@ Every control has a test ID: **1274** buttons, text boxes, selects and textareas
   - `sign-in-provider-turn-off-{id}` · button · Turn off
   - `sign-in-public-url` · input · https://fox.example.com
   - `sign-in-public-url-save` · button · Save
-  - `sign-in-service` · section · Google and GitHub through foxschema.com
-  - `sign-in-service-admins` · input
-  - `sign-in-service-toggle` · input
 
 ## app
 

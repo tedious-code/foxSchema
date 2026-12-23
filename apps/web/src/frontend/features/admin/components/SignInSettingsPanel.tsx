@@ -25,8 +25,6 @@ import {
   apiSaveSsoProvider,
   apiSendTestEmail,
   apiSetGoogleCloudAtSignIn,
-  apiSetSignInService,
-  apiSetSignInServiceAdmins,
   apiSignInSettings,
   type MailSettings,
   type SignInSettingsState,
@@ -246,16 +244,14 @@ const Folded: React.FC<{ testId: string; title: string; about: string; children:
 );
 
 /**
- * Sign-in apps of one's own, and the foxschema.com relay: an Enterprise
- * feature, not mentioned in other editions. What an install already had set up
+ * Sign-in apps of one's own: an Enterprise feature, not mentioned in other editions. What an install already had set up
  * stays, under a plain name, so an admin can still change it or turn it off.
  */
 const EnterpriseSso: React.FC<{ state: SignInSettingsState; run: Run }> = ({ state, run }) => {
   const all = state.enterpriseSso;
   // `source` as well as `configured`: one that stopped working is still theirs to fix.
   const providers = state.providers.filter((p) => all || p.configured || p.source);
-  const relay = all || state.broker.enabled;
-  if (!relay && providers.length === 0) return null;
+  if (providers.length === 0) return null;
   return (
     <Folded
       testId="sign-in-enterprise"
@@ -267,80 +263,11 @@ const EnterpriseSso: React.FC<{ state: SignInSettingsState; run: Run }> = ({ sta
           {p.id === 'google' && <GoogleCloudAtSignIn state={state} configured={p.configured} run={run} />}
         </ProviderCard>
       ))}
-      {relay && <SignInServiceSection state={state} run={run} />}
     </Folded>
   );
 };
 
 type Run = (action: () => Promise<void>, done: string) => Promise<void>;
-
-/**
- * Google and GitHub with no OAuth app of your own, through foxschema.com.
- * Off by default: turning it on trusts foxschema.com to say who is signing in.
- */
-const SignInServiceSection: React.FC<{ state: SignInSettingsState; run: Run }> = ({ state, run }) => {
-  const { enabled, source } = state.broker;
-  const locked = source === 'env';
-  return (
-    <section data-testid="sign-in-service" className="rounded-lg border border-slate-800 bg-slate-950/40 px-3 py-2.5 space-y-2">
-      <div className="flex items-center gap-2">
-        <h3 className="text-xs font-bold text-slate-200 flex-1">Google and GitHub through foxschema.com</h3>
-        <Status configured={enabled} source={source} />
-      </div>
-      <p className="text-[11px] text-slate-400 leading-snug">
-        Sign in with Google or GitHub without creating your own OAuth apps. foxschema.com does the sign-in
-        and sends back a signed, single-use confirmation of the verified email; this install still decides
-        who has an account. Turning it on means <b className="text-slate-200">trusting foxschema.com to say
-        who is signing in</b>, and it sees the emails used (it does not keep them). Your own Google or
-        GitHub app, if set below, is used instead.
-      </p>
-      {!locked && (
-        <label className="inline-flex items-center gap-2 text-xs text-slate-200 cursor-pointer">
-          <input
-            type="checkbox"
-            data-testid="sign-in-service-toggle"
-            checked={enabled}
-            onChange={(e) =>
-              void run(
-                () => apiSetSignInService(e.target.checked),
-                e.target.checked ? 'Google and GitHub sign-in through foxschema.com is on.' : 'Sign-in through foxschema.com is off.'
-              )
-            }
-          />
-          Use the Fox sign-in service
-        </label>
-      )}
-      {locked && <p className="text-[11px] text-slate-500">Set on the server (FOX_SSO_BROKER).</p>}
-      {enabled && (
-        <div className="space-y-1">
-          {state.broker.adminsSource !== 'env' ? (
-            <label className="inline-flex items-center gap-2 text-xs text-slate-200 cursor-pointer">
-              <input
-                type="checkbox"
-                data-testid="sign-in-service-admins"
-                checked={state.broker.admins}
-                onChange={(e) =>
-                  void run(
-                    () => apiSetSignInServiceAdmins(e.target.checked),
-                    e.target.checked ? 'Admins can sign in through foxschema.com.' : 'Admins now sign in with a password or this install’s own apps.'
-                  )
-                }
-              />
-              Let admin accounts sign in through it
-            </label>
-          ) : (
-            <p className="text-[11px] text-slate-500">
-              Admin accounts {state.broker.admins ? 'may' : 'may not'} use it (FOX_SSO_BROKER_ADMINS).
-            </p>
-          )}
-          <p className="text-[11px] text-slate-500 leading-snug">
-            Off, whoever controls foxschema.com or its signing key cannot sign in as an admin here.
-          </p>
-        </div>
-      )}
-    </section>
-  );
-};
 
 const PublicUrlSection: React.FC<{ state: SignInSettingsState; run: Run }> = ({ state, run }) => {
   const [url, setUrl] = useState(state.publicUrl);
@@ -413,7 +340,7 @@ const GoogleCloudAtSignIn: React.FC<{ state: SignInSettingsState; configured: bo
         Fox saves a <b className="text-slate-300">Google Cloud</b> connection in their personal workspace for
         fetching secrets. One they already have is never replaced, and turning the access down on Google’s
         screen still signs them in.
-        {!configured && ' Needs this install’s own Google app above: the Fox sign-in service cannot grant it.'}
+        {!configured && ' Needs this install’s own Google app above.'}
       </p>
       {dedicatedClient && (
         <p data-testid="sign-in-google-cloud-dedicated" className="text-[11px] text-amber-300 leading-snug">

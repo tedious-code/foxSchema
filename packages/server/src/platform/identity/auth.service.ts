@@ -512,29 +512,6 @@ export class AuthModule {
     await this.dropLinkedLogins(userId);
   }
 
-  /**
-   * Log in via a verified external identity (SSO). The identity provider
-   * proves who someone is; whether they may use this install is still an
-   * admin's decision, so only an existing account signs in.
-   */
-  async loginWithEmail(email: string, options: { allowAdmins?: boolean } = {}): Promise<{ user: AuthUser; token: string }> {
-    const store = await getStore();
-    const normalized = (email ?? '').trim().toLowerCase();
-    if (!normalized.includes('@')) throw new Error('SSO did not return a valid email.');
-    const row = await store.get<UserRow>(
-      'SELECT id, email, onboarding_completed, app_role, active FROM users WHERE email = ?',
-      [normalized]
-    );
-    if (!row) {
-      throw new Error(`No account for ${normalized}. Ask an administrator to add you.`);
-    }
-    assertUserActive(row);
-    if (options.allowAdmins === false && toAppRole(row.app_role) === 'admin') {
-      throw new Error('Admin accounts cannot sign in through this service here. Use your password or this install’s own sign-in.');
-    }
-    return { user: await this.toAuthUser(row), token: await this.createSession(row.id) };
-  }
-
   private async insertSsoIdentityIdempotent(
     store: Awaited<ReturnType<typeof getStore>>,
     userId: string,
@@ -576,7 +553,6 @@ export class AuthModule {
     provider: string;
     subject?: string;
     email: string;
-    allowAdmins?: boolean;
     autoProvision?: { enabled: boolean; allowedDomains?: string[] };
   }): Promise<
     | { kind: 'ok'; user: AuthUser; token: string }
@@ -603,11 +579,6 @@ export class AuthModule {
         );
         if (row) {
           assertUserActive(row);
-          if (input.allowAdmins === false && toAppRole(row.app_role) === 'admin') {
-            throw new Error(
-              'Admin accounts cannot sign in through this service here. Use your password or this install’s own sign-in.'
-            );
-          }
           return { kind: 'ok', user: await this.toAuthUser(row), token: await this.createSession(row.id) };
         }
       }
@@ -661,11 +632,6 @@ export class AuthModule {
         );
         if (!targetRow) throw err;
         assertUserActive(targetRow);
-        if (input.allowAdmins === false && toAppRole(targetRow.app_role) === 'admin') {
-          throw new Error(
-            'Admin accounts cannot sign in through this service here. Use your password or this install’s own sign-in.'
-          );
-        }
         if (Number(targetRow.password_set ?? 0) === 1) {
           return { kind: 'link_required', userId: targetRow.id, email: normalized, provider, subject };
         }
@@ -676,11 +642,6 @@ export class AuthModule {
       return { kind: 'ok', user, token: await this.createSession(targetRow.id) };
     }
     assertUserActive(row);
-    if (input.allowAdmins === false && toAppRole(row.app_role) === 'admin') {
-      throw new Error(
-        'Admin accounts cannot sign in through this service here. Use your password or this install’s own sign-in.'
-      );
-    }
 
     if (Number(row.password_set ?? 0) === 1) {
       if (!provider || !subject) {
@@ -715,7 +676,6 @@ export class AuthModule {
     provider: string;
     subject: string;
     email: string;
-    allowAdmins?: boolean;
     address?: string;
   }): Promise<{ user: AuthUser; token: string }> {
     const store = await getStore();
@@ -733,11 +693,6 @@ export class AuthModule {
     );
     if (!row) throw new Error('Account not found.');
     assertUserActive(row);
-    if (input.allowAdmins === false && toAppRole(row.app_role) === 'admin') {
-      throw new Error(
-        'Admin accounts cannot sign in through this service here. Use your password or this install’s own sign-in.'
-      );
-    }
 
     const locked = lockedFor(row.email, address);
     if (locked > 0) throw new SignInLockedError(locked);

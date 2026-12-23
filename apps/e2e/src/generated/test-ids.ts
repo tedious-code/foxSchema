@@ -755,12 +755,6 @@ export const TestIds = {
       signInPublicUrl: 'sign-in-public-url',
       /** button · Save */
       signInPublicUrlSave: 'sign-in-public-url-save',
-      /** section · Google and GitHub through foxschema.com */
-      signInService: 'sign-in-service',
-      /** input */
-      signInServiceAdmins: 'sign-in-service-admins',
-      /** input */
-      signInServiceToggle: 'sign-in-service-toggle',
     },
   },
   app: {
@@ -6352,9 +6346,6 @@ export type TestId =
   | `sign-in-provider-turn-off-${string}`
   | 'sign-in-public-url'
   | 'sign-in-public-url-save'
-  | 'sign-in-service'
-  | 'sign-in-service-admins'
-  | 'sign-in-service-toggle'
   | 'signup-wizard'
   | 'signup-wizard-email'
   | 'signup-wizard-error'

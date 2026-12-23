@@ -112,8 +112,8 @@ them too. To keep out someone who has no password, deactivate the account.
 A Clerk login belongs to one Clerk instance: after changing the issuer URL,
 people confirm their password once more. Administrators can also opt in to
 automatic accounts for **New people** (`SSO_AUTO_PROVISION` / `SSO_ALLOWED_DOMAINS`)
-on the same screen, so verified users signing in through this install's own
-configured SSO apps automatically receive a least-privilege **Viewer** account
+on the same screen, so verified users signing in through Clerk or an
+SSO app of your own automatically receive a least-privilege **Viewer** account
 and personal workspace. It needs the email domains that may get an account; `*`
 allows any verified email, which is safe only when the provider itself limits who
 can sign in, because a Viewer can add connections in their own workspace.
@@ -1316,7 +1316,7 @@ chrome.
 
 ## Access control
 
-On a multi-user install, **Profile → Access control** assigns Fox Schema
+On a multi-user install, **Profile → App users & roles** assigns Fox Schema
 **account** roles (`demo` / `viewer` / `editor` / `owner` / `admin`) and permission keys —
 that is **app** access, not GRANT on a connected database. What you may do to
 saved connections and schema in the current workspace also follows your
@@ -1630,10 +1630,11 @@ DuckDB, CockroachDB, and Redshift have no digest view — use **SQL Tracer**
 not use B-tree indexes (SORTKEY / MergeTree). Other SQL engines list unused,
 duplicate, and unindexed-FK findings from the loaded schema.
 
-**Google / GitHub buttons vanished on sign-in.** They stay on the page once the
-providers list has loaded, including through a brief broker or network error.
+**Sign-in buttons vanished.** They stay on the page once the providers list has
+loaded, including through a brief network error. Installs that used the Fox
+sign-in service (Google and GitHub through foxschema.com) lost those two buttons
+when it was removed: turn on **Let people sign in with these** instead.
 A first visit with an empty cache still waits on `GET /api/auth/sso/providers`;
-if that never succeeds, check Access control → Sign-in (or `SSO_*` /
-`FOX_SSO_BROKER`).
+if that never succeeds, check Access control → Sign-in (or `SSO_*`).
 
 Still stuck? Open a GitHub issue with what you did and the error you saw.

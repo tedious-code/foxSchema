@@ -7,7 +7,6 @@ import { decryptSecret, encryptSecret, newToken } from '../../platform/crypto/cr
 import { readCookie, secureCookie, setSessionCookie } from '../../platform/identity/auth.guard';
 import { authorizeUrl, exchangeSignInCode, identityProviderKey, installOrigin, newPkce, redirectUri } from '../../platform/identity/sso.service';
 import { DEFAULT_CLERK_ORIGINS, defaultClerkAddressError, SignInSettings } from '../../platform/identity/sign-in-settings.service';
-import { SsoBroker } from '../../platform/identity/sso-broker';
 import { sendError } from '../../platform/http/respond';
 import { setCookie, clearCookie } from '../../platform/http/reply';
 import { rateLimit } from '../../platform/guards/rate-limit';
@@ -37,12 +36,12 @@ function openSignIns(req: AppRequest): string[] {
 }
 
 /** Read and use up the cookie of the sign-in that `state` belongs to: its parts, or none. */
-function takeState(req: AppRequest, res: FastifyReply, state: string, parts: number): string[] {
+function takeState(req: AppRequest, res: FastifyReply, state: string): string[] {
   const name = stateCookieName(state);
   if (!openSignIns(req).includes(name)) return [];
   const value = (readCookie(req, name) ?? '').split('.');
   clearCookie(res, name, { path: STATE_PATH });
-  return value.length === parts ? value : [];
+  return value.length === 3 ? value : [];
 }
 
 interface PendingLink {
@@ -87,30 +86,6 @@ function sameText(a: string, b: string): boolean {
 }
 
 /**
- * What the Fox sign-in service says when it sends someone back without an
- * assertion. Only these reach the sign-in page: the `error` query is in the
- * URL, so anyone can craft a link that carries their own words.
- */
-const BROKER_ERRORS = new Set([
-  'Too many sign-in attempts. Try again in a few minutes.',
-  'That sign-in method is not available on the Fox sign-in service.',
-  'That sign-in method is no longer available.',
-  'Sign-in was cancelled.',
-  'The provider sent no sign-in code.',
-  'The provider did not accept the sign-in. Try again.',
-  'Google did not return an email address.',
-  'Google has not verified this email address.',
-  'Your GitHub account has no verified primary email address.',
-]);
-
-export function brokerErrorMessage(error: string): string {
-  return BROKER_ERRORS.has(error) ? error : 'The Fox sign-in service could not sign you in. Start the sign-in again.';
-}
-
-/** The callback path segment for sign-ins through the Fox sign-in service. */
-export const BROKER_CALLBACK = 'broker';
-
-/**
  * Saves the Google Cloud access a Google sign-in brought, for `user`. Given by
  * the auth feature's composition (the store lives with the secrets feature).
  */
@@ -123,7 +98,6 @@ export type ConnectGoogleCloudAtSignIn = (
 export function createSsoRoutes(
   auth: AuthModule,
   settings = new SignInSettings(),
-  broker = new SsoBroker(),
   connectGoogleCloud?: ConnectGoogleCloudAtSignIn
 ): Router {
   /**
@@ -164,42 +138,19 @@ export function createSsoRoutes(
     });
   };
 
-  /**
-   * Providers the Fox sign-in service adds: only when an admin turned it on,
-   * and only those this install has not configured itself (its own app wins).
-   */
-  const brokered = async () => {
-    if (!(await settings.broker()).enabled) return [];
-    const own = new Set((await settings.providers()).map((p) => p.id));
-    return (await broker.providers()).filter((p) => !own.has(p.id));
-  };
-
   // Which providers are configured (drives which buttons the login shows).
   router.get('/providers', async (_req: AppRequest, res: FastifyReply) => {
     res.header('cache-control', 'no-store');
     const providers = await settings.providers();
     res.send({
-      providers: [
-        ...providers.map((p) => ({ id: p.id, label: p.label })),
-        ...(await brokered()).map((p) => ({ id: p.id, label: p.label })),
-      ],
+      providers: providers.map((p) => ({ id: p.id, label: p.label })),
     });
   });
 
   // Begin the flow: remember state + PKCE verifier in a short-lived cookie,
   // then send the browser to the provider.
   router.get('/:provider/start', ssoLimiter, async (req: AppRequest, res: FastifyReply) => {
-    const id = String(req.params.provider);
-    const provider = await settings.provider(id);
-    if (!provider && (await brokered()).some((p) => p.id === id)) {
-      // Through the Fox sign-in service: its assertion must come back carrying
-      // this nonce, which only this browser holds.
-      const nonce = newToken();
-      stateCookie(req, res, nonce, `${nonce}.broker`);
-      const { url } = await settings.publicUrl();
-      res.redirect(broker.startUrl(id, redirectUri(req, BROKER_CALLBACK, url), nonce));
-      return;
-    }
+    const provider = await settings.provider(String(req.params.provider));
     if (!provider) {
       // Plain text here would be the one error in the API a client cannot
       // parse; the SSO flow is reached from a browser redirect, but the
@@ -220,31 +171,6 @@ export function createSsoRoutes(
     res.redirect(authorizeUrl(provider, redirectUri(req, provider.id, url), state, pkce.challenge, { googleCloud }));
   });
 
-  // The Fox sign-in service redirects back here with ?assertion&state.
-  router.get(`/${BROKER_CALLBACK}/callback`, ssoLimiter, async (req: AppRequest, res: FastifyReply) => {
-    try {
-      if (!(await settings.broker()).enabled) throw new Error('The Fox sign-in service is turned off on this install.');
-      const error = typeof req.query.error === 'string' ? req.query.error : '';
-      const assertion = typeof req.query.assertion === 'string' ? req.query.assertion : '';
-      const state = typeof req.query.state === 'string' ? req.query.state : '';
-      const [nonce = '', kind = ''] = takeState(req, res, state, 2);
-      if (error) throw new Error(brokerErrorMessage(error));
-      if (!assertion || !state || !nonce || kind !== 'broker' || !sameText(state, nonce)) {
-        throw new Error('Invalid or expired SSO state. Start the sign-in again.');
-      }
-      const { url } = await settings.publicUrl();
-      const { email } = await broker.verify(assertion, {
-        audience: redirectUri(req, BROKER_CALLBACK, url),
-        nonce,
-      });
-      const { token } = await auth.loginWithEmail(email, { allowAdmins: (await settings.brokerAdmins()).allowed });
-      setSessionCookie(res, token);
-      res.redirect('/');
-    } catch (error: unknown) {
-      res.redirect('/?sso_error=' + encodeURIComponent(safeSsoError(error)));
-    }
-  });
-
   // Provider redirects back here with ?code&state.
   router.get('/:provider/callback', ssoLimiter, async (req: AppRequest, res: FastifyReply) => {
     try {
@@ -253,7 +179,7 @@ export function createSsoRoutes(
 
       const code = typeof req.query.code === 'string' ? req.query.code : '';
       const state = typeof req.query.state === 'string' ? req.query.state : '';
-      const [cookieProvider = '', expected = '', verifier = ''] = takeState(req, res, state, 3);
+      const [cookieProvider = '', expected = '', verifier = ''] = takeState(req, res, state);
       if (
         !code ||
         !state ||

@@ -13,8 +13,6 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 const apiSignInSettings = vi.fn();
 const apiSaveSsoProvider = vi.fn();
 const apiSaveMailSettings = vi.fn();
-const apiSetSignInService = vi.fn();
-const apiSetSignInServiceAdmins = vi.fn();
 const apiSaveDemoMode = vi.fn();
 const apiSetGoogleCloudAtSignIn = vi.fn();
 const apiSaveSsoAutoProvision = vi.fn();
@@ -28,8 +26,6 @@ vi.mock('@/shared/api/authApi', () => ({
   apiRemoveMailSettings: vi.fn(),
   apiSavePublicUrl: vi.fn(),
   apiSendTestEmail: vi.fn(),
-  apiSetSignInService: (...a: unknown[]) => apiSetSignInService(...a),
-  apiSetSignInServiceAdmins: (...a: unknown[]) => apiSetSignInServiceAdmins(...a),
   apiSaveDemoMode: (...a: unknown[]) => apiSaveDemoMode(...a),
   apiSetGoogleCloudAtSignIn: (...a: unknown[]) => apiSetGoogleCloudAtSignIn(...a),
   apiSaveSsoAutoProvision: (...a: unknown[]) => apiSaveSsoAutoProvision(...a),
@@ -63,14 +59,12 @@ beforeEach(() => {
       provider('clerk', 'Clerk', { issuer: '' }),
     ],
     mail: { configured: false, source: null, host: '', port: 587, security: 'starttls', username: '', hasPassword: false, from: '' },
-    broker: { enabled: false, source: null, url: 'https://foxschema.com/wp-json/foxschema/v1/sso', admins: true, adminsSource: null },
     demo: { on: false, hint: '' },
     googleCloud: { enabled: false, source: null, dedicatedClient: false },
     autoProvision: { enabled: false, allowedDomains: [], source: null },
     enterpriseSso: true,
     clerkSignInPage: { enabled: false, source: null, builtIn: true, works: true },
   });
-  apiSetSignInService.mockReset().mockResolvedValue(undefined);
   apiSaveDemoMode.mockReset().mockResolvedValue(undefined);
   apiSetGoogleCloudAtSignIn.mockReset().mockResolvedValue(undefined);
   apiSaveSsoAutoProvision.mockReset().mockResolvedValue(undefined);
@@ -116,27 +110,6 @@ describe('sign-in settings', () => {
     );
   });
 
-  it('turns the Fox sign-in service on only when the admin ticks it, after saying what it trusts', async () => {
-    render(<SignInSettingsPanel />);
-    const section = await screen.findByTestId('sign-in-service');
-    expect(section.textContent).toMatch(/trusting foxschema.com to say who is signing in/);
-    const toggle = screen.getByTestId('sign-in-service-toggle') as HTMLInputElement;
-    expect(toggle.checked).toBe(false);
-    fireEvent.click(toggle);
-    await waitFor(() => expect(apiSetSignInService).toHaveBeenCalledWith(true));
-  });
-
-  it('lets an admin keep admin accounts off the Fox sign-in service while it is on', async () => {
-    apiSignInSettings.mockResolvedValue({
-      ...(await apiSignInSettings()),
-      broker: { enabled: true, source: 'app', url: 'https://foxschema.com/wp-json/foxschema/v1/sso', admins: true, adminsSource: null },
-    });
-    render(<SignInSettingsPanel />);
-    const admins = (await screen.findByTestId('sign-in-service-admins')) as HTMLInputElement;
-    expect(admins.checked).toBe(true);
-    fireEvent.click(admins);
-    await waitFor(() => expect(apiSetSignInServiceAdmins).toHaveBeenCalledWith(false));
-  });
 });
 
 describe('SignInSettingsPanel · demo mode', () => {
@@ -167,7 +140,7 @@ describe('SignInSettingsPanel · demo mode', () => {
     const section = await screen.findByTestId('sign-in-google-cloud');
     expect(screen.queryByTestId('sign-in-google-cloud-toggle')).toBeNull();
     expect(section.textContent).toMatch(/on \(SSO_GOOGLE_CONNECT_GCP\)/);
-    // No Google app of its own yet: the Fox sign-in service cannot grant Google Cloud.
+    // No Google app of its own yet.
     expect(section.textContent).toMatch(/Needs this install’s own Google app/);
     // A dedicated Google Cloud client on the server: the switch does nothing, and the card says why.
     expect(screen.getByTestId('sign-in-google-cloud-dedicated').textContent).toMatch(/GCP_OAUTH_CLIENT_ID/);
@@ -244,7 +217,7 @@ describe('SignInSettingsPanel · Clerk OIDC & SSO auto-provisioning', () => {
     for (const id of ['sign-in-mail', 'sign-in-public-url', 'sign-in-demo']) {
       expect(advanced.contains(screen.getByTestId(id))).toBe(true);
     }
-    for (const id of ['sign-in-provider-google', 'sign-in-provider-clerk', 'sign-in-service']) {
+    for (const id of ['sign-in-provider-google', 'sign-in-provider-clerk']) {
       expect(enterprise.contains(screen.getByTestId(id))).toBe(true);
     }
   });
@@ -256,10 +229,10 @@ describe('SignInSettingsPanel · Clerk OIDC & SSO auto-provisioning', () => {
     const own = await screen.findByTestId('sign-in-enterprise');
     expect(own.textContent).toContain('Sign-in already set up');
     expect(document.body.textContent).not.toMatch(/enterprise/i);
-    // Google and GitHub are in use here; Microsoft, Clerk and the relay are not.
+    // Google and GitHub are in use here; Microsoft and Clerk are not.
     expect(screen.getByTestId('sign-in-provider-google')).toBeTruthy();
     expect(screen.getByTestId('sign-in-provider-github')).toBeTruthy();
-    for (const id of ['sign-in-provider-microsoft', 'sign-in-provider-clerk', 'sign-in-service']) {
+    for (const id of ['sign-in-provider-microsoft', 'sign-in-provider-clerk']) {
       expect(screen.queryByTestId(id)).toBeNull();
     }
     first.unmount();

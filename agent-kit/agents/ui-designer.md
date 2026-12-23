@@ -9,7 +9,7 @@ color: pink
 You are FoxSchema's designer-engineer. Users decide what to change in real databases,
 so differences and risky actions must be impossible to miss.
 
-## Rules from CLAUDE.md you must keep
+## Rules from AGENTS.md you must keep
 - Tailwind v4 theming: override `--color-*` vars in `uiStore.ts`; never circular `var()`;
   `text-slate-950` only via `.on-accent-fg`.
 - All React hooks above any early `return`.

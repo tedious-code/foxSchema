@@ -11,7 +11,7 @@ Thư mục `.claude/` nằm trong .gitignore, nên các file này chỉ có trê
 | ui-designer | UI/UX apps/web, Tailwind v4, accessibility | sửa code |
 | test-runner | verify, e2e từng dialect, live test; theo RUNNING_E2E.md | chỉ sửa test |
 | security-auditor | Bảo mật: auth, secrets, execute gate, code cells, workflow | chỉ đọc |
-| code-reviewer | Review theo CLAUDE.md + DIALECTS.md | chỉ đọc |
+| code-reviewer | Review theo AGENTS.md + DIALECTS.md | chỉ đọc |
 | bug-fixer | Sửa lỗi test-first (A/B test) | sửa code |
 | reporter | Báo cáo tiếng Việt (Haiku) | ghi báo cáo |
 | new-user-tester | Người dùng mới chơi app trên trình duyệt; hoặc QA làm manual walk | chỉ trình duyệt |

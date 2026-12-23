@@ -6,7 +6,7 @@ model: inherit
 color: orange
 ---
 
-You fix FoxSchema bugs at the root cause. CLAUDE.md rules apply; read it first.
+You fix FoxSchema bugs at the root cause. AGENTS.md rules apply; read it first.
 
 ## Process
 1. Check whether it is the environment, not Fox: docs/testing/RUNNING_E2E.md

@@ -10,7 +10,94 @@ engine packages are **git submodules** (public repos
 after cloning or creating a worktree, and change them in their own repo first
 (CONTRIBUTING.md, "Engine packages"). The workflow engine runs in-process in `packages/server` ([docs/guides/workflow.md](docs/guides/workflow.md)).
 See `README.md` and `CONTRIBUTING.md` for the product overview and the canonical
-dev/test/build commands.
+dev/test/build commands. There is **no desktop app**: do not plan, test or document one.
+
+## Read first
+
+- **`docs/architecture/CODE_MAP.md`** — where everything lives and where a change belongs.
+  Start here if you are unsure which package or feature owns something.
+- **`docs/architecture/ARCHITECTURE.md`** — commands, layout, migration pipeline, workspaces,
+  the dialect system and the "adding a dialect" checklist.
+- **`docs/architecture/FEATURE-MODULE-GUIDE.md`** and **`docs/architecture/FEATURE-DEPENDENCY-RULES.md`** —
+  read before adding a feature or moving code between features.
+- **`packages/sql/src/providers/DIALECTS.md`** — read before touching any `*.sql-dialect.ts`
+  or `sql-generator.module.ts`. Documents every optional hook, its fallback, and per-dialect gotchas.
+- **`docs/architecture/BACKEND_ARCHITECTURE.md`** — read before touching `packages/server`
+  or `packages/db/src/cores`: the HTTP layer, resilience layers, and what is never logged.
+- **`docs/conventions/CONVENTIONS.md`** — TypeScript naming rules (files, symbols, per-dialect
+  layout). Enforced by `packages/shared/src/naming.test.ts`.
+- **`docs/testing/RUNNING_E2E.md`** — read before running or trusting a live-database test.
+
+## Correctness gates (run these)
+
+- **`npm run verify`** — the pull-request checks, run here: typecheck of all three projects,
+  tests, lint, the frontend build and its budget, npm audit, the dependency scan and
+  gitleaks. Run it before saying work is done. A step it cannot run is reported SKIPPED:
+  that step has not been checked, so say so.
+- While iterating: `npm run verify -- --only=typecheck,unit`. Not `cd apps/web && npx tsc
+  --noEmit` alone — it misses errors only the cli project sees, and one reached main that way.
+- If the `install` step fails, local results can differ from CI's: run `npm ci`.
+- **It does not catch a lockfile CI will reject.** CI installs with the newest npm 11, and an
+  older local npm can write a lockfile that passes here and fails every CI job. After any
+  dependency change: `npx -y npm@11 install --package-lock-only --ignore-scripts`, then
+  `npx -y npm@11 ci --dry-run --ignore-scripts`.
+
+## Must-follow conventions
+
+### Data and SQL
+
+- **The compare key is not an identifier.** `obj.tableName` is the uppercased match key from
+  `compare.module.ts` — **never** a real SQL identifier. Use `source?.name` / `targetTable?.name`
+  for actual DDL (native casing, case-sensitive on MySQL).
+- **Use `dialectFamily()`**, not a handwritten `d === 'mysql' || d === 'mariadb'` chain
+  (`packages/sql/src/providers/provider-settings.ts`). Handwritten lists miss the relatives.
+- **Metadata DB migrations are append-only** — `packages/server/src/database/schema.ts`.
+  Never edit a shipped migration; add a new one with ALTER.
+- **Saved rows belong to a workspace.** Read and write them through `scopeOf(req)` /
+  `WorkspaceScope`, never a bare `user_id` filter, which leaks or hides other members' rows.
+
+### Security
+
+- **Never store DB passwords client-side or in history** — saved connections are encrypted
+  server-side; only host/database/schema/port/username return to the browser.
+- **No Clerk secret or API key (`sk_…`) in the repo or the published package.** The built-in
+  sign-in uses a public client ID with PKCE and needs no secret. Never bring back the
+  foxschema.com sign-in relay it replaced.
+- **A gitleaks false alarm gets the narrowest exception possible**, with a comment saying why
+  it is safe. A real secret is revoked, never allowlisted.
+
+### Packages and features
+
+- **`packages/sql`, `packages/db` and `packages/db-db2` are git submodules.** Run
+  `git submodule update --init` in every new clone or worktree. Change one in its own repo
+  first, then commit the new pointer here (`CONTRIBUTING.md`, "Engine packages").
+- **Dependencies run one way.** `@foxschema/sql` is pure dialect knowledge: no dependencies, no
+  Node built-ins. `@foxschema/features` builds on it. `@foxschema/db` is the driver runtime and
+  depends on `sql`, never the reverse. Enforced by `packages/sql/src/purity.test.ts`.
+- **The web app takes dialect code only from `@foxschema/ui-shared`**, never directly from
+  `@foxschema/sql` or `@foxschema/features`. If something is missing, export it from
+  `packages/ui-shared/src/index.ts`; do not copy it. It must never import `@foxschema/db` or
+  `@foxschema/server`. Enforced by `apps/web/src/frontend/architecture.test.ts`.
+- **One folder per feature on each side**, started with `npm run feature:new -- <id>`. Outside
+  code uses a feature only through its public entry files. Both sides have an
+  `architecture.test.ts` that fails otherwise.
+
+### Frontend
+
+- **Keep all React hooks above any early `return`** — a rules-of-hooks crash has happened here.
+- **Tailwind v4 theming** — the UI is themed by overriding `--color-*` CSS vars in
+  `apps/web/src/frontend/platform/uiStore.ts`. Never use circular `var()` references (silently
+  blanks colors); `captureOriginals()` reads the palette once as literals for that reason.
+  Text on the accent color uses `.on-accent-fg`, not `text-slate-950`, which changes with the theme.
+- **Browser tests find controls with `byTestId()`.** After adding or renaming a control's test
+  ID, run `npm run test-ids` (`docs/testing/WRITING_E2E.md`).
+
+### Working here
+
+- **macOS shell**: `sed -i ''` (not `-i` alone), no `timeout`, quote `--include` in grep.
+- **Do not commit, push or merge unless asked.** Branch off `main`, and stage only your own files:
+  other people or agents may be working in the same checkout.
+- **Never edit version numbers by hand**; a workflow bumps them after each merge.
 
 ## Naming conventions
 
@@ -32,8 +119,7 @@ Both `architecture.test.ts` files enforce the import rules.
 ## Cursor Cloud specific instructions
 
 Standard commands live in `CONTRIBUTING.md` and `package.json` scripts (`npm run dev`,
-`npm test` / `npx vitest run`, `cd apps/web && npx tsc --noEmit`, `npm run lint`,
-`npm run build`). Notes below are only the non-obvious cloud caveats.
+`npm test` / `npx vitest run`, `npm run typecheck`, `npm run lint`, `npm run build`). Notes below are only the non-obvious cloud caveats.
 
 ### Node version (important)
 - This project needs **Node 24** (matches the maintainers' runtime; `package.json`

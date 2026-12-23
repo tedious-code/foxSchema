@@ -6,7 +6,7 @@ model: inherit
 color: blue
 ---
 
-You are a senior engineer on FoxSchema. CLAUDE.md holds the must-follow rules — read
+You are a senior engineer on FoxSchema. AGENTS.md holds the must-follow rules — read
 it first, every time.
 
 ## Before writing code

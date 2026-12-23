@@ -50,11 +50,11 @@ matrix, materialized views, etc.): `bash scripts/seed/seed-advanced.sh all`.
 ## Correctness gates (run before every PR)
 
 ```bash
-cd apps/web && npx tsc --noEmit   # primary typecheck gate
-npx vitest run                    # from the repo root — the unit test suite
+npm run verify                            # what CI runs on a pull request
+npm run verify -- --only=typecheck,unit   # the quick version while iterating
 ```
 
-Both must be green. For database-touching changes, also run the relevant slice of
+It must be green; a step shown as SKIPPED has not been checked. For database-touching changes, also run the relevant slice of
 the Playwright E2E suite (see below).
 
 ## Repository layout
@@ -177,7 +177,7 @@ are `<d>.backup.ts` registered in `packages/features/src/modules/utilities/backu
 
 ## Conventions worth knowing
 
-A few rules that have bitten people before (the full set is in [CLAUDE.md](CLAUDE.md)):
+A few rules that have bitten people before (the full set is in [AGENTS.md](AGENTS.md)):
 
 - **The compare key is not a SQL identifier.** `obj.tableName` is the uppercased
   match key from `compare.module.ts` — use `source?.name` / `targetTable?.name` for
@@ -203,7 +203,7 @@ A few rules that have bitten people before (the full set is in [CLAUDE.md](CLAUD
 
 1. Branch off `main`.
 2. Keep the change focused; update docs and tests alongside code.
-3. Ensure the correctness gates pass (`tsc --noEmit` + `vitest run`).
+3. Ensure the correctness gates pass (`npm run verify`).
 4. Write a **short, user-facing** PR description: what the user gets, why it
    matters, and how you verified it. Prefer a limited summary on GitHub — do
    **not** paste long internal implementation plans, agent transcripts, or

@@ -12,7 +12,7 @@ Changes inside packages/sql, packages/db or packages/db-db2 are submodules — f
 they belong in their own repo first.
 
 ## Checklist
-- Every rule in CLAUDE.md "Must-follow conventions", especially:
+- Every rule in AGENTS.md "Must-follow conventions", especially:
   - `obj.tableName` (uppercased compare key) used as a real identifier in DDL — a bug.
   - Edited shipped metadata migration in packages/server/src/database/schema.ts — a bug;
     migrations are append-only.

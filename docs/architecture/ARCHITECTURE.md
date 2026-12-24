@@ -319,6 +319,12 @@ column through `planColumnChange`. Registered: the PostgreSQL family, SQL
 Server, Azure SQL, DuckDB, Oracle and Db2 (the last two drop a type no column
 uses). The Utils panel is `TypeDropPanel`.
 
+Drop Column splits the work: `/schema/column-dependencies` runs each engine's
+read-only catalog queries (`providers/<d>/*.column-drop.ts`,
+`column-drop.registry.ts`) and returns a scan; `planColumnDrop`
+(`modules/utilities/column-drop.ts`) turns it into steps and a rollback in the
+browser. The Utils panel is `ColumnDropPanel`.
+
 Version-aware DDL: `SchemaProvider.detectVersion?()` → stored in Zustand as
 `targetServerVersion` → flows into `SchemaMapping` → dialect drop hooks use it. Oracle pre-23c
 uses PL/SQL exception blocks; DB2 (all versions) uses SQL PL `CONTINUE HANDLER FOR SQLSTATE '42704'`.

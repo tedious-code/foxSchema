@@ -179,6 +179,7 @@ const ROUTES: RouteExpectation[] = [
   { method: 'POST', path: '/api/schema/table-health', status: 400 },
   { method: 'POST', path: '/api/schema/table-maintenance', status: 400 },
   { method: 'POST', path: '/api/schema/table-insight', status: 400 },
+  { method: 'POST', path: '/api/schema/column-dependencies', status: 400 },
   { method: 'POST', path: '/api/schema/top-sql', status: 400 },
   { method: 'POST', path: '/api/schema/index-fragmentation', status: 400 },
   { method: 'POST', path: '/api/schema/index-fragmentation-batch', status: 400 },

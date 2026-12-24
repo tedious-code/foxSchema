@@ -47,6 +47,7 @@ function mountedRoutes() {
  */
 const REVIEWED_READS = [
   'POST /api/compare',
+  'POST /api/schema/column-dependencies',
   'POST /api/schema/db-access',
   'POST /api/schema/dba-utility',
   'POST /api/schema/index-fragmentation',

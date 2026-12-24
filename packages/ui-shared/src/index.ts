@@ -358,6 +358,20 @@ export type {
   ColumnReferenceLine,
 } from '@foxschema/features';
 
+// Drop Column: the plan made from the server's scan of what depends on the column.
+export {
+  planColumnDrop,
+  dialectSupportsColumnDrop,
+  columnDropUnsupported,
+} from '@foxschema/features';
+export type {
+  ColumnDropAction,
+  ColumnDropItem,
+  ColumnDropObjectKind,
+  ColumnDropPlan,
+  ColumnDropScan,
+} from '@foxschema/features';
+
 // Drop Type: what a user-defined type is used by, and the steps that drop it.
 export {
   planTypeDrop,

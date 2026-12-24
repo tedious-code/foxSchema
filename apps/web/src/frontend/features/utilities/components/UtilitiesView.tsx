@@ -13,6 +13,7 @@ import type { Permission } from '@foxschema/shared';
 import {
   Activity,
   ArrowRightLeft,
+  Columns3,
   Copy,
   Shapes,
   Cpu,
@@ -36,6 +37,7 @@ import { SQL_ICON_STROKE } from '@/shared/lib/iconStyle';
 import { BackupRestorePanel } from './BackupRestorePanel';
 import { CloneTableModal } from './CloneTableModal';
 import { ColumnChangePanel } from './ColumnChangePanel';
+import { ColumnDropPanel } from './ColumnDropPanel';
 import { DatabaseAccessModal } from './DatabaseAccessModal';
 import { DbaHealthScorecardModal } from './DbaHealthScorecardModal';
 import { FileQueryModal } from './FileQueryModal';
@@ -55,6 +57,7 @@ export type UtilityTool =
   | 'dbAccess'
   | 'clone'
   | 'columns'
+  | 'dropColumn'
   | 'types'
   | 'files'
   | 'pool'
@@ -111,6 +114,14 @@ const TOOLS: {
     group: 'Maintenance',
     blurb: 'Rename a column or change its type the safe way: what it touches (constraints, triggers, functions, procedures), then the steps as SQL to review.',
     icon: ArrowRightLeft,
+  },
+  {
+    id: 'dropColumn',
+    testId: 'utilities-drop-column',
+    label: 'Drop Column',
+    group: 'Maintenance',
+    blurb: 'Drop a column: scan what depends on it, then an ordered script with a rollback. Never CASCADE.',
+    icon: Columns3,
   },
   {
     id: 'types',
@@ -385,6 +396,7 @@ export const UtilitiesView: React.FC = () => {
             />
           )}
           {tool === 'columns' && <ColumnChangePanel key={lockedId} lockedConnectionId={lockedId} />}
+          {tool === 'dropColumn' && <ColumnDropPanel key={lockedId} lockedConnectionId={lockedId} />}
           {tool === 'types' && <TypeDropPanel key={lockedId} lockedConnectionId={lockedId} />}
           {insights && (
             <ServerInsightsModal

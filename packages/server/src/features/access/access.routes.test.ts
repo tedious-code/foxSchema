@@ -5,7 +5,7 @@
  */
 import Fastify, { type FastifyInstance } from 'fastify';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { ConnectionModule } from '@foxschema/db';
+import { ConnectionFactory, type ConnectionModule } from '@foxschema/db';
 import type { Permission } from '@foxschema/shared';
 import type { AuthedRequest } from '../../platform/http/types';
 import { bindRoutes } from '../../platform/http/fastify-bind';
@@ -150,5 +150,51 @@ describe('server-config inspector permissions', () => {
     expect(json.supported).toBe(false);
     expect(json.available).toBe(false);
     expect(json.parameters).toEqual([]);
+  });
+});
+
+describe('column dependencies (Utilities > Drop Column)', () => {
+  const ask = (server: FastifyInstance, payload: object) =>
+    server.inject({ method: 'POST', url: '/schema/column-dependencies', payload: { connectionId: 'c1', ...payload } });
+
+  it('needs utility.access', async () => {
+    const { server, resolveRef } = await serve(['editor.run']);
+    expect((await ask(server, { table: 't', column: 'c' })).statusCode).toBe(403);
+    expect(resolveRef).not.toHaveBeenCalled();
+  });
+
+  it('needs a table and a column', async () => {
+    const { server, resolveRef } = await serve(['utility.access']);
+    expect((await ask(server, { table: 't', column: ' ' })).statusCode).toBe(400);
+    expect((await ask(server, { table: { a: 1 }, column: 'c' })).statusCode).toBe(400);
+    expect(resolveRef).not.toHaveBeenCalled();
+  });
+
+  it('says "not yet" for an engine it does not cover, and queries nothing', async () => {
+    const query = vi.spyOn(ConnectionFactory, 'executeQuery').mockResolvedValue([]);
+    const { server, resolveRef } = await serve(['utility.access']);
+    resolveRef.mockResolvedValue({ dialect: 'oracle', schema: 'S', option: {} });
+    const res = await ask(server, { table: 't', column: 'c' });
+    expect(res.statusCode).toBe(400);
+    expect(res.body).toMatch(/not available for Oracle.* yet/);
+    expect(query).not.toHaveBeenCalled();
+    query.mockRestore();
+  });
+
+  it('answers with what it read, and lists a query that failed', async () => {
+    const query = vi.spyOn(ConnectionFactory, 'executeQuery').mockImplementation(async (_dialect, _option, sql) => {
+      if (/^SHOW CREATE TABLE/.test(sql)) return [{ 'Create Table': 'CREATE TABLE `t` (\n  `id` int,\n  `c` int\n)' }] as never;
+      if (/information_schema\.TRIGGERS/i.test(sql)) throw new Error('triggers denied');
+      return [];
+    });
+    const { server, resolveRef } = await serve(['utility.access']);
+    // No schema anywhere: on MySQL the database is the schema.
+    resolveRef.mockResolvedValue({ dialect: 'mysql', schema: undefined, option: { database: 'shop' } });
+    const res = await ask(server, { table: 't', column: 'c' });
+    expect(res.statusCode).toBe(200);
+    const scan = res.json() as { schema: string; column: { name: string }; gaps: string[] };
+    expect(scan).toMatchObject({ schema: 'shop', column: { name: 'c' } });
+    expect(scan.gaps.join('\n')).toMatch(/Triggers could not be read: triggers denied/);
+    query.mockRestore();
   });
 });

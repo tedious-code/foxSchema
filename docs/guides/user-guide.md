@@ -1079,6 +1079,34 @@ saved credential at the top, then a tool:
   showing SQL that would fail there. Also refused for now: a primary-key
   column, a column other tables’ foreign keys point at, an identity column, and
   in large-table mode a table with no primary key (the copy batches through it).
+- **Drop Column** — drop a column after seeing what depends on it. PostgreSQL,
+  SQL Server, Azure SQL, MySQL, MariaDB and SQLite; other engines say "not yet".
+
+  Pick a table and a column. Fox reads the catalog and lists the keys,
+  constraints, foreign keys in both directions, indexes, generated columns,
+  views, triggers, functions and procedures that use it. Each says whether it is
+  **certain** (the catalog records it) or **possible** (Fox found the name in its
+  text), and what happens to it:
+  - **Dropped** — the column's own default, checks, single-column foreign key and
+    single-column indexes.
+  - **Rebuilt** — an ordinary index on several columns is created again without
+    this one.
+  - **Needs a decision** — no script until you deal with it: a primary key, a
+    foreign key from another table, a unique or check rule shared with other
+    columns, a partial or expression index, a generated column, a view the
+    catalog ties to the column.
+  - **Read it first** — a possible match. Tick that you have read it before
+    **Run** is available.
+
+  Fox never says a column is safe to drop. It lists what it could not read
+  (missing permission, encrypted code, SQL built as text), and code outside the
+  database is never seen.
+
+  **Run** scans once more, stops if anything changed, asks for confirmation in
+  Safe mode, and runs all steps or none. The column's data is lost: the
+  **rollback** script restores the structure, not the values. Fox never writes
+  `CASCADE`. On SQLite, a column in a table-level rule needs the table rebuilt,
+  which Fox does not do yet.
 - **Drop Type** — drop a user-defined type: an enum, a domain, an alias type,
   a composite or object type.
   Pick a type to see **what uses it** from the schema Fox already loaded:

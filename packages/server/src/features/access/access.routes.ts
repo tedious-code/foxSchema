@@ -31,9 +31,11 @@ import {
   type TopSqlSortBy,
 } from './top-sql.service';
 import { probeServerConfig } from './server-config.service';
+import { scanColumnDrop } from './column-drop-scan.service';
 import type { DbaUtilityKind } from '@foxschema/features';
 import { probeDbAccess } from './db-access.service';
 import { buildIndexFragmentationCustomTemplate, dialectSupportsIndexFragmentation } from '@foxschema/features';
+import { dialectFamily } from '@foxschema/sql';
 import { sendError, sendThrown } from '../../platform/http/respond';
 
 export interface AccessRouteDeps {
@@ -51,6 +53,7 @@ export function createAccessRoutes(deps: AccessRouteDeps): Router {
   const dbaUtilityLimiter = rateLimit({ windowMs: 60 * 1000, max: 30 });
   const topSqlLimiter = rateLimit({ windowMs: 60 * 1000, max: 30 });
   const serverConfigLimiter = rateLimit({ windowMs: 60 * 1000, max: 30 });
+  const columnDropLimiter = rateLimit({ windowMs: 60 * 1000, max: 30 });
   const dbAccessLimiter = rateLimit({ windowMs: 60 * 1000, max: 20 });
 
   router.post(
@@ -163,6 +166,41 @@ export function createAccessRoutes(deps: AccessRouteDeps): Router {
         });
       } catch (error: unknown) {
         sendThrown(res, error, 'Failed to load index fragmentation batch');
+      }
+    }
+  );
+
+  router.post(
+    '/schema/column-dependencies',
+    reads,
+    columnDropLimiter,
+    requirePermissions('utility.access'),
+    async (req: AppRequest, res: FastifyReply) => {
+      const body = req.body as ConnectionRef & { schema?: unknown; table?: unknown; column?: unknown };
+      const table = typeof body.table === 'string' ? body.table : '';
+      const column = typeof body.column === 'string' ? body.column : '';
+      if (!table.trim() || !column.trim()) {
+        sendError(res, 'invalid_input', 'table and column are required.');
+        return;
+      }
+      try {
+        const resolved = await deps.resolveRef(scopeOf(req as AuthedRequest), body);
+        const database = typeof resolved.option.database === 'string' ? resolved.option.database : '';
+        const mysql = dialectFamily(resolved.dialect) === 'mysql';
+        const schema =
+          (typeof body.schema === 'string' && body.schema.trim()) || resolved.schema || (mysql ? database : '');
+        const scanned = await scanColumnDrop({
+          dialect: resolved.dialect,
+          option: resolved.option,
+          target: { schema, table, column },
+        });
+        if (!scanned.ok) {
+          sendError(res, 'invalid_input', scanned.error);
+          return;
+        }
+        res.send(scanned.scan);
+      } catch (error: unknown) {
+        sendThrown(res, error, 'Failed to scan the column');
       }
     }
   );

@@ -69,7 +69,7 @@ export interface ColumnReferenceLine {
 /** A view, routine or trigger whose definition names the column. */
 export interface ColumnDependent {
   name: string;
-  objectType: 'VIEW' | 'FUNCTION' | 'PROCEDURE' | 'TRIGGER';
+  objectType: 'VIEW' | 'FUNCTION' | 'PROCEDURE' | 'TRIGGER' | 'EVENT';
   /** The definition as the catalog gave it, for a read-only editor. */
   definition: string;
   /** The lines that name the column, in the order they appear. */

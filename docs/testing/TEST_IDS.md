@@ -8,7 +8,7 @@ or `TestIds` for the same tree with autocomplete. `{name}` marks a part filled i
 time; "in FilterPicker" marks an ID a shared component draws from the prop written here.
 How to write a test with them: [WRITING_E2E.md](WRITING_E2E.md).
 
-Every control has a test ID: **1272** buttons, text boxes, selects and textareas.
+Every control has a test ID: **1283** buttons, text boxes, selects and textareas.
 
 ## access
 
@@ -1777,6 +1777,37 @@ Every control has a test ID: **1272** buttons, text boxes, selects and textareas
   - `column-change-table` · select
   - `column-change-unlock` · button · Unlock
   - `column-change-warnings` · ul
+- **ColumnDropPanel** · `features/utilities/components/ColumnDropPanel.tsx`
+  - `{testId}` · button · passed in by the parent
+  - `column-drop-column` · select · Pick a column
+  - `column-drop-confirm` · button · Confirm: drop . and its data
+  - `column-drop-confirm-cancel` · button · Cancel
+  - `column-drop-copy-all` · button in CopyButton
+  - `column-drop-copy-rollback` · button in CopyButton
+  - `column-drop-gaps` · div
+  - `column-drop-hint` · p
+  - `column-drop-impact` · section · What depends on
+  - `column-drop-item` · li
+  - `column-drop-load-error` · p
+  - `column-drop-none` · p
+  - `column-drop-open-editor` · button · Open in editor
+  - `column-drop-panel` · div
+  - `column-drop-password` · input
+  - `column-drop-refused` · p
+  - `column-drop-rescan` · button · Scan again
+  - `column-drop-reviewed` · input
+  - `column-drop-rollback` · section
+  - `column-drop-run` · button
+  - `column-drop-run-error` · p
+  - `column-drop-run-status` · p
+  - `column-drop-scanning` · p
+  - `column-drop-step-{value}` · article
+  - `column-drop-steps` · section · , all or nothing
+  - `column-drop-table` · select
+  - `column-drop-unlock` · button · Unlock
+  - `column-drop-unseen` · section · What the scan cannot see
+  - `column-drop-unsupported` · p
+  - `column-drop-warnings` · ul
 - **ColumnReferences** · `features/utilities/components/ColumnReferences.tsx`
   - `column-change-references` · section · Where is named — in
   - `column-refs-{toLowerCase}-{name}` · article
@@ -2074,6 +2105,7 @@ Every control has a test ID: **1272** buttons, text boxes, selects and textareas
   - `utilities-connection` · select
   - `utilities-connection-pool` · data · Connection Pool
   - `utilities-database-access` · data · DB users & grants
+  - `utilities-drop-column` · data · Drop Column
   - `utilities-drop-type` · data · Drop Type
   - `utilities-health-scorecard` · data · Health Scorecard
   - `utilities-index-management` · data · Index Management

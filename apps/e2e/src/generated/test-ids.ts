@@ -3340,6 +3340,66 @@ export const TestIds = {
       /** ul */
       columnChangeWarnings: 'column-change-warnings',
     },
+    ColumnDropPanel: {
+      /** select · Pick a column */
+      columnDropColumn: 'column-drop-column',
+      /** button · Confirm: drop . and its data */
+      columnDropConfirm: 'column-drop-confirm',
+      /** button · Cancel */
+      columnDropConfirmCancel: 'column-drop-confirm-cancel',
+      /** button */
+      columnDropCopyAll: 'column-drop-copy-all',
+      /** button */
+      columnDropCopyRollback: 'column-drop-copy-rollback',
+      /** div */
+      columnDropGaps: 'column-drop-gaps',
+      /** p */
+      columnDropHint: 'column-drop-hint',
+      /** section · What depends on */
+      columnDropImpact: 'column-drop-impact',
+      /** li */
+      columnDropItem: 'column-drop-item',
+      /** p */
+      columnDropLoadError: 'column-drop-load-error',
+      /** p */
+      columnDropNone: 'column-drop-none',
+      /** button · Open in editor */
+      columnDropOpenEditor: 'column-drop-open-editor',
+      /** div */
+      columnDropPanel: 'column-drop-panel',
+      /** input */
+      columnDropPassword: 'column-drop-password',
+      /** p */
+      columnDropRefused: 'column-drop-refused',
+      /** button · Scan again */
+      columnDropRescan: 'column-drop-rescan',
+      /** input */
+      columnDropReviewed: 'column-drop-reviewed',
+      /** section */
+      columnDropRollback: 'column-drop-rollback',
+      /** button */
+      columnDropRun: 'column-drop-run',
+      /** p */
+      columnDropRunError: 'column-drop-run-error',
+      /** p */
+      columnDropRunStatus: 'column-drop-run-status',
+      /** p */
+      columnDropScanning: 'column-drop-scanning',
+      /** article */
+      columnDropStep: (value: string | number) => `column-drop-step-${value}`,
+      /** section · , all or nothing */
+      columnDropSteps: 'column-drop-steps',
+      /** select */
+      columnDropTable: 'column-drop-table',
+      /** button · Unlock */
+      columnDropUnlock: 'column-drop-unlock',
+      /** section · What the scan cannot see */
+      columnDropUnseen: 'column-drop-unseen',
+      /** p */
+      columnDropUnsupported: 'column-drop-unsupported',
+      /** ul */
+      columnDropWarnings: 'column-drop-warnings',
+    },
     ColumnReferences: {
       /** section · Where is named — in */
       columnChangeReferences: 'column-change-references',
@@ -3925,6 +3985,8 @@ export const TestIds = {
       utilitiesConnectionPool: 'utilities-connection-pool',
       /** data · DB users & grants */
       utilitiesDatabaseAccess: 'utilities-database-access',
+      /** data · Drop Column */
+      utilitiesDropColumn: 'utilities-drop-column',
       /** data · Drop Type */
       utilitiesDropType: 'utilities-drop-type',
       /** data · Health Scorecard */
@@ -5482,6 +5544,35 @@ export type TestId =
   | 'column-change-table'
   | 'column-change-unlock'
   | 'column-change-warnings'
+  | 'column-drop-column'
+  | 'column-drop-confirm'
+  | 'column-drop-confirm-cancel'
+  | 'column-drop-copy-all'
+  | 'column-drop-copy-rollback'
+  | 'column-drop-gaps'
+  | 'column-drop-hint'
+  | 'column-drop-impact'
+  | 'column-drop-item'
+  | 'column-drop-load-error'
+  | 'column-drop-none'
+  | 'column-drop-open-editor'
+  | 'column-drop-panel'
+  | 'column-drop-password'
+  | 'column-drop-refused'
+  | 'column-drop-rescan'
+  | 'column-drop-reviewed'
+  | 'column-drop-rollback'
+  | 'column-drop-run'
+  | 'column-drop-run-error'
+  | 'column-drop-run-status'
+  | 'column-drop-scanning'
+  | `column-drop-step-${string}`
+  | 'column-drop-steps'
+  | 'column-drop-table'
+  | 'column-drop-unlock'
+  | 'column-drop-unseen'
+  | 'column-drop-unsupported'
+  | 'column-drop-warnings'
   | `column-refs-${string}-${string}`
   | `column-refs-${string}-${string}-after-${string}`
   | `column-refs-${string}-${string}-definition`
@@ -6901,6 +6992,7 @@ export type TestId =
   | 'utilities-connection'
   | 'utilities-connection-pool'
   | 'utilities-database-access'
+  | 'utilities-drop-column'
   | 'utilities-drop-type'
   | 'utilities-health-scorecard'
   | 'utilities-index-management'

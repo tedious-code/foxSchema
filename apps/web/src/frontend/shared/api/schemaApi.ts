@@ -8,7 +8,7 @@ import type {
   MigrationEvent,
   TableSchema,
 } from '../lib/types';
-import { nonSecretFingerprint, type DbPrincipal, type DbPrivilege } from '@foxschema/ui-shared';
+import { nonSecretFingerprint, type ColumnDropScan, type DbPrincipal, type DbPrivilege } from '@foxschema/ui-shared';
 import { getApiBase, parseJsonBody, parseJsonResponse } from './apiBase';
 
 // Re-exported for existing callers; the one copy lives in `@foxschema/sql`.
@@ -565,6 +565,22 @@ export async function fetchTableInsight(
     },
     TABLE_INSIGHT_TTL_MS
   );
+}
+
+/** What depends on a column. Never cached: the plan made from it drops things. */
+export async function fetchColumnDependencies(
+  ref: ConnectionRef,
+  opts: { table: string; column: string; schema?: string }
+): Promise<ColumnDropScan> {
+  const res = await fetch(`${getApiBase()}/schema/column-dependencies`, {
+    method: 'POST',
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ...ref, schema: opts.schema ?? ref.schema, table: opts.table, column: opts.column }),
+  });
+  const data = await parseJsonBody<ColumnDropScan & { error?: string }>(res);
+  if (!res.ok) throw new Error(data.error || `The scan failed (${res.status})`);
+  return data;
 }
 
 export type DbAccessResponse = {

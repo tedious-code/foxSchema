@@ -128,6 +128,24 @@ export {
   COLUMN_CHANGE_PHASES,
 } from './modules/utilities/column-change.js';
 export { resolveColumnChange, columnChangeLargeTable } from './modules/utilities/column-change.registry.js';
+export {
+  planColumnDrop,
+  dialectSupportsColumnDrop,
+  columnDropUnsupported,
+  buildColumnDropQueries,
+  readColumnDropScan,
+} from './modules/utilities/column-drop.js';
+export type {
+  ColumnDropAction,
+  ColumnDropItem,
+  ColumnDropObject,
+  ColumnDropObjectKind,
+  ColumnDropPlan,
+  ColumnDropQuery,
+  ColumnDropQueryResult,
+  ColumnDropScan,
+  ColumnDropTarget,
+} from './modules/utilities/column-drop.types.js';
 export { planTypeDrop, userTypesOf } from './modules/utilities/type-drop.js';
 export { resolveTypeDrop, dialectSupportsTypeDrop } from './modules/utilities/type-drop.registry.js';
 export type {

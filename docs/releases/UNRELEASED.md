@@ -50,6 +50,16 @@ each of these finished `succeeded` with wrong data.
   the old position. A retried or resumed run still continues where it stopped,
   and **DB watermark poll** still picks up only what is new.
 
+## Utilities → Drop Column
+
+Pick a column and Fox lists what depends on it (constraints, foreign keys both
+ways, indexes, generated columns, views, triggers, functions, procedures), what
+happens to each, and whether that is certain or only a text match. It then writes
+an ordered script and a rollback that restores the structure, not the data. It
+never uses `CASCADE`, and it gives no script while a key, a view or another
+table's foreign key still needs a decision. PostgreSQL, SQL Server, Azure SQL,
+MySQL, MariaDB and SQLite.
+
 ## Utilities → Drop Type
 
 Drop a user-defined type (enum, domain, alias type). Fox lists what uses it —

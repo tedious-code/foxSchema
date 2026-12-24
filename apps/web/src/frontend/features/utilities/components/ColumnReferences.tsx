@@ -21,6 +21,7 @@ const KIND_LABEL: Record<ColumnDependent['objectType'], string> = {
   FUNCTION: 'Function',
   PROCEDURE: 'Procedure',
   TRIGGER: 'Trigger',
+  EVENT: 'Event',
 };
 
 /**

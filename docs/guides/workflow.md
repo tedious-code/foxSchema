@@ -178,6 +178,9 @@ unless you turn it off.
 one read-only query using `:cursor` / `{{cursor}}`, emit up to `maxRows`
 (default 1,000, at most 100,000), then advance the checkpoint from
 `watermarkColumn` only when rows came back. Timeout default 30 s (100 ms–5 min).
+It is the only source that continues from the previous run: every other source
+reads from the start in a new run, and from its checkpoint only when the same run
+is retried or resumed.
 
 **Sort & Top-N** (`transform.sort`) sorts the **whole** input (same `session`
 as Aggregate), then applies optional `offset` / `limit`. Default memory ceiling

@@ -44,6 +44,11 @@ each of these finished `succeeded` with wrong data.
 - **Redact PII reaches nested fields** (`contact.email`), which it skipped
   while reporting success, and hashes an object by its content instead of as
   `[object Object]`.
+- **A second run reads its source again.** HTTP, CSV, JSON, text and the
+  PostgreSQL / MySQL table sources started each new run where the previous one
+  stopped, so from the second run on they delivered nothing, or only rows past
+  the old position. A retried or resumed run still continues where it stopped,
+  and **DB watermark poll** still picks up only what is new.
 
 ## Utilities → Drop Type
 

@@ -817,8 +817,11 @@ export class PipelineExecutor {
       pipe.id,
       '0',
     );
+    const connector = this.options.registry.get(pipe);
     if (
       !checkpoint &&
+      'continuesAcrossRuns' in connector &&
+      connector.continuesAcrossRuns &&
       execution.workflowId &&
       this.options.checkpoints?.getLatestForWorkflow
     ) {

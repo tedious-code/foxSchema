@@ -174,6 +174,7 @@ function readPreviousCursor(context: PipeContext, initialCursor: string | number
 export class DbPollSourcePipe implements SourcePipe {
   readonly type = 'source.trigger.db-poll';
   readonly role = 'source';
+  readonly continuesAcrossRuns = true;
 
   constructor(private readonly open: SqlRunner = foxSchemaDrivers) {}
 

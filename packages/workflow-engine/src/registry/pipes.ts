@@ -133,6 +133,13 @@ interface PipeBase {
 
 export interface SourcePipe extends PipeBase {
   role: 'trigger' | 'source';
+  /**
+   * Start a new run from the checkpoint the workflow's previous run left, as
+   * a watermark poll must. Leave it out for a source whose checkpoint is a
+   * position in what it reads (a row, a line, a key): that only resumes the
+   * same run, and in a new one it would skip data that was never delivered.
+   */
+  readonly continuesAcrossRuns?: boolean;
   read(context: PipeContext): AsyncIterable<RecordBatch>;
 }
 

@@ -44,6 +44,18 @@ export function isLocalSingleUser(): boolean {
   return true;
 }
 
+/**
+ * Whether the database drivers belong to the program that ships Fox, which set
+ * `FOXSCHEMA_MANAGED_DRIVERS=true` (the desktop app). Its folder is read-only
+ * and signed, so installing, updating or removing a driver cannot work there.
+ */
+export function driversManaged(): boolean {
+  return process.env.FOXSCHEMA_MANAGED_DRIVERS === 'true';
+}
+
+export const MANAGED_DRIVERS_ERROR =
+  'The database drivers come with this app and cannot be installed, updated or removed here.';
+
 const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '::1', '[::1]']);
 
 /** Whether a listen address is reachable only from this machine. */

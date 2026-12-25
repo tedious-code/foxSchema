@@ -10,10 +10,10 @@
  */
 import React from 'react';
 import { IBM_DB_VERSION } from '@foxschema/ui-shared';
-import type { DriverInfo } from '@/shared/lib/types';
+import type { DriverCheck } from '@/shared/lib/types';
 
 export const DriverInstallHints: React.FC<{
-  info: DriverInfo | null;
+  info: DriverCheck | null;
   /** The missing package, when known from `info` or the error that named it. */
   packageName: string;
   installing: boolean;
@@ -22,6 +22,14 @@ export const DriverInstallHints: React.FC<{
   canInstall: boolean;
 }> = ({ info, packageName, installing, installError, canInstall }) => {
   if (installing) return null;
+  if (info?.managed) {
+    return (
+      <p className="text-[11px] text-amber-200/80 leading-snug" data-testid="driver-not-included">
+        This app does not include this driver, and none can be added to it. To use this database, run Fox Schema
+        from npm or Docker instead.
+      </p>
+    );
+  }
   const command = info?.installCommand ?? (packageName ? `npm install ${packageName}` : '');
   return (
     <>

@@ -219,7 +219,8 @@ export const ConnectionModal: React.FC<Props> = ({
   const driver = useDriverStatus(open ? selDialect : '');
   const driverInfo = driver.info;
   const installing = driver.installing;
-  const canInstallDriver = useAuthStore((s) => s.can('admin.drivers'));
+  const mayInstallDriver = useAuthStore((s) => s.can('admin.drivers'));
+  const canInstallDriver = mayInstallDriver && !driverInfo?.managed;
 
   const [testingState, setTestingState] = useState<{
     status: 'idle' | 'testing' | 'success' | 'failed';

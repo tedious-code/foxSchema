@@ -1,7 +1,7 @@
 import type { ConnectionOptions } from '../lib/provider-settings';
 import { api } from './client';
 import type {
-  DriverInfo,
+  DriverCheck,
   DbObjectType,
   SchemaCompareResult,
   MigrationStep,
@@ -641,11 +641,11 @@ export async function fetchDbAccess(
   );
 }
 
-export async function checkDriver(dialect: string): Promise<DriverInfo> {
+export async function checkDriver(dialect: string): Promise<DriverCheck> {
   // Driver-installed status rarely changes — cache for 30s, dedupe concurrent checks
   return idempotent(
     `driver:${dialect}`,
-    async () => api.get<DriverInfo>('/driver/check', { query: { dialect } }),
+    async () => api.get<DriverCheck>('/driver/check', { query: { dialect } }),
     30000
   );
 }

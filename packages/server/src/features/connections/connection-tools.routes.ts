@@ -12,6 +12,7 @@ import type { AppRequest, AuthedRequest } from '../../platform/http/types';
 import { Router } from '../../platform/http/router';
 import { scopeOf } from '../../platform/http/scope';
 import { sendError, sendThrown } from '../../platform/http/respond';
+import { driversManaged, MANAGED_DRIVERS_ERROR } from '../../platform/runtime/deployment';
 import { toApiError } from '../../platform/contracts/actor';
 import { requireAnyPermission, requirePermissions } from '../../platform/authorization/rbac.guard';
 import type { ConnectionRef, ConnectionResolver } from '../../platform/connections/resolve';
@@ -27,7 +28,7 @@ export function createConnectionToolRoutes(deps: {
     const dialect = String(req.query.dialect ?? '');
     try {
       const driver = connectionModule.checkDriver(dialect);
-      res.send(driver);
+      res.send(driversManaged() ? { ...driver, managed: true } : driver);
     } catch (error: unknown) {
       const message = error instanceof Error ? error.message : 'Invalid dialect';
       sendError(res, 'invalid_input', message);
@@ -38,6 +39,10 @@ export function createConnectionToolRoutes(deps: {
   // workspace. Any signed-in account could do it while the only button was in
   // the credential form; the SQL editor now offers it on every failed run.
   router.post('/driver/install', requirePermissions('admin.drivers'), async (req: AppRequest, res: FastifyReply) => {
+    if (driversManaged()) {
+      sendError(res, 'forbidden', MANAGED_DRIVERS_ERROR, { extra: { success: false } });
+      return;
+    }
     const { dialect } = (req.body ?? {}) as { dialect?: unknown };
     // Without this, a missing dialect reached DriverDetector and came back as a
     // 500 — the caller's malformed request reported as a server fault.

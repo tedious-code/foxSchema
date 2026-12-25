@@ -23,7 +23,8 @@ export const MissingDriverBanner: React.FC<{
   testId?: string;
 }> = ({ dialect, error, onInstalled, testId = 'sql-install-driver' }) => {
   const status = useDriverStatus(dialect);
-  const canInstall = useAuthStore((s) => s.can('admin.drivers'));
+  const mayInstall = useAuthStore((s) => s.can('admin.drivers'));
+  const canInstall = mayInstall && !status.info?.managed;
   const named = missingDriverPackage(error);
   // The check is the answer once it arrives; until then (or if it failed),
   // only the server's own missing-driver message counts.

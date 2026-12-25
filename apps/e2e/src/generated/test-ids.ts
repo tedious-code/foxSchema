@@ -2021,6 +2021,8 @@ export const TestIds = {
       driverInstallError: 'driver-install-error',
       /** p */
       driverInstallNeedsAdmin: 'driver-install-needs-admin',
+      /** p */
+      driverNotIncluded: 'driver-not-included',
     },
     ErrorBoundary: {
       /** button · Dismiss */
@@ -5839,6 +5841,7 @@ export type TestId =
   | 'dismiss-warnings-btn'
   | 'driver-install-error'
   | 'driver-install-needs-admin'
+  | 'driver-not-included'
   | 'error-banner'
   | 'execute-btn'
   | 'feedback-cancel'

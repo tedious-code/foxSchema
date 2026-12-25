@@ -5,7 +5,7 @@
  */
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import type { DriverInfo } from '@/shared/lib/types';
+import type { DriverCheck, DriverInfo } from '@/shared/lib/types';
 import type { Permission } from '@foxschema/shared';
 
 const checkDriver = vi.fn();
@@ -50,6 +50,20 @@ beforeEach(() => {
 });
 
 describe('MissingDriverBanner', () => {
+  it('offers no Install when the drivers ship with the app', async () => {
+    checkDriver.mockResolvedValue({
+      provider: 'redis',
+      packageName: 'redis',
+      installed: false,
+      installCommand: 'npm install redis',
+      managed: true,
+    } satisfies DriverCheck);
+    render(<MissingDriverBanner dialect="redis" />);
+    await waitFor(() => expect(screen.getByTestId('driver-not-included')).toBeTruthy());
+    expect(screen.queryByTestId('sql-install-driver')).toBeNull();
+    expect(screen.queryByText(/npm install/)).toBeNull();
+  });
+
   it('offers Install when the selected dialect has no driver, then reloads after it loads', async () => {
     const installed = { redis: false };
     redisServer(installed);

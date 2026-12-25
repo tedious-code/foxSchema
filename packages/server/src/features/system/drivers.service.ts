@@ -11,6 +11,7 @@
 import { ADAPTERS, DriverDetector, IBM_DB_VERSION, getProviderSettings, type DriverInfo } from '@foxschema/db';
 import type { DriverInventoryItem, DriverInventoryReport, ErrorCode } from '@foxschema/shared';
 import { isNewer } from '../../internal/updates.service';
+import { driversManaged } from '../../platform/runtime/deployment';
 import {
   driverInstallHints,
   installAndVerifyDriver,
@@ -150,9 +151,12 @@ export async function listDriverInventory(
   deps: DriverInventoryDeps = {}
 ): Promise<DriverInventoryReport> {
   const infos = (deps.detectAll ?? (() => DriverDetector.detectAll()))();
+  // Nobody can act on a newer version there, so the registry is not asked.
+  const managed = driversManaged();
+  const latest = !!opts.latest && !managed;
   const packages = [...new Set(infos.map((info) => info.packageName))];
   let latestByPackage: Record<string, string | null> | undefined;
-  if (opts.latest) {
+  if (latest) {
     const fetchLatest = deps.fetchLatest ?? fetchNpmLatest;
     const pairs = await Promise.all(
       packages.map(async (pkg) => {
@@ -169,7 +173,8 @@ export async function listDriverInventory(
       latestByPackage,
     }),
     checkedAt: Date.now(),
-    latestChecked: !!opts.latest,
+    latestChecked: latest,
+    ...(managed ? { managed } : {}),
   };
 }
 

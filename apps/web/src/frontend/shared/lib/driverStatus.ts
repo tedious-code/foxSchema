@@ -14,11 +14,11 @@
  */
 import { useEffect, useSyncExternalStore } from 'react';
 import { checkDriver, installDriver, invalidateCache } from '@/shared/api/schemaApi';
-import type { DriverInfo } from '@/shared/lib/types';
+import type { DriverCheck } from '@/shared/lib/types';
 
 export interface DriverStatus {
   /** What the server said; null until it answers, or when the check failed. */
-  info: DriverInfo | null;
+  info: DriverCheck | null;
   /** The check itself failed (unknown dialect, network), so `info` is not an answer. */
   checkFailed: boolean;
   installing: boolean;

@@ -163,7 +163,8 @@ app/         The feature registry (`feature-registry.ts`): every feature's
 
 platform/    Capabilities every feature needs. Never imports a feature.
   identity/      accounts, sessions, the session guard (`auth.guard.ts`),
-                 SSO, sign-in mail, first-run setup code, sign-in settings.
+                 SSO, sign-in for the desktop app (`app-sign-in`), sign-in mail,
+                 first-run setup code, sign-in settings.
                  `auth.guard` refuses an account without `app.write` unless
                  the route is GET or declares `reads`.
   authorization/ RBAC role permissions, the permission guard, one admin or several,

@@ -6,6 +6,8 @@ import { AuthModule, SignInLockedError, type AuthUser } from '../../platform/ide
 import { decryptSecret, encryptSecret, newToken } from '../../platform/crypto/crypto';
 import { readCookie, secureCookie, setSessionCookie } from '../../platform/identity/auth.guard';
 import { authorizeUrl, exchangeSignInCode, identityProviderKey, installOrigin, newPkce, redirectUri } from '../../platform/identity/sso.service';
+import { appSignInPage, AppSignIns, takeAppSignInKey } from '../../platform/identity/app-sign-in';
+import { isDirectLocalRequest } from '../../platform/identity/setup-code';
 import { DEFAULT_CLERK_ORIGINS, defaultClerkAddressError, SignInSettings } from '../../platform/identity/sign-in-settings.service';
 import { sendError } from '../../platform/http/respond';
 import { setCookie, clearCookie } from '../../platform/http/reply';
@@ -15,6 +17,9 @@ import { redactCredentials } from '../../platform/http/redact';
 const STATE_COOKIE = 'sso_state';
 const LINK_COOKIE = 'sso_link';
 const STATE_PATH = '/api/auth/sso';
+/** Marks the state cookie of a sign-in an app waits for (see platform/identity/app-sign-in). */
+const FOR_APP = 'app';
+const APP_KEY_HEADER = 'x-fox-app-key';
 const LINK_TTL_MS = 10 * 60 * 1000;
 /** Long enough to sign up at the provider, confirm an email and come back. */
 const STATE_TTL_MS = 60 * 60 * 1000;
@@ -41,7 +46,7 @@ function takeState(req: AppRequest, res: FastifyReply, state: string): string[] 
   if (!openSignIns(req).includes(name)) return [];
   const value = (readCookie(req, name) ?? '').split('.');
   clearCookie(res, name, { path: STATE_PATH });
-  return value.length === 3 ? value : [];
+  return value.length === 3 || value.length === 4 ? value : [];
 }
 
 interface PendingLink {
@@ -98,7 +103,8 @@ export type ConnectGoogleCloudAtSignIn = (
 export function createSsoRoutes(
   auth: AuthModule,
   settings = new SignInSettings(),
-  connectGoogleCloud?: ConnectGoogleCloudAtSignIn
+  connectGoogleCloud?: ConnectGoogleCloudAtSignIn,
+  appSignIns = new AppSignIns(takeAppSignInKey())
 ): Router {
   /**
    * Asked for only with this install's own Google app, only when an admin
@@ -138,6 +144,76 @@ export function createSsoRoutes(
     });
   };
 
+  const linkCookie = (res: FastifyReply, value: string) =>
+    setCookie(res, LINK_COOKIE, value, {
+      httpOnly: true,
+      sameSite: 'lax',
+      secure: secureCookie(res),
+      maxAge: LINK_TTL_MS,
+      path: STATE_PATH,
+    });
+
+  /** The browser's last page when the sign-in belongs to an app. */
+  const sendAppPage = (res: FastifyReply, ok: boolean) => {
+    res.header('cache-control', 'no-store');
+    res.header('content-security-policy', "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'");
+    res.type('text/html; charset=utf-8').send(appSignInPage(ok));
+  };
+
+  /** Only the program that started this server, from this machine. Answers the request itself when not. */
+  const refusedApp = (req: AppRequest, res: FastifyReply): boolean => {
+    res.header('cache-control', 'no-store');
+    if (isDirectLocalRequest(req) && appSignIns.keyMatches(req.headers[APP_KEY_HEADER])) return false;
+    sendError(res, 'forbidden', 'Only the app that started this server can sign in this way.');
+    return true;
+  };
+  const signInId = (req: AppRequest) => String((req.body as { id?: unknown } | undefined)?.id ?? '');
+
+  // An app asks for a sign-in in the person's browser, and gets the address to open.
+  router.post('/app', ssoLimiter, async (req: AppRequest, res: FastifyReply) => {
+    if (refusedApp(req, res)) return;
+    const provider = await settings.provider(String((req.body as { provider?: unknown } | undefined)?.provider ?? ''));
+    if (!provider) {
+      sendError(res, 'not_found', 'Unknown or unconfigured SSO provider');
+      return;
+    }
+    // Checked before a browser opens: the app is where the person is looking.
+    const { url } = await settings.publicUrl();
+    const origin = installOrigin(req, url);
+    if (provider.builtIn && !DEFAULT_CLERK_ORIGINS.includes(origin)) {
+      sendError(res, 'invalid_input', defaultClerkAddressError(origin));
+      return;
+    }
+    if (url && origin !== installOrigin(req, '')) {
+      sendError(res, 'invalid_input', `Sign-in goes to this install's public address, ${origin}, and cannot come back to the app.`);
+      return;
+    }
+    const id = appSignIns.create(provider.id);
+    res.send({ id, url: `${origin}/api/auth/sso/${provider.id}/start?app=${id}` });
+  });
+
+  router.post('/app/collect', async (req: AppRequest, res: FastifyReply) => {
+    if (refusedApp(req, res)) return;
+    const result = appSignIns.collect(signInId(req));
+    if (result === 'gone') {
+      sendError(res, 'not_found', 'This sign-in has expired. Start it again.');
+      return;
+    }
+    if (result === 'waiting') {
+      res.send({ done: false });
+      return;
+    }
+    if (result.session) setSessionCookie(res, result.session);
+    if (result.link) linkCookie(res, result.link);
+    res.send({ done: true, next: result.next });
+  });
+
+  router.post('/app/cancel', async (req: AppRequest, res: FastifyReply) => {
+    if (refusedApp(req, res)) return;
+    appSignIns.cancel(signInId(req));
+    res.send({ ok: true });
+  });
+
   // Which providers are configured (drives which buttons the login shows).
   router.get('/providers', async (_req: AppRequest, res: FastifyReply) => {
     res.header('cache-control', 'no-store');
@@ -166,20 +242,30 @@ export function createSsoRoutes(
     }
     const state = newToken();
     const pkce = newPkce();
-    stateCookie(req, res, state, `${provider.id}.${state}.${pkce.verifier}`);
+    const forApp = req.query.app !== undefined;
+    if (forApp && !appSignIns.begin(String(req.query.app), provider.id, state)) {
+      sendAppPage(res, false);
+      return;
+    }
+    stateCookie(req, res, state, `${provider.id}.${state}.${pkce.verifier}${forApp ? `.${FOR_APP}` : ''}`);
     const googleCloud = await googleCloudAtSignIn(provider.id);
     res.redirect(authorizeUrl(provider, redirectUri(req, provider.id, url), state, pkce.challenge, { googleCloud }));
   });
 
   // Provider redirects back here with ?code&state.
   router.get('/:provider/callback', ssoLimiter, async (req: AppRequest, res: FastifyReply) => {
+    const returned = typeof req.query.state === 'string' ? req.query.state : '';
+    // Either tells: the cookie is lost when the browser keeps none, and the app
+    // is no longer waiting when it was cancelled. Neither may sign the browser in.
+    let forApp = appSignIns.awaits(returned);
     try {
       const provider = await settings.provider(String(req.params.provider));
       if (!provider) throw new Error('Unknown SSO provider');
 
       const code = typeof req.query.code === 'string' ? req.query.code : '';
-      const state = typeof req.query.state === 'string' ? req.query.state : '';
-      const [cookieProvider = '', expected = '', verifier = ''] = takeState(req, res, state);
+      const state = returned;
+      const [cookieProvider = '', expected = '', verifier = '', mark = ''] = takeState(req, res, state);
+      forApp ||= mark === FOR_APP;
       if (
         !code ||
         !state ||
@@ -191,6 +277,7 @@ export function createSsoRoutes(
       ) {
         throw new Error('Invalid or expired SSO state. Start the sign-in again.');
       }
+      if (forApp && !appSignIns.awaits(state)) throw new Error('The app is no longer waiting for this sign-in.');
 
       const { url } = await settings.publicUrl();
       const signIn = await exchangeSignInCode(provider, code, redirectUri(req, provider.id, url), verifier);
@@ -211,13 +298,13 @@ export function createSsoRoutes(
           exp: Date.now() + LINK_TTL_MS,
           ...(signIn.googleCloud ? { googleCloudRefreshToken: signIn.googleCloud.refreshToken } : {}),
         };
-        setCookie(res, LINK_COOKIE, encryptSecret(JSON.stringify(pending)), {
-          httpOnly: true,
-          sameSite: 'lax',
-          secure: secureCookie(res),
-          maxAge: LINK_TTL_MS,
-          path: STATE_PATH,
-        });
+        const link = encryptSecret(JSON.stringify(pending));
+        if (forApp) {
+          appSignIns.finish(state, { next: '/?sso_link=1', link });
+          sendAppPage(res, true);
+          return;
+        }
+        linkCookie(res, link);
         // The page asks GET /link whose link this is. Nothing about it goes in
         // the URL, which lands in histories and logs and which anyone can craft.
         res.redirect('/?sso_link=1');
@@ -225,13 +312,24 @@ export function createSsoRoutes(
       }
       const { user, token } = resolved;
       if (signIn.googleCloud) await saveGoogleCloud(req, user, signIn.googleCloud.refreshToken, signIn.email);
+      if (forApp) {
+        appSignIns.finish(state, { next: '/', session: token });
+        sendAppPage(res, true);
+        return;
+      }
       setSessionCookie(res, token);
       // When Fox opens Clerk's page by itself, the page must be able to tell a
       // session the browser did not keep from one never started, or it would
       // send the person round again without end.
       res.redirect((await settings.signInPage(installOrigin(req, url))) === provider.id ? '/?signed_in=1' : '/');
     } catch (error: unknown) {
-      res.redirect('/?sso_error=' + encodeURIComponent(safeSsoError(error)));
+      const next = '/?sso_error=' + encodeURIComponent(safeSsoError(error));
+      if (forApp) {
+        appSignIns.finish(returned, { next });
+        sendAppPage(res, false);
+        return;
+      }
+      res.redirect(next);
     }
   });
 

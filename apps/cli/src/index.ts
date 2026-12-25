@@ -12,6 +12,7 @@ import { runMigrate } from './commands/migrate';
 import { runSearch } from './commands/search';
 import { listHistory, showHistory } from './commands/history';
 import { runOpen, runStop } from './commands/open';
+import { runServe } from './commands/serve';
 import { runDrivers } from './commands/drivers';
 import { runShortcut } from './commands/shortcut';
 import { runUiCommand } from './commands/ui';
@@ -73,6 +74,12 @@ program
   .option('--port <port>', 'listen port (default 3210)', (v) => Number(v))
   .option('--no-open', 'start the server without opening a browser')
   .action((opts) => runOpen({ port: opts.port, noOpen: opts.open === false }));
+
+program
+  .command('serve')
+  .description('Run the local UI server in the foreground, for an app that starts and stops it')
+  .option('--port <port>', 'listen port (default 3210, or the next free one)', (v) => Number(v))
+  .action((opts) => runServe({ port: opts.port }));
 
 program
   .command('stop')

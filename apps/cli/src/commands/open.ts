@@ -24,7 +24,7 @@ export interface OpenOptions {
   noOpen?: boolean;
 }
 
-async function isHealthy(port: number): Promise<boolean> {
+export async function isHealthy(port: number): Promise<boolean> {
   try {
     const res = await fetch(`http://127.0.0.1:${port}/api/health`, {
       signal: AbortSignal.timeout(1500),
@@ -189,7 +189,7 @@ function killListenPids(port: number): number[] {
   return pids;
 }
 
-function readManagedPid(): number | null {
+export function readManagedPid(): number | null {
   try {
     const n = Number(readFileSync(PID_FILE, 'utf8').trim());
     return Number.isFinite(n) && n > 0 ? n : null;
@@ -198,7 +198,7 @@ function readManagedPid(): number | null {
   }
 }
 
-function isProcessAlive(pid: number): boolean {
+export function isProcessAlive(pid: number): boolean {
   try {
     process.kill(pid, 0);
     return true;
@@ -207,7 +207,7 @@ function isProcessAlive(pid: number): boolean {
   }
 }
 
-function clearLock(): void {
+export function clearLock(): void {
   for (const f of [PID_FILE, PORT_FILE]) {
     try {
       unlinkSync(f);
@@ -217,7 +217,7 @@ function clearLock(): void {
   }
 }
 
-function writeLock(pid: number, port: number): void {
+export function writeLock(pid: number, port: number): void {
   mkdirSync(RUNTIME_DIR, { recursive: true });
   writeFileSync(PID_FILE, String(pid), { mode: 0o600 });
   writeFileSync(PORT_FILE, String(port), { mode: 0o600 });
@@ -321,6 +321,38 @@ async function stopForRelaunch(port: number): Promise<void> {
 }
 
 /**
+ * Environment for a UI server on loopback. Call `ensureUiEnv()` first: it puts
+ * the encryption key and metadata database settings in `process.env`.
+ */
+export function uiServerEnv(port: number, staticDir: string, version: string): NodeJS.ProcessEnv {
+  return {
+    ...process.env,
+    NODE_ENV: process.env.NODE_ENV || 'production',
+    API_PORT: String(port),
+    PORT: String(port),
+    LISTEN_HOST: '127.0.0.1',
+    STATIC_DIR: staticDir,
+    LOCAL_SINGLE_USER: 'true',
+    // This launcher binds Fox to loopback, so a request whose TCP peer is
+    // loopback really is local rather than an unlabelled reverse proxy.
+    FOX_SETUP_ALLOW_LOCAL_WITHOUT_CODE: 'true',
+    APP_ENCRYPTION_KEY: process.env.APP_ENCRYPTION_KEY,
+    FOXFLOW_ENCRYPTION_KEY: process.env.FOXFLOW_ENCRYPTION_KEY || process.env.APP_ENCRYPTION_KEY,
+    APP_KEY_SCHEME: process.env.APP_KEY_SCHEME || 'v1',
+    APP_DB_ENGINE: process.env.APP_DB_ENGINE || 'sqlite',
+    APP_DB_PATH: process.env.APP_DB_PATH,
+    APP_DB_URL: process.env.APP_DB_URL,
+    APP_USER_EMAIL: process.env.APP_USER_EMAIL,
+    EDITION: process.env.EDITION || 'community',
+    // Compare against the installed npm package version; feed defaults to
+    // registry.npmjs.org/foxschema/latest inside the web update checker.
+    APP_VERSION: version,
+    // Enable one-click "Update now" (npm install -g foxschema@latest).
+    FOXSCHEMA_SELF_UPDATE: process.env.FOXSCHEMA_SELF_UPDATE || 'true',
+  };
+}
+
+/**
  * Ensure the local UI server is running on the given port, then open the browser.
  * A second invoke only opens the browser when the managed (or any) server is healthy
  * **and** matches the installed package version / has Query-files routes.
@@ -389,31 +421,7 @@ export async function runOpen(opts: OpenOptions = {}): Promise<void> {
   const child = spawn(command, args, {
     detached: true,
     stdio: 'ignore',
-    env: {
-      ...process.env,
-      NODE_ENV: process.env.NODE_ENV || 'production',
-      API_PORT: String(port),
-      PORT: String(port),
-      LISTEN_HOST: '127.0.0.1',
-      STATIC_DIR: staticDir,
-      LOCAL_SINGLE_USER: 'true',
-      // This launcher binds Fox to loopback, so a request whose TCP peer is
-      // loopback really is local rather than an unlabelled reverse proxy.
-      FOX_SETUP_ALLOW_LOCAL_WITHOUT_CODE: 'true',
-      APP_ENCRYPTION_KEY: process.env.APP_ENCRYPTION_KEY,
-      FOXFLOW_ENCRYPTION_KEY: process.env.FOXFLOW_ENCRYPTION_KEY || process.env.APP_ENCRYPTION_KEY,
-      APP_KEY_SCHEME: process.env.APP_KEY_SCHEME || 'v1',
-      APP_DB_ENGINE: process.env.APP_DB_ENGINE || 'sqlite',
-      APP_DB_PATH: process.env.APP_DB_PATH,
-      APP_DB_URL: process.env.APP_DB_URL,
-      APP_USER_EMAIL: process.env.APP_USER_EMAIL,
-      EDITION: process.env.EDITION || 'community',
-      // Compare against the installed npm package version; feed defaults to
-      // registry.npmjs.org/foxschema/latest inside the web update checker.
-      APP_VERSION: installedVersion,
-      // Enable one-click "Update now" (npm install -g foxschema@latest).
-      FOXSCHEMA_SELF_UPDATE: process.env.FOXSCHEMA_SELF_UPDATE || 'true',
-    },
+    env: uiServerEnv(port, staticDir, installedVersion),
   });
 
   if (!child.pid) {

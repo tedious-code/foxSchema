@@ -13,7 +13,7 @@ import type { AppRequest, AuthedRequest } from '../../platform/http/types';
 import { Router } from '../../platform/http/router';
 import type { AppSettingsStore } from '../../platform/settings/app-settings.service';
 import { targetLocks } from '../../platform/guards/target-lock';
-import { isLocalSingleUser } from '../../platform/runtime/deployment';
+import { driversManaged, isLocalSingleUser, MANAGED_DRIVERS_ERROR } from '../../platform/runtime/deployment';
 import { sendError } from '../../platform/http/respond';
 import { redactCredentials } from '../../platform/http/redact';
 import { requirePermissions } from '../../platform/authorization/rbac.guard';
@@ -231,6 +231,10 @@ async function runDriverAction(
   res: FastifyReply,
   run: (packageName: string) => Promise<DriverActionResult>
 ): Promise<void> {
+  if (driversManaged()) {
+    sendError(res, 'forbidden', MANAGED_DRIVERS_ERROR, { extra: { success: false } });
+    return;
+  }
   req.raw.setTimeout(DRIVER_NPM_REQUEST_TIMEOUT_MS);
   const pkg = knownDriverPackage((req.body as { packageName?: unknown } | null)?.packageName);
   if (!pkg) {

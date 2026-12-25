@@ -75,8 +75,10 @@ const Action: React.FC<{
 };
 
 export const DriverInventoryCard: React.FC = () => {
-  const canManage = useAuthStore((s) => s.can('admin.drivers'));
   const [report, setReport] = useState<DriverInventoryReport | null>(null);
+  const mayManage = useAuthStore((s) => s.can('admin.drivers'));
+  // The desktop app ships its drivers and can change none of them.
+  const canManage = mayManage && !report?.managed;
   const [error, setError] = useState<string | null>(null);
   const [checking, setChecking] = useState(false);
   const [busyByPkg, setBusyByPkg] = useState<Record<string, RowBusy>>({});
@@ -170,7 +172,7 @@ export const DriverInventoryCard: React.FC = () => {
         <span className="flex items-center gap-1.5">
           <Package className="h-3.5 w-3.5" /> Drivers
         </span>
-        <button
+        {!report?.managed && <button
           type="button"
           data-testid="home-drivers-check"
           onClick={() => void load()}
@@ -183,7 +185,7 @@ export const DriverInventoryCard: React.FC = () => {
             <RefreshCw className="h-3 w-3" strokeWidth={SQL_ICON_STROKE} />
           )}
           {checking ? 'Checking…' : 'Check versions'}
-        </button>
+        </button>}
       </h2>
       {error && (
         <p className="mt-2 text-[12px] text-amber-300" data-testid="home-drivers-error">

@@ -38,4 +38,6 @@ export interface DriverInventoryReport {
   checkedAt: number;
   /** True when `latest` was asked for on this response. */
   latestChecked: boolean;
+  /** The drivers ship with the app, so none can be installed, updated or removed. */
+  managed?: boolean;
 }

@@ -139,6 +139,7 @@ docker compose -f docker-compose.app.yml up -d
 | `UPDATE_FEED_URL` | npm `foxschema/latest` | Version check for in-app update toasts. Default is the npm registry. The “What’s new” link opens the matching GitHub Release page. Set `off` to disable. |
 | `APP_VERSION` | from `package.json` | Running version compared against the feed. The CLI sets this from the installed npm package. |
 | `FOXSCHEMA_SELF_UPDATE` | `true` via CLI open | When `true`, UI can run `npm install -g foxschema@latest`. Off in Docker / set `false` to require a manual terminal upgrade. |
+| `FOXSCHEMA_MANAGED_DRIVERS` | off | When `true`, the database drivers ship with the program that runs Fox (the desktop app): installing, updating and removing them is refused, and the buttons are hidden. |
 | `ALLOW_HOST_CLOUD_CREDENTIALS` | off | When `true`, cloud secret resolve may use the host IAM/ADC chain without saved user credentials. **Keep off** on multi-user hosts. |
 | `FOX_GCP_WIF_TOKEN_FILES` | none | Comma-separated absolute paths a **pasted** Workload Identity Federation config may read its subject token from (e.g. a projected Kubernetes token). Unset: no pasted config may read a file. |
 | `FOX_GCP_WIF_TOKEN_URLS` | none | Comma-separated URLs (exact match) a pasted Workload Identity Federation config may fetch its subject token from. Unset: no pasted config may fetch one. |

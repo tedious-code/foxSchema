@@ -90,6 +90,16 @@ describe('DriverInventoryCard', () => {
     expect(screen.queryByTestId(`${driverRowTestId('mongodb')}-install`)).toBeNull();
   });
 
+  it('only lists drivers that ship with the app', async () => {
+    const list = await api.list();
+    api.list = async () => ({ ...list, managed: true });
+    render(<DriverInventoryCard />);
+    await waitFor(() => expect(screen.getByTestId(driverRowTestId('mongodb'))).toBeTruthy());
+    expect(screen.queryByTestId(`${driverRowTestId('mongodb')}-install`)).toBeNull();
+    expect(screen.queryByTestId(`${driverRowTestId('pg')}-remove`)).toBeNull();
+    expect(screen.queryByTestId('home-drivers-check')).toBeNull();
+  });
+
   it('installs a missing driver and refreshes the list', async () => {
     let installed = false;
     api.list = async () =>

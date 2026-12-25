@@ -6,7 +6,7 @@
  * Who may install a driver. Checking one is for everyone signed in — the SQL
  * editor asks on every failed run — but installing runs npm on the server.
  */
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Permission } from '@foxschema/shared';
 import type { ConnectionModule } from '@foxschema/db';
 import type { AuthedRequest, Middleware } from '../../platform/http/types';
@@ -42,6 +42,28 @@ const caller = (appRole: 'viewer' | 'editor' | 'owner' | 'admin', permissions: P
   userId: `${appRole}-1`,
   appRole,
   permissions: new Set<Permission>(permissions),
+});
+
+describe('drivers that ship with the app', () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it('refuses an install, and says so in the check', async () => {
+    vi.stubEnv('FOXSCHEMA_MANAGED_DRIVERS', 'true');
+    const { reply, sent } = fakeReply();
+    await route('POST', '/driver/install').handler({ body: { dialect: 'redis' } } as unknown as AuthedRequest, reply);
+    expect(sent.status).toBe(403);
+    expect(sent.body).toMatchObject({ success: false, code: 'forbidden' });
+
+    const tools = createConnectionToolRoutes({
+      connectionModule: { checkDriver: () => ({ packageName: 'redis', installed: false }) } as unknown as ConnectionModule,
+      resolveRef: (async () => undefined) as unknown as ConnectionResolver['resolveRef'],
+    }).flatten();
+    const check = fakeReply();
+    await tools
+      .find((r) => r.path === '/driver/check')!
+      .handler({ query: { dialect: 'redis' } } as unknown as AuthedRequest, check.reply);
+    expect(check.sent.body).toMatchObject({ packageName: 'redis', managed: true });
+  });
 });
 
 describe('driver routes', () => {

@@ -217,6 +217,15 @@ describe('driver inventory routes', () => {
     }
   );
 
+  it('changes no driver when they ship with the app', async () => {
+    process.env.FOXSCHEMA_MANAGED_DRIVERS = 'true';
+    for (const path of ['/system/drivers/install', '/system/drivers/update', '/system/drivers/remove']) {
+      const { reply, sent } = fakeReply();
+      await systemRoute('POST', path).handler({ body: { packageName: 'pg' } } as unknown as AppRequest, reply);
+      expect(sent.status, path).toBe(403);
+    }
+  });
+
   it('lets an admin install, update and remove', async () => {
     for (const path of ['/system/drivers/install', '/system/drivers/update', '/system/drivers/remove']) {
       expect(await guardsAnswer(systemRoute('POST', path).middlewares, caller('admin'))).toBe('passed');

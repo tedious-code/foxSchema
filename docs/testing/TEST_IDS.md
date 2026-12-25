@@ -1079,6 +1079,7 @@ Every control has a test ID: **1283** buttons, text boxes, selects and textareas
 - **DriverInstallHints** · `shared/components/DriverInstallHints.tsx`
   - `driver-install-error` · p
   - `driver-install-needs-admin` · p
+  - `driver-not-included` · p
 - **ErrorBoundary** · `shared/components/ErrorBoundary.tsx`
   - `app-error-boundary-dismiss` · button · Dismiss
 - **FilterPicker** · `shared/components/FilterPicker.tsx`

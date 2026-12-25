@@ -82,6 +82,7 @@ docker run -d -p 3210:3210 -v foxschema_data:/data 5nickels/foxschema:latest
 ```bash
 foxschema                 # start local UI and open the browser
 foxschema stop
+foxschema serve             # foreground server for an app that starts and stops it (the desktop app)
 foxschema shortcut        # Desktop icon
 foxschema doctor
 foxschema compare --source a --target b

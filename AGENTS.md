@@ -160,7 +160,9 @@ Standard commands live in `CONTRIBUTING.md` and `package.json` scripts (`npm run
   file-based. Seed the demo DBs with `bash scripts/seed/seed-all.sh sqlite` (creates
   `/tmp/foxschema-sqlite/demo_a.db` and `demo_b.db`), then compare those two file paths
   as two SQLite connections (Dialect = SQLite, Database Name = the `.db` path; host/
-  port/user/pass are ignored). `POST /api/compare` also accepts inline SQLite options.
+  port/user/pass are ignored). `POST /api/compare` also accepts inline SQLite options:
+  `{ "source": { "dialect": "sqlite", "option": { "database": "<path>" }, "schema": "main" }, "target": … }`,
+  from a signed-in user who may save connections in the workspace.
 
 ### Lint
 - `npm run lint` and `npm run lint:security` are clean (2026-10-10); a new error or

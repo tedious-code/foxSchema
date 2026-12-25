@@ -18,6 +18,7 @@ import type { FastifyInstance } from 'fastify';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 
 process.env.APP_DB_PATH = ':memory:';
 process.env.APP_ENCRYPTION_KEY ||= '0'.repeat(64);
@@ -134,5 +135,30 @@ describe('inline connection details', () => {
     expect(byEditor.status, byEditor.text).toBe(200);
     expect(byEditor.json.success).toBe(true);
     expect((await call('POST', '/connection/test', admin, inline)).json.success).toBe(true);
+  });
+
+  it('compare two SQLite files that were never saved', async () => {
+    const file = join(dir, 'with-table.db');
+    const db = new DatabaseSync(file);
+    db.exec('CREATE TABLE customers (id INTEGER PRIMARY KEY, name TEXT)');
+    db.close();
+    const source = { dialect: 'sqlite', option: { database: file }, schema: 'main' };
+    const target = { ...inline, schema: 'main' };
+
+    const res = await call('POST', '/compare', admin, { source, target });
+    expect(res.status, res.text).toBe(200);
+    expect(res.json.tables).toEqual([expect.objectContaining({ tableName: 'CUSTOMERS' })]);
+  });
+
+  it('are refused on compare to whoever may not save connections', async () => {
+    const body = { source: inline, target: inline };
+    for (const [who, cookie, headers] of [
+      ['demo', demo, {}],
+      ['shared-workspace viewer', viewer, { 'x-fox-workspace': shared }],
+    ] as Array<[string, string, Record<string, string>]>) {
+      const res = await call('POST', '/compare', cookie, body, headers);
+      expect(res.status, `${who}: ${res.text}`).toBe(403);
+      expect(res.json.error, who).toMatch(/entering connection details/i);
+    }
   });
 });

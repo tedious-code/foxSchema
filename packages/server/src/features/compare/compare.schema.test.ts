@@ -29,8 +29,25 @@ describe('parseCompareInput', () => {
     expect(out.scope).toEqual([]);
   });
 
-  it('accepts an inline config, which is a valid reference too', () => {
-    expect(() => parseCompareInput({ source: { config: { dialect: 'postgres' } }, target: ref })).not.toThrow();
+  it('accepts inline details in the shape the resolver reads, and passes them through', () => {
+    const inline = { dialect: 'sqlite', option: { database: '/tmp/a.db' }, schema: 'main' };
+    const out = parseCompareInput({ source: inline, target: ref });
+    expect(out.source).toEqual(inline);
+  });
+
+  it('rejects inline details the resolver could not use', () => {
+    for (const bad of [
+      { config: { dialect: 'sqlite', option: {} } },
+      { dialect: 'sqlite' },
+      { option: {} },
+      { dialect: '', option: {} },
+      { dialect: 7, option: {} },
+      { dialect: 'sqlite', option: null },
+      { dialect: 'sqlite', option: [] },
+      { connectionId: '' },
+    ]) {
+      expect(() => parseCompareInput({ source: bad, target: ref }), JSON.stringify(bad)).toThrow(/source/);
+    }
   });
 
   it('treats an absent scope as everything', () => {

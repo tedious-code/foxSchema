@@ -17,11 +17,17 @@ import { ServiceError } from '../../platform/contracts/actor';
 import type { DbObjectType } from '@foxschema/db';
 import type { CompareInput } from './compare.service';
 
-/** A connection reference is either a saved id or an inline config. */
+/**
+ * A saved connection id, or inline details in the flat `{ dialect, option, schema }`
+ * shape of `ConnectionRef`. Shape only: `resolveRef` decides who may send inline
+ * details and which database files they may name.
+ */
 function isConnectionRef(value: unknown): boolean {
   if (!value || typeof value !== 'object') return false;
-  const ref = value as Record<string, unknown>;
-  return typeof ref.connectionId === 'string' || typeof ref.config === 'object';
+  const { connectionId, dialect, option } = value as Record<string, unknown>;
+  if (typeof connectionId === 'string' && connectionId) return true;
+  return typeof dialect === 'string' && dialect !== ''
+    && typeof option === 'object' && option !== null && !Array.isArray(option);
 }
 
 export function parseCompareInput(body: unknown): CompareInput {
@@ -31,10 +37,10 @@ export function parseCompareInput(body: unknown): CompareInput {
   const raw = body as Record<string, unknown>;
 
   if (!isConnectionRef(raw.source)) {
-    throw new ServiceError('invalid_input', 'source must name a saved connection or carry a config.');
+    throw new ServiceError('invalid_input', 'source must name a saved connection (connectionId) or carry dialect and option.');
   }
   if (!isConnectionRef(raw.target)) {
-    throw new ServiceError('invalid_input', 'target must name a saved connection or carry a config.');
+    throw new ServiceError('invalid_input', 'target must name a saved connection (connectionId) or carry dialect and option.');
   }
   // An absent scope means "everything", which is what the UI sends on a plain
   // compare — rejecting it would break the common path.

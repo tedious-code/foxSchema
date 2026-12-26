@@ -115,9 +115,7 @@ export function buildDataMigratePlans(opts: {
   const {
     tableName,
     dialect,
-    sourceColumns,
     destColumns,
-    keyNames,
     ops,
     includeIdentity,
     identityColumns,
@@ -125,6 +123,14 @@ export function buildDataMigratePlans(opts: {
     ignoreColumns = [],
     schema,
   } = opts;
+
+  // Statements run on the destination, so they use its spelling of a name:
+  // Oracle and Db2 say ID where PostgreSQL says id, and names are quoted.
+  const destNames = [...destColumns, ...(opts.columnTypes ?? []).map((c) => c.name)];
+  const spelled = (c: string) =>
+    destNames.find((d) => d === c) ?? destNames.find((d) => d.toLowerCase() === c.toLowerCase()) ?? c;
+  const sourceColumns = opts.sourceColumns.map(spelled);
+  const keyNames = opts.keyNames.map(spelled);
 
   const ignoreLower = new Set(ignoreColumns.map((c) => c.toLowerCase()));
   const sourceKeys = keyColumnsForGrid(keyNames, sourceColumns);

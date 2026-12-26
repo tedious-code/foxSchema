@@ -216,3 +216,18 @@ describe('wrapSqlForSeek', () => {
     expect(out).toEqual({ error: 'seek.columns must match the ORDER BY prefix' });
   });
 });
+
+describe('ORDER BY on engines with LIMIT', () => {
+  it.each(['mysql', 'mariadb', 'tidb', 'cockroachdb', 'postgres', 'sqlite', 'clickhouse'])('is not buried in a derived table on %s', (dialect) => {
+    expect(wrapSqlForPage('SELECT a FROM t ORDER BY a DESC;', dialect, 20, 10)).toBe('SELECT a FROM t ORDER BY a DESC\nLIMIT 11 OFFSET 20');
+  });
+
+  it('a trailing comment cannot swallow the limit', () => {
+    expect(wrapSqlForPage('SELECT a FROM t ORDER BY a -- newest', 'mariadb', 0, 10)).toBe('SELECT a FROM t ORDER BY a -- newest\nLIMIT 11 OFFSET 0');
+  });
+
+  it.each(['SELECT a FROM t ORDER BY a LIMIT 5', 'SELECT a FROM t ORDER BY a FOR UPDATE', 'SELECT a FROM t ORDER BY a SETTINGS max_threads = 1', 'SELECT a FROM t', 'SELECT a FROM (SELECT a FROM t ORDER BY a) x'])(
+    'keeps the wrap for %s', (sql) => {
+      expect(wrapSqlForPage(sql, 'mariadb', 0, 10)).toBe(`SELECT * FROM (${sql}) AS fox_page LIMIT 11 OFFSET 0`);
+    });
+});

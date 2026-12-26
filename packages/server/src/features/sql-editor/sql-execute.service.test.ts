@@ -334,7 +334,7 @@ describe('runStatements against a real SQLite file', () => {
       const results = await runStatements(
         'sqlite',
         { connectionString: dbPath },
-        ['SELECT id FROM t ORDER BY id;'],
+        ['SELECT id FROM t;'],
         1,
         undefined,
         1

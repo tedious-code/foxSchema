@@ -36,7 +36,13 @@ import {
 } from '@/features/sql-editor/state/sqlEditorTabLogic';
 import { getSelectedSql, setCompletionContextGetter, setSqlMutator } from '../lib/sqlEditorBridge';
 import { fillVariablesForExplain } from '../lib/explainVariables';
-import { buildExplainSql, parseExplainResult, type ParsedExplainPlan } from '../lib/explainPlan';
+import {
+  buildExplainSql,
+  findSqlHighlightRanges,
+  parseExplainResult,
+  supportsExplainAnalyze,
+  type ParsedExplainPlan,
+} from '../lib/explainPlan';
 import { ConnectionChecklist } from './ConnectionChecklist';
 import { EditorTabBar } from './EditorTabBar';
 import { ResultsPanel } from './ResultsPanel';
@@ -402,17 +408,25 @@ export const SqlEditorView: React.FC = () => {
   const [explainState, setExplainState] = useState<{
     open: boolean;
     loading: boolean;
+    analyzing: boolean;
     error: string | null;
     plan: ParsedExplainPlan | null;
     sql: string;
-  }>({ open: false, loading: false, error: null, plan: null, sql: '' });
+  }>({ open: false, loading: false, analyzing: false, error: null, plan: null, sql: '' });
+
+  const explainSqlHighlights = useMemo(
+    () => (explainState.plan && explainState.sql ? findSqlHighlightRanges(explainState.sql, explainState.plan.hotspots) : []),
+    [explainState.plan, explainState.sql]
+  );
+
+  const canExplainAnalyze = Boolean(firstSelected && supportsExplainAnalyze(firstSelected.dialect));
 
   const closeExplainModal = useCallback(() => {
     if (explainAbortRef.current) {
       explainAbortRef.current.abort();
       explainAbortRef.current = null;
     }
-    setExplainState((prev) => ({ ...prev, open: false, loading: false }));
+    setExplainState((prev) => ({ ...prev, open: false, loading: false, analyzing: false }));
   }, []);
 
   const onCopyExplainRaw = useCallback((text: string) => {
@@ -425,103 +439,119 @@ export const SqlEditorView: React.FC = () => {
     });
   }, []);
 
-  const onExplain = useCallback(() => {
-    const primaryConn = firstSelected;
-    if (!primaryConn) return;
-    const stmt = (runStatements[0] ?? statements[0] ?? tab.sql).trim();
-    if (explainAbortRef.current) {
-      explainAbortRef.current.abort();
-    }
-    const controller = new AbortController();
-    explainAbortRef.current = controller;
-
-    setExplainState({
-      open: true,
-      loading: true,
-      error: null,
-      plan: null,
-      sql: stmt,
-    });
-
-    const password =
-      getSessionPassword(primaryConn.id) ||
-      useSqlEditorStore.getState().sessionPasswords[primaryConn.id] ||
-      undefined;
-
-    void (async () => {
-      try {
-        const filled = await fillVariablesForExplain({
-          statement: stmt,
-          connectionId: primaryConn.id,
-          variables: useSqlEditorStore.getState().variables,
-          canReadSecrets: useAuthStore.getState().can('secrets.view'),
-        });
-        if (controller.signal.aborted) return;
-        const built = 'error' in filled ? filled : buildExplainSql(filled.sql, primaryConn.dialect);
-        if ('error' in built) {
-          setExplainState({
-            open: true,
-            loading: false,
-            error: built.error,
-            plan: null,
-            sql: stmt,
-          });
-          return;
-        }
-        const execRes = await executeSql(
-          { connectionId: primaryConn.id, password },
-          [built.sql],
-          500,
-          0,
-          undefined,
-          { signal: controller.signal }
-        );
-        if (controller.signal.aborted) return;
-        const firstRes = execRes.results[0];
-        if (!firstRes) {
-          setExplainState({
-            open: true,
-            loading: false,
-            error: 'No execution plan was returned by the database.',
-            plan: null,
-            sql: stmt,
-          });
-          return;
-        }
-        if (!firstRes.ok) {
-          setExplainState({
-            open: true,
-            loading: false,
-            error: firstRes.error,
-            plan: null,
-            sql: stmt,
-          });
-          return;
-        }
-        const parsed = parseExplainResult(primaryConn.dialect, firstRes);
-        setExplainState({
-          open: true,
-          loading: false,
-          error: null,
-          plan: parsed,
-          sql: stmt,
-        });
-      } catch (err: unknown) {
-        if (controller.signal.aborted) return;
-        setExplainState({
-          open: true,
-          loading: false,
-          error: err instanceof Error ? err.message : String(err),
-          plan: null,
-          sql: stmt,
-        });
-      } finally {
-        if (explainAbortRef.current === controller) {
-          explainAbortRef.current = null;
-        }
+  const runExplain = useCallback(
+    (analyze: boolean, overrideSql?: string) => {
+      const primaryConn = firstSelected;
+      if (!primaryConn) return;
+      const stmt = (overrideSql ?? runStatements[0] ?? statements[0] ?? tab.sql).trim();
+      if (explainAbortRef.current) {
+        explainAbortRef.current.abort();
       }
-    })();
-  }, [firstSelected, runStatements, statements, tab.sql]);
+      const controller = new AbortController();
+      explainAbortRef.current = controller;
+
+      setExplainState((prev) => ({
+        open: true,
+        loading: !analyze,
+        analyzing: analyze,
+        error: null,
+        plan: analyze ? prev.plan : null,
+        sql: stmt,
+      }));
+
+      const password =
+        getSessionPassword(primaryConn.id) ||
+        useSqlEditorStore.getState().sessionPasswords[primaryConn.id] ||
+        undefined;
+
+      void (async () => {
+        try {
+          const filled = await fillVariablesForExplain({
+            statement: stmt,
+            connectionId: primaryConn.id,
+            variables: useSqlEditorStore.getState().variables,
+            canReadSecrets: useAuthStore.getState().can('secrets.view'),
+          });
+          if (controller.signal.aborted) return;
+          const built =
+            'error' in filled ? filled : buildExplainSql(filled.sql, primaryConn.dialect, { analyze });
+          if ('error' in built) {
+            setExplainState({
+              open: true,
+              loading: false,
+              analyzing: false,
+              error: built.error,
+              plan: null,
+              sql: stmt,
+            });
+            return;
+          }
+          const execRes = await executeSql(
+            { connectionId: primaryConn.id, password },
+            [built.sql],
+            500,
+            0,
+            undefined,
+            { signal: controller.signal }
+          );
+          if (controller.signal.aborted) return;
+          const firstRes = execRes.results[0];
+          if (!firstRes) {
+            setExplainState({
+              open: true,
+              loading: false,
+              analyzing: false,
+              error: 'No execution plan was returned by the database.',
+              plan: null,
+              sql: stmt,
+            });
+            return;
+          }
+          if (!firstRes.ok) {
+            setExplainState({
+              open: true,
+              loading: false,
+              analyzing: false,
+              error: firstRes.error,
+              plan: null,
+              sql: stmt,
+            });
+            return;
+          }
+          const parsed = parseExplainResult(primaryConn.dialect, firstRes);
+          setExplainState({
+            open: true,
+            loading: false,
+            analyzing: false,
+            error: null,
+            plan: parsed,
+            sql: stmt,
+          });
+        } catch (err: unknown) {
+          if (controller.signal.aborted) return;
+          setExplainState({
+            open: true,
+            loading: false,
+            analyzing: false,
+            error: err instanceof Error ? err.message : String(err),
+            plan: null,
+            sql: stmt,
+          });
+        } finally {
+          if (explainAbortRef.current === controller) {
+            explainAbortRef.current = null;
+          }
+        }
+      })();
+    },
+    [firstSelected, runStatements, statements, tab.sql]
+  );
+
+  const onExplain = useCallback(() => runExplain(false), [runExplain]);
+  const onRunExplainAnalyze = useCallback(
+    () => runExplain(true, explainState.sql || undefined),
+    [runExplain, explainState.sql]
+  );
 
   const onFormat = () => {
     void (async () => {
@@ -1304,11 +1334,15 @@ export const SqlEditorView: React.FC = () => {
       <ExplainPlanModal
         open={explainState.open}
         loading={explainState.loading}
+        analyzing={explainState.analyzing}
+        canAnalyze={canExplainAnalyze}
         error={explainState.error}
         plan={explainState.plan}
         sql={explainState.sql}
+        sqlHighlights={explainSqlHighlights}
         onClose={closeExplainModal}
         onCopyRaw={onCopyExplainRaw}
+        onRunAnalyze={onRunExplainAnalyze}
       />
     </div>
   );

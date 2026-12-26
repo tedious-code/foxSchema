@@ -5,7 +5,13 @@
  */
 import { describe, expect, it } from 'vitest';
 import type { SqlStatementResult } from '@/shared/api/sqlApi';
-import { buildExplainSql, parseExplainResult } from './explainPlan';
+import {
+  buildExplainSql,
+  findSqlHighlightRanges,
+  parseExplainResult,
+  supportsExplainAnalyze,
+  type ExplainHotspot,
+} from './explainPlan';
 
 function okResult(columns: string[], rows: unknown[][]): SqlStatementResult {
   return {
@@ -17,6 +23,32 @@ function okResult(columns: string[], rows: unknown[][]): SqlStatementResult {
     durationMs: 4,
   };
 }
+
+describe('supportsExplainAnalyze', () => {
+  it('returns true only for dialects with EXPLAIN ANALYZE support', () => {
+    for (const d of ['postgres', 'yugabytedb', 'mysql', 'duckdb']) {
+      expect(supportsExplainAnalyze(d)).toBe(true);
+    }
+    for (const d of [
+      'sqlite',
+      // MariaDB has ANALYZE <stmt> instead; CockroachDB takes no FORMAT JSON. Both checked live.
+      'mariadb',
+      'cockroachdb',
+      'tidb',
+      'redshift',
+      'clickhouse',
+      'sqlserver',
+      'azuresql',
+      'oracle',
+      'db2',
+      'redis',
+      'mongodb',
+      '',
+    ]) {
+      expect(supportsExplainAnalyze(d)).toBe(false);
+    }
+  });
+});
 
 describe('buildExplainSql', () => {
   it('builds dialect-specific EXPLAIN queries and trims trailing semicolons', () => {
@@ -51,6 +83,29 @@ describe('buildExplainSql', () => {
     });
   });
 
+  it('builds opt-in read-only EXPLAIN ANALYZE queries for supported dialects', () => {
+    expect(buildExplainSql('SELECT * FROM users;', 'postgres', { analyze: true })).toEqual({
+      sql: 'EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) SELECT * FROM users',
+    });
+    expect(buildExplainSql('SELECT 1', 'yugabytedb', { analyze: true })).toEqual({
+      sql: 'EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) SELECT 1',
+    });
+    expect(buildExplainSql('SELECT * FROM orders;', 'mysql', { analyze: true })).toEqual({
+      sql: 'EXPLAIN ANALYZE SELECT * FROM orders',
+    });
+    expect(buildExplainSql('SELECT * FROM items', 'duckdb', { analyze: true })).toEqual({
+      sql: 'EXPLAIN ANALYZE SELECT * FROM items',
+    });
+  });
+
+  it('returns a clear error when EXPLAIN ANALYZE is requested on unsupported dialects', () => {
+    for (const dialect of ['sqlite', 'mariadb', 'cockroachdb', 'tidb', 'redshift', 'clickhouse']) {
+      expect(buildExplainSql('SELECT 1', dialect, { analyze: true })).toEqual({
+        error: `Actual execution timing (EXPLAIN ANALYZE) is not supported for ${dialect}.`,
+      });
+    }
+  });
+
   it('allows read-only CTE queries', () => {
     const res = buildExplainSql(
       'WITH active AS (SELECT id FROM users WHERE active = true) SELECT * FROM active;',
@@ -77,11 +132,12 @@ describe('buildExplainSql', () => {
     }
   });
 
-  it('refuses write, DDL, data-modifying CTE, and transaction statements', () => {
+  it('refuses write, DDL, data-modifying CTE, and transaction statements (including with analyze: true)', () => {
     const writes = [
-      'INSERT INTO users (name) VALUES (\'a\')',
+      "INSERT INTO users (name) VALUES ('a')",
       'UPDATE users SET active = false',
       'DELETE FROM users WHERE id = 1',
+      'DELETE FROM t',
       'DROP TABLE users',
       'CREATE TABLE t (id INT)',
       'ALTER TABLE users ADD COLUMN age INT',
@@ -94,10 +150,13 @@ describe('buildExplainSql', () => {
       expect(buildExplainSql(sql, 'postgres')).toEqual({
         error: 'Explain only runs read-only SELECT queries.',
       });
+      expect(buildExplainSql(sql, 'postgres', { analyze: true })).toEqual({
+        error: 'Explain only runs read-only SELECT queries.',
+      });
     }
   });
 
-  it('always refuses EXPLAIN ANALYZE variants', () => {
+  it('always refuses raw EXPLAIN ANALYZE variants pasted in user SQL', () => {
     const analyzeQueries = [
       'EXPLAIN ANALYZE SELECT * FROM users',
       'EXPLAIN (ANALYZE) SELECT * FROM users',
@@ -128,7 +187,7 @@ describe('buildExplainSql', () => {
 });
 
 describe('parseExplainResult', () => {
-  it('parses Postgres JSON plan with nested nodes, warnings, and index scans', () => {
+  it('parses Postgres JSON plan with nested nodes, warnings, cost heat, and index scans', () => {
     const pgPlan = [
       {
         Plan: {
@@ -176,17 +235,23 @@ describe('parseExplainResult', () => {
     expect(parsed.nodes).toHaveLength(1);
     const root = parsed.nodes[0]!;
     expect(root.label).toBe('Sort');
+    expect(root.category).toBe('sort');
     expect(root.warning).toBe('temp-sort');
     expect(root.cost).toBe('25.10..26.35');
+    expect(root.costPct).toBe(100);
     expect(root.rows).toBe(500);
     expect(root.details).toContain('Sort Key: u.created_at DESC');
 
     const join = root.children[0]!;
     expect(join.label).toBe('Hash Join');
+    expect(join.category).toBe('join');
+    expect(join.warning).toBe('costly-join');
+    expect(join.heat).toBe('hot');
     expect(join.children).toHaveLength(2);
 
     const seq = join.children[0]!;
     expect(seq.label).toBe('Seq Scan');
+    expect(seq.category).toBe('scan');
     expect(seq.relation).toBe('orders');
     expect(seq.warning).toBe('seq-scan');
 
@@ -199,10 +264,146 @@ describe('parseExplainResult', () => {
     expect(parsed.summary).toEqual({
       totalCost: '25.10..26.35',
       estRows: 500,
-      warningCount: 2,
+      warningCount: 3,
       indexScanCount: 1,
+      joinCount: 1,
+      subqueryCount: 0,
     });
+    expect(parsed.hotspots.length).toBeGreaterThan(0);
+    expect(parsed.hotspots.length).toBeLessThanOrEqual(5);
     expect(parsed.rawText).toContain('"Node Type": "Sort"');
+  });
+
+  it('parses Postgres EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) with Nested Loop, Correlated SubPlan, row mismatch, hotspots & SQL highlights', () => {
+    const sql =
+      'SELECT u.id, (SELECT count(*) FROM audit_logs a WHERE a.user_id = u.id) AS cnt ' +
+      'FROM users u INNER JOIN orders o ON o.user_id = u.id WHERE u.active = true';
+
+    const pgAnalyzePlan = [
+      {
+        Plan: {
+          'Node Type': 'Nested Loop',
+          'Join Type': 'Inner',
+          'Startup Cost': 0.5,
+          'Total Cost': 420.0,
+          'Plan Rows': 50,
+          'Actual Startup Time': 1.2,
+          'Actual Total Time': 180.0,
+          'Actual Rows': 1200,
+          'Actual Loops': 1,
+          'Shared Hit Blocks': 410,
+          'Shared Read Blocks': 25,
+          Plans: [
+            {
+              'Node Type': 'Seq Scan',
+              'Relation Name': 'users',
+              'Startup Cost': 0.0,
+              'Total Cost': 120.0,
+              'Plan Rows': 10,
+              'Actual Startup Time': 0.1,
+              'Actual Total Time': 45.0,
+              'Actual Rows': 500,
+              'Actual Loops': 1,
+              Filter: '(active = true)',
+            },
+            {
+              'Node Type': 'Index Scan',
+              'Relation Name': 'orders',
+              'Index Name': 'idx_orders_user_id',
+              'Startup Cost': 0.25,
+              'Total Cost': 80.0,
+              'Plan Rows': 2,
+              'Actual Startup Time': 0.05,
+              'Actual Total Time': 0.12,
+              'Actual Rows': 2,
+              'Actual Loops': 500,
+            },
+            {
+              'Node Type': 'Aggregate',
+              'Parent Relationship': 'SubPlan',
+              'Subplan Name': 'SubPlan 1',
+              'Startup Cost': 0.1,
+              'Total Cost': 150.0,
+              'Plan Rows': 1,
+              'Actual Startup Time': 0.2,
+              'Actual Total Time': 0.22,
+              'Actual Rows': 1,
+              'Actual Loops': 500,
+              Plans: [
+                {
+                  'Node Type': 'Seq Scan',
+                  'Relation Name': 'audit_logs',
+                  'Startup Cost': 0.0,
+                  'Total Cost': 140.0,
+                  'Plan Rows': 200,
+                  'Actual Startup Time': 0.1,
+                  'Actual Total Time': 0.2,
+                  'Actual Rows': 25,
+                  'Actual Loops': 500,
+                  Filter: '(user_id = u.id)',
+                },
+              ],
+            },
+          ],
+        },
+        'Planning Time': 0.45,
+        'Execution Time': 200.0,
+      },
+    ];
+
+    const parsed = parseExplainResult(
+      'postgres',
+      okResult(['QUERY PLAN'], [[JSON.stringify(pgAnalyzePlan)]])
+    );
+
+    expect(parsed.analyzed).toBe(true);
+    expect(parsed.summary.actualTotalMs).toBe(200);
+    expect(parsed.summary.joinCount).toBe(1);
+    expect(parsed.summary.subqueryCount).toBe(1);
+
+    const root = parsed.nodes[0]!;
+    expect(root.category).toBe('join');
+    expect(root.warning).toBe('costly-join');
+    expect(root.heat).toBe('hot');
+    expect(root.costPct).toBe(100);
+    expect(root.actualMs).toBe(180);
+    expect(root.timePct).toBe(90);
+    expect(root.rowEstimateMismatch).toBe(true); // 50 est vs 1200 actual (>=10x & >=100 diff)
+    expect(root.tuningTip).toContain('Nested Loop');
+    expect(root.details).toContain('Buffers: hit=410 read=25');
+
+    const seqUsers = root.children[0]!;
+    expect(seqUsers.warning).toBe('seq-scan');
+    expect(seqUsers.rowEstimateMismatch).toBe(true); // 10 est vs 500 actual
+    expect(seqUsers.timePct).toBe(22.5);
+
+    const subPlan = root.children[2]!;
+    expect(subPlan.category).toBe('subquery');
+    expect(subPlan.warning).toBe('correlated-subquery');
+    expect(subPlan.heat).toBe('hot');
+    expect(subPlan.actualLoops).toBe(500);
+    expect(subPlan.actualMs).toBe(110); // 0.22 * 500
+    expect(subPlan.timePct).toBe(55);
+
+    // Hotspots ranked hottest + highest timePct first, capped at 5
+    expect(parsed.hotspots.length).toBeGreaterThanOrEqual(3);
+    expect(parsed.hotspots.length).toBeLessThanOrEqual(5);
+    expect(parsed.hotspots[0]!.heat).toBe('hot');
+    expect(parsed.hotspots.some((h) => h.category === 'join')).toBe(true);
+    expect(parsed.hotspots.some((h) => h.category === 'subquery')).toBe(true);
+
+    // Verify SQL highlight spans cover both the correlated subquery `(SELECT ...)` and `INNER JOIN orders`
+    const spans = findSqlHighlightRanges(sql, parsed.hotspots);
+    const highlightedTexts = spans.map((s) => sql.slice(s.start, s.end));
+    expect(highlightedTexts.some((t) => t.startsWith('(SELECT count(*)') && t.endsWith(')'))).toBe(
+      true
+    );
+    expect(highlightedTexts.some((t) => t === 'INNER JOIN orders')).toBe(true);
+
+    // Ensure spans are sorted and non-overlapping
+    for (let i = 1; i < spans.length; i++) {
+      expect(spans[i]!.start).toBeGreaterThanOrEqual(spans[i - 1]!.end);
+    }
   });
 
   it('handles pre-parsed Postgres JSON arrays and Index Only / Bitmap Index Scans', () => {
@@ -222,6 +423,8 @@ describe('parseExplainResult', () => {
     expect(parsed.nodes[0]!.isIndexScan).toBe(true);
     expect(parsed.summary.indexScanCount).toBe(1);
     expect(parsed.summary.warningCount).toBe(0);
+    expect(parsed.summary.joinCount).toBe(0);
+    expect(parsed.summary.subqueryCount).toBe(0);
   });
 
   it('reads the text plans of CockroachDB, TiDB and DuckDB', () => {
@@ -245,7 +448,7 @@ describe('parseExplainResult', () => {
     expect(duck.rawText).toBe('┌───────┐\n│SEQ_SCAN│\n└───────┘');
   });
 
-  it('parses MySQL/MariaDB/TiDB JSON plan with filesort, full-scan, and index access', () => {
+  it('parses MySQL/MariaDB/TiDB JSON plan with filesort, nested_loop join, full-scan, and dependent subquery', () => {
     const mysqlPlan = {
       query_block: {
         select_id: 1,
@@ -259,6 +462,20 @@ describe('parseExplainResult', () => {
                 access_type: 'ALL',
                 rows_examined_per_scan: 1200,
                 cost_info: { prefix_cost: '30.00' },
+                attached_subqueries: [
+                  {
+                    dependent: true,
+                    query_block: {
+                      select_id: 2,
+                      table: {
+                        table_name: 'payments',
+                        access_type: 'ref',
+                        key: 'idx_pay_order',
+                        rows_examined_per_scan: 3,
+                      },
+                    },
+                  },
+                ],
               },
             },
             {
@@ -282,26 +499,85 @@ describe('parseExplainResult', () => {
 
     const sortNode = parsed.nodes[0]!;
     expect(sortNode.warning).toBe('temp-sort');
-    expect(sortNode.children).toHaveLength(2);
+    expect(sortNode.children).toHaveLength(1);
 
-    const ordersNode = sortNode.children[0]!;
+    const joinNode = sortNode.children[0]!;
+    expect(joinNode.category).toBe('join');
+    expect(joinNode.label).toBe('Nested Loop');
+    expect(joinNode.warning).toBe('costly-join');
+    expect(joinNode.heat).toBe('hot');
+    expect(joinNode.children).toHaveLength(2);
+
+    const ordersNode = joinNode.children[0]!;
     expect(ordersNode.relation).toBe('orders');
     expect(ordersNode.warning).toBe('full-scan');
     expect(ordersNode.rows).toBe(1200);
+    expect(ordersNode.children).toHaveLength(1);
+    expect(ordersNode.children[0]!.category).toBe('subquery');
+    expect(ordersNode.children[0]!.warning).toBe('correlated-subquery');
+    expect(ordersNode.children[0]!.heat).toBe('hot');
 
-    const usersNode = sortNode.children[1]!;
+    const usersNode = joinNode.children[1]!;
     expect(usersNode.relation).toBe('users');
     expect(usersNode.indexName).toBe('PRIMARY');
     expect(usersNode.isIndexScan).toBe(true);
 
     expect(parsed.summary).toEqual({
       totalCost: '42.80',
-      warningCount: 2,
-      indexScanCount: 1,
+      warningCount: 4,
+      indexScanCount: 2,
+      joinCount: 1,
+      subqueryCount: 1,
     });
   });
 
-  it('parses SQLite EXPLAIN QUERY PLAN 4-column rows into a tree with warnings and index flags', () => {
+  it('parses MySQL EXPLAIN ANALYZE tree text into a structured plan with actualMs, timePct, and loops', () => {
+    const treeOutput = [
+      '-> Nested loop inner join  (cost=12.5 rows=40) (actual time=0.2..60.0 rows=38 loops=1)',
+      '    -> Filter: (o.total > 100)  (cost=4.2 rows=40) (actual time=0.05..12.0 rows=38 loops=1)',
+      '        -> Table scan on orders  (cost=4.2 rows=100) (actual time=0.03..9.0 rows=100 loops=1)',
+      '    -> Single-row index lookup on users using PRIMARY (id=o.user_id)  (cost=0.25 rows=1) (actual time=0.04..0.5 rows=1 loops=38)',
+    ].join('\n');
+
+    const parsed = parseExplainResult('mysql', okResult(['EXPLAIN'], [[treeOutput]]));
+
+    expect(parsed.analyzed).toBe(true);
+    expect(parsed.nodes).toHaveLength(1);
+    expect(parsed.summary.actualTotalMs).toBe(60);
+    expect(parsed.summary.joinCount).toBe(1);
+    expect(parsed.summary.indexScanCount).toBe(1);
+
+    const root = parsed.nodes[0]!;
+    expect(root.category).toBe('join');
+    expect(root.warning).toBe('costly-join');
+    expect(root.heat).toBe('hot');
+    expect(root.actualMs).toBe(60);
+    expect(root.timePct).toBe(100);
+    expect(root.actualRows).toBe(38);
+    expect(root.actualLoops).toBe(1);
+    expect(root.children).toHaveLength(2);
+
+    const filterNode = root.children[0]!;
+    expect(filterNode.actualMs).toBe(12);
+    expect(filterNode.timePct).toBe(20);
+    expect(filterNode.children).toHaveLength(1);
+
+    const scanNode = filterNode.children[0]!;
+    expect(scanNode.relation).toBe('orders');
+    expect(scanNode.warning).toBe('full-scan');
+    expect(scanNode.actualMs).toBe(9);
+    expect(scanNode.timePct).toBe(15);
+
+    const lookupNode = root.children[1]!;
+    expect(lookupNode.relation).toBe('users');
+    expect(lookupNode.indexName).toBe('PRIMARY');
+    expect(lookupNode.isIndexScan).toBe(true);
+    expect(lookupNode.actualLoops).toBe(38);
+    expect(lookupNode.actualMs).toBe(19); // 0.5 * 38
+    expect(lookupNode.timePct).toBe(31.7);
+  });
+
+  it('parses SQLite EXPLAIN QUERY PLAN 4-column rows with joins and warnings', () => {
     const parsed = parseExplainResult(
       'sqlite',
       okResult(
@@ -324,6 +600,7 @@ describe('parseExplainResult', () => {
     expect(search.relation).toBe('orders');
     expect(search.indexName).toBe('idx_orders_user');
     expect(search.isIndexScan).toBe(true);
+    expect(search.category).toBe('join');
 
     const tempSort = parsed.nodes[1]!;
     expect(tempSort.warning).toBe('temp-sort');
@@ -331,7 +608,48 @@ describe('parseExplainResult', () => {
     expect(parsed.summary).toEqual({
       warningCount: 2,
       indexScanCount: 1,
+      joinCount: 1,
+      subqueryCount: 0,
     });
+  });
+
+  it('parses SQLite CORRELATED SCALAR SUBQUERY and unindexed SCAN join with SQL highlight spans', () => {
+    const sql =
+      'SELECT u.name, (SELECT max(total) FROM invoices i WHERE i.user_id = u.id) ' +
+      'FROM users u JOIN orders o ON o.user_id = u.id';
+
+    const parsed = parseExplainResult(
+      'sqlite',
+      okResult(
+        ['id', 'parent', 'notused', 'detail'],
+        [
+          [2, 0, 0, 'SCAN users'],
+          [4, 0, 0, 'SCAN orders'],
+          [8, 0, 0, 'CORRELATED SCALAR SUBQUERY 1'],
+          [11, 8, 0, 'SEARCH invoices USING INDEX idx_inv_user (user_id=?)'],
+        ]
+      )
+    );
+
+    expect(parsed.summary.joinCount).toBe(1);
+    expect(parsed.summary.subqueryCount).toBe(1);
+
+    const ordersJoin = parsed.nodes[1]!;
+    expect(ordersJoin.category).toBe('join');
+    expect(ordersJoin.warning).toBe('costly-join');
+    expect(ordersJoin.heat).toBe('hot');
+
+    const subNode = parsed.nodes[2]!;
+    expect(subNode.category).toBe('subquery');
+    expect(subNode.warning).toBe('correlated-subquery');
+    expect(subNode.heat).toBe('hot');
+
+    const spans = findSqlHighlightRanges(sql, parsed.hotspots);
+    const texts = spans.map((s) => sql.slice(s.start, s.end));
+    expect(texts.some((t) => t === '(SELECT max(total) FROM invoices i WHERE i.user_id = u.id)')).toBe(
+      true
+    );
+    expect(texts.some((t) => t === 'JOIN orders')).toBe(true);
   });
 
   it('parses single-column SQLite EXPLAIN QUERY PLAN output', () => {
@@ -368,11 +686,98 @@ describe('parseExplainResult', () => {
       durationMs: 2,
     });
     expect(failed.nodes).toEqual([]);
+    expect(failed.hotspots).toEqual([]);
     expect(failed.rawText).toBe('permission denied for table secrets');
-    expect(failed.summary).toEqual({ warningCount: 0, indexScanCount: 0 });
+    expect(failed.summary).toEqual({
+      warningCount: 0,
+      indexScanCount: 0,
+      joinCount: 0,
+      subqueryCount: 0,
+    });
 
     const empty = parseExplainResult('postgres', okResult(['QUERY PLAN'], []));
     expect(empty.nodes).toEqual([]);
+    expect(empty.hotspots).toEqual([]);
     expect(empty.rawText).toBe('');
+  });
+});
+
+describe('findSqlHighlightRanges', () => {
+  it('ignores string literals and comments, prefers hot over warm on overlap, and balances nested parens', () => {
+    const sql =
+      "-- JOIN orders comment\nSELECT '(SELECT 1)' AS lit, (SELECT id FROM (SELECT id FROM orders) sub) FROM users JOIN orders ON orders.user_id = users.id";
+
+    const hotspots: ExplainHotspot[] = [
+      {
+        nodeId: 'n1',
+        title: 'Correlated Subquery',
+        category: 'subquery',
+        heat: 'hot',
+        metricLabel: '60% time',
+        reason: 'Correlated subquery',
+        tuningTip: 'Rewrite as JOIN',
+        sqlNeedle: '(SELECT',
+      },
+      {
+        nodeId: 'n2',
+        title: 'Nested Loop (orders)',
+        category: 'join',
+        heat: 'hot',
+        metricLabel: '80% cost',
+        reason: 'Costly join',
+        tuningTip: 'Index join key',
+        relation: 'orders',
+        sqlNeedle: 'JOIN orders',
+      },
+      {
+        nodeId: 'n3',
+        title: 'Seq Scan (orders)',
+        category: 'scan',
+        heat: 'warm',
+        metricLabel: '30% cost',
+        reason: 'Seq scan',
+        tuningTip: 'Add index',
+        relation: 'orders',
+        sqlNeedle: 'orders',
+      },
+    ];
+
+    const spans = findSqlHighlightRanges(sql, hotspots);
+    const texts = spans.map((s) => ({ text: sql.slice(s.start, s.end), heat: s.heat }));
+
+    expect(texts).toEqual([
+      { text: '(SELECT id FROM (SELECT id FROM orders) sub)', heat: 'hot' },
+      { text: 'JOIN orders', heat: 'hot' },
+    ]);
+  });
+
+  it('returns an empty array when sql or hotspots are empty', () => {
+    expect(findSqlHighlightRanges('', [])).toEqual([]);
+    expect(findSqlHighlightRanges('SELECT 1', [])).toEqual([]);
+  });
+});
+
+describe('PostgreSQL SubPlan advice', () => {
+  const planWith = (filter: string, sub: Record<string, unknown>) =>
+    parseExplainResult(
+      'postgres',
+      okResult(
+        ['QUERY PLAN'],
+        [[[{ Plan: {
+          'Node Type': 'Seq Scan', 'Relation Name': 'a', Filter: filter,
+          Plans: [{ 'Node Type': 'Seq Scan', 'Parent Relationship': 'SubPlan', 'Subplan Name': 'SubPlan 1', 'Relation Name': 'b', ...sub }],
+        } }]]]
+      )
+    ).nodes[0]!.children[0]!;
+
+  it('does not call a hashed or once-run subquery correlated', () => {
+    // NOT IN (SELECT …) on PostgreSQL 16: built once, then probed.
+    expect(planWith('(NOT (hashed SubPlan 1))', {}).warning).toBe('costly-subquery');
+    expect(planWith('(SubPlan 1)', { 'Actual Loops': 1 }).warning).toBe('costly-subquery');
+  });
+
+  it('still flags one that runs per outer row', () => {
+    expect(planWith('(SubPlan 1)', {}).warning).toBe('correlated-subquery');
+    expect(planWith('(SubPlan 1)', { 'Actual Loops': 500 }).warning).toBe('correlated-subquery');
   });
 });

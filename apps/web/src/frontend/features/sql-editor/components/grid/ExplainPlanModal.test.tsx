@@ -5,7 +5,11 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
-import { ExplainPlanModal, type ExplainPlanLike } from './ExplainPlanModal';
+import {
+  ExplainPlanModal,
+  type ExplainPlanLike,
+  type SqlHighlightSpanLike,
+} from './ExplainPlanModal';
 
 const SAMPLE_PLAN: ExplainPlanLike = {
   dialect: 'postgres',
@@ -53,6 +57,107 @@ const SAMPLE_PLAN: ExplainPlanLike = {
   ],
 };
 
+const RICH_SQL =
+  'SELECT o.id FROM orders o JOIN line_items li ON li.order_id = o.id WHERE EXISTS (SELECT 1 FROM refunds r WHERE r.order_id = o.id)';
+
+const RICH_HIGHLIGHTS: SqlHighlightSpanLike[] = [
+  {
+    start: RICH_SQL.indexOf('JOIN line_items li ON li.order_id = o.id'),
+    end:
+      RICH_SQL.indexOf('JOIN line_items li ON li.order_id = o.id') +
+      'JOIN line_items li ON li.order_id = o.id'.length,
+    heat: 'hot',
+    nodeId: 'n-join',
+    label: 'Nested Loop Join · 64% of execution time',
+  },
+  {
+    start: RICH_SQL.indexOf('(SELECT 1 FROM refunds r WHERE r.order_id = o.id)'),
+    end:
+      RICH_SQL.indexOf('(SELECT 1 FROM refunds r WHERE r.order_id = o.id)') +
+      '(SELECT 1 FROM refunds r WHERE r.order_id = o.id)'.length,
+    heat: 'warm',
+    nodeId: 'n-subq',
+    label: 'Correlated SubPlan · 28% of execution time',
+  },
+];
+
+const RICH_ANALYZED_PLAN: ExplainPlanLike = {
+  dialect: 'postgres',
+  analyzed: true,
+  rawText: 'Nested Loop (actual time=0.2..42.3 rows=1200 loops=1)',
+  hotspots: [
+    {
+      nodeId: 'n-join',
+      title: 'Nested Loop Join',
+      category: 'join',
+      heat: 'hot',
+      metricLabel: '64% · 27.1 ms',
+      reason: 'Inner table scanned once per outer row',
+      tuningTip: 'Add an index on line_items(order_id) to avoid repeated scans.',
+      relation: 'line_items',
+    },
+    {
+      nodeId: 'n-subq',
+      title: 'SubPlan 1',
+      category: 'subquery',
+      heat: 'warm',
+      metricLabel: '28% · 11.8 ms',
+      reason: 'Correlated subquery re-executed per row',
+      tuningTip: 'Rewrite EXISTS subquery as a semi-join or add an index on refunds(order_id).',
+      relation: 'refunds',
+    },
+  ],
+  summary: {
+    totalCost: '0.00..940.50',
+    estRows: 100,
+    actualTotalMs: 42.3,
+    warningCount: 2,
+    indexScanCount: 1,
+    joinCount: 1,
+    subqueryCount: 1,
+  },
+  nodes: [
+    {
+      id: 'n-join',
+      label: 'Nested Loop',
+      relation: 'line_items',
+      category: 'join',
+      heat: 'hot',
+      cost: '0.00..610.00',
+      rows: 100,
+      costPct: 64,
+      actualMs: 27.1,
+      timePct: 64,
+      actualRows: 1200,
+      actualLoops: 12,
+      rowEstimateMismatch: true,
+      warning: 'costly-join',
+      warningText: 'Costly Nested Loop join',
+      tuningTip: 'Add an index on line_items(order_id) to avoid repeated scans.',
+      children: [
+        {
+          id: 'n-subq',
+          label: 'SubPlan 1',
+          relation: 'refunds',
+          category: 'subquery',
+          heat: 'warm',
+          cost: '0.00..260.00',
+          rows: 50,
+          costPct: 28,
+          actualMs: 11.8,
+          timePct: 28,
+          actualRows: 45,
+          actualLoops: 1200,
+          warning: 'correlated-subquery',
+          warningText: 'Correlated subquery executed 1,200 times',
+          tuningTip: 'Rewrite EXISTS subquery as a semi-join or add an index on refunds(order_id).',
+          children: [],
+        },
+      ],
+    },
+  ],
+};
+
 describe('ExplainPlanModal', () => {
   it('renders nothing when closed and mounts cleanly with dialog semantics when opened', () => {
     const { rerender } = render(
@@ -74,11 +179,14 @@ describe('ExplainPlanModal', () => {
     expect(modal.getAttribute('aria-modal')).toBe('true');
     expect(modal.textContent).toContain('Execution Plan');
     expect(modal.textContent).toContain('postgres');
+    expect(screen.getByTestId('sql-explain-plan-badge').textContent).toContain('Estimate');
     expect(modal.textContent).toContain('Cost 12.40..48.25');
     expect(modal.textContent).toContain('~150 rows');
     expect(modal.textContent).toContain('1 warning');
     expect(modal.textContent).toContain('1 index scan');
-    expect(modal.textContent).toContain('SELECT * FROM orders JOIN users');
+    expect(screen.getByTestId('sql-explain-sql-preview').textContent).toContain(
+      'SELECT * FROM orders JOIN users'
+    );
   });
 
   it('renders recursive tree nodes with warning and index scan highlights, and toggles to Raw mode', () => {
@@ -192,5 +300,152 @@ describe('ExplainPlanModal', () => {
     expect(screen.getByTestId('sql-explain-raw').textContent).toContain(
       'SEARCH users USING INDEX idx_email'
     );
+  });
+
+  it('renders Top Bottlenecks strip and focuses the matching tree node and SQL span when clicked', () => {
+    render(
+      <ExplainPlanModal
+        open
+        plan={RICH_ANALYZED_PLAN}
+        sql={RICH_SQL}
+        sqlHighlights={RICH_HIGHLIGHTS}
+        onClose={vi.fn()}
+      />
+    );
+
+    const hotspot0 = screen.getByTestId('sql-explain-hotspot-0');
+    const hotspot1 = screen.getByTestId('sql-explain-hotspot-1');
+
+    expect(hotspot0.textContent).toContain('HOT');
+    expect(hotspot0.textContent).toContain('JOIN');
+    expect(hotspot0.textContent).toContain('Nested Loop Join');
+    expect(hotspot0.textContent).toContain('64% · 27.1 ms');
+    expect(hotspot0.textContent).toContain('Add an index on line_items(order_id)');
+
+    expect(hotspot1.textContent).toContain('WARM');
+    expect(hotspot1.textContent).toContain('SUBQUERY');
+    expect(hotspot1.textContent).toContain('SubPlan 1');
+
+    // Click hotspot 0 -> focuses node n-join and SQL span 0
+    fireEvent.click(hotspot0);
+    expect(hotspot0.getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByTestId('sql-explain-node-n-join').getAttribute('data-focused')).toBe('true');
+    expect(screen.getByTestId('sql-explain-sql-span-0').getAttribute('data-focused')).toBe('true');
+
+    // Clear focus resets focused state
+    fireEvent.click(screen.getByTestId('sql-explain-clear-focus'));
+    expect(screen.getByTestId('sql-explain-node-n-join').getAttribute('data-focused')).toBeNull();
+  });
+
+  it('renders highlighted SQL spans for costly JOIN & correlated subquery and focuses node on click', () => {
+    render(
+      <ExplainPlanModal
+        open
+        plan={RICH_ANALYZED_PLAN}
+        sql={RICH_SQL}
+        sqlHighlights={RICH_HIGHLIGHTS}
+        onClose={vi.fn()}
+      />
+    );
+
+    const sqlPreview = screen.getByTestId('sql-explain-sql-preview');
+    expect(sqlPreview.textContent).toBe(RICH_SQL);
+
+    const joinSpan = screen.getByTestId('sql-explain-sql-span-0');
+    const subqSpan = screen.getByTestId('sql-explain-sql-span-1');
+
+    expect(joinSpan.textContent).toBe('JOIN line_items li ON li.order_id = o.id');
+    expect(joinSpan.getAttribute('title')).toBe('Nested Loop Join · 64% of execution time');
+    expect(joinSpan.className).toContain('rose');
+
+    expect(subqSpan.textContent).toBe('(SELECT 1 FROM refunds r WHERE r.order_id = o.id)');
+    expect(subqSpan.getAttribute('title')).toBe('Correlated SubPlan · 28% of execution time');
+    expect(subqSpan.className).toContain('amber');
+
+    // Clicking the subquery SQL span focuses n-subq
+    fireEvent.click(subqSpan);
+    expect(screen.getByTestId('sql-explain-node-n-subq').getAttribute('data-focused')).toBe('true');
+    expect(subqSpan.getAttribute('data-focused')).toBe('true');
+  });
+
+  it('renders per-node heat bars, JOIN/SUBQUERY badges, actual ms, loops, and Est vs Actual mismatch', () => {
+    render(
+      <ExplainPlanModal
+        open
+        plan={RICH_ANALYZED_PLAN}
+        sql={RICH_SQL}
+        sqlHighlights={RICH_HIGHLIGHTS}
+        onClose={vi.fn()}
+      />
+    );
+
+    const modal = screen.getByTestId('sql-explain-modal');
+    expect(screen.getByTestId('sql-explain-plan-badge').textContent).toContain('Analyzed (Actual)');
+    expect(modal.textContent).toContain('Actual 42.3 ms');
+    expect(modal.textContent).toContain('1 join');
+    expect(modal.textContent).toContain('1 subquery');
+
+    const joinNode = screen.getByTestId('sql-explain-node-n-join');
+    expect(joinNode.textContent).toContain('JOIN');
+    expect(joinNode.textContent).toContain('27.1 ms · 64%');
+    expect(joinNode.textContent).toContain('×12 loops');
+    expect(joinNode.textContent).toContain('Est vs Actual mismatch');
+    expect(joinNode.textContent).toContain('actual 1,200 rows');
+    expect(joinNode.textContent).toContain('Add an index on line_items(order_id)');
+    expect(joinNode.querySelector('[role="progressbar"]')?.getAttribute('aria-valuenow')).toBe('64');
+
+    const subqNode = screen.getByTestId('sql-explain-node-n-subq');
+    expect(subqNode.textContent).toContain('SUBQUERY');
+    expect(subqNode.textContent).toContain('11.8 ms · 28%');
+    expect(subqNode.textContent).toContain('×1,200 loops');
+    expect(subqNode.textContent).toContain('Rewrite EXISTS subquery as a semi-join');
+  });
+
+  it('renders Run actual timing (ANALYZE) button for estimate plans, fires callback, and hides once analyzed', () => {
+    const onRunAnalyze = vi.fn();
+    const { rerender } = render(
+      <ExplainPlanModal
+        open
+        plan={SAMPLE_PLAN}
+        canAnalyze
+        onRunAnalyze={onRunAnalyze}
+        onClose={vi.fn()}
+      />
+    );
+
+    const analyzeBtn = screen.getByTestId('sql-explain-run-analyze') as HTMLButtonElement;
+    expect(analyzeBtn.disabled).toBe(false);
+    expect(analyzeBtn.textContent).toContain('Run actual timing (ANALYZE)');
+    expect(analyzeBtn.getAttribute('title')).toContain('read-only SELECT');
+
+    fireEvent.click(analyzeBtn);
+    expect(onRunAnalyze).toHaveBeenCalledTimes(1);
+
+    // Disabled while analyzing
+    rerender(
+      <ExplainPlanModal
+        open
+        plan={SAMPLE_PLAN}
+        canAnalyze
+        analyzing
+        onRunAnalyze={onRunAnalyze}
+        onClose={vi.fn()}
+      />
+    );
+    expect((screen.getByTestId('sql-explain-run-analyze') as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByTestId('sql-explain-run-analyze').textContent).toContain('Running ANALYZE');
+
+    // Once analyzed, button is hidden and Analyzed (Actual) badge is displayed
+    rerender(
+      <ExplainPlanModal
+        open
+        plan={RICH_ANALYZED_PLAN}
+        canAnalyze
+        onRunAnalyze={onRunAnalyze}
+        onClose={vi.fn()}
+      />
+    );
+    expect(screen.queryByTestId('sql-explain-run-analyze')).toBeNull();
+    expect(screen.getByTestId('sql-explain-plan-badge').textContent).toContain('Analyzed (Actual)');
   });
 });

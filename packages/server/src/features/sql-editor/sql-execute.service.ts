@@ -2,6 +2,7 @@ import { ConnectionFactory, getAdapter, type ConnectionOptions } from '@foxschem
 import { errorMessage, isSubsetDialect } from '@foxschema/sql';
 import { autoAliasSelectColumns } from '@foxschema/features';
 import { redactCredentials } from '../../platform/http/redact';
+import { cancellerFor } from './statement-cancel.service';
 import { discardConnection, enterReadOnly, leaveReadOnly, readOnlySessionSql } from './read-only-session.service';
 import { isPageableStatement, syntaxProbeSql, trimPageProbe, wrapSqlForOrderedPage, wrapSqlForPage, wrapSqlForSeek, type SqlSeek } from './sql-page-wrap.service';
 
@@ -73,6 +74,12 @@ export interface RunConnection {
    * before; the classifier is their only gate.
    */
   readOnly?: boolean;
+  /**
+   * The user pressed Stop: the running statement is cancelled in the database
+   * (statement-cancel.service), nothing after it runs, and One transaction
+   * rolls back.
+   */
+  signal?: AbortSignal;
 }
 
 
@@ -202,7 +209,9 @@ export async function runStatements(
     : option;
 
   const adapter = getAdapter(dialect);
-  const { session } = run;
+  const { session, signal } = run;
+  // Stopped while it waited its turn: nothing has run, and nothing will.
+  if (signal?.aborted) return [];
   const connection = session
     ? session.connection
     : run.dedicated
@@ -212,7 +221,22 @@ export async function runStatements(
   const readOnly = run.readOnly ? readOnlySessionSql(dialect) : null;
   /** The read-only session is on, and must be put back before the connection goes. */
   let readOnlyOn = false;
+  /** Set once Stop asked the database to cancel; settled before the connection is used for anything else. */
+  let cancelling: Promise<void> | undefined;
+  let onStop: (() => void) | undefined;
+  const settleCancel = async () => {
+    if (onStop) signal?.removeEventListener('abort', onStop);
+    onStop = undefined;
+    await cancelling;
+  };
   try {
+    if (signal) {
+      const cancel = await cancellerFor(dialect, optionWithSchema, connection);
+      if (cancel) {
+        onStop = () => void (cancelling = cancel());
+        signal.addEventListener('abort', onStop, { once: true });
+      }
+    }
     if (schemaName && !session?.schemaApplied) {
       await adapter.setCurrentSchema(connection, schemaName);
       if (session) session.schemaApplied = true;
@@ -239,6 +263,7 @@ export async function runStatements(
     /** What the driver threw for a failed result. */
     const thrown = new WeakMap<StatementResult, unknown>();
     for (const [index, original] of statements.entries()) {
+      if (signal?.aborted) break;
       if ((stopOnError || transaction) && results.at(-1)?.ok === false) break;
       if (session) {
         const stood = await session.before(original);
@@ -268,8 +293,10 @@ export async function runStatements(
         }
       }
     }
+    // Before COMMIT or ROLLBACK, so a late cancel cannot hit that instead.
+    await settleCancel();
     if (inTransaction) {
-      if (results.some((result) => !result.ok)) await adapter.rollbackTransaction(connection);
+      if (signal?.aborted || results.some((result) => !result.ok)) await adapter.rollbackTransaction(connection);
       else await adapter.commitTransaction(connection);
       inTransaction = false;
     }
@@ -393,7 +420,7 @@ export async function runStatements(
         // Not inside an aborted transaction (PostgreSQL family): the probe
         // would fail with "current transaction is aborted" and hide the real error.
         const probe =
-          !seek && offset === 0 && ConnectionFactory.transactionState(dialect, connection) !== 'failed'
+          !signal?.aborted && !seek && offset === 0 && ConnectionFactory.transactionState(dialect, connection) !== 'failed'
             ? syntaxProbeSql(sql, dialect)
             : null;
         if (probe) {
@@ -421,16 +448,19 @@ export async function runStatements(
       }
     }
   } catch (error) {
+    await settleCancel();
     if (inTransaction) await adapter.rollbackTransaction(connection).catch(() => undefined);
     throw error;
   } finally {
+    await settleCancel();
     // Put the read-only session back. A pooled connection that cannot be put
     // back is discarded, never pooled. A pinned session's connection is the
     // registry's; the next run on it sets the mode again.
     const clean = readOnly && readOnlyOn ? await leaveReadOnly(dialect, connection, readOnly) : true;
     // A pinned session outlives the request; its registry closes it.
+    // One that was cancelled is not pooled either.
     if (!session) {
-      if (clean) await ConnectionFactory.close(dialect, connection);
+      if (clean && !cancelling) await ConnectionFactory.close(dialect, connection);
       else await discardConnection(dialect, connection);
     }
   }

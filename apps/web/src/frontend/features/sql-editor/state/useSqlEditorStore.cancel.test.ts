@@ -6,7 +6,7 @@
  * Tests for in-flight query cancellation (`cancelRun()`):
  * - Aborts the active `AbortSignal` passed to `executeSql`
  * - Clears `runningTabId` immediately
- * - Marks running destinations as `status: 'error'` with `'Query cancelled by user.'`
+ * - Marks running destinations as `status: 'error'` with what Stop can promise on that engine
  * - Prevents late-settling aborted promises from overwriting the cancelled state
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -21,7 +21,7 @@ vi.mock('@/shared/api/appSecretsApi', () => ({
 }));
 
 import { useSyncStore } from '@/features/compare';
-import { useSqlEditorStore } from './useSqlEditorStore';
+import { stoppedMessage, useSqlEditorStore } from './useSqlEditorStore';
 import { createTab } from './sqlEditorTabLogic';
 
 async function arm(sql: string, connectionIds = ['c1', 'c2']) {
@@ -113,7 +113,7 @@ describe('useSqlEditorStore.cancelRun()', () => {
     expect(runsAfterCancel).toHaveLength(2);
     for (const run of runsAfterCancel) {
       expect(run.status).toBe('error');
-      expect(run.error).toBe('Query cancelled by user.');
+      expect(run.error).toContain('asked the database to cancel');
     }
 
     // Even after the underlying promise settles, cancelled state must not be overwritten.
@@ -123,7 +123,7 @@ describe('useSqlEditorStore.cancelRun()', () => {
     const runsAfterSettle = useSqlEditorStore.getState().resultsByTab[tabId]?.runs ?? [];
     for (const run of runsAfterSettle) {
       expect(run.status).toBe('error');
-      expect(run.error).toBe('Query cancelled by user.');
+      expect(run.error).toContain('asked the database to cancel');
     }
   });
 
@@ -166,6 +166,13 @@ describe('useSqlEditorStore.cancelRun()', () => {
     const runs = useSqlEditorStore.getState().resultsByTab[tabId]?.runs ?? [];
     expect(runs.find((r) => r.connectionId === 'c1')?.status).toBe('done');
     expect(runs.find((r) => r.connectionId === 'c2')?.status).toBe('error');
-    expect(runs.find((r) => r.connectionId === 'c2')?.error).toBe('Query cancelled by user.');
+    expect(runs.find((r) => r.connectionId === 'c2')?.error).toContain('asked the database to cancel');
+  });
+
+  it('promises only what the engine allows', () => {
+    expect(stoppedMessage('postgres')).toContain('asked the database to cancel');
+    expect(stoppedMessage('sqlserver')).toContain('may still finish');
+    expect(stoppedMessage('postgres', { mayHoldTransaction: true })).toContain('COMMIT or ROLLBACK');
+    expect(stoppedMessage('postgres', { codeCell: true })).toContain('may still finish');
   });
 });

@@ -138,13 +138,14 @@ export function buildExplainSql(sql: string, dialect: string): { sql: string } |
     return { error: READ_ONLY_ERROR };
   }
 
-  if (normalized === 'redshift') {
+  // Plain text plans: DuckDB has no QUERY PLAN form, CockroachDB and TiDB no FORMAT JSON.
+  if (['redshift', 'duckdb', 'cockroachdb', 'tidb'].includes(normalized)) {
     return { sql: `EXPLAIN ${clean}` };
   }
   if (normalized === 'clickhouse') {
     return { sql: `EXPLAIN PLAN ${clean}` };
   }
-  if (normalized === 'sqlite' || normalized === 'duckdb') {
+  if (normalized === 'sqlite') {
     return { sql: `EXPLAIN QUERY PLAN ${clean}` };
   }
 
@@ -662,7 +663,9 @@ function parseSqliteExplain(
 
 function parseTextFallback(dialect: string, rows: readonly unknown[][]): ParsedExplainPlan {
   const lines: string[] = [];
-  for (const row of rows) {
+  for (const whole of rows) {
+    // DuckDB names each plan in the first column ("physical_plan") and draws it in the second.
+    const row = dialect === 'duckdb' && whole.length === 2 ? whole.slice(1) : whole;
     const joined = row
       .filter((cell) => cell !== null && cell !== undefined && String(cell).trim() !== '')
       .map((cell) => (typeof cell === 'object' ? JSON.stringify(cell) : String(cell)))
@@ -676,6 +679,11 @@ function parseTextFallback(dialect: string, rows: readonly unknown[][]): ParsedE
   const nodes: ExplainPlanNode[] = lines.map((line, idx) => ({
     id: `line-${idx}`,
     label: line.trim(),
+    // CockroachDB and TiDB name a whole-table read.
+    ...((dialect === 'cockroachdb' && line.includes('spans: FULL SCAN')) ||
+    (dialect === 'tidb' && line.includes('TableFullScan'))
+      ? { warning: 'full-scan' as const, warningText: 'Full table scan' }
+      : {}),
     children: [],
   }));
 

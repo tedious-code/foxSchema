@@ -858,6 +858,8 @@ export interface EditorExecuteInput {
   orderBy?: readonly string[];
   /** The caller may only read: run in a read-only session (RunConnection.readOnly). */
   readOnly?: boolean;
+  /** The user pressed Stop (RunConnection.signal). */
+  signal?: AbortSignal;
 }
 
 const READ_ONLY_IN_TRANSACTION =
@@ -886,7 +888,11 @@ export async function executeEditorStatements(
       input.stopOnError,
       input.transaction,
       input.orderBy,
-      input.readOnly ? { ...connection, readOnly: true } : connection,
+      {
+        ...connection,
+        ...(input.readOnly ? { readOnly: true } : {}),
+        ...(input.signal ? { signal: input.signal } : {}),
+      },
     );
 
   if (input.session && registry && input.owner) {

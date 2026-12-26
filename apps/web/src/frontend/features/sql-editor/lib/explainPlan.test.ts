@@ -23,9 +23,11 @@ describe('buildExplainSql', () => {
     expect(buildExplainSql('SELECT * FROM users;;  ', 'postgres')).toEqual({
       sql: 'EXPLAIN (FORMAT JSON) SELECT * FROM users',
     });
+    // CockroachDB refuses FORMAT JSON, DuckDB refuses QUERY PLAN (both checked live).
     expect(buildExplainSql('SELECT 1;', 'cockroachdb')).toEqual({
-      sql: 'EXPLAIN (FORMAT JSON) SELECT 1',
+      sql: 'EXPLAIN SELECT 1',
     });
+    expect(buildExplainSql('SELECT 1', 'tidb')).toEqual({ sql: 'EXPLAIN SELECT 1' });
     expect(buildExplainSql('SELECT 1', 'yugabytedb')).toEqual({
       sql: 'EXPLAIN (FORMAT JSON) SELECT 1',
     });
@@ -35,14 +37,11 @@ describe('buildExplainSql', () => {
     expect(buildExplainSql('SELECT 1', 'mariadb')).toEqual({
       sql: 'EXPLAIN FORMAT=JSON SELECT 1',
     });
-    expect(buildExplainSql('SELECT 1', 'tidb')).toEqual({
-      sql: 'EXPLAIN FORMAT=JSON SELECT 1',
-    });
     expect(buildExplainSql('SELECT * FROM items;', 'sqlite')).toEqual({
       sql: 'EXPLAIN QUERY PLAN SELECT * FROM items',
     });
     expect(buildExplainSql('SELECT * FROM items', 'duckdb')).toEqual({
-      sql: 'EXPLAIN QUERY PLAN SELECT * FROM items',
+      sql: 'EXPLAIN SELECT * FROM items',
     });
     expect(buildExplainSql('SELECT * FROM events', 'redshift')).toEqual({
       sql: 'EXPLAIN SELECT * FROM events',
@@ -219,10 +218,31 @@ describe('parseExplainResult', () => {
         },
       },
     ];
-    const parsed = parseExplainResult('cockroachdb', okResult(['QUERY PLAN'], [[pgPlan]]));
+    const parsed = parseExplainResult('yugabytedb', okResult(['QUERY PLAN'], [[pgPlan]]));
     expect(parsed.nodes[0]!.isIndexScan).toBe(true);
     expect(parsed.summary.indexScanCount).toBe(1);
     expect(parsed.summary.warningCount).toBe(0);
+  });
+
+  it('reads the text plans of CockroachDB, TiDB and DuckDB', () => {
+    const cockroach = parseExplainResult(
+      'cockroachdb',
+      okResult(['info'], [['• filter'], ['│ filter: a = 1'], ['└── • scan'], ['      table: t@t_pkey'], ['      spans: FULL SCAN']])
+    );
+    expect(cockroach.nodes.map((n) => n.label)).toContain('table: t@t_pkey');
+    expect(cockroach.summary.warningCount).toBe(1);
+
+    const tidb = parseExplainResult(
+      'tidb',
+      okResult(['id', 'estRows', 'task', 'access object', 'operator info'], [['TableFullScan_5', '10000.00', 'cop[tikv]', 'table:t', '']])
+    );
+    expect(tidb.nodes[0]!.warning).toBe('full-scan');
+
+    const duck = parseExplainResult(
+      'duckdb',
+      okResult(['explain_key', 'explain_value'], [['physical_plan', '┌───────┐\n│SEQ_SCAN│\n└───────┘']])
+    );
+    expect(duck.rawText).toBe('┌───────┐\n│SEQ_SCAN│\n└───────┘');
   });
 
   it('parses MySQL/MariaDB/TiDB JSON plan with filesort, full-scan, and index access', () => {

@@ -83,7 +83,7 @@ export const GridSearchBar: React.FC<GridSearchBarProps> = ({
           placeholder="Find in results…"
           aria-label="Find in results"
           data-testid="sql-grid-search-input"
-          className="w-full rounded-md border border-slate-700/80 bg-slate-950/80 py-1 pr-2.5 pl-8 text-xs text-slate-100 placeholder-slate-500 transition-colors focus:border-cyan-500/70 accent-focus"
+          className="w-full rounded-md border border-slate-700/80 bg-slate-950/80 py-1 pr-2.5 pl-8 text-xs text-slate-100 placeholder-slate-500 transition-colors accent-focus"
         />
       </div>
 

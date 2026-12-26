@@ -242,6 +242,9 @@ admin**) or several. `FOX_ADMIN_POLICY` on the server overrides the switch.
    **collection** (a list, set, sorted set or stream key is a table of its
    own; its elements are the rows). Reads are bounded; the explorer never
    walks the whole keyspace in one command.
+   MongoDB lists each collection, view and time series with the top-level
+   fields its first 100 documents hold (`mixed` when a field has more than one
+   type). Rows are read-only in the grid; write with SQL in the editor.
    MongoDB and Redis run a fail-closed SQL subset in the editor (single-table
    SELECT / INSERT / UPDATE / DELETE with `column = value`). A MongoDB SELECT
    returns **only the columns you name** — Mongo would otherwise add `_id` to

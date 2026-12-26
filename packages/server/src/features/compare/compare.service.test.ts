@@ -57,6 +57,18 @@ describe('CompareService', () => {
     expect((err as ServiceError).status).toBe(401);
   });
 
+  // Both have a schema provider, for browsing: only this check stops a compare.
+  it.each(['redis', 'mongodb'])('refuses %s without reading its tables', async (dialect) => {
+    const resolver = fakeResolver();
+    const service = makeCompareService({ resolver });
+    const side = { dialect, option: {} };
+
+    await expect(
+      service.compare({ source: side, target: side, scope: [] }, signedIn(['schema.compare']))
+    ).rejects.toThrow('has no schema to compare');
+    expect(resolver.loadScopedTables).not.toHaveBeenCalled();
+  });
+
   it('labels warnings by side so the user can tell which server degraded', async () => {
     const resolver = fakeResolver({
       loadScopedTables: vi

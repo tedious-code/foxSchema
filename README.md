@@ -193,7 +193,7 @@ Maintainers: [docs/guides/publish.md](docs/guides/publish.md) · [docs/architect
 
 ## License
 
-Copyright 2024–2026 Huy Phan `<huyplb@gmail.com>` and [tedious-code](https://github.com/tedious-code)
+Copyright 2024–2026 Huy Phan `<huyplb@live.com>` and [tedious-code](https://github.com/tedious-code)
 contributors. See [NOTICE](NOTICE) and [LICENSE](LICENSE) (Apache-2.0).
 
 Keep copyright / NOTICE / LICENSE when you fork or redistribute — stripping

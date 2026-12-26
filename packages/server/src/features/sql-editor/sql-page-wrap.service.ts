@@ -24,7 +24,35 @@ import { findTopLevelOrderByIndex, isSafeSeekColumn, parseTopLevelOrderBy } from
  * — the DELETE included — for a role that may only read. The classifier
  * refuses that too; this keeps the wrapper's own gate from depending on it.
  */
+function startsWithExplain(sql: string): boolean {
+  let i = 0;
+  const n = sql.length;
+  while (i < n) {
+    const ch = sql[i]!;
+    if (ch === ' ' || ch === '\t' || ch === '\n' || ch === '\r') {
+      i++;
+      continue;
+    }
+    if (ch === '-' && sql[i + 1] === '-') {
+      i += 2;
+      while (i < n && sql[i] !== '\n') i++;
+      continue;
+    }
+    if (ch === '/' && sql[i + 1] === '*') {
+      const end = sql.indexOf('*/', i + 2);
+      if (end === -1) return false;
+      i = end + 2;
+      continue;
+    }
+    break;
+  }
+  return /^EXPLAIN\b/i.test(sql.slice(i, i + 16));
+}
+
 export function isPageableStatement(sql: string, dialect?: string): boolean {
+  // EXPLAIN statements (including EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) and
+  // EXPLAIN ANALYZE) can never be wrapped inside `SELECT * FROM (...) AS fox_page`.
+  if (startsWithExplain(sql)) return false;
   return sqlStatementCount(sql, dialect) <= 1 && isPageableSql(sql, dialect);
 }
 

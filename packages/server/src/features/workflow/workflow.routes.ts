@@ -22,6 +22,8 @@ import { sendError } from '../../platform/http/respond';
 import { WorkflowSettingsService } from './workflow-settings.service';
 import { WorkflowConnectionGrants } from './workflow-connection-grants.service';
 import { actorOf } from '../../platform/http/actor-of';
+import { isOwnerApp, takeAppSignInKey } from '../../platform/identity/app-sign-in';
+import { readBackgroundWork, type BackgroundWork } from './background-work';
 import { getProductionWorkflowEngine } from './runtime/engine-host';
 
 const OVERLAP_POLICIES: readonly OverlapPolicy[] = ['skip', 'queue', 'parallel'];
@@ -55,6 +57,26 @@ export interface WorkflowRouteDeps {
   settings?: SettingsApi;
   grants?: GrantsApi;
   credentials?: CredentialsApi;
+}
+
+/**
+ * For the app that started this server (see app-sign-in.ts), which may have no
+ * one signed in: two counts, nothing about whose workflows they are.
+ */
+export function createWorkflowAppRoutes(
+  key: string = takeAppSignInKey(),
+  read: () => Promise<BackgroundWork> = () => readBackgroundWork(getProductionWorkflowEngine())
+): Router {
+  const router = Router();
+  router.get('/background', async (req: AppRequest, res: FastifyReply) => {
+    res.header('cache-control', 'no-store');
+    if (!isOwnerApp(req, key)) {
+      sendError(res, 'forbidden', 'Only the app that started this server can ask this.');
+      return;
+    }
+    res.send(await read());
+  });
+  return router;
 }
 
 export function createWorkflowRoutes(deps: WorkflowRouteDeps = {}): Router {

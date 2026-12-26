@@ -225,7 +225,7 @@ started; it does not start it. The Workflow rail item is on (`NAV_FLAGS.workflow
 | Variable | Default | Purpose |
 |----------|---------|---------|
 | `FOXFLOW_ENCRYPTION_KEY` | falls back to `APP_ENCRYPTION_KEY` | Optional 32-byte key (hex or base64) encrypting the engine's credential store. Shares `APP_ENCRYPTION_KEY` when omitted. A malformed key is logged and the rest of the API still boots. |
-| `FOXFLOW_DB_PATH` | Image: `/data/workflow-engine.sqlite`. Otherwise `workflow-engine.sqlite` at the repo root | The engine's SQLite database. Keep it on `/data` in Docker so it survives recreate. |
+| `FOXFLOW_DB_PATH` | Image: `/data/workflow-engine.sqlite`. `foxschema` from npm or Homebrew: Fox's data folder. From source: `workflow-engine.sqlite` at the repo root | The engine's SQLite database. Keep it on `/data` in Docker so it survives recreate. |
 | `FOXFLOW_FILES_DIR` | Image: `/data/workflow-files`. Otherwise `workflow-files/` next to the engine database | The only directory the file pipes read or write. |
 | `FOXFLOW_PLUGINS_ALLOWLIST` | empty (load nothing) | `name@sha256:<hex>` pins. A name without a digest is ignored. |
 | `WORKFLOW_LOG_DIR` | `workflow-logs/` next to the engine database | Directory for the JSON / text run-event sinks. A sink target is a file name inside it, never a path. |

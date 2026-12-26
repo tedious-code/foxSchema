@@ -119,6 +119,8 @@ const publishPkg = {
   },
   engines: rootPkg.engines || { node: '>=22.5' },
   bin: srcPkg.bin,
+  // Keeps workflows that older versions saved in the package folder (src/keep-workflows.ts).
+  scripts: { postinstall: 'node dist/keep-workflows.js' },
   files: ['dist', 'ui-dist', 'resources', 'README.md', 'LICENSE', 'NOTICE'],
   dependencies: {
     '@napi-rs/keyring': srcPkg.dependencies['@napi-rs/keyring'],

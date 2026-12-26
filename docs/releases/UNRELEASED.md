@@ -3,6 +3,47 @@
 Notes for the next release. At ship time, rename this file to that version's
 `RELEASE_<version>.md` and use it as the GitHub Release body.
 
+## Updating no longer deletes your workflows
+
+An `npm install -g` update deleted every saved workflow, its credentials and its
+run history: they were stored inside the package. They are now in Fox's data
+folder, and this version moves them there on its first start.
+
+**On npm 12, update with this once** (not **Update now** in the app), or the old
+workflows are lost before Fox can move them:
+
+```bash
+npm install -g --allow-scripts=foxschema foxschema@latest
+```
+
+npm 11 and older need nothing extra. Docker was not affected.
+
+## Fox's data folder is private
+
+Other accounts on the same computer could read Fox's databases (accounts, query
+history; passwords in them are encrypted). The folder is now open to its owner
+only, also on an existing install.
+
+## Fixed: features that only worked from source
+
+In an installed Fox (npm, Docker, desktop) the page's own security rule stopped:
+
+- JavaScript and TypeScript cells in the SQL editor
+- the Zod schema boxes of the workflow HTTP and CSV steps
+- `=` formulas in number fields (`=100*1.1`)
+
+They work again. Typed code runs in a background worker without access to the
+page; the page itself still refuses to run text as code.
+
+A JavaScript cell can still call only your Fox server. To call another website, use a
+`-- @node` cell.
+
+## Fixed: Clone Table on SQLite with a UNIQUE rule
+
+It stopped halfway: the rows were in `<table>_1`, and the live table was empty,
+without its UNIQUE rule. If that happened to you, drop the empty table and rename
+`<table>_1` back.
+
 ## Sign in with Google, GitHub, Microsoft or email
 
 One switch, **Let people sign in with these** (profile menu → App users & roles →

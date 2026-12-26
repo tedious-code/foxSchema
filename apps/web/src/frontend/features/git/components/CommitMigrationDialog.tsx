@@ -254,7 +254,9 @@ export const CommitMigrationDialog: React.FC<{ open: boolean; onClose: () => voi
                     </pre>
                   </>
                 ) : (
-                  <p className="text-[11px] text-slate-500">Write a note to see the file.</p>
+                  <p className="text-[11px] text-slate-500">
+                    {plan.length === 0 ? 'The selected objects have no changes to commit. With No drops on, drops are left out.' : 'Write a note to see the file.'}
+                  </p>
                 )}
               </div>
             </>

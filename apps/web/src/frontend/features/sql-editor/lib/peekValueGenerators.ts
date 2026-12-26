@@ -357,16 +357,47 @@ export function evaluatePeekFormula(raw: string): string | null {
   const expr = trimmed.slice(1).replace(/\s+/g, '');
   if (!expr || !/^[\d.+\-*/()]+$/.test(expr)) return null;
   if (/[+]{2}|[-]{2}|[*\/]{2}|\(\)|^\.+|\.{2,}/.test(expr)) return null;
-  try {
-    // Expression already restricted to a digit/operator alphabet.
-    const result = Function(`"use strict"; return (${expr});`)() as unknown;
-    if (typeof result !== 'number' || !Number.isFinite(result)) return null;
-    // Avoid scientific notation noise for typical money/int edits.
-    if (Number.isInteger(result)) return String(result);
-    return String(Math.round(result * 1e8) / 1e8);
-  } catch {
-    return null;
-  }
+  const result = calculate(expr);
+  if (result === null || !Number.isFinite(result)) return null;
+  // Avoid scientific notation noise for typical money/int edits.
+  if (Number.isInteger(result)) return String(result);
+  return String(Math.round(result * 1e8) / 1e8);
+}
+
+/**
+ * The value of `expr` (numbers, + - * /, parentheses, signs), or null when it
+ * is not one. Worked out here because the served page may not compile text.
+ */
+function calculate(expr: string): number | null {
+  const tokens = expr.match(/\d+\.?\d*|\.\d+|[-+*/()]/g) ?? [];
+  if (tokens.join('') !== expr) return null;
+  let at = 0;
+  const sum = (): number => {
+    let value = product();
+    while (tokens[at] === '+' || tokens[at] === '-') value += tokens[at++] === '+' ? product() : -product();
+    return value;
+  };
+  const product = (): number => {
+    let value = factor();
+    while (tokens[at] === '*' || tokens[at] === '/') {
+      if (tokens[at++] === '*') value *= factor();
+      else value /= factor();
+    }
+    return value;
+  };
+  // NaN stands for "not a formula" and survives every operation after it.
+  const factor = (): number => {
+    const token = tokens[at++];
+    if (token === '-') return -factor();
+    if (token === '+') return factor();
+    if (token === '(') {
+      const value = sum();
+      return tokens[at++] === ')' ? value : NaN;
+    }
+    return token === undefined ? NaN : Number(token);
+  };
+  const value = sum();
+  return at === tokens.length && !Number.isNaN(value) ? value : null;
 }
 
 /** Apply formula on blur when present; otherwise return the raw value. */

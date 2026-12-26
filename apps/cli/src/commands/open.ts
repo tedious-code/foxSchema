@@ -8,11 +8,13 @@ import {
 } from 'node:fs';
 import chalk from 'chalk';
 import { ensureUiEnv } from '../runtime/ensureUiEnv';
+import { prepareWorkflowData } from '../runtime/workflowData';
 import { openBrowser } from '../runtime/openBrowser';
 import { launchAddress } from '../runtime/launchLink';
 import { resolveStaticDir, resolveUiServerEntry } from '../runtime/resolvePaths';
 import { readCliPackageVersion } from '../runtime/packageVersion';
 import {
+  DATA_DIR,
   DEFAULT_UI_PORT,
   PID_FILE,
   PORT_FILE,
@@ -410,6 +412,7 @@ export async function runOpen(opts: OpenOptions = {}): Promise<void> {
   }
 
   const keySource = ensureUiEnv();
+  prepareWorkflowData(DATA_DIR);
   const staticDir = resolveStaticDir();
   const { command, args } = resolveUiServerEntry();
 

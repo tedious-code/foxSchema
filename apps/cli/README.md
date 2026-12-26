@@ -23,6 +23,8 @@ docker pull 5nickels/foxschema:latest    # Docker, then recreate the container
 ```
 
 A running `foxschema` tells you when a new version is out and offers **Update now**.
+Workflows from 0.3.89 or older need one extra step on npm 12:
+[Update](https://github.com/tedious-code/foxschema/blob/main/docs/guides/install.md#update).
 What's new: [0.3.1 release notes](https://github.com/tedious-code/foxschema/blob/main/docs/releases/RELEASE_0.3.1.md).
 
 ## What's in 0.3

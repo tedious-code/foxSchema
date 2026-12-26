@@ -6,7 +6,7 @@
  */
 import type { ServerFeatureModule } from '../../platform/feature-module';
 import { getLogger } from '../../platform/logger/logger';
-import { createWorkflowRoutes } from './workflow.routes';
+import { createWorkflowAppRoutes, createWorkflowRoutes } from './workflow.routes';
 import {
   resolveWorkflowEncryptionKey,
   startProductionWorkflowEngine,
@@ -16,7 +16,10 @@ import { registerWorkflowEngine } from './runtime/register-engine';
 
 export const workflowFeature: ServerFeatureModule = {
   id: 'workflow',
-  mounts: [{ prefix: '/api/workflow', access: 'user', routes: () => createWorkflowRoutes() }],
+  mounts: [
+    { prefix: '/api/workflow', access: 'public', routes: () => createWorkflowAppRoutes() },
+    { prefix: '/api/workflow', access: 'user', routes: () => createWorkflowRoutes() },
+  ],
   async registerFastify(app, context) {
     if (!resolveWorkflowEncryptionKey().trim()) {
       getLogger().warn(

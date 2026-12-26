@@ -1,5 +1,6 @@
+import { DatabaseSync } from 'node:sqlite';
 import { describe, expect, it } from 'vitest';
-import type { ColumnInfo } from '@/shared/lib/types';
+import type { ColumnInfo, TableSchema } from '@/shared/lib/types';
 import {
   applyTypeSize,
   buildColumnDef,
@@ -773,6 +774,31 @@ describe('clone / archive table', () => {
     expect(sql).toContain('CREATE INDEX ix_orders_customer ON public.orders');
     expect(sql).toContain('FOREIGN KEY');
     expect(executableSqlStatements(plan.statements).length).toBeGreaterThan(2);
+  });
+
+  it('clones a SQLite table with a UNIQUE rule into statements SQLite runs, keeping the rule', () => {
+    const categories: TableSchema = {
+      name: 'categories',
+      objectType: 'TABLE',
+      columns: [
+        col({ name: 'id', type: 'INTEGER', nullable: false, primaryKey: true }),
+        col({ name: 'name', type: 'TEXT', nullable: false }),
+      ],
+      indices: [
+        { name: 'sqlite_autoindex_categories_1', columns: ['name'], unique: true, constraint: true },
+        { name: 'ix_categories_name', columns: ['name'], unique: false },
+      ],
+      foreignKeys: [],
+      primaryKey: { columns: ['id'] },
+    };
+    const plan = generateCloneTableSql({ table: categories, dialect: 'sqlite', existingTableNames: ['categories'] });
+    const db = new DatabaseSync(':memory:');
+    db.exec("CREATE TABLE categories (id INTEGER NOT NULL PRIMARY KEY, name TEXT NOT NULL, UNIQUE (name)); CREATE INDEX ix_categories_name ON categories (name); INSERT INTO categories VALUES (1, 'a')");
+    for (const sql of plan.statements) db.exec(sql);
+    expect(db.prepare('SELECT count(*) AS n FROM categories_1').get()).toEqual({ n: 1 });
+    db.exec("INSERT INTO categories VALUES (1, 'a')");
+    expect(() => db.exec("INSERT INTO categories VALUES (2, 'a')")).toThrow(/UNIQUE/);
+    expect(plan.statements.join('\n')).not.toMatch(/RENAME CONSTRAINT|sqlite_autoindex/);
   });
 
   it('generateCloneTableSql refuses Redis and MongoDB instead of writing DDL they cannot run', () => {

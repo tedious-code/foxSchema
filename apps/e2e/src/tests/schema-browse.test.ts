@@ -85,7 +85,7 @@ CREATE VIEW v_customers AS SELECT id, name FROM customers;
     const empty = driver.locator('[data-testid="schema-tree-empty"]');
     await empty.waitFor({ state: 'visible', timeout: 15_000 });
     // Not "No Comparison Active" — there is no comparison in this pane.
-    expect(await empty.innerText()).toMatch(/Nothing loaded/i);
+    expect(await empty.innerText()).toMatch(/Ready to browse a database/i);
   });
 
   it('reads one database from its own one-connection bar', async () => {

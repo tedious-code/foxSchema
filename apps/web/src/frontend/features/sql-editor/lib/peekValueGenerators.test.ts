@@ -3,7 +3,7 @@
  * Copyright 2024-2026 Huy Phan <huyplb@gmail.com>
  * SPDX-License-Identifier: Apache-2.0
  */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   evaluatePeekFormula,
   generatePeekValue,
@@ -56,6 +56,24 @@ describe('evaluatePeekFormula', () => {
     expect(evaluatePeekFormula('=1+2*3')).toBe('7');
     expect(evaluatePeekFormula('=(10+5)/3')).toBe('5');
     expect(evaluatePeekFormula('=100*1.1')).toBe('110');
+    expect(evaluatePeekFormula('=10-2-3')).toBe('5');
+    expect(evaluatePeekFormula('=8/2/2')).toBe('2');
+    expect(evaluatePeekFormula('=-(2+.5)*-4')).toBe('10');
+  });
+
+  it('works where the page may not compile text, as the served app', () => {
+    vi.stubGlobal('Function', () => {
+      throw new EvalError('unsafe-eval is not allowed');
+    });
+    try {
+      expect(evaluatePeekFormula('=1+2*3')).toBe('7');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('leaves what is not a whole formula alone', () => {
+    for (const raw of ['=1+', '=(1+2', '=1)', '=1/0', '=1.2.3', '=2(3)', '=*2']) expect(evaluatePeekFormula(raw)).toBeNull();
   });
 
   it('rejects unsafe or non-formula input', () => {

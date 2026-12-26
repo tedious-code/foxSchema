@@ -77,6 +77,16 @@ page; the page itself still refuses to run text as code.
 A JavaScript cell can still call only your Fox server. To call another website, use a
 `-- @node` cell.
 
+## Fixed: a restored SQLite or DuckDB file was not noticed
+
+If a database file was deleted, replaced or restored from a backup while Fox was
+running, Fox went on reading the old one until it was restarted, in every feature
+including Compare. It now reads the new file at once. If the file is gone, it says
+so. Work already running on the old file finishes there first.
+
+When you restore a SQLite file, also delete the `-wal` and `-shm` files beside it.
+SQLite would otherwise apply the old changes in them to the restored database.
+
 ## Fixed: Clone Table on SQLite with a UNIQUE rule
 
 It stopped halfway: the rows were in `<table>_1`, and the live table was empty,

@@ -1576,8 +1576,8 @@ button; it goes quiet when the two match.
   could not be sent says why, and is sent again at the next check while the
   change is still there.
 - Database users and roles are not checked, only schema objects.
-- If a SQLite file is **replaced** by another file with the same name (a restore,
-  for example), restart Fox: it goes on reading the old one until then.
+- When you restore a SQLite file from a backup, also delete the `-wal` and `-shm`
+  files beside it. Otherwise SQLite applies the old changes to the restored file.
 
 Monitors and alerts belong to the workspace. Seeing them takes permission to
 compare (`schema.compare`); creating, changing, checking or accepting takes

@@ -7,7 +7,7 @@
  * real providers, the real metadata store and snapshot store, a fixed clock,
  * and a mailer that records instead of sending.
  */
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, renameSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -122,6 +122,20 @@ beforeAll(async () => {
 beforeEach(() => {
   sent.length = 0;
   mail = 'on';
+});
+
+describe('a SQLite file replaced at the same path', () => {
+  it('is read as the new file, without a restart', async () => {
+    const db = database();
+    const { id } = await service.create(alice, input(await connect(db.path)));
+    await scheduled(id);
+    expect(await state(id)).toMatchObject({ status: 'ok' });
+    const restored = database(`${SCHEMA} CREATE TABLE refunds (id INTEGER PRIMARY KEY);`);
+    renameSync(restored.path, db.path);
+    await scheduled(id);
+    expect(await state(id)).toMatchObject({ status: 'drift', openChanges: 1 });
+    expect(names()).toEqual(['*ADDED refunds']);
+  });
 });
 
 describe('an unchanged schema', () => {

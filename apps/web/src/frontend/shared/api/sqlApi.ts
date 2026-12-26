@@ -96,6 +96,28 @@ export async function executeSql(
   return data.session ? { results: data.results, session: data.session } : { results: data.results };
 }
 
+/**
+ * Request an execution plan for a single read-only statement via the dedicated
+ * server-side EXPLAIN endpoint (SQL Server / Azure SQL Showplan XML).
+ */
+export async function explainSql(
+  ref: ConnectionRef,
+  sql: string,
+  opts?: { analyze?: boolean; signal?: AbortSignal }
+): Promise<{ results: SqlStatementResult[] }> {
+  const data = await api.post<{ results?: SqlStatementResult[]; error?: string }>(
+    '/sql/explain',
+    {
+      ...ref,
+      sql,
+      ...(opts?.analyze !== undefined ? { analyze: opts.analyze } : {}),
+    },
+    opts?.signal ? { signal: opts.signal } : undefined
+  );
+  if (!data.results) throw new Error(data.error || 'Explain failed: no results returned.');
+  return { results: data.results };
+}
+
 /** Server Beam endpoint on the wire (alias → saved connection). */
 export type BeamEndpointPayload = {
   alias: string;

@@ -22,7 +22,7 @@ import { useSyncStore } from '@/features/compare';
 import { SCHEMA_ROUTINE_SCOPE, useSqlEditorStore } from '@/features/sql-editor/state/useSqlEditorStore';
 import { useAuthStore } from '@/platform/authStore';
 import { toast } from '@/platform/toastStore';
-import { executeSql } from '@/shared/api/sqlApi';
+import { executeSql, explainSql } from '@/shared/api/sqlApi';
 import { getSessionPassword } from '@/shared/lib/sessionPasswords';
 import { splitSqlStatements } from '@/shared/lib/sql-splitter';
 import { writeClipboard } from '@/shared/utils/clipboard';
@@ -40,6 +40,7 @@ import {
   findSqlHighlightRanges,
   parseExplainResult,
   supportsExplainAnalyze,
+  usesServerExplainEndpoint,
   type ParsedExplainPlan,
 } from '../lib/explainPlan';
 import { ConnectionChecklist } from './ConnectionChecklist';
@@ -438,6 +439,16 @@ export const SqlEditorView: React.FC = () => {
     });
   }, []);
 
+  const onCopyExplainIndexSql = useCallback((sql: string) => {
+    void writeClipboard(sql).then((ok) => {
+      toast({
+        tone: ok ? 'success' : 'warning',
+        title: ok ? 'Copied CREATE INDEX SQL' : 'Copy failed',
+        durationMs: 2_000,
+      });
+    });
+  }, []);
+
   const runExplain = useCallback(
     (analyze: boolean, overrideSql?: string) => {
       const primaryConn = firstSelected;
@@ -478,14 +489,20 @@ export const SqlEditorView: React.FC = () => {
 
       void (async () => {
         try {
-          const execRes = await executeSql(
-            { connectionId: primaryConn.id, password },
-            [built.sql],
-            500,
-            0,
-            undefined,
-            { signal: controller.signal }
-          );
+          const execRes = usesServerExplainEndpoint(primaryConn.dialect)
+            ? await explainSql(
+                { connectionId: primaryConn.id, password },
+                built.sql,
+                { analyze, signal: controller.signal }
+              )
+            : await executeSql(
+                { connectionId: primaryConn.id, password },
+                [built.sql],
+                500,
+                0,
+                undefined,
+                { signal: controller.signal }
+              );
           if (controller.signal.aborted) return;
           const firstRes = execRes.results[0];
           if (!firstRes) {
@@ -510,7 +527,7 @@ export const SqlEditorView: React.FC = () => {
             });
             return;
           }
-          const parsed = parseExplainResult(primaryConn.dialect, firstRes);
+          const parsed = parseExplainResult(primaryConn.dialect, firstRes, stmt);
           setExplainState({
             open: true,
             loading: false,
@@ -1334,6 +1351,7 @@ export const SqlEditorView: React.FC = () => {
         sqlHighlights={explainSqlHighlights}
         onClose={closeExplainModal}
         onCopyRaw={onCopyExplainRaw}
+        onCopyIndexSql={onCopyExplainIndexSql}
         onRunAnalyze={onRunExplainAnalyze}
       />
     </div>

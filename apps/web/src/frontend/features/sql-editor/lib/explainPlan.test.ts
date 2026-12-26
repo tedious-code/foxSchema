@@ -8,8 +8,10 @@ import type { SqlStatementResult } from '@/shared/api/sqlApi';
 import {
   buildExplainSql,
   findSqlHighlightRanges,
+  inferSuggestedIndexes,
   parseExplainResult,
   supportsExplainAnalyze,
+  usesServerExplainEndpoint,
   type ExplainHotspot,
 } from './explainPlan';
 
@@ -24,9 +26,18 @@ function okResult(columns: string[], rows: unknown[][]): SqlStatementResult {
   };
 }
 
-describe('supportsExplainAnalyze', () => {
-  it('returns true only for dialects with EXPLAIN ANALYZE support', () => {
-    for (const d of ['postgres', 'cockroachdb', 'yugabytedb', 'mysql', 'mariadb', 'duckdb']) {
+describe('supportsExplainAnalyze & usesServerExplainEndpoint', () => {
+  it('returns true only for dialects with EXPLAIN ANALYZE / actual-plan support', () => {
+    for (const d of [
+      'postgres',
+      'cockroachdb',
+      'yugabytedb',
+      'mysql',
+      'mariadb',
+      'duckdb',
+      'sqlserver',
+      'azuresql',
+    ]) {
       expect(supportsExplainAnalyze(d)).toBe(true);
     }
     for (const d of [
@@ -34,8 +45,6 @@ describe('supportsExplainAnalyze', () => {
       'tidb',
       'redshift',
       'clickhouse',
-      'sqlserver',
-      'azuresql',
       'oracle',
       'db2',
       'redis',
@@ -43,6 +52,15 @@ describe('supportsExplainAnalyze', () => {
       '',
     ]) {
       expect(supportsExplainAnalyze(d)).toBe(false);
+    }
+  });
+
+  it('usesServerExplainEndpoint returns true only for SQL Server & Azure SQL', () => {
+    expect(usesServerExplainEndpoint('sqlserver')).toBe(true);
+    expect(usesServerExplainEndpoint('azuresql')).toBe(true);
+    expect(usesServerExplainEndpoint('SQLSERVER')).toBe(true);
+    for (const d of ['postgres', 'mysql', 'sqlite', 'duckdb', 'oracle', '']) {
+      expect(usesServerExplainEndpoint(d)).toBe(false);
     }
   });
 });
@@ -120,8 +138,23 @@ describe('buildExplainSql', () => {
     });
   });
 
+  it('returns clean validated SQL for SQL Server & Azure SQL (both estimated and analyze)', () => {
+    expect(buildExplainSql('SELECT * FROM dbo.orders;', 'sqlserver')).toEqual({
+      sql: 'SELECT * FROM dbo.orders',
+    });
+    expect(buildExplainSql('SELECT * FROM dbo.orders;', 'azuresql', { analyze: true })).toEqual({
+      sql: 'SELECT * FROM dbo.orders',
+    });
+    expect(buildExplainSql('DELETE FROM dbo.orders', 'sqlserver')).toEqual({
+      error: 'Explain only runs read-only SELECT queries.',
+    });
+    expect(buildExplainSql('UPDATE dbo.orders SET status = 1', 'azuresql', { analyze: true })).toEqual({
+      error: 'Explain only runs read-only SELECT queries.',
+    });
+  });
+
   it('returns an unsupported message for engines without 1-click EXPLAIN', () => {
-    for (const dialect of ['sqlserver', 'azuresql', 'oracle', 'db2', 'redis', 'mongodb']) {
+    for (const dialect of ['oracle', 'db2', 'redis', 'mongodb']) {
       expect(buildExplainSql('SELECT 1', dialect)).toEqual({
         error: `1-click EXPLAIN is not supported for ${dialect} yet.`,
       });
@@ -737,5 +770,316 @@ describe('findSqlHighlightRanges', () => {
   it('returns an empty array when sql or hotspots are empty', () => {
     expect(findSqlHighlightRanges('', [])).toEqual([]);
     expect(findSqlHighlightRanges('SELECT 1', [])).toEqual([]);
+  });
+});
+
+describe('SQL Server & Azure SQL XML Showplan parsing', () => {
+  const sampleShowPlanXml = `
+    <ShowPlanXML xmlns="http://schemas.microsoft.com/sqlserver/2004/07/showplan">
+      <BatchSequence>
+        <Batch>
+          <Statements>
+            <StmtSimple StatementText="SELECT c.name, o.total FROM dbo.customers c INNER JOIN dbo.orders o ON o.customer_id = c.id WHERE o.status = 'open' ORDER BY o.created_at DESC">
+              <QueryPlan>
+                <MissingIndexes>
+                  <MissingIndexGroup Impact="84.65">
+                    <MissingIndex Database="[ShopDB]" Schema="[dbo]" Table="[orders]">
+                      <ColumnGroup Usage="EQUALITY">
+                        <Column Name="[customer_id]" ColumnId="2" />
+                        <Column Name="[status]" ColumnId="3" />
+                      </ColumnGroup>
+                      <ColumnGroup Usage="INEQUALITY">
+                        <Column Name="[created_at]" ColumnId="5" />
+                      </ColumnGroup>
+                      <ColumnGroup Usage="INCLUDE">
+                        <Column Name="[total]" ColumnId="4" />
+                      </ColumnGroup>
+                    </MissingIndex>
+                  </MissingIndexGroup>
+                </MissingIndexes>
+                <RelOp NodeId="0" PhysicalOp="Sort" LogicalOp="Sort" EstimateRows="250" EstimatedTotalSubtreeCost="14.50" EstimatedCPU="0.12" EstimatedIO="0.05">
+                  <RunTimeInformation>
+                    <RunTimeCountersPerThread Thread="0" ActualRows="240" ActualElapsedms="55" ActualExecutions="1" />
+                  </RunTimeInformation>
+                  <Sort>
+                    <RelOp NodeId="1" PhysicalOp="Nested Loops" LogicalOp="Inner Join" EstimateRows="250" EstimatedTotalSubtreeCost="12.00" EstimatedCPU="0.08" EstimatedIO="0.00">
+                      <RunTimeInformation>
+                        <RunTimeCountersPerThread Thread="0" ActualRows="240" ActualElapsedms="42" ActualExecutions="1" />
+                      </RunTimeInformation>
+                      <NestedLoops>
+                        <RelOp NodeId="2" PhysicalOp="Clustered Index Scan" LogicalOp="Clustered Index Scan" EstimateRows="5000" EstimatedTotalSubtreeCost="8.00" EstimatedCPU="0.05" EstimatedIO="7.95">
+                          <RunTimeInformation>
+                            <RunTimeCountersPerThread Thread="0" ActualRows="5000" ActualElapsedms="25" ActualExecutions="1" />
+                          </RunTimeInformation>
+                          <IndexScan>
+                            <Object Database="[ShopDB]" Schema="[dbo]" Table="[customers]" Index="[PK_customers]" />
+                          </IndexScan>
+                        </RelOp>
+                        <RelOp NodeId="3" PhysicalOp="Index Seek" LogicalOp="Index Seek" EstimateRows="240" EstimatedTotalSubtreeCost="1.50" EstimatedCPU="0.01" EstimatedIO="0.02">
+                          <RunTimeInformation>
+                            <RunTimeCountersPerThread Thread="0" ActualRows="240" ActualElapsedms="4" ActualExecutions="5000" />
+                          </RunTimeInformation>
+                          <IndexScan>
+                            <Object Database="[ShopDB]" Schema="[dbo]" Table="[orders]" Index="[IX_orders_customer]" />
+                          </IndexScan>
+                        </RelOp>
+                      </NestedLoops>
+                    </RelOp>
+                  </Sort>
+                </RelOp>
+              </QueryPlan>
+            </StmtSimple>
+          </Statements>
+        </Batch>
+      </BatchSequence>
+    </ShowPlanXML>
+  `;
+
+  it('parses RelOp hierarchy, runtime counters, warnings, friendly copy, and native MissingIndexes SQL', () => {
+    const parsed = parseExplainResult(
+      'sqlserver',
+      okResult(['Microsoft SQL Server 2005 XML Showplan'], [[sampleShowPlanXml]])
+    );
+
+    expect(parsed.dialect).toBe('sqlserver');
+    expect(parsed.analyzed).toBe(true);
+    expect(parsed.summary.actualTotalMs).toBe(55);
+    expect(parsed.summary.joinCount).toBe(1);
+    expect(parsed.summary.indexScanCount).toBe(1);
+    expect(parsed.nodes).toHaveLength(1);
+
+    const sortNode = parsed.nodes[0]!;
+    expect(sortNode.id).toBe('mssql-0');
+    expect(sortNode.label).toBe('Sort');
+    expect(sortNode.category).toBe('sort');
+    expect(sortNode.warning).toBe('temp-sort');
+    expect(sortNode.actualRows).toBe(240);
+    expect(sortNode.actualMs).toBe(55);
+    expect(sortNode.friendlyTitle).toBe('Sorts rows in memory/temp');
+
+    const joinNode = sortNode.children[0]!;
+    expect(joinNode.id).toBe('mssql-1');
+    expect(joinNode.label).toBe('Nested Loops');
+    expect(joinNode.category).toBe('join');
+    expect(joinNode.warning).toBe('costly-join');
+    expect(joinNode.heat).toBe('hot');
+    expect(joinNode.friendlyTitle).toBe('Joins customers with orders (Nested Loop)');
+
+    const scanNode = joinNode.children[0]!;
+    expect(scanNode.id).toBe('mssql-2');
+    expect(scanNode.label).toBe('Clustered Index Scan');
+    expect(scanNode.relation).toBe('customers');
+    expect(scanNode.indexName).toBe('PK_customers');
+    expect(scanNode.warning).toBe('full-scan');
+    expect(scanNode.heat).toBe('hot'); // 8.0 / 14.5 = 55.2% >= 40%
+    expect(scanNode.friendlyTitle).toBe('Reads every row in customers');
+    expect(scanNode.friendlyDescription).toContain('entire table');
+
+    const seekNode = joinNode.children[1]!;
+    expect(seekNode.id).toBe('mssql-3');
+    expect(seekNode.label).toBe('Index Seek');
+    expect(seekNode.relation).toBe('orders');
+    expect(seekNode.indexName).toBe('IX_orders_customer');
+    expect(seekNode.isIndexScan).toBe(true);
+    expect(seekNode.actualLoops).toBe(5000);
+    expect(seekNode.heat).toBe('normal');
+    expect(seekNode.friendlyTitle).toBe('Fast index lookup on orders');
+    expect(seekNode.friendlyDescription).toContain('Fast');
+
+    // Native <MissingIndexes> generates exact T-SQL CREATE NONCLUSTERED INDEX ... INCLUDE (...)
+    expect(parsed.suggestedIndexes).toHaveLength(1);
+    const sug = parsed.suggestedIndexes[0]!;
+    expect(sug.table).toBe('dbo.orders');
+    expect(sug.columns).toEqual(['customer_id', 'status', 'created_at']);
+    expect(sug.includeColumns).toEqual(['total']);
+    expect(sug.impactPct).toBe(84.7);
+    expect(sug.createIndexSql).toBe(
+      'CREATE NONCLUSTERED INDEX [IX_orders_customer_id_status_created_at] ON [dbo].[orders] ([customer_id], [status], [created_at]) INCLUDE ([total]);'
+    );
+    expect(sug.reason).toContain('84.7%');
+  });
+
+  it('classifies Key Lookup and Hash Match (Aggregate) accurately on Azure SQL', () => {
+    const xml = `
+      <ShowPlanXML xmlns="http://schemas.microsoft.com/sqlserver/2004/07/showplan">
+        <BatchSequence><Batch><Statements><StmtSimple>
+          <QueryPlan>
+            <RelOp NodeId="0" PhysicalOp="Hash Match" LogicalOp="Aggregate" EstimateRows="10" EstimatedTotalSubtreeCost="5.0">
+              <Hash>
+                <RelOp NodeId="1" PhysicalOp="Key Lookup" LogicalOp="Key Lookup" EstimateRows="200" EstimatedTotalSubtreeCost="4.0">
+                  <IndexScan Lookup="1">
+                    <Object Database="[App]" Schema="[dbo]" Table="[invoices]" Index="[PK_invoices]" />
+                  </IndexScan>
+                </RelOp>
+              </Hash>
+            </RelOp>
+          </QueryPlan>
+        </StmtSimple></Statements></Batch></BatchSequence>
+      </ShowPlanXML>
+    `;
+
+    const parsed = parseExplainResult('azuresql', okResult(['XML'], [[xml]]));
+    expect(parsed.nodes[0]!.category).toBe('aggregate');
+    expect(parsed.nodes[0]!.label).toBe('Hash Match (Aggregate)');
+
+    const lookup = parsed.nodes[0]!.children[0]!;
+    expect(lookup.category).toBe('scan');
+    expect(lookup.warning).toBe('costly-join');
+    expect(lookup.tuningTip).toContain('INCLUDE');
+    expect(lookup.friendlyTitle).toBe('Extra table lookup on invoices');
+  });
+});
+
+describe('Cross-Dialect Missing Index Advisor & Fresher-Friendly Summaries', () => {
+  it('generates Postgres CREATE INDEX CONCURRENTLY IF NOT EXISTS for correlated subquery & aliased join', () => {
+    const sql =
+      'SELECT c.name, (SELECT count(*) FROM demo_b.order_items oi WHERE oi.order_id = o.id) AS item_cnt ' +
+      'FROM demo_b.customers c INNER JOIN demo_b.orders o ON o.customer_id = c.id ' +
+      "WHERE o.status = 'pending'";
+
+    const pgPlan = [
+      {
+        Plan: {
+          'Node Type': 'Hash Join',
+          'Join Type': 'Inner',
+          'Startup Cost': 1.0,
+          'Total Cost': 250.0,
+          'Plan Rows': 400,
+          'Hash Cond': '(o.customer_id = c.id)',
+          Plans: [
+            {
+              'Node Type': 'Seq Scan',
+              'Relation Name': 'orders',
+              'Startup Cost': 0,
+              'Total Cost': 120.0,
+              'Plan Rows': 5000,
+              Filter: "(status = 'pending'::text)",
+            },
+            {
+              'Node Type': 'Index Scan',
+              'Relation Name': 'customers',
+              'Index Name': 'customers_pkey',
+              'Startup Cost': 0.15,
+              'Total Cost': 12.0,
+              'Plan Rows': 200,
+            },
+            {
+              'Node Type': 'Aggregate',
+              'Parent Relationship': 'SubPlan',
+              'Subplan Name': 'SubPlan 1',
+              'Startup Cost': 0.1,
+              'Total Cost': 110.0,
+              'Plan Rows': 1,
+              Plans: [
+                {
+                  'Node Type': 'Seq Scan',
+                  'Relation Name': 'order_items',
+                  'Startup Cost': 0,
+                  'Total Cost': 105.0,
+                  'Plan Rows': 300,
+                  Filter: '(order_id = o.id)',
+                },
+              ],
+            },
+          ],
+        },
+      },
+    ];
+
+    const parsed = parseExplainResult(
+      'postgres',
+      okResult(['QUERY PLAN'], [[JSON.stringify(pgPlan)]]),
+      sql
+    );
+
+    // Friendly summaries present on every node
+    const rootJoin = parsed.nodes[0]!;
+    expect(rootJoin.friendlyTitle).toBe('Joins orders with customers (Hash Join)');
+    expect(rootJoin.friendlyDescription).toContain('Slow join');
+    expect(rootJoin.children[0]!.friendlyTitle).toBe('Reads every row in orders');
+    expect(rootJoin.children[1]!.friendlyTitle).toBe('Fast index lookup on customers');
+    expect(rootJoin.children[2]!.friendlyTitle).toBe('Runs subquery once per row');
+    expect(rootJoin.children[2]!.friendlyDescription).toContain('Slow');
+
+    // Missing index suggestions sorted with correlated subquery first
+    expect(parsed.suggestedIndexes.length).toBe(2);
+
+    const subSug = parsed.suggestedIndexes[0]!;
+    expect(subSug.table).toBe('demo_b.order_items');
+    expect(subSug.columns).toEqual(['order_id']);
+    expect(subSug.createIndexSql).toBe(
+      'CREATE INDEX CONCURRENTLY IF NOT EXISTS "idx_order_items_order_id" ON "demo_b"."order_items" ("order_id");'
+    );
+    expect(subSug.reason).toContain('correlated subquery');
+
+    const ordersSug = parsed.suggestedIndexes[1]!;
+    expect(ordersSug.table).toBe('demo_b.orders');
+    expect(ordersSug.columns).toContain('status');
+    expect(ordersSug.columns).toContain('customer_id');
+    expect(ordersSug.createIndexSql).toContain(
+      'CREATE INDEX CONCURRENTLY IF NOT EXISTS "idx_orders_'
+    );
+    expect(ordersSug.createIndexSql).toContain('ON "demo_b"."orders"');
+  });
+
+  it('generates SQLite CREATE INDEX IF NOT EXISTS for correlated subquery & unindexed join', () => {
+    const sql =
+      'SELECT c.name, (SELECT count(*) FROM order_items WHERE order_id = o.id) ' +
+      'FROM customers c JOIN orders o ON o.customer_id = c.id';
+
+    const parsed = parseExplainResult(
+      'sqlite',
+      okResult(
+        ['id', 'parent', 'notused', 'detail'],
+        [
+          [2, 0, 0, 'SCAN customers'],
+          [4, 0, 0, 'SCAN orders'],
+          [8, 0, 0, 'CORRELATED SCALAR SUBQUERY 1'],
+          [11, 8, 0, 'SCAN order_items'],
+        ]
+      ),
+      sql
+    );
+
+    expect(parsed.suggestedIndexes.length).toBeGreaterThanOrEqual(2);
+    const itemsSug = parsed.suggestedIndexes.find((s) => s.table === 'order_items');
+    expect(itemsSug).toBeDefined();
+    expect(itemsSug!.columns).toEqual(['order_id']);
+    expect(itemsSug!.createIndexSql).toBe(
+      'CREATE INDEX IF NOT EXISTS "idx_order_items_order_id" ON "order_items" ("order_id");'
+    );
+    expect(itemsSug!.reason).toContain('correlated subquery');
+
+    const ordersSug = parsed.suggestedIndexes.find((s) => s.table === 'orders');
+    expect(ordersSug).toBeDefined();
+    expect(ordersSug!.columns).toEqual(['customer_id']);
+    expect(ordersSug!.createIndexSql).toBe(
+      'CREATE INDEX IF NOT EXISTS "idx_orders_customer_id" ON "orders" ("customer_id");'
+    );
+  });
+
+  it('formats dialect-specific CREATE INDEX syntax for CockroachDB and MySQL', () => {
+    const sql = 'SELECT * FROM orders o WHERE o.customer_id = 42';
+    const fakeNodes = [
+      {
+        id: 'n1',
+        label: 'Seq Scan',
+        relation: 'orders',
+        warning: 'seq-scan' as const,
+        children: [],
+      },
+    ];
+
+    const crdb = inferSuggestedIndexes('cockroachdb', sql, fakeNodes);
+    expect(crdb).toHaveLength(1);
+    expect(crdb[0]!.createIndexSql).toBe(
+      'CREATE INDEX IF NOT EXISTS "idx_orders_customer_id" ON "orders" ("customer_id");'
+    );
+
+    const mysql = inferSuggestedIndexes('mysql', sql, fakeNodes);
+    expect(mysql).toHaveLength(1);
+    expect(mysql[0]!.createIndexSql).toBe(
+      'CREATE INDEX `idx_orders_customer_id` ON `orders` (`customer_id`);'
+    );
   });
 });

@@ -62,6 +62,7 @@ const REVIEWED_READS = [
   'POST /api/schema/top-sql',
   'POST /api/sql/code-cell/transpile',
   'POST /api/sql/execute',
+  'POST /api/sql/explain',
   // Rolls back and closes only the caller's own editor sessions: it changes
   // nothing another visitor shares, and a read-only visitor's SELECTs open
   // sessions too, so it must be able to end them.

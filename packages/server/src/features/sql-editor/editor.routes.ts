@@ -35,6 +35,11 @@ import type { CodeCellRequestBody } from './code-cell-execute.service';
 import { validateCodeCellRequest } from './code-cell-execute.service';
 import { clampMaxRows, type StatementResult } from './sql-execute.service';
 import {
+  isSqlServerExplainDialect,
+  runSqlServerExplain,
+  validateExplainSql,
+} from './sql-explain.service';
+import {
   EditorSessionError,
   executeEditorStatements,
   SESSION_ID,
@@ -397,6 +402,51 @@ export function createEditorRoutes(deps: EditorRouteDeps): Router {
         return;
       }
       sendThrown(res, error, 'Query execution failed');
+    }
+  });
+
+  // Safe, read-only EXPLAIN execution for SQL Server / Azure SQL using an
+  // isolated dedicated connection (SET SHOWPLAN_XML ON / SET STATISTICS XML ON).
+  router.post('/sql/explain', reads, sqlExecuteLimiter, async (req: AppRequest, res: FastifyReply) => {
+    const authed = req as AuthedRequest;
+    if (denyUnless(authed, res, 'editor.run')) return;
+    const { sql, analyze, ...ref } = (req.body ?? {}) as ConnectionRef & {
+      sql?: unknown;
+      analyze?: unknown;
+    };
+    if (typeof sql !== 'string' || !deps.isRunnableStatement(sql)) {
+      sendError(res, 'invalid_input', `sql must be a non-empty string under ${deps.MAX_STATEMENT_LENGTH} characters.`);
+      return;
+    }
+    if (analyze !== undefined && typeof analyze !== 'boolean') {
+      sendError(res, 'invalid_input', 'analyze must be true or false.');
+      return;
+    }
+    let resolved;
+    try {
+      resolved = await deps.resolveRef(scopeOf(authed), ref);
+    } catch (error: unknown) {
+      sendConnectionRefError(res, error);
+      return;
+    }
+    const { dialect } = resolved;
+    if (!isSqlServerExplainDialect(dialect)) {
+      sendError(res, 'invalid_input', `EXPLAIN endpoint only supports SQL Server and Azure SQL (got ${dialect}).`);
+      return;
+    }
+    const refusal = validateExplainSql(sql, dialect);
+    if (refusal) {
+      sendError(res, 'invalid_input', refusal);
+      return;
+    }
+    try {
+      const result = await runSqlServerExplain(dialect, resolved.option, sql, {
+        analyze: analyze === true,
+        schema: resolved.schema,
+      });
+      res.send({ results: [result] });
+    } catch (error: unknown) {
+      sendThrown(res, error, 'Query explain failed');
     }
   });
 

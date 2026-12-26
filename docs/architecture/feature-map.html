@@ -802,7 +802,7 @@ const FEATURES = [
     ui: 'Utils', api: 'through /api/sql/execute', code: 'sql utilities/type-drop, providers/*/*.type-drop · web TypeDropPanel', perms: 'utility.access, editor.ddl',
     tables: '—', tests: 'sql 43 · web 10 · live: PostgreSQL, SQL Server, DuckDB' },
   { id: 'utilities.insights', area: 'utilities', name: 'Server insights',
-    subs: ['Pool, sessions, system, sizes', 'Lock blocking tree and live auto-refresh', 'Table health: analyze / vacuum / optimize', 'Health Scorecard (0–100, secret-free export)', 'Server Config & Drift (redacted; not DuckDB / Redshift / Redis / MongoDB)', 'Table insight', 'Query files'],
+    subs: ['Pool, sessions, system, sizes', 'Lock blocking tree and live auto-refresh', 'Table health: analyze / vacuum / optimize', 'Health Scorecard (0–100, early warnings, secret-free export)', 'Server Config & Drift (redacted; not DuckDB / Redshift / Redis / MongoDB)', 'Table insight', 'Query files'],
     ui: 'Utils', api: '/api/schema/dba-utility, /api/schema/table-insight, /api/schema/session-locks, /api/schema/session-control, /api/schema/table-health, /api/schema/table-maintenance, /api/schema/server-config',
     code: 'server access (dba-utilities, server-config) · web LockBlockingTree, dbaHealthScorecard, serverConfigDiff', perms: 'utility.access; cancel / kill and maintenance also utility.dba.control', tables: '—', tests: 'sql 2 · web scorecard / config / lock-tree · utilities e2e' },
   { id: 'utilities.backup', area: 'utilities', name: 'Backup & Restore',

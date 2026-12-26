@@ -357,7 +357,7 @@ the page-epoch guard, bookmarks and recents, SQL variables.
 | Workflow pipe, runtime, or store | `packages/workflow-engine/` — in-process Fastify plugins in `packages/server/src/features/workflow/runtime/` ([workflow.md](../guides/workflow.md)). HTTP SSRF: `pipes/http/http-target.ts` (`FOXFLOW_ALLOW_PRIVATE_HTTP`). FoxSchema compare / snapshot: `packages/server/src/features/workflow/foxschema-bridge.service.ts`. SQLite / DuckDB shared-handle serialization: `pipes/db/shared-handle-gate.ts`. |
 | Node code-cell `fetch` SSRF | `packages/server/src/features/sql-editor/code-cell-fetch-guard.service.ts` (`FOX_CODE_CELL_ALLOW_PRIVATE_FETCH`) |
 | Top-SQL Profiler / Server Config | `packages/server/src/features/access/top-sql.service.ts`, `server-config.service.ts`; web `TopSqlProfilerModal`, `ServerConfigModal` |
-| Safe Index Advisor / Health Scorecard | web `features/utilities/lib/indexAdvisor.ts`, `dbaHealthScorecard.ts` (read-only; DDL runs through Index Management / execute) |
+| Safe Index Advisor / Health Scorecard | web `features/utilities/lib/indexAdvisor.ts`, `dbaHealthScorecard.ts`, `earlyWarningChecks.ts` (its early warnings: per-engine catalog SQL in features `providers/<d>/*.early-warning.ts`, run by server `access/early-warning.service.ts`) (read-only; DDL runs through Index Management / execute) |
 
 ## Checks to run
 

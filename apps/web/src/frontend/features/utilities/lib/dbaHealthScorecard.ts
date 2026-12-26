@@ -16,6 +16,8 @@ import type {
 } from '@/shared/api/schemaApi';
 import { matchIndexFragmentationRow } from '@/shared/api/schemaApi';
 import type { TableSchema } from '@/shared/lib/types';
+import type { EarlyWarningCheckId, EarlyWarningReport } from '@foxschema/ui-shared';
+import { EARLY_WARNING_WEIGHT, evaluateEarlyWarnings } from './earlyWarningChecks';
 
 export type ScorecardSeverity = 'critical' | 'warning' | 'healthy' | 'skipped';
 
@@ -27,7 +29,8 @@ export type ScorecardCheckId =
   | 'blocking-locks'
   | 'idle-in-transaction'
   | 'table-bloat'
-  | 'unused-indexes';
+  | 'unused-indexes'
+  | EarlyWarningCheckId;
 
 export interface ScorecardCheckItem {
   id: ScorecardCheckId;
@@ -59,6 +62,9 @@ export interface ScorecardProbeInput {
   system?: DbaUtilityResponse['system'] | null;
   tableHealth?: TableHealthResponse | null;
   indexes?: ScorecardIndexInput[] | null;
+  earlyWarnings?: EarlyWarningReport | null;
+  /** Why `earlyWarnings` is missing, when the whole request failed. */
+  earlyWarningsError?: string;
   /** Optional human-readable skip reasons keyed by check id. */
   skipReasons?: Partial<Record<ScorecardCheckId, string>>;
 }
@@ -99,9 +105,17 @@ const CHECK_WEIGHT: Record<ScorecardCheckId, number> = {
   'idle-in-transaction': 15,
   'table-bloat': 15,
   'unused-indexes': 8,
+  ...EARLY_WARNING_WEIGHT,
 };
 
-const FULL_WEIGHT = Object.values(CHECK_WEIGHT).reduce((a, b) => a + b, 0);
+/**
+ * Below this much weight a run is small, and its deductions count for more. It
+ * is what the first five checks add up to, so their scores did not change when
+ * the early-warning checks were added.
+ */
+const BASE_WEIGHT = 88;
+/** Warnings alone never score as low as something critical. */
+const LOWEST_SCORE_WITHOUT_CRITICAL = 50;
 
 type EngineFamily = 'postgres' | 'mysql' | 'sqlserver' | 'other';
 
@@ -664,17 +678,22 @@ export function computeDbaHealthScorecard(input: ScorecardProbeInput): DbaHealth
     evaluateIdleInTransaction(input.sessions, input.skipReasons?.['idle-in-transaction'], input.dialect),
     evaluateTableBloat(input.tableHealth, input.skipReasons?.['table-bloat'], input.dialect),
     evaluateUnusedIndexes(input.indexes, input.skipReasons?.['unused-indexes']),
+    ...evaluateEarlyWarnings(
+      input.earlyWarnings,
+      sanitizeUriText(input.earlyWarningsError) || 'The early-warning checks were not run.',
+    ),
   ];
 
   const ran = checks.filter((c) => c.severity !== 'skipped');
   const ranWeight = ran.reduce((sum, c) => sum + CHECK_WEIGHT[c.id], 0);
   const totalDeduction = ran.reduce((sum, c) => sum + c.deduction, 0);
-  // Deductions are scaled to the share of the scorecard that ran, so a full run
-  // scores exactly as before (100 minus the deductions) and a partial run is
-  // judged only on its own checks instead of being topped up by skipped ones.
+  // The deductions come straight off 100. When only a few checks ran they are
+  // scaled up, so a small run is judged on its own checks instead of being
+  // topped up by the skipped ones.
+  const lowest = ran.some((c) => c.severity === 'critical') ? 0 : LOWEST_SCORE_WITHOUT_CRITICAL;
   const score =
     ranWeight > 0
-      ? Math.max(0, Math.min(100, Math.round(100 - totalDeduction * (FULL_WEIGHT / ranWeight))))
+      ? Math.max(lowest, Math.round(100 - totalDeduction * Math.max(1, BASE_WEIGHT / ranWeight)))
       : null;
   const grade: ScorecardGrade =
     score === null ? 'unscored' : score >= 80 ? 'healthy' : score >= 50 ? 'warning' : 'critical';

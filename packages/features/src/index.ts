@@ -512,3 +512,14 @@ export type { LintFinding, LintRule, LintSeverity } from './modules/migration-li
 
 // Before a migration runs: new columns SQLite refuses once a table has rows.
 export { sqliteAddColumnIssues } from './providers/sqlLite/sqlite.add-column.js';
+export { planEarlyWarnings, readEarlyWarningRows } from './modules/utilities/early-warning.js';
+export { EARLY_WARNING_ROW_LIMIT } from './modules/utilities/early-warning.limit.js';
+export { EARLY_WARNING_CHECKS } from './modules/utilities/early-warning.types.js';
+export type {
+  EarlyWarningAnswer,
+  EarlyWarningCheckId,
+  EarlyWarningQuery,
+  EarlyWarningReport,
+  EarlyWarningRows,
+  IdCapacityRow,
+} from './modules/utilities/early-warning.types.js';

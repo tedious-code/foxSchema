@@ -1,6 +1,6 @@
 import React, { lazy, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { LogOut, Palette, ArrowUpCircle, Globe, Shield, MonitorX, MessageSquarePlus, UserPlus } from 'lucide-react';
+import { LogOut, Palette, ArrowUpCircle, Globe, Shield, MonitorX, Bug, UserPlus } from 'lucide-react';
 import { apiSignOutOthers } from '@/shared/api/authApi';
 import { toast } from '@/platform/toastStore';
 import { useAuthStore } from '@/platform/authStore';
@@ -147,7 +147,7 @@ export function ProfileMenu(): React.ReactElement | null {
             }}
             className="w-full flex items-center gap-2 px-4 py-3 text-sm font-semibold text-slate-300 hover:text-slate-100 hover:bg-slate-800/60 transition cursor-pointer"
           >
-            <MessageSquarePlus className="w-4 h-4" /> Send feedback
+            <Bug className="w-4 h-4" /> Report a bug or send feedback
           </button>
 
           <a
@@ -213,7 +213,7 @@ export function ProfileMenu(): React.ReactElement | null {
       {menu}
 
       <MountWhenOpened open={showFeedback}>
-        <FeedbackDialog open={showFeedback} onClose={() => setShowFeedback(false)} version={update?.current ?? null} />
+        <FeedbackDialog open={showFeedback} onClose={() => setShowFeedback(false)} />
       </MountWhenOpened>
 
       <MountWhenOpened open={showAdmin}>

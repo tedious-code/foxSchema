@@ -24,8 +24,8 @@ describe('readServiceStatus', () => {
   });
 
   it('says so when a running engine takes no new runs', async () => {
-    const { engine } = await readServiceStatus(deps(async () => ({ ok: true, acceptsRuns: false })));
-    expect(engine).toMatchObject({ state: 'running', acceptsRuns: false, detail: expect.stringMatching(/Not taking new runs/) });
+    const { engine } = await readServiceStatus(deps(async () => ({ ok: true, acceptsRuns: false, state: 'disabled' })));
+    expect(engine).toMatchObject({ state: 'running', engineState: 'disabled', acceptsRuns: false, detail: expect.stringMatching(/Not taking new runs/) });
   });
 
   it('names what the server lacks when the engine does not answer', async () => {

@@ -26,6 +26,7 @@ describe('probeEngineHealth', () => {
     await expect(service.probeEngineHealth()).resolves.toEqual({
       ok: true,
       acceptsRuns: true,
+      state: 'enabled',
     });
   });
 
@@ -35,7 +36,7 @@ describe('probeEngineHealth', () => {
       get: async () => JSON.stringify({ state: 'draining' }),
       set: async () => undefined,
     } as unknown as AppSettingsStore);
-    expect(await service.probeEngineHealth()).toMatchObject({ ok: true, acceptsRuns: false });
+    expect(await service.probeEngineHealth()).toMatchObject({ ok: true, acceptsRuns: false, state: 'draining' });
   });
 
   it('is not healthy before the engine starts', async () => {

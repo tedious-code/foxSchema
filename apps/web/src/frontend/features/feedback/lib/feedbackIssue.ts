@@ -93,6 +93,23 @@ function issueUrl(title: string, body: string, kind: FeedbackKind): string {
 }
 
 /**
+ * The longest start of `description` that `fits` with `note` after it. Only the
+ * description is shortened, never the details or the title. Encoded length is
+ * not linear in characters (an emoji is twelve bytes encoded), so search
+ * rather than estimate.
+ */
+export function shortenToFit(description: string, note: string, fits: (text: string) => boolean): string {
+  let lo = 0;
+  let hi = description.length;
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2);
+    if (fits(description.slice(0, mid) + note)) lo = mid;
+    else hi = mid - 1;
+  }
+  return description.slice(0, lo) + note;
+}
+
+/**
  * The issue for a draft: its title and body as GitHub will show them, the
  * link that opens it, and whether the description had to be shortened to fit.
  *
@@ -106,18 +123,7 @@ export function buildFeedbackIssue(draft: FeedbackDraft): { title: string; body:
   let url = issueUrl(title, body, draft.kind);
   if (url.length <= MAX_ISSUE_URL) return { title, body, url, truncated: false };
 
-  // Shorten the description only, never the details or the title, and find
-  // the longest prefix that fits. Encoded length is not linear in characters
-  // (an emoji is twelve bytes encoded), so search rather than estimate.
-  let lo = 0;
-  let hi = description.length;
-  while (lo < hi) {
-    const mid = Math.ceil((lo + hi) / 2);
-    const fits = issueUrl(title, issueBody(draft, description.slice(0, mid) + TRUNCATED_NOTE), draft.kind).length <= MAX_ISSUE_URL;
-    if (fits) lo = mid;
-    else hi = mid - 1;
-  }
-  description = description.slice(0, lo) + TRUNCATED_NOTE;
+  description = shortenToFit(description, TRUNCATED_NOTE, (text) => issueUrl(title, issueBody(draft, text), draft.kind).length <= MAX_ISSUE_URL);
   body = issueBody(draft, description);
   url = issueUrl(title, body, draft.kind);
   return { title, body, url, truncated: true };
@@ -125,8 +131,7 @@ export function buildFeedbackIssue(draft: FeedbackDraft): { title: string; body:
 
 /**
  * Lines of the description that look like they carry a password or a
- * credentialed connection URL. The issue is public, so the dialog says so
- * before it opens; it does not rewrite what the reader wrote.
+ * credentialed connection URL. The dialog says so before anything is sent; it does not rewrite what the reader wrote.
  */
 export function feedbackSecretLines(description: string): number[] {
   // The migration file's two checks, line by line: a credentialed URL or a

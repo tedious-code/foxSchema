@@ -45,6 +45,7 @@ async function engineStatus(deps: ServiceStatusDeps): Promise<EngineServiceStatu
       state: 'running',
       version: probe.version,
       acceptsRuns: probe.acceptsRuns,
+      ...(probe.state ? { engineState: probe.state } : {}),
       ...(probe.acceptsRuns ? {} : { detail: 'Not taking new runs (Workflow settings).' }),
     };
   }

@@ -1,8 +1,9 @@
 /**
  * Send feedback, in a real browser.
  *
- * The dialog is unit-tested; this checks the path a reader takes: the profile
- * menu opens it (its code loaded on that first click), and "Open on GitHub"
+ * The dialog is unit-tested; this checks the paths a reader takes: the bug
+ * button opens it and sends an email (the API's answer is replaced, so nothing
+ * reaches foxschema.com), and from the profile menu "Post on GitHub"
  * opens one new tab on the public repo's new-issue page, filled in with what
  * was typed. `window.open` is replaced before the app loads so nothing reaches
  * github.com — the URL is what is under test, not GitHub.
@@ -38,6 +39,31 @@ describe('Send feedback', () => {
 
   afterAll(async () => {
     if (driver) await quitDriver(driver);
+  });
+
+  it('opens from the bug button, and offers the reader’s mail app when Fox cannot send', async () => {
+    const bodies: Array<Record<string, string>> = [];
+    let answer = { status: 503, body: { ok: false, code: 'unavailable', error: 'Fox could not reach foxschema.com to send the report.' } as object };
+    await driver.route('**/api/feedback', async (route) => {
+      bodies.push(route.request().postDataJSON());
+      await route.fulfill({ status: answer.status, contentType: 'application/json', body: JSON.stringify(answer.body) });
+    });
+    await clickWhen(driver, byTestId('toolbar-feedback-btn'));
+    await waitFor(driver, byTestId('feedback-dialog'), 15_000);
+    await driver.locator(byTestId('feedback-title')).fill('E2E report');
+    await driver.locator(byTestId('feedback-description')).fill('Typed in the e2e suite.');
+    await driver.locator(byTestId('feedback-send')).click();
+    await waitFor(driver, byTestId('feedback-send-error'), 10_000);
+    expect(await driver.locator(byTestId('feedback-mail-app')).getAttribute('href')).toMatch(/^mailto:contact@foxschema\.com\?subject=/);
+
+    answer = { status: 200, body: { ok: true } };
+    await driver.locator(byTestId('feedback-send')).click();
+    await waitFor(driver, byTestId('feedback-sent'), 10_000);
+    expect(bodies).toHaveLength(2);
+    expect(bodies[1]).toMatchObject({ kind: 'bug', title: 'E2E report', description: 'Typed in the e2e suite.' });
+    expect(bodies[1]!.details).toMatch(/Fox Schema: \d+\.\d+\.\d+/);
+    await driver.locator(byTestId('feedback-close')).click();
+    expect(await driver.locator(byTestId('feedback-dialog')).count()).toBe(0);
   });
 
   it('opens from the profile menu and sends a pre-filled issue to GitHub in a new tab', async () => {

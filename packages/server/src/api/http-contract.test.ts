@@ -201,6 +201,7 @@ const ROUTES: RouteExpectation[] = [
   { method: 'GET', path: '/api/updates/check', status: 200 },
   { method: 'GET', path: '/api/backup-settings', status: 200 },
   { method: 'PUT', path: '/api/backup-settings/:dialect', status: 400 },
+  { method: 'POST', path: '/api/feedback', status: 400 },
   { method: 'GET', path: '/api/user/preferences', status: 200 },
   { method: 'PUT', path: '/api/user/preferences', status: 200 },
   { method: 'GET', path: '/api/workspaces', status: 200 },

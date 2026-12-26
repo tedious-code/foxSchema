@@ -33,6 +33,7 @@ import { connectionsFeature } from '../features/connections';
 import { adminFeature } from '../features/admin';
 import { workspacesFeature } from '../features/workspaces';
 import { backupFeature } from '../features/backup';
+import { feedbackFeature } from '../features/feedback';
 import { gitFeature } from '../features/git';
 import { filesFeature } from '../features/files';
 import { compareFeature } from '../features/compare';
@@ -53,6 +54,7 @@ export const FEATURES: readonly ServerFeatureModule[] = [
   adminFeature,
   workspacesFeature,
   backupFeature,
+  feedbackFeature,
   gitFeature,
   filesFeature,
   compareFeature,

@@ -11,12 +11,15 @@
  *   /verify-email   {email, code, expiresAt}
  *   /account-email  {purpose: reset|invite, email, code, expiresAt, link?}
  *   /signup         {email, source}                (the app's "Email me Fox news")
+ *   /feedback       {kind: bug|idea|question, title, description, details?, replyTo?}
+ *                   (the app's bug button; mailed to FOXSCHEMA_FEEDBACK_TO)
  *
- * Anyone can call these, so: every message is a fixed template (only the
+ * Anyone can call these, so: every message to a caller's address is a fixed template (only the
  * address, the code, its lifetime and a checked link come from the request),
  * codes must look like Fox codes, links must be https on a host name (the
  * host is printed in the mail), sends are rate-limited per address and per
- * client IP, and codes are never stored.
+ * client IP, and codes are never stored. Feedback carries free text, so it goes
+ * to one fixed address, as plain text, and is rate-limited per IP and in total.
  *
  * Install: paste everything below the `<?php` line into a Code Snippets
  * snippet ("Run everywhere"), or drop this file into wp-content/mu-plugins/.
@@ -43,6 +46,12 @@ if (!defined('FOXSCHEMA_MAIL_FROM')) {
     define('FOXSCHEMA_MAIL_FROM', 'no-reply@foxschema.com');
 }
 
+if (!defined('FOXSCHEMA_FEEDBACK_TO')) {
+    define('FOXSCHEMA_FEEDBACK_TO', 'contact@foxschema.com');
+}
+
+define('FOXSCHEMA_FEEDBACK_PER_IP_HOUR', 10);
+define('FOXSCHEMA_FEEDBACK_PER_DAY', 200);
 define('FOXSCHEMA_MAIL_PER_ADDRESS_HOUR', 5);
 define('FOXSCHEMA_MAIL_PER_ADDRESS_DAY', 15);
 define('FOXSCHEMA_MAIL_PER_IP_HOUR', 30);
@@ -121,6 +130,31 @@ function foxschema_rate_ok(string $email): bool
         set_transient($key, (int) get_transient($key) + 1, $ttl);
     }
     return true;
+}
+
+/** Whether another report may be mailed: per client IP and hour, and for everyone per day. */
+function foxschema_feedback_rate_ok(): bool
+{
+    $checks = [
+        ['fxf_ih_' . gmdate('YmdH') . '_' . md5($_SERVER['REMOTE_ADDR'] ?? 'unknown'), FOXSCHEMA_FEEDBACK_PER_IP_HOUR, HOUR_IN_SECONDS],
+        ['fxf_d_' . gmdate('Ymd'), FOXSCHEMA_FEEDBACK_PER_DAY, DAY_IN_SECONDS],
+    ];
+    foreach ($checks as [$key, $max]) {
+        if ((int) get_transient($key) >= $max) return false;
+    }
+    foreach ($checks as [$key, $_max, $ttl]) {
+        set_transient($key, (int) get_transient($key) + 1, $ttl);
+    }
+    return true;
+}
+
+/** A report's text field: trimmed, without control characters, or null when it is not text or too long. */
+function foxschema_feedback_text($value, int $max): ?string
+{
+    if ($value === null) return '';
+    if (!is_string($value) || !mb_check_encoding($value, 'UTF-8')) return null;
+    $value = trim((string) preg_replace('/[^\P{Cc}\n\t]/u', '', $value));
+    return mb_strlen($value, 'UTF-8') > $max ? null : $value;
 }
 
 /** Minutes until `expiresAt`, clamped to what Fox issues (30 min … 7 days). */
@@ -218,14 +252,14 @@ function foxschema_message(string $purpose, string $email, string $code, int $mi
 }
 
 /** Send one fixed message; the text part rides along for clients without HTML. */
-function foxschema_send(string $to, string $subject, string $text, string $html): bool
+function foxschema_send(string $to, string $subject, string $text, string $html, string $reply_to = ''): bool
 {
     $GLOBALS['foxschema_mail_alt'] = $text;
     try {
-        return wp_mail($to, $subject, $html, [
+        return wp_mail($to, $subject, $html, array_merge([
             'Content-Type: text/html; charset=UTF-8',
             'From: Fox <' . FOXSCHEMA_MAIL_FROM . '>',
-        ]);
+        ], $reply_to !== '' ? ['Reply-To: ' . $reply_to] : []));
     } finally {
         unset($GLOBALS['foxschema_mail_alt']);
     }
@@ -290,6 +324,39 @@ add_action('rest_api_init', function () {
             if (!foxschema_send($email, $subject, $text, $html)) return new WP_Error('send_failed', 'Could not send.', ['status' => 502]);
             foxschema_archive($email, $purpose === 'invite' ? 'invite' : 'reset');
             return ['ok' => true, 'link' => (bool) $link];
+        },
+    ]);
+
+    register_rest_route('foxschema/v1', '/feedback', [
+        'methods' => 'POST',
+        'permission_callback' => '__return_true',
+        'callback' => function (WP_REST_Request $req) {
+            if (defined('FOXSCHEMA_MAIL_SECRET') && FOXSCHEMA_MAIL_SECRET !== '') {
+                if (!hash_equals(FOXSCHEMA_MAIL_SECRET, (string) $req->get_header('x-foxschema-mail-secret'))) {
+                    return new WP_Error('forbidden', 'Forbidden.', ['status' => 403]);
+                }
+            }
+            $kinds = ['bug' => 'Bug', 'idea' => 'Idea', 'question' => 'Question'];
+            $kind = $req->get_param('kind');
+            if (!is_string($kind) || !isset($kinds[$kind])) return new WP_Error('invalid_kind', 'kind is bug, idea or question.', ['status' => 400]);
+            $title = foxschema_feedback_text($req->get_param('title'), 200);
+            $description = foxschema_feedback_text($req->get_param('description'), 10000);
+            $details = foxschema_feedback_text($req->get_param('details'), 1000);
+            $reply_to = foxschema_feedback_text($req->get_param('replyTo'), 254);
+            if (!$title || !$description || $details === null || $reply_to === null) {
+                return new WP_Error('invalid_report', 'A report needs a title and a description, within their limits.', ['status' => 400]);
+            }
+            if ($reply_to !== '' && !is_email($reply_to)) return new WP_Error('invalid_email', 'Not an email address.', ['status' => 400]);
+            if (!foxschema_feedback_rate_ok()) return new WP_Error('rate_limited', 'Too many reports; try again later.', ['status' => 429]);
+
+            // One line, and no way to add a header: this becomes the subject.
+            $subject = "[Fox {$kinds[$kind]}] " . preg_replace('/\s+/u', ' ', $title);
+            $text = $description
+                . ($details !== '' ? "\n\n--\n" . $details : '')
+                . "\n\nReply to: " . ($reply_to !== '' ? $reply_to . ' (as typed, not verified)' : 'none given');
+            $html = '<!doctype html><html><body><pre style="white-space:pre-wrap;font:14px/1.5 -apple-system,Segoe UI,Helvetica,Arial,sans-serif">' . esc_html($text) . '</pre></body></html>';
+            if (!foxschema_send(FOXSCHEMA_FEEDBACK_TO, $subject, $text, $html, $reply_to)) return new WP_Error('send_failed', 'Could not send.', ['status' => 502]);
+            return ['ok' => true];
         },
     ]);
 

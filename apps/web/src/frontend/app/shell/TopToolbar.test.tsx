@@ -11,6 +11,12 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { useUiStore } from '@/platform/uiStore';
 import { TopToolbar } from './TopToolbar';
 
+vi.mock('@/features/feedback', () => ({
+  loadFeedbackDialog: async () => ({
+    default: ({ open, onClose }: { open: boolean; onClose: () => void }) =>
+      open ? <button data-testid="feedback-dialog" onClick={onClose} /> : null,
+  }),
+}));
 vi.mock('./ActivityIndicator', () => ({ ActivityIndicator: () => <span data-testid="activity" /> }));
 
 vi.mock('@/app/features/featureRegistry', () => ({
@@ -43,10 +49,19 @@ describe('TopToolbar', () => {
       'activity',
       'command-palette-btn',
       'toolbar-theme-toggle',
+      'toolbar-feedback-btn',
       'toolbar-shortcuts-btn',
       'view-end',
     ]);
     expect(below!.getAttribute('data-testid')).toBe('view-below');
+  });
+
+  it('opens the bug report from the bug button', async () => {
+    render(<TopToolbar />);
+    expect(screen.queryByTestId('feedback-dialog')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Report a bug or send feedback' }));
+    fireEvent.click(await screen.findByTestId('feedback-dialog'));
+    expect(screen.queryByTestId('feedback-dialog')).toBeNull();
   });
 
   it('shows a view’s start alone when that is all it adds', () => {

@@ -8,7 +8,7 @@ or `TestIds` for the same tree with autocomplete. `{name}` marks a part filled i
 time; "in FilterPicker" marks an ID a shared component draws from the prop written here.
 How to write a test with them: [WRITING_E2E.md](WRITING_E2E.md).
 
-Every control has a test ID: **1283** buttons, text boxes, selects and textareas.
+Every control has a test ID: **1286** buttons, text boxes, selects and textareas.
 
 ## access
 
@@ -469,7 +469,7 @@ Every control has a test ID: **1283** buttons, text boxes, selects and textareas
   - `profile-menu-trigger` · button
   - `profile-preferences` · button · Preferences
   - `profile-role` · p
-  - `profile-send-feedback` · button · Send feedback
+  - `profile-send-feedback` · button · Report a bug or send feedback
   - `profile-sign-out` · button · Sign out
   - `profile-sign-out-others` · button · Sign out other sessions
 - **ServiceStatusCard** · `app/shell/ServiceStatusCard.tsx`
@@ -498,6 +498,7 @@ Every control has a test ID: **1283** buttons, text boxes, selects and textareas
 - **TopToolbar** · `app/shell/TopToolbar.tsx`
   - `command-palette-btn` · button · Command palette (⌘K)
   - `toolbar` · header
+  - `toolbar-feedback-btn` · button · Report a bug or send feedback
   - `toolbar-shortcuts-btn` · button · Keyboard shortcuts
   - `toolbar-theme-toggle` · button
   - `toolbar-view-title` · div
@@ -794,16 +795,20 @@ Every control has a test ID: **1283** buttons, text boxes, selects and textareas
 ## feedback
 
 - **FeedbackDialog** · `features/feedback/components/FeedbackDialog.tsx`
-  - `feedback-cancel` · button · Cancel
+  - `feedback-cancel` · button
   - `feedback-close` · button · Close
   - `feedback-description` · textarea
   - `feedback-details` · ul
-  - `feedback-dialog` · div · Send feedback
+  - `feedback-dialog` · div · Report a bug or send feedback
   - `feedback-include-details` · input
   - `feedback-kind` · div · Kind of feedback
   - `feedback-kind-{k}` · button
-  - `feedback-open-github` · button · Open on GitHub
+  - `feedback-mail-app` · a
+  - `feedback-open-github` · button · Post on GitHub
+  - `feedback-reply-to` · input · you@example.com
   - `feedback-secret-warning` · p
+  - `feedback-send` · button
+  - `feedback-send-error` · div
   - `feedback-sent` · p
   - `feedback-title` · input · One line
   - `feedback-truncated` · p

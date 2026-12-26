@@ -565,6 +565,13 @@ const TYPE_TEMPLATES: CanonicalType[] = [
   { base: 'xml', raw: 'xml' },
 ];
 
+/**
+ * SQL Server's `renderType` answers for text from other engines, so it gives
+ * only NCHAR / NVARCHAR. Someone designing a table there can pick CHAR and
+ * VARCHAR too.
+ */
+const SQL_SERVER_TEXT_TYPES = ['char(1)', 'varchar(50)', 'varchar(255)', 'varchar(1000)'];
+
 const TYPE_GROUP: Partial<Record<CanonicalBase, string>> = {
   boolean: 'Numeric / boolean',
   smallint: 'Numeric / boolean',
@@ -624,6 +631,12 @@ export function listDialectDataTypes(dialectName: string): DialectDataTypeOption
       kind: classifyColumnType(value),
       integerLike: isIntegerAutoIncrementType(value),
     });
+  }
+
+  if (dialectFamily(dialectName) === 'sqlserver') {
+    for (const value of SQL_SERVER_TEXT_TYPES) {
+      out.push({ value, label: value, group: 'Text', kind: classifyColumnType(value), integerLike: false });
+    }
   }
 
   // Prefer integer-like types first within each group for create UX.

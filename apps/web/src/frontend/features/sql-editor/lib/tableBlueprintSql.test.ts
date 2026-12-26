@@ -91,6 +91,13 @@ describe('listDialectDataTypes', () => {
     expect(defaultDialectColumnType('sqlserver')).toBe('nvarchar(255)');
     expect(defaultDialectColumnType('azuresql')).toBe('nvarchar(255)');
   });
+
+  it.each(['sqlserver', 'azuresql'])('offers both VARCHAR and NVARCHAR on %s, and starts with varchar(255)', (dialect) => {
+    const values = listDialectDataTypes(dialect).map((t) => t.value);
+    expect(values).toEqual(expect.arrayContaining(['char(1)', 'varchar(255)', 'nvarchar(255)', 'nvarchar(max)']));
+    expect(new Set(values).size).toBe(values.length);
+    expect(defaultDialectColumnType(dialect)).toBe('varchar(255)');
+  });
 });
 
 describe('classifyColumnType / sizes / boolean defaults', () => {

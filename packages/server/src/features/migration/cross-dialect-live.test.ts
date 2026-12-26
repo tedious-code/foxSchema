@@ -200,8 +200,6 @@ const ENGINES: Engine[] = [
     create: (ns) => [`CREATE SCHEMA ${ns}`],
     drop: (ns) => [
       ...['order_tags', 'orders', 'customers'].map((t) => `DROP TABLE IF EXISTS ${ns}.${t}`),
-      // What a Postgres identity column leaves behind (see KNOWN_GAPS).
-      ...['customers', 'orders'].map((t) => `DROP SEQUENCE IF EXISTS ${ns}.${t}_id_seq`),
       `DROP SCHEMA IF EXISTS ${ns}`,
     ],
     schema: (ns) => ns,
@@ -377,11 +375,11 @@ async function load(side: Side): Promise<TableSchema[]> {
   return normalizeTableSchemas(await provider.getTables!(side.engine.options(side.ns), side.engine.schema(side.ns)));
 }
 
-async function compare(source: Side, target: Side, edit?: Edit): Promise<TableDiff[]> {
+async function compare(source: Side, target: Side): Promise<TableDiff[]> {
   const [a, b] = await Promise.all([load(source), load(target)]);
   const result = await compareModule.compare(
-    edit ? edit(a) : a,
-    edit ? edit(b) : b,
+    a,
+    b,
     { source: source.engine.dialect, target: target.engine.dialect },
     { source: source.engine.schema(source.ns), target: target.engine.schema(target.ns) }
   );
@@ -405,60 +403,15 @@ function differences(diffs: TableDiff[]): string[] {
     });
 }
 
-type Edit = (tables: TableSchema[]) => TableSchema[];
-type Column = TableSchema['columns'][number];
-const editColumns = (change: (column: Column) => Partial<Column>): Edit => (tables) =>
-  tables.map((t) => ({ ...t, columns: t.columns.map((c) => ({ ...c, ...change(c) })) }));
-
-/**
- * What a user edits by hand when Fox's script is refused (see KNOWN_GAPS), one
- * at a time: each edit is added to those before it, so one fault does not hide
- * the next.
- */
-const HAND_EDITS: Edit[] = [
-  editColumns((c) => (same(c.name, 'active') ? { defaultValue: undefined } : {})),
-];
-
-/**
- * Migrate with Fox's own script; where the engine refuses it, note why and try
- * again with the hand edits, so the steps after this one still have tables to
- * work on. Returns what was refused, and whether an attempt went through.
- */
-async function migrateOrEdit(source: Side, target: Side, reset: () => Promise<void>): Promise<{ problems: string[]; done: boolean }> {
-  const refused: string[] = [];
-  const edited = (count: number): Edit => (tables) => HAND_EDITS.slice(0, count).reduce((t, edit) => edit(t), tables);
-  const attempts = [
-    () => migrate(source, target),
-    ...HAND_EDITS.map((_, i) => () => migrate(source, target, edited(i + 1))),
-    // SQLite again, as if Schema had been left blank.
-    () => migrate(source, target, edited(HAND_EDITS.length), ''),
-  ];
-  for (const attempt of attempts) {
-    try {
-      await attempt();
-      return { problems: refused, done: true };
-    } catch (error) {
-      refused.push(message(error));
-      await reset();
-    }
-  }
-  return { problems: refused, done: false };
-}
-
 /** Compare, plan and run, the way Compare Schema does with everything ticked. */
-async function migrate(
-  source: Side,
-  target: Side,
-  edit?: Edit,
-  targetSchema = target.engine.schema(target.ns)
-): Promise<void> {
-  const diffs = await compare(source, target, edit);
+async function migrate(source: Side, target: Side): Promise<void> {
+  const diffs = await compare(source, target);
   const plan = generator.generateMigrationPlan(
     diffs.filter((d) => d.status !== 'UNCHANGED'),
     target.engine.dialect,
     {
       sourceSchema: source.engine.schema(source.ns),
-      targetSchema,
+      targetSchema: target.engine.schema(target.ns),
       sourceDialect: source.engine.dialect,
       targetDialect: target.engine.dialect,
     },
@@ -587,91 +540,6 @@ async function copyRows(source: Side, target: Side, name: string): Promise<strin
 }
 
 /**
- * Faults in Fox this test found that are not fixed yet. A step whose every
- * problem is listed here is reported as skipped with the reason, never as a
- * pass; any other problem fails. `on` is a pair that shows the fault: once that
- * pair runs without it, the last test fails, so a fixed entry gets removed.
- */
-const KNOWN_GAPS: Array<{ on: string; problem: RegExp; why: string }> = [
-  {
-    on: 'cockroachdb:sqlite',
-    problem: /column \w*ID MODIFIED.*"bigint".*"INTEGER"/,
-    why: 'bigint becomes INTEGER on SQLite (64-bit there too), and the compare reports it as different',
-  },
-  {
-    on: 'sqlite:postgres',
-    problem: /^(column "active" is of type boolean but default expression is of type integer|expected DEFAULT .* to have type bool)/,
-    why: 'DEFAULT 1 is kept on a column that becomes a Postgres boolean',
-  },
-  {
-    on: 'postgres:mysql',
-    problem: /column ACTIVE MODIFIED/,
-    why: 'a boolean default does not reach the target, and the compare keeps reporting it',
-  },
-  {
-    on: 'sqlite:mysql',
-    problem: /index FK_\w+ (REMOVED|ADDED)/,
-    why: 'the index MySQL and MariaDB make for a foreign key is reported as a difference',
-  },
-  {
-    on: 'mysql:mariadb',
-    problem: /column \w*ID MODIFIED.*"int\(11\)"/,
-    why: 'int and int(11) count as different types between MySQL and MariaDB',
-  },
-  {
-    on: 'sqlite:sqlserver',
-    problem: /column PLACED_AT MODIFIED/,
-    why: 'the timestamp type Fox chooses for the target is then reported as different from the source',
-  },
-  {
-    on: 'mariadb:postgres',
-    problem: /column (CREDIT|JOINED|NOTES|TIER) MODIFIED.*NULL::/,
-    why: "MariaDB's implied DEFAULT NULL is compared with Postgres's NULL::type",
-  },
-  {
-    on: 'postgres:sqlite',
-    problem: /^near "\.": syntax error/,
-    why: 'with Schema set to main, the SQLite script names a table as main.x where SQLite takes only x',
-  },
-  {
-    on: 'postgres:oracle',
-    problem: /column \w*ID MODIFIED.*NUMBER\(10,0\)/,
-    why: 'an integer column becomes NUMBER(10) on Oracle, and the compare reports it as different',
-  },
-  {
-    on: 'postgres:sqlite',
-    problem: /column JOINED MODIFIED.*"TEXT"/,
-    why: 'a DATE column becomes TEXT on SQLite, and the compare reports it as different',
-  },
-  {
-    on: 'postgres:sqlite',
-    problem: /foreign key FK_\w+ (ADDED|REMOVED)/,
-    why: 'SQLite foreign keys are read back under a made-up name, so the compare drops and adds them',
-  },
-  {
-    on: 'mysql:sqlite',
-    problem: /column FULL_NAME MODIFIED.*\(120( CHAR)?\).*VARCHAR\(80\)/,
-    why: 'SQLite cannot change a column type, so the wider column stays a manual step (a review note in the script)',
-  },
-  {
-    on: 'postgres:oracle',
-    problem: /^orders\.placed_at changed: "2024-03-10 02:30:00[.0]*" -> "2024-03-10 03:30:00"/,
-    why: 'an Oracle timestamp in the hour daylight saving skips is stored right and shown an hour late',
-  },
-];
-
-const seenGaps = new Set<string>();
-const ranPairs = new Set<string>();
-
-/** Fail on a problem nobody has listed; skip, with the reasons, when all are. */
-function judge(ctx: { skip: (note?: string) => never }, problems: string[]): void {
-  const listed = problems.map((p) => KNOWN_GAPS.find((g) => g.problem.test(p)));
-  for (const gap of listed) if (gap) seenGaps.add(gap.why);
-  expect(problems.filter((_, i) => !listed[i])).toEqual([]);
-  if (problems.length) ctx.skip(`known gap: ${[...new Set(listed.map((g) => g!.why))].join('; ')}`);
-}
-
-/**
  * What the row form's id field holds for a new row: blank, so the target
  * generates it, and not one the copied rows already use. Oracle and Db2 tell
  * the user to move the counter by hand after a copy that wrote ids, so there
@@ -739,27 +607,26 @@ for (const from of ENGINES) {
         beforeAll(() => admin(to, to.create(target.ns)), 60_000);
         afterAll(() => cleanUp(target), 60_000);
 
-        it('creates the tables', async (ctx) => {
-          const { problems, done } = await migrateOrEdit(v1, target, async () => {
-            // MySQL and Oracle keep the tables made before the failure.
-            await admin(to, to.drop(target.ns), true);
-            await admin(to, to.create(target.ns));
-          });
-          created = done;
-          ranPairs.add(`${from.dialect}:${to.dialect}`);
-          judge(ctx, problems);
+        it('creates the tables', async () => {
+          await migrate(v1, target);
+          created = true;
         }, 60_000);
 
         it('finds nothing left to migrate', async (ctx) => {
           if (!created) ctx.skip();
-          judge(ctx, differences(await compare(v1, target)));
+          expect(differences(await compare(v1, target))).toEqual([]);
+        }, 60_000);
+
+        it('finds nothing to migrate back either', async (ctx) => {
+          if (!created) ctx.skip();
+          expect(differences(await compare(target, v1))).toEqual([]);
         }, 60_000);
 
         it('copies the rows without changing a value', async (ctx) => {
           if (!created) ctx.skip();
           const problems = [...await copyRows(v1, target, 'customers'), ...await copyRows(v1, target, 'orders')];
           copied = true;
-          judge(ctx, problems);
+          expect(problems).toEqual([]);
         }, 60_000);
 
         it('Data Peek filters, sorts and follows the foreign key both ways', async (ctx) => {
@@ -786,7 +653,7 @@ for (const from of ENGINES) {
           expect(inbound).toHaveLength(1);
           const children = buildInboundDrilldown(inbound[0]!, [cell(customer, 0, 'id')], to.dialect, schema)!;
           expect((await query(target, children.sql, children.params)).rows).toHaveLength(2);
-          judge(ctx, problems);
+          expect(problems).toEqual([]);
         }, 60_000);
 
         it('Data Peek adds, edits and deletes a row', async (ctx) => {
@@ -867,23 +734,15 @@ for (const from of ENGINES) {
         it('migrates a later version over the rows', async (ctx) => {
           if (!copied) ctx.skip();
           const before = await preview(target, tableOf(await load(target), 'customers'));
-          const { problems, done } = await migrateOrEdit(v2, target, async () => undefined);
-          if (!done) return judge(ctx, problems);
-          problems.push(...differences(await compare(v2, target)));
+          await migrate(v2, target);
+          const problems = differences(await compare(v2, target));
           const customers = tableOf(await load(target), 'customers');
           const after = await preview(target, customers);
           expect(after.columns.map((c) => c.toLowerCase())).toContain('tier');
           expect(classifyRowsByKey({ source: before, dest: after, keyNames: [columnOf(customers, 'id')] }).totalOps).toBe(0);
-          judge(ctx, problems);
+          expect(problems).toEqual([]);
         }, 60_000);
       });
     }
   });
 }
-
-describe.skipIf(!RUN)('known gaps', () => {
-  it('are all still there', () => {
-    const fixed = KNOWN_GAPS.filter((g) => ranPairs.has(g.on) && !seenGaps.has(g.why));
-    expect(fixed.map((g) => `${g.on} no longer shows it, remove it from KNOWN_GAPS: ${g.why}`)).toEqual([]);
-  });
-});

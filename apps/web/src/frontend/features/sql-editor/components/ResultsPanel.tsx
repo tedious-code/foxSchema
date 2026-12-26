@@ -280,6 +280,15 @@ const ResultGridPane: React.FC<{
   // Prefer the schema cache name (same as Data Peek entry.tableName from the explorer).
   const tableName = table?.name ?? '';
 
+  const columnTypes = useMemo(() => {
+    if (!table?.columns?.length) return undefined;
+    const map: Record<string, string> = {};
+    for (const col of table.columns) {
+      if (col.type) map[col.name.toLowerCase()] = col.type;
+    }
+    return Object.keys(map).length > 0 ? map : undefined;
+  }, [table]);
+
   // Match Data Peek: FK links come from the single editable table when known.
   const fkLinks = useMemo(() => {
     if (!item.result.ok) return [];
@@ -555,6 +564,8 @@ const ResultGridPane: React.FC<{
         cellHighlight={cellHighlight}
         statementSql={item.statementSql}
         dialect={item.dialect}
+        columnTypes={columnTypes}
+        tableName={tableName || undefined}
         rowSync={rowSync}
       />
       {linkColumns && linkColumns.size > 0 && (

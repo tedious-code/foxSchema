@@ -8,7 +8,7 @@ or `TestIds` for the same tree with autocomplete. `{name}` marks a part filled i
 time; "in FilterPicker" marks an ID a shared component draws from the prop written here.
 How to write a test with them: [WRITING_E2E.md](WRITING_E2E.md).
 
-Every control has a test ID: **1310** buttons, text boxes, selects and textareas.
+Every control has a test ID: **1330** buttons, text boxes, selects and textareas.
 
 ## access
 
@@ -1247,8 +1247,16 @@ Every control has a test ID: **1310** buttons, text boxes, selects and textareas
   - `sql-grid-ctx-copy-header` · button · Copy header
   - `sql-grid-ctx-copy-headers` · button
   - `sql-grid-ctx-copy-headers-only` · button
+  - `sql-grid-ctx-copy-json` · button · Copy as JSON
+  - `sql-grid-ctx-copy-markdown` · button · Copy as Markdown
+  - `sql-grid-ctx-copy-sql-in` · button · Copy as SQL IN (...)
+  - `sql-grid-ctx-copy-sql-insert` · button · Copy as SQL INSERT
   - `sql-grid-ctx-copy-values` · button
+  - `sql-grid-ctx-filter-eq` · button
+  - `sql-grid-ctx-filter-neq` · button
+  - `sql-grid-ctx-inspect-cell` · button · Inspect value…
   - `sql-grid-ctx-open-row` · button · Open row
+  - `sql-grid-ctx-pin-col` · button
   - `sql-grid-error` · div
   - `sql-grid-export-btn` · button · Export CSV
   - `sql-grid-export-csv` · button · Export CSV
@@ -1393,6 +1401,10 @@ Every control has a test ID: **1310** buttons, text boxes, selects and textareas
   - `blueprint-fk-drop-{name}` · button · Drop foreign key
   - `blueprint-fk-undo-drop-{n}` · button · Undo
   - `blueprint-pending-fk-remove-{name}` · button · Remove
+- **GridStatusBar** · `features/sql-editor/components/grid/GridStatusBar.tsx`
+  - `sql-grid-status-bar` · div · Selection statistics
+  - `sql-grid-status-inspect` · button · Inspect active cell value
+  - `sql-grid-status-stat-{id}` · button
 - **IndexColumnsLine** · `features/sql-editor/components/blueprint/IndexColumnsLine.tsx`
   - `{testId}` · div · passed in by the parent
   - `{testId}-toggle` · button · passed in by the parent
@@ -1738,6 +1750,26 @@ Every control has a test ID: **1310** buttons, text boxes, selects and textareas
   - `{testId('edit')}` · button · Edit selected row · passed in by the parent
   - `{testId('tx-notice')}` · div · passed in by the parent
   - `{testId('write-error')}` · div · passed in by the parent
+- **ValueInspectorDrawer** · `features/sql-editor/components/grid/ValueInspectorDrawer.tsx`
+  - `sql-grid-value-inspector` · aside · Cell value inspector
+  - `sql-inspector-body` · div
+  - `sql-inspector-close` · button · Close inspector
+  - `sql-inspector-column-type` · span
+  - `sql-inspector-copy` · button
+  - `sql-inspector-download` · button · Download
+  - `sql-inspector-format-badge` · span
+  - `sql-inspector-meta` · div
+  - `sql-inspector-mode-formatted` · button · Formatted
+  - `sql-inspector-mode-raw` · button · Raw
+  - `sql-inspector-next-row` · button · Next row
+  - `sql-inspector-no-match` · div
+  - `sql-inspector-null-state` · div
+  - `sql-inspector-prev-row` · button · Previous row
+  - `sql-inspector-row-indicator` · span
+  - `sql-inspector-search` · input · Search cell value
+  - `sql-inspector-search-clear` · button · Clear search
+  - `sql-inspector-search-count` · span
+  - `sql-inspector-search-reset` · button · Clear search
 - **WriteConfirmDialog** · `features/sql-editor/components/WriteConfirmDialog.tsx`
   - `sql-safe-dml-warn` · div
   - `sql-safe-multi-table-warn` · div

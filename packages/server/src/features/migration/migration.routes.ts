@@ -6,6 +6,7 @@
  * Migration routes: execute (NDJSON stream) and run history. Execute runs
  * DDL against real databases.
  */
+import { schemaCompareSupport } from '@foxschema/features';
 import type { CaptureLiveSchema } from '../history';
 import { scopeOf } from '../../platform/http/scope';
 import type { ConnectionResolver } from '../../platform/connections/resolve';
@@ -72,6 +73,14 @@ export function createMigrationRoutes(deps: MigrationRouteDeps): Router {
       ({ dialect, option, schema } = await deps.resolveRef(scopeOf(req as AuthedRequest), ref));
     } catch (error: unknown) {
       sendConnectionRefError(res, error);
+      return;
+    }
+
+    // Redis and MongoDB have no DDL to migrate. Their schema providers are for
+    // browsing only, so having one does not make them a migration target.
+    const support = schemaCompareSupport(dialect);
+    if (!support.supported) {
+      sendError(res, 'invalid_input', support.reason);
       return;
     }
 

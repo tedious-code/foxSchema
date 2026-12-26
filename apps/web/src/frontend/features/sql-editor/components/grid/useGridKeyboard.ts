@@ -23,6 +23,8 @@ export interface GridKeyInput {
   rowCount: number;
   colCount: number;
   active: GridCellCoord | null;
+  /** True when there is a selection, active cell or open inspector to clear. */
+  canClear: boolean;
 }
 
 export interface GridKeyResult {
@@ -38,18 +40,19 @@ function clamp(value: number, min: number, max: number): number {
  * Pure keyboard transition for a 2D result grid.
  *
  * - `Arrow*`: move one cell (clamped to bounds); with `Shift`: extend selection.
- * - `Tab` / `Shift+Tab`: move right/left wrapping across rows; returns `none` at
- *   the very first/last cell so keyboard focus can exit the grid without trapping.
+ * - `Tab` / `Shift+Tab`: never handled, so focus always leaves the grid. Stepping
+ *   through cells would trap keyboard users behind every cell of the page.
  * - `Home` / `End`: first/last column in current row; with `Ctrl`/`Cmd`: first/last
  *   cell in the grid; with `Shift`: extend selection.
  * - `Enter` / ` ` (Space): inspect the active cell.
- * - `Escape`: clear active selection/inspection.
+ * - `Escape`: clear active selection/inspection; `none` when there is nothing to
+ *   clear, so the panel around the grid (Data Peek) can close on it.
  */
 export function nextGridCellFromKey(input: GridKeyInput): GridKeyResult {
-  const { key, shiftKey, metaKey, ctrlKey, rowCount, colCount, active } = input;
+  const { key, shiftKey, metaKey, ctrlKey, rowCount, colCount, active, canClear } = input;
 
   if (key === 'Escape') {
-    return { action: 'clear' };
+    return { action: canClear ? 'clear' : 'none' };
   }
 
   if (rowCount <= 0 || colCount <= 0) {
@@ -69,7 +72,6 @@ export function nextGridCellFromKey(input: GridKeyInput): GridKeyResult {
       key === 'ArrowDown' ||
       key === 'ArrowLeft' ||
       key === 'ArrowRight' ||
-      key === 'Tab' ||
       key === 'Home'
     ) {
       return { action: 'move', next: { row: 0, col: 0 } };
@@ -96,16 +98,6 @@ export function nextGridCellFromKey(input: GridKeyInput): GridKeyResult {
       return { action: navAction, next: { row, col: Math.max(0, col - 1) } };
     case 'ArrowRight':
       return { action: navAction, next: { row, col: Math.min(colCount - 1, col + 1) } };
-    case 'Tab': {
-      if (!shiftKey) {
-        if (col + 1 < colCount) return { action: 'move', next: { row, col: col + 1 } };
-        if (row + 1 < rowCount) return { action: 'move', next: { row: row + 1, col: 0 } };
-        return { action: 'none' };
-      }
-      if (col - 1 >= 0) return { action: 'move', next: { row, col: col - 1 } };
-      if (row - 1 >= 0) return { action: 'move', next: { row: row - 1, col: colCount - 1 } };
-      return { action: 'none' };
-    }
     case 'Home':
       return {
         action: navAction,
@@ -125,6 +117,7 @@ export interface UseGridKeyboardOptions {
   rowCount: number;
   colCount: number;
   active: GridCellCoord | null;
+  canClear: boolean;
   enabled?: boolean;
   onMove: (next: GridCellCoord) => void;
   onExtend: (next: GridCellCoord) => void;
@@ -139,6 +132,11 @@ function isEditableTarget(target: EventTarget | null): boolean {
   return target.isContentEditable;
 }
 
+/** Enter and Space belong to a focused button or link, not to the active cell. */
+function isActivatableTarget(target: EventTarget | null): boolean {
+  return target instanceof HTMLElement && target.closest('button, a[href], [role="button"]') !== null;
+}
+
 /**
  * React hook wrapping `nextGridCellFromKey` for a DataGrid container's
  * `onKeyDown` handler. Skips events originating inside editable form controls.
@@ -146,13 +144,23 @@ function isEditableTarget(target: EventTarget | null): boolean {
 export function useGridKeyboard(
   options: UseGridKeyboardOptions
 ): (event: ReactKeyboardEvent<HTMLElement>) => void {
-  const { rowCount, colCount, active, enabled = true, onMove, onExtend, onInspect, onClear } =
-    options;
+  const {
+    rowCount,
+    colCount,
+    active,
+    canClear,
+    enabled = true,
+    onMove,
+    onExtend,
+    onInspect,
+    onClear,
+  } = options;
 
   return useCallback(
     (event: ReactKeyboardEvent<HTMLElement>) => {
       if (!enabled) return;
       if (isEditableTarget(event.target)) return;
+      if ((event.key === 'Enter' || event.key === ' ') && isActivatableTarget(event.target)) return;
 
       const result = nextGridCellFromKey({
         key: event.key,
@@ -162,6 +170,7 @@ export function useGridKeyboard(
         rowCount,
         colCount,
         active,
+        canClear,
       });
 
       if (result.action === 'none') return;
@@ -177,6 +186,6 @@ export function useGridKeyboard(
         onClear?.();
       }
     },
-    [enabled, rowCount, colCount, active, onMove, onExtend, onInspect, onClear]
+    [enabled, rowCount, colCount, active, canClear, onMove, onExtend, onInspect, onClear]
   );
 }

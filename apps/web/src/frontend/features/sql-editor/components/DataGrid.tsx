@@ -900,6 +900,7 @@ export const DataGrid: React.FC<{
     rowCount: viewRows.length,
     colCount: order.length,
     active: activeCell,
+    canClear: activeCell !== null || cellSel.length > 0 || inspected !== null,
     enabled: result.ok && sourceColumns.length > 0 && !savePrompt && !colPickerOpen,
     onMove: handleKeyboardMove,
     onExtend: handleKeyboardExtend,

@@ -13,6 +13,7 @@ function keyInput(overrides: Partial<GridKeyInput>): GridKeyInput {
     rowCount: 4,
     colCount: 3,
     active: { row: 1, col: 1 },
+    canClear: true,
     ...overrides,
   };
 }
@@ -58,33 +59,12 @@ describe('nextGridCellFromKey', () => {
     });
   });
 
-  it('wraps Tab across rows and releases focus at the last/first cell', () => {
-    expect(nextGridCellFromKey(keyInput({ key: 'Tab', active: { row: 0, col: 1 } }))).toEqual({
-      action: 'move',
-      next: { row: 0, col: 2 },
-    });
-    expect(nextGridCellFromKey(keyInput({ key: 'Tab', active: { row: 0, col: 2 } }))).toEqual({
-      action: 'move',
-      next: { row: 1, col: 0 },
-    });
-    // Last cell: do not trap focus
-    expect(nextGridCellFromKey(keyInput({ key: 'Tab', active: { row: 3, col: 2 } }))).toEqual({
-      action: 'none',
-    });
-
-    // Shift+Tab wraps backwards
-    expect(
-      nextGridCellFromKey(keyInput({ key: 'Tab', shiftKey: true, active: { row: 1, col: 0 } }))
-    ).toEqual({
-      action: 'move',
-      next: { row: 0, col: 2 },
-    });
-    // First cell: do not trap focus
-    expect(
-      nextGridCellFromKey(keyInput({ key: 'Tab', shiftKey: true, active: { row: 0, col: 0 } }))
-    ).toEqual({
-      action: 'none',
-    });
+  it('never handles Tab, so focus always leaves the grid', () => {
+    for (const active of [null, { row: 0, col: 0 }, { row: 1, col: 1 }]) {
+      for (const shiftKey of [false, true]) {
+        expect(nextGridCellFromKey(keyInput({ key: 'Tab', shiftKey, active }))).toEqual({ action: 'none' });
+      }
+    }
   });
 
   it('handles Home/End for row edges and Ctrl/Cmd+Home/End for grid edges', () => {
@@ -114,6 +94,10 @@ describe('nextGridCellFromKey', () => {
     expect(nextGridCellFromKey(keyInput({ key: 'Enter' }))).toEqual({ action: 'inspect' });
     expect(nextGridCellFromKey(keyInput({ key: ' ' }))).toEqual({ action: 'inspect' });
     expect(nextGridCellFromKey(keyInput({ key: 'Escape' }))).toEqual({ action: 'clear' });
+    // Nothing to clear: the surrounding panel gets this Escape.
+    expect(nextGridCellFromKey(keyInput({ key: 'Escape', active: null, canClear: false }))).toEqual({
+      action: 'none',
+    });
 
     // Without active cell, Enter/Space do nothing
     expect(nextGridCellFromKey(keyInput({ key: 'Enter', active: null }))).toEqual({

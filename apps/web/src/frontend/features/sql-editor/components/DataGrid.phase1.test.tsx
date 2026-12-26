@@ -226,4 +226,36 @@ describe('DataGrid Phase 1 enhancements', () => {
     expect(headers[2]!.textContent).toContain('date');
     expect(headers[2]!.textContent).not.toContain('num');
   });
+
+  it('leaves Enter to a focused button, even with a cell active', () => {
+    render(<DataGrid result={SAMPLE_RESULT} linkColumns={new Map([[0, 'orders']])} onLinkClick={vi.fn()} />);
+    fireEvent.mouseDown(screen.getByText('Bob').closest('td')!, { button: 0 });
+    fireEvent.mouseUp(window);
+    const link = screen.getByTestId('grid-fk-link-0-0');
+    link.focus();
+    // fireEvent returns false when a handler called preventDefault.
+    expect(fireEvent.keyDown(link, { key: 'Enter' })).toBe(true);
+    expect(fireEvent.keyDown(link, { key: ' ' })).toBe(true);
+    expect(screen.queryByTestId('sql-grid-value-inspector')).toBeNull();
+  });
+
+  it('uses Escape only when it has something to clear, so Data Peek can close on the next one', () => {
+    render(<DataGrid result={SAMPLE_RESULT} />);
+    const grid = screen.getByTestId('sql-data-grid');
+    expect(fireEvent.keyDown(grid, { key: 'Escape' })).toBe(true);
+    fireEvent.mouseDown(screen.getByText('Bob').closest('td')!, { button: 0 });
+    fireEvent.mouseUp(window);
+    expect(fireEvent.keyDown(grid, { key: 'Escape' })).toBe(false);
+    expect(fireEvent.keyDown(grid, { key: 'Escape' })).toBe(true);
+  });
+
+  it('never traps Tab', () => {
+    render(<DataGrid result={SAMPLE_RESULT} />);
+    const grid = screen.getByTestId('sql-data-grid');
+    expect(fireEvent.keyDown(grid, { key: 'Tab' })).toBe(true);
+    fireEvent.mouseDown(screen.getByText('Bob').closest('td')!, { button: 0 });
+    fireEvent.mouseUp(window);
+    expect(fireEvent.keyDown(grid, { key: 'Tab' })).toBe(true);
+    expect(fireEvent.keyDown(grid, { key: 'Tab', shiftKey: true })).toBe(true);
+  });
 });

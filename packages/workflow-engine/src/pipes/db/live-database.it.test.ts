@@ -82,7 +82,9 @@ live('live databases', () => {
 
   async function openMysql() {
     const mysql = await import('mysql2/promise');
+    const { mysqlKeyRetrieval } = await import('@foxschema/db');
     return mysql.createConnection({
+      ...mysqlKeyRetrieval({ uri: MYSQL }),
       uri: MYSQL,
       dateStrings: true,
       decimalNumbers: false,

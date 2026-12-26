@@ -240,13 +240,17 @@ async function defaultClient(context: PipeContext): Promise<MysqlClient> {
   if (!secret) throw new Error('MySQL credential not found');
   // A saved FoxSchema connection runs only what its lender may run.
   assertSecretAllows(secret, ['dml', 'ddl'], 'sink.mysql');
+  const { mysqlConnectError, mysqlKeyRetrieval } = await import('@foxschema/db');
   const mysql = await import('mysql2/promise');
   const connection = await mysql.createConnection({
+    ...mysqlKeyRetrieval(secret as Record<string, unknown>),
     ...(secret as Record<string, unknown>),
     dateStrings: true,
     decimalNumbers: false,
     supportBigNumbers: true,
     bigNumberStrings: true,
+  }).catch((error: unknown) => {
+    throw mysqlConnectError(error);
   });
   return {
     connect: async () => undefined,

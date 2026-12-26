@@ -50,6 +50,7 @@ const REVIEWED_READS = [
   'POST /api/schema/column-dependencies',
   'POST /api/schema/db-access',
   'POST /api/schema/dba-utility',
+  'POST /api/schema/early-warnings',
   'POST /api/schema/index-fragmentation',
   'POST /api/schema/index-fragmentation-batch',
   'POST /api/schema/list',

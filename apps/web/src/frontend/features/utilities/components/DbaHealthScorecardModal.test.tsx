@@ -38,6 +38,7 @@ vi.mock('@/shared/api/schemaApi', async () => {
   return {
     ...actual,
     fetchDbaUtility: vi.fn(),
+    fetchEarlyWarnings: vi.fn(),
     fetchSessionLocks: vi.fn(),
     fetchTableHealth: vi.fn(),
     loadSchema: vi.fn(),
@@ -54,6 +55,14 @@ describe('DbaHealthScorecardModal', () => {
     vi.resetAllMocks();
     vi.mocked(clipboard.writeClipboard).mockResolvedValue(true);
     localStorage.clear();
+    const skipped = { status: 'skipped', reason: 'Not on this engine.' } as const;
+    vi.mocked(schemaApi.fetchEarlyWarnings).mockResolvedValue({
+      'id-capacity': skipped,
+      'transaction-wraparound': skipped,
+      'recent-backup': skipped,
+      'invalid-objects': skipped,
+      'missing-primary-key': skipped,
+    });
   });
 
   it('fans out read-only probes, renders the score ring, and supports Copy Markdown', async () => {
@@ -162,6 +171,22 @@ describe('DbaHealthScorecardModal', () => {
     expect(copiedText).toContain('70 / 100');
   });
 
+  it('shows an early warning opened, with what to do about it', async () => {
+    const answer = await schemaApi.fetchEarlyWarnings({ connectionId: 'sq1' });
+    vi.mocked(schemaApi.fetchEarlyWarnings).mockResolvedValue({
+      ...answer,
+      'missing-primary-key': { status: 'ok', rows: [{ schemaName: 'main', tableName: 'audit_log' }], truncated: false },
+    });
+
+    render(<DbaHealthScorecardModal open embedded lockedConnectionId="sq1" />);
+    fireEvent.click(screen.getByTestId('dba-scorecard-run'));
+
+    const row = await screen.findByTestId('dba-scorecard-check-missing-primary-key');
+    expect(row.getAttribute('aria-expanded')).toBe('true');
+    expect(screen.getByText('main.audit_log')).toBeTruthy();
+    expect(screen.getByText(/Add a primary key/)).toBeTruthy();
+  });
+
   it('degrades gracefully with Skipped checks on SQLite without failing', async () => {
     render(<DbaHealthScorecardModal open embedded lockedConnectionId="sq1" />);
     fireEvent.click(screen.getByTestId('dba-scorecard-run'));
@@ -173,8 +198,8 @@ describe('DbaHealthScorecardModal', () => {
     // P2: five skipped checks are not a perfect score.
     expect(screen.getByTestId('dba-scorecard-score-ring').textContent).toContain('not scored');
     expect(screen.getByTestId('dba-scorecard-score-ring').textContent).not.toContain('100');
-    expect(screen.getByTestId('dba-scorecard-score-basis').textContent).toMatch(/Not scored: all 5 checks were skipped/);
-    expect(screen.getByText(/Skipped: 5/)).toBeTruthy();
+    expect(screen.getByTestId('dba-scorecard-score-basis').textContent).toMatch(/Not scored: all 10 checks were skipped/);
+    expect(screen.getByText(/Skipped: 10/)).toBeTruthy();
     // Non-expandable checks (no details/recommendation) render as static <div>, not <button>.
     expect(screen.getByTestId('dba-scorecard-check-connection-pool').tagName).toBe('DIV');
   });

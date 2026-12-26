@@ -32,6 +32,7 @@ import {
 } from './top-sql.service';
 import { probeServerConfig } from './server-config.service';
 import { scanColumnDrop } from './column-drop-scan.service';
+import { probeEarlyWarnings } from './early-warning.service';
 import type { DbaUtilityKind } from '@foxschema/features';
 import { probeDbAccess } from './db-access.service';
 import { buildIndexFragmentationCustomTemplate, dialectSupportsIndexFragmentation } from '@foxschema/features';
@@ -329,6 +330,25 @@ export function createAccessRoutes(deps: AccessRouteDeps): Router {
         res.send({ ...probed.value, dialect: resolved.dialect, schema });
       } catch (error: unknown) {
         sendThrown(res, error, 'Failed to probe table health');
+      }
+    },
+  );
+
+  router.post(
+    '/schema/early-warnings',
+    reads,
+    dbaUtilityLimiter,
+    requirePermissions('utility.access'),
+    async (req: AppRequest, res: FastifyReply) => {
+      const body = req.body as ConnectionRef & { schema?: unknown };
+      try {
+        const resolved = await deps.resolveRef(scopeOf(req as AuthedRequest), body);
+        const schema =
+          (typeof body.schema === 'string' && body.schema.trim()) || resolved.schema || '';
+        const checks = await probeEarlyWarnings({ dialect: resolved.dialect, option: resolved.option, schema });
+        res.send({ dialect: resolved.dialect, schema, checks });
+      } catch (error: unknown) {
+        sendThrown(res, error, 'Failed to run the early-warning checks');
       }
     },
   );

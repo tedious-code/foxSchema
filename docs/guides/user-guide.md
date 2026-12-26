@@ -1203,12 +1203,28 @@ saved credential at the top, then a tool:
 - **Table Health & Stats** — dead tuples, bloat, stale statistics, and safe
   `ANALYZE` / `VACUUM` / `OPTIMIZE` (maintenance also needs **DBA control**).
 - **Health Scorecard** — one 0–100 DBA audit from pool saturation, blocking
-  locks, idle-in-transaction sessions, table bloat, and unused indexes. Checks
+  locks, idle-in-transaction sessions, table bloat, unused indexes, and five
+  early warnings (below). Checks
   the engine cannot answer are **skipped**, not failed — and not counted: the
-  score is over the checks that ran (“72 / 100 over 3 of 5 checks”) and the
-  skipped ones are named. If none ran there is no score. Dead-tuple bloat is
+  score is over the checks that ran (“72 / 100 over 3 of 10 checks”) and the
+  skipped ones are named. If none ran there is no score. Warnings alone never
+  bring the score below 50; only a critical finding does. Dead-tuple bloat is
   scored on PostgreSQL / YugabyteDB only. Export Markdown, JSON,
   or HTML. Reports never include host, port, URL, or credentials.
+  The early warnings are limits a database reaches without complaining first:
+
+  | Check | Finds | Warning / critical | Engines |
+  | --- | --- | --- | --- |
+  | IDs running out | Identity, auto-increment and sequence counters close to the largest number their column holds. On PostgreSQL and YugabyteDB, also a foreign key column too small for the IDs it points at | 70% / 90% used | PostgreSQL, YugabyteDB, MySQL, MariaDB, TiDB, SQL Server, Azure SQL, Oracle, Db2 |
+  | Transaction ID limit | Databases autovacuum is not keeping up with; at the limit PostgreSQL refuses writes | 40% / 75% of the limit | PostgreSQL |
+  | Recent full backup | The last full backup the server recorded | over 7 / over 30 days, or none | SQL Server, Oracle (RMAN), Db2 |
+  | Unfinished indexes and constraints | Invalid, unusable or disabled indexes; constraints disabled or never validated; Db2 tables waiting for an integrity check | warning only | PostgreSQL, YugabyteDB, CockroachDB, MySQL, SQL Server, Azure SQL, Oracle, Db2 |
+  | Tables without a primary key | Tables whose rows cannot be told apart | warning only | All of the above, SQLite, DuckDB |
+
+  They look at the connection's schema; the transaction ID limit covers the
+  whole server. A check the account may not read is skipped, with the
+  database's message. MySQL refreshes its auto-increment figures once a day by
+  default, so they can be a day old.
 - **Server Config & Drift** (`POST /schema/server-config`) — live server
   parameters (up to 2,000), grouped (Memory, Connections, WAL, Security & TLS,
   …). Names and values that look like secrets are `[REDACTED]` on the server.

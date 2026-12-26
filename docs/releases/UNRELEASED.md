@@ -34,6 +34,13 @@ nothing, and can comment on the line in a GitHub pull request.
 
 Both: [AI tools and migration checks](../guides/ai-and-ci.md).
 
+## The Health Scorecard warns you early
+
+Five new checks look for limits a database reaches without complaining first: IDs
+running out, PostgreSQL's transaction ID limit, an old or missing full backup,
+indexes and constraints left unfinished, and tables without a primary key. Each
+says what to do about it. An engine that cannot answer a check skips it.
+
 ## Updating no longer deletes your workflows
 
 An `npm install -g` update deleted every saved workflow, its credentials and its

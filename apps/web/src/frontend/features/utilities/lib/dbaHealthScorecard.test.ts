@@ -82,10 +82,10 @@ describe('computeDbaHealthScorecard', () => {
 
     expect(report.score).toBe(100);
     expect(report.grade).toBe('healthy');
-    expect(report.counts).toEqual({ critical: 0, warning: 0, healthy: 5, skipped: 0 });
+    expect(report.counts).toEqual({ critical: 0, warning: 0, healthy: 5, skipped: 5 });
   });
 
-  it('applies exact critical deductions across all 5 checks and clamps to [0, 100]', () => {
+  it('applies exact critical deductions across the 5 live checks and clamps to [0, 100]', () => {
     const report = computeDbaHealthScorecard({
       connectionLabel: 'Busy Primary',
       dialect: 'postgres',
@@ -155,7 +155,7 @@ describe('computeDbaHealthScorecard', () => {
     // 100 - 25 - 25 - 15 - 15 - 8 = 12
     expect(report.score).toBe(12);
     expect(report.grade).toBe('critical');
-    expect(report.counts).toEqual({ critical: 4, warning: 1, healthy: 0, skipped: 0 });
+    expect(report.counts).toEqual({ critical: 4, warning: 1, healthy: 0, skipped: 5 });
   });
 
   it('applies exact warning deductions (pool 70-84%, short lock <10s, 1-4 idle-tx, 20-39% bloat, 1-4 unused or >=100MB)', () => {
@@ -231,7 +231,7 @@ describe('computeDbaHealthScorecard', () => {
     // 100 - 10 - 10 - 5 - 8 - 3 = 64
     expect(report.score).toBe(64);
     expect(report.grade).toBe('warning');
-    expect(report.counts).toEqual({ critical: 0, warning: 5, healthy: 0, skipped: 0 });
+    expect(report.counts).toEqual({ critical: 0, warning: 5, healthy: 0, skipped: 5 });
   });
 
   it('applies -8 when unused indexes total >= 100 MB even if fewer than 5', () => {
@@ -252,9 +252,10 @@ describe('computeDbaHealthScorecard', () => {
     const idxCheck = report.checks.find((c) => c.id === 'unused-indexes')!;
     expect(idxCheck.severity).toBe('warning');
     expect(idxCheck.deduction).toBe(8);
-    // Only this check ran, and it lost all 8 of its points: the four skipped
-    // checks no longer top the score up to 92.
-    expect(report.score).toBe(12);
+    // Only this check ran, and it lost all 8 of its points: the skipped
+    // checks do not top the score up to 92, and 50 is as low as warnings go.
+    expect(report.score).toBe(50);
+    expect(report.grade).toBe('warning');
     expect(report.scoredChecks).toBe(1);
   });
 
@@ -278,7 +279,7 @@ describe('computeDbaHealthScorecard', () => {
     // Nothing ran, so there is no score — it used to read 100 / 100.
     expect(report.score).toBeNull();
     expect(report.grade).toBe('unscored');
-    expect(report.counts).toEqual({ critical: 0, warning: 0, healthy: 0, skipped: 5 });
+    expect(report.counts).toEqual({ critical: 0, warning: 0, healthy: 0, skipped: 10 });
     expect(report.checks.every((c) => c.severity === 'skipped')).toBe(true);
   });
 
@@ -405,7 +406,7 @@ describe('DBA Health Scorecard exporters & security', () => {
     expect(parsed).not.toHaveProperty('connectionString');
     expect(parsed.score).toBeNull();
     expect(md).toContain('# DBA Health Scorecard');
-    expect(md).toContain('Not scored: all 5 checks were skipped');
+    expect(md).toContain('Not scored: all 10 checks were skipped');
   });
 
   it('redacts URI credentials from skipReasons in all exported formats', () => {
@@ -466,7 +467,7 @@ describe('DBA Health Scorecard exporters & security', () => {
       expect(report.scoredChecks).toBe(2);
       expect(report.score).toBe(100);
       expect(describeScoreBasis(report)).toBe(
-        '100 / 100 over 2 of 5 checks (skipped, not counted: Idle-in-Transaction Sessions, Table Dead-Tuple Ratio / Bloat, Unused Indexes)',
+        '100 / 100 over 2 of 10 checks (skipped, not counted: Idle-in-Transaction Sessions, Table Dead-Tuple Ratio / Bloat, Unused Indexes, IDs Running Out, Transaction ID Limit, Recent Full Backup, Unfinished Indexes and Constraints, Tables Without a Primary Key)',
       );
     });
 

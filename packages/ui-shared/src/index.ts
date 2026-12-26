@@ -371,6 +371,11 @@ export type {
   ColumnDropObjectKind,
   ColumnDropPlan,
   ColumnDropScan,
+  EarlyWarningAnswer,
+  EarlyWarningCheckId,
+  EarlyWarningReport,
+  EarlyWarningRows,
+  IdCapacityRow,
 } from '@foxschema/features';
 
 // Drop Type: what a user-defined type is used by, and the steps that drop it.

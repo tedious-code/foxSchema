@@ -180,6 +180,7 @@ const ROUTES: RouteExpectation[] = [
   { method: 'POST', path: '/api/schema/session-locks', status: 400 },
   { method: 'POST', path: '/api/schema/session-control', status: 400 },
   { method: 'POST', path: '/api/schema/table-health', status: 400 },
+  { method: 'POST', path: '/api/schema/early-warnings', status: 400 },
   { method: 'POST', path: '/api/schema/table-maintenance', status: 400 },
   { method: 'POST', path: '/api/schema/table-insight', status: 400 },
   { method: 'POST', path: '/api/schema/column-dependencies', status: 400 },

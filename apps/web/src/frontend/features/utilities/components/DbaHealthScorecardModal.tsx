@@ -31,6 +31,7 @@ import {
 } from '@foxschema/ui-shared';
 import {
   fetchDbaUtility,
+  fetchEarlyWarnings,
   fetchIndexFragmentationBatch,
   fetchSessionLocks,
   fetchTableHealth,
@@ -333,7 +334,7 @@ export const DbaHealthScorecardModal: React.FC<Props> = ({
         : Promise.resolve(null);
       if (!indexSupport.query) skipReasons['unused-indexes'] = indexSupport.hint;
 
-      const [poolRes, sessionsRes, systemRes, locksRes, healthRes, indexesRes] =
+      const [poolRes, sessionsRes, systemRes, locksRes, healthRes, indexesRes, warningsRes] =
         await Promise.allSettled([
           poolPromise,
           sessionsPromise,
@@ -341,6 +342,7 @@ export const DbaHealthScorecardModal: React.FC<Props> = ({
           locksPromise,
           healthPromise,
           indexPromise,
+          fetchEarlyWarnings(ref, { schema }),
         ]);
 
       if (controller.signal.aborted) return;
@@ -403,6 +405,9 @@ export const DbaHealthScorecardModal: React.FC<Props> = ({
         system,
         tableHealth,
         indexes,
+        earlyWarnings: warningsRes.status === 'fulfilled' ? warningsRes.value : null,
+        earlyWarningsError:
+          warningsRes.status === 'rejected' && warningsRes.reason instanceof Error ? warningsRes.reason.message : undefined,
         skipReasons,
       });
 
@@ -622,7 +627,9 @@ export const DbaHealthScorecardModal: React.FC<Props> = ({
             </h3>
             <p className="mx-auto mt-1 max-w-lg text-[12px] text-slate-400">
               Runs read-only checks for connection pool saturation, active blocking locks,
-              idle-in-transaction sessions, table dead-tuple bloat, and unused indexes.
+              idle-in-transaction sessions, table dead-tuple bloat, and unused indexes. Also warns
+              early about IDs running out, the PostgreSQL transaction ID limit, old or missing
+              backups, unfinished indexes and constraints, and tables without a primary key.
               Checks this engine cannot answer are marked Skipped and left out of the score.
             </p>
             <p className="mt-2 text-[11px] text-slate-500">

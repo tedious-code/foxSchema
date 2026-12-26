@@ -8,7 +8,7 @@ import type {
   MigrationEvent,
   TableSchema,
 } from '../lib/types';
-import { nonSecretFingerprint, type ColumnDropScan, type DbPrincipal, type DbPrivilege } from '@foxschema/ui-shared';
+import { nonSecretFingerprint, type ColumnDropScan, type DbPrincipal, type DbPrivilege, type EarlyWarningReport } from '@foxschema/ui-shared';
 import { getApiBase, parseJsonBody, parseJsonResponse } from './apiBase';
 
 // Re-exported for existing callers; the one copy lives in `@foxschema/sql`.
@@ -497,6 +497,24 @@ export async function fetchTableHealth(
     throw new Error(data.error || `Table health probe failed (${res.status})`);
   }
   return data;
+}
+
+/** Health Scorecard early warnings: what the engine's catalog said, per check. */
+export async function fetchEarlyWarnings(
+  ref: ConnectionRef,
+  opts?: { schema?: string },
+): Promise<EarlyWarningReport> {
+  const res = await fetch(`${getApiBase()}/schema/early-warnings`, {
+    method: 'POST',
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ...ref, schema: opts?.schema }),
+  });
+  const data = await parseJsonBody<{ checks: EarlyWarningReport; error?: string }>(res);
+  if (!res.ok) {
+    throw new Error(data.error || `Early-warning checks failed (${res.status})`);
+  }
+  return data.checks;
 }
 
 /** Utilities -> Table Health: run ANALYZE, VACUUM, or OPTIMIZE on a table. */

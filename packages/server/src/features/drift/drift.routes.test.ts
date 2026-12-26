@@ -63,7 +63,8 @@ describe('when a schedule runs next', () => {
     [{ every: '15min', timezone: 'UTC' }, '2026-12-04T15:15:00.000Z'],
     [{ every: 'hourly', timezone: 'UTC' }, '2026-12-04T16:00:00.000Z'],
     [{ every: '6hours', timezone: 'UTC' }, '2026-12-04T18:00:00.000Z'],
-    [{ every: 'daily', time: '07:30', timezone: 'America/Edmonton' }, '2026-12-05T14:30:00.000Z'],
+    // A zone without daylight saving: its rules are the same in every Node version.
+    [{ every: 'daily', time: '07:30', timezone: 'Asia/Kolkata' }, '2026-12-05T02:00:00.000Z'],
     [{ every: 'weekdays', time: '09:00', timezone: 'UTC' }, '2026-12-07T09:00:00.000Z'],
     [{ every: 'weekly', weekday: 0, time: '00:00', timezone: 'UTC' }, '2026-12-06T00:00:00.000Z'],
   ])('%j', (schedule, expected) => {

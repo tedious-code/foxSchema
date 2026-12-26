@@ -506,5 +506,9 @@ export type {
   OsRunMode,
 } from './modules/access/os-account.types.js';
 
+// Migration lint: what a migration script would break, read from its text.
+export { LINT_RULES, lintMigration } from './modules/migration-lint/index.js';
+export type { LintFinding, LintRule, LintSeverity } from './modules/migration-lint/index.js';
+
 // Before a migration runs: new columns SQLite refuses once a table has rows.
 export { sqliteAddColumnIssues } from './providers/sqlLite/sqlite.add-column.js';

@@ -1,19 +1,10 @@
-import { chmodSync, mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
+import { chmodSync, mkdirSync, writeFileSync, existsSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { readConfig, writeConfig, DEFAULT_DB_PATH } from './config';
-import { getDek } from './keyring';
+import { getDek, readLocalKeyFile } from './keyring';
 import { applyEnv } from './bootstrap';
 import { DATA_DIR, LOCAL_KEY_FILE } from './paths';
-
-function readLocalKeyFile(): string | null {
-  try {
-    const raw = readFileSync(LOCAL_KEY_FILE, 'utf8').trim();
-    return /^[0-9a-fA-F]{64}$/.test(raw) ? raw.toLowerCase() : null;
-  } catch {
-    return null;
-  }
-}
 
 function writeLocalKeyFile(hex: string): void {
   mkdirSync(dirname(LOCAL_KEY_FILE), { recursive: true });

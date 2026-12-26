@@ -187,7 +187,7 @@ const FEATURES = [
     tables: 'workflow_settings, workflow_connection_grants, workflow_credential_owners', tests: 'server + runtime tests · e2e workflow-smoke' },
 
   { id: 'cli', area: 'tools', name: 'foxschema CLI & TUI',
-    subs: ['setup', 'open', 'compare', 'migrate', 'snapshot', 'history', 'connections', 'drivers (install db2)', 'doctor', 'search', 'shortcut', 'reset-password', 'TUI screens'],
+    subs: ['setup', 'open', 'compare', 'migrate', 'lint', 'mcp (AI tools)', 'snapshot', 'history', 'connections', 'drivers (install db2)', 'doctor', 'search', 'shortcut', 'reset-password', 'TUI screens'],
     ui: 'Terminal', api: 'packages + local server', code: 'apps/cli', perms: '—',
     tables: 'metadata store', tests: 'cli 27' },
   { id: 'engines.dialects', area: 'tools', name: '16 database engines',

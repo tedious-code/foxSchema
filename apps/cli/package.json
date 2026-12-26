@@ -27,6 +27,7 @@
   "dependencies": {
     "@foxschema/db": "*",
     "@foxschema/db-db2": "*",
+    "@foxschema/features": "*",
     "@foxschema/server": "*",
     "@foxschema/shared": "*",
     "@foxschema/sql": "*",

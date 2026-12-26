@@ -35,6 +35,7 @@ What's new: [0.3.1 release notes](https://github.com/tedious-code/foxschema/blob
 | Snapshots | Capture schema versions, compare, revert, force-migrate to another database |
 | Migrations in Git | Commit, pull and push migrations; track what was applied |
 | SQL Editor | Multi-destination run, notebook cells, Data Peek, Safe mode, one transaction |
+| AI tools & CI | MCP server for Claude Code, Cursor and others; migration lint ([guide](https://github.com/tedious-code/foxschema/blob/main/docs/guides/ai-and-ci.md)) |
 | Data compare & migrate | 2,000 rows in key order; apply up to 2,000 changes with a restorable backup |
 | Utilities | **Rename Column** on every SQL engine (in place or a batched copy), indexes, backup commands, SQL Tracer |
 | Access | Database accounts, GRANT / REVOKE builder, who-holds-what inspector |
@@ -88,6 +89,8 @@ foxschema serve             # foreground server for an app that starts and stops
 foxschema shortcut        # Desktop icon
 foxschema doctor
 foxschema compare --source a --target b
+foxschema lint migrations --dialect postgres   # what a migration would break
+foxschema mcp --connection dev                 # let an AI tool read a database, never change it
 foxschema tui
 ```
 

@@ -73,6 +73,8 @@ Headless / CI:
 ```bash
 foxschema compare --source a --target b
 foxschema migrate --source a --target b
+foxschema lint migrations --dialect postgres   # data loss and long locks, before they run
+foxschema mcp --connection dev                 # let an AI tool read a database, never change it
 foxschema tui
 ```
 
@@ -84,6 +86,8 @@ foxschema tui
 | **Snapshots** | Capture a schema version, browse the timeline and graph, compare two versions, revert, or force-migrate a version to another database |
 | **Migrations in Git** | Commit a migration to a repository, pull and push, track what was applied where |
 | **SQL Editor** | Multi-destination run, notebook cells, FoxScript, Data Peek, Safe mode, one transaction where the engine can roll back (below) |
+| **AI tools** | An MCP server that lets Claude Code, Cursor and others read the databases you name, without passwords or writes ([guide](docs/guides/ai-and-ci.md)) |
+| **Migration checks** | `foxschema lint` finds data loss, long locks and failing statements in migration files, in CI or on your machine |
 | **Data compare & migrate** | Compare 2,000 rows in key order between two databases, then apply up to 2,000 changes with a backup snapshot you can restore |
 | **Utilities** | **Rename Column** (in place, or Large table mode with a batched copy, on every SQL engine), Index management, Backup & Restore commands, SQL Tracer, Server insights, Clone table |
 | **Access** | Database accounts, a permission builder that writes GRANT / REVOKE, an inspector of who holds what, an access report |

@@ -71,9 +71,13 @@ export async function executeSql(
     transaction?: boolean;
     /** The SQL editor's tab session. Other callers send none and borrow a pooled connection. */
     session?: EditorSessionRequest;
+    /** Cancels the in-flight HTTP request when aborted. */
+    signal?: AbortSignal;
   }
 ): Promise<{ results: SqlStatementResult[]; session?: EditorSessionInfo }> {
-  const data = await api.post<{ results?: SqlStatementResult[]; session?: EditorSessionInfo; error?: string }>(`/sql/execute`, {
+  const data = await api.post<{ results?: SqlStatementResult[]; session?: EditorSessionInfo; error?: string }>(
+    `/sql/execute`,
+    {
       ...ref,
       statements,
       maxRows,
@@ -85,7 +89,9 @@ export async function executeSql(
       ...(opts?.stopOnError ? { stopOnError: true } : {}),
       ...(opts?.transaction ? { transaction: true } : {}),
       ...(opts?.session ? { session: opts.session } : {}),
-    });
+    },
+    opts?.signal ? { signal: opts.signal } : undefined
+  );
   if (!data.results) throw new Error(data.error || 'Query failed: no results returned.');
   return data.session ? { results: data.results, session: data.session } : { results: data.results };
 }

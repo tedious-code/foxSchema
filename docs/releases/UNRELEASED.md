@@ -3,6 +3,21 @@
 Notes for the next release. At ship time, rename this file to that version's
 `RELEASE_<version>.md` and use it as the GitHub Release body.
 
+## Let an AI tool read your database, safely
+
+`foxschema mcp --connection dev` lets Claude Code, Cursor and other AI tools look
+up tables, run read-only queries, compare two databases and check the migrations
+they write. They see only the connections you name, never the passwords, and
+cannot write. `--schema-only` keeps the rows private.
+
+## Check migrations before they run
+
+`foxschema lint migrations --dialect postgres` finds statements that would delete
+data, fail on a table with rows, or lock it for a long time. It connects to
+nothing, and can comment on the line in a GitHub pull request.
+
+Both: [AI tools and migration checks](../guides/ai-and-ci.md).
+
 ## Updating no longer deletes your workflows
 
 An `npm install -g` update deleted every saved workflow, its credentials and its
@@ -17,6 +32,14 @@ npm install -g --allow-scripts=foxschema foxschema@latest
 ```
 
 npm 11 and older need nothing extra. Docker was not affected.
+
+## Fixed: terminal commands after starting the app
+
+If you started Fox with `foxschema` and never ran `foxschema setup`, every terminal
+command that needs a saved connection, such as `compare` and `migrate`, stopped
+with "Encryption key unavailable", and so did `reset-password`. They work now.
+`foxschema setup` also keeps the key you already have; before, it made a new one
+and your saved passwords could no longer be read.
 
 ## Fox's data folder is private
 

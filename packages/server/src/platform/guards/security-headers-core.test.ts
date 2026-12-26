@@ -44,15 +44,33 @@ describe('security headers', () => {
   });
 
   it('lets only the workers that run typed code compile text, never the page', () => {
-    for (const worker of ['/assets/codeCell.worker-Bi_Ipcbu.js', '/assets/zodSchema.worker-a-b_1.js']) {
+    for (const worker of ['/assets/codeCell.worker-Bi_Ipcbu.js', '/assets/zodCompile.worker-a-b_1.js']) {
       const csp = run(worker)['Content-Security-Policy'];
       expect(csp).toContain("script-src 'self' 'unsafe-eval'");
-      expect(csp).toContain("connect-src 'self'");
       expect(csp).toContain("default-src 'none'");
     }
     for (const other of ['/', '/index.html', '/assets/index-abc.js', '/assets/pythonCell.worker-abc.js', '/x/assets/codeCell.worker-a.js', '/assets/codeCell.worker-a.js/x.html']) {
       expect(run(other)['Content-Security-Policy']).not.toContain("'unsafe-eval'");
     }
+  });
+
+  it('keeps schema code, which a teammate may have written, off the network', () => {
+    const csp = run('/assets/zodCompile.worker-abc.js')['Content-Security-Policy'];
+    // No connect-src: default-src 'none' decides.
+    expect(csp).not.toContain('connect-src');
+    // worker-src falls back to script-src, not default-src. Without this the
+    // code could start the code-cell worker, which may reach the server.
+    expect(csp).toContain("worker-src 'none'");
+  });
+
+  it('still lets a code cell reach this server and nothing else', () => {
+    expect(run('/assets/codeCell.worker-abc.js')['Content-Security-Policy']).toContain("connect-src 'self'");
+  });
+
+  it('gives the retired worker name no policy to compile text', () => {
+    // Browsers keep an asset, headers included, for a year, so the worker was
+    // renamed to drop the copies that carry the old policy.
+    expect(run('/assets/zodSchema.worker-DOaM5cgU.js')['Content-Security-Policy']).not.toContain("'unsafe-eval'");
   });
 
   it('sends a CSP for UI routes but not for API responses', () => {

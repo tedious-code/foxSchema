@@ -25,7 +25,9 @@ packages/db                 Database drivers and the connection runtime: connect
                             MongoDB (`providers/mongodb/mongodb.adapter.ts`) shows
                             `_id` as text, matches an ObjectId hex a SELECT showed,
                             and projects only named columns (Mongo would otherwise
-                            add `_id` to every find).
+                            add `_id` to every find). `mongodb.provider.ts` lists
+                            collections with the fields of a 100-document sample,
+                            for browsing and the connection test only.
 
 packages/db-db2             IBM Db2 as an add-on to db: the ibm_db adapter, schema
                             provider and clidriver set-up. Registers itself through

@@ -78,6 +78,16 @@ describe('POST /migration/execute', () => {
     expect(res.json().code).not.toBe('forbidden');
     expect(resolveRef).toHaveBeenCalledOnce();
   });
+
+  it.each(['redis', 'mongodb'])('refuses a %s target: it can be browsed, not migrated', async (dialect) => {
+    const { server, resolveRef, runMigration } = await serve(['schema.migrate']);
+    resolveRef.mockResolvedValue({ dialect, option: {}, schema: '' });
+    const res = await execute(server);
+
+    expect(res.statusCode).toBe(400);
+    expect(res.json().error).toContain('has no schema to compare');
+    expect(runMigration).not.toHaveBeenCalled();
+  });
 });
 
 /**

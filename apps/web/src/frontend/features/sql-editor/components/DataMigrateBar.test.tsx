@@ -404,6 +404,8 @@ describe('Data migrate sequence resync', () => {
     vi.mocked(toast).mockClear();
 
     render(<Harness destDialect="postgres" />);
+    // Preserve source SERIAL IDs so the inserts actually write `id` and need a sequence resync.
+    fireEvent.click(screen.getByTestId('sql-data-migrate-identity-0'));
     fireEvent.click(screen.getByTestId('sql-data-migrate-apply-0'));
 
     await waitFor(() => expect(apiExecuteDataMigrate).toHaveBeenCalledTimes(1));

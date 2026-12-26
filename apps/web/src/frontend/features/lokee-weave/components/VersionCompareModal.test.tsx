@@ -403,14 +403,31 @@ describe('the run button names where it goes', () => {
     expect(screen.getByTestId('lokee-cmp-run-revert').title).toMatch(/destroys nothing/i);
   });
 
-  it('calls a destructive plan a revert, and names the version either way', async () => {
+  it('calls a destructive plan a revert, and requires confirmation before executing', async () => {
     compareLokeeVersions.mockResolvedValue(BASE);
     planLokeeRevert.mockResolvedValue(planWith('lossy', 1));
+    executeLokeeRevert.mockResolvedValue({});
     await open();
-    // A lossy plan stops at the acknowledgement, which has its own label — so
-    // assert the reason names the data loss rather than the destination.
+    // Before acknowledging data loss, the button leads to the SQL review tab.
     await waitFor(() =>
       expect(screen.getByTestId('lokee-cmp-run-revert').textContent).toContain('Review data loss')
     );
+    fireEvent.click(screen.getByTestId('lokee-cmp-run-revert'));
+    expect(executeLokeeRevert).not.toHaveBeenCalled();
+
+    // Ticking the acknowledgement relabels the button as an explicit revert action.
+    fireEvent.click(await screen.findByTestId('lokee-cmp-confirm-lossy'));
+    await waitFor(() =>
+      expect(screen.getByTestId('lokee-cmp-run-revert').textContent).toContain('Revert to v10 (1)')
+    );
+
+    // Clicking the revert button opens a confirmation modal instead of silently executing.
+    fireEvent.click(screen.getByTestId('lokee-cmp-run-revert'));
+    expect(await screen.findByTestId('lokee-cmp-confirm-modal')).toBeTruthy();
+    expect(executeLokeeRevert).not.toHaveBeenCalled();
+
+    // Confirming inside the modal executes the revert.
+    fireEvent.click(screen.getByTestId('lokee-cmp-confirm-execute'));
+    await waitFor(() => expect(executeLokeeRevert).toHaveBeenCalledTimes(1));
   });
 });

@@ -27,16 +27,22 @@ function routes() {
     getUserByToken: vi.fn(async (token: string | undefined) => (token === 'tok-1' ? USER : null)),
     signOutOtherSessions: vi.fn(async (_userId: string, _keep: string) => 2),
     emailVerification: vi.fn(async (_userId: string) => ({ required: false, verified: false })),
+    issueVerifyCode: vi.fn(async (_userId: string) => ({ email: USER.email, code: '123456' })),
+    verifyEmail: vi.fn(async (_userId: string, _code: unknown) => undefined),
     inWorkspace: vi.fn(async (_user: unknown, _id: string | undefined) => ({ workspace: WORKSPACE, permissions: ['schema.browse'] })),
     registrationState: vi.fn(async () => ({})),
   };
-  const router = createAuthRoutes(auth as unknown as AuthModule, {} as AuthMailer, {} as SignupModule);
-  const call = async (method: HttpMethod, path: string, headers: Record<string, string> = {}) => {
+  const mailer = {
+    sendVerification: vi.fn(async () => 'email' as const),
+    canSendVerification: vi.fn(async () => false),
+  };
+  const router = createAuthRoutes(auth as unknown as AuthModule, mailer as unknown as AuthMailer, {} as SignupModule);
+  const call = async (method: HttpMethod, path: string, headers: Record<string, string> = {}, body: unknown = {}) => {
     const { reply, sent } = fakeReply();
-    await routeHandler(router, method, path)({ headers, body: {} } as unknown as AppRequest, reply);
+    await routeHandler(router, method, path)({ headers, body } as unknown as AppRequest, reply);
     return sent;
   };
-  return { auth, call };
+  return { auth, mailer, call };
 }
 
 const signedIn = { cookie: `${SESSION_COOKIE}=tok-1` };
@@ -95,5 +101,25 @@ describe('POST /sign-out-others', () => {
     const sent = await call('POST', '/sign-out-others', signedIn);
     expect(auth.signOutOtherSessions).toHaveBeenCalledWith('u-1', 'tok-1');
     expect(sent.body).toEqual({ signedOut: 2 });
+  });
+});
+
+describe('POST /verify', () => {
+  it('clears the in-memory codeSentTo marker once email verification completes', async () => {
+    const { auth, call } = routes();
+    auth.emailVerification.mockResolvedValue({ required: true, verified: false });
+
+    const sentCode = await call('POST', '/verify/send', signedIn);
+    expect(sentCode.body).toMatchObject({ ok: true, delivery: 'email' });
+
+    const beforeVerify = await call('GET', '/me', signedIn);
+    expect(beforeVerify.body).toMatchObject({ emailVerification: { verified: false, mail: 'sent' } });
+
+    const verified = await call('POST', '/verify', signedIn, { code: '123456' });
+    expect(verified.body).toEqual({ ok: true, verified: true });
+
+    // If verification is later required again, codeSentTo must no longer claim a code was sent.
+    const afterVerify = await call('GET', '/me', signedIn);
+    expect(afterVerify.body).toMatchObject({ emailVerification: { verified: false, mail: 'off' } });
   });
 });

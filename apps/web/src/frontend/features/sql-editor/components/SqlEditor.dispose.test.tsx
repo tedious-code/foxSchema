@@ -8,16 +8,23 @@
  * disposes both text models on unmount and only then the diff editor, so the
  * widget still holds them. The fake below behaves like that unmount, and like
  * Monaco: disposing a model a live diff editor still shows is the error.
+ *
+ * P1: switching tabs/objects quickly while Monaco DiffEditor is initializing
+ * threw "InstantiationService has been disposed" / "Cannot read properties of
+ * undefined (reading 'domNode'/'getWidgets')" and crashed into ErrorBoundary.
  */
 import { render } from '@testing-library/react';
 import { useEffect } from 'react';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const errors: string[] = [];
 
 class FakeModel {
   disposed = false;
   constructor(private readonly owner: { diff: FakeDiff | null }) {}
+  isDisposed() {
+    return this.disposed;
+  }
   dispose() {
     const d = this.owner.diff;
     if (d && !d.disposed && (d.model?.original === this || d.model?.modified === this)) {
@@ -30,14 +37,23 @@ class FakeModel {
 class FakeDiff {
   disposed = false;
   model: { original: FakeModel; modified: FakeModel } | null = null;
+  throwOnSubEditors = false;
   getModel() { return this.model; }
   setModel(m: FakeDiff['model']) { this.model = m; }
   dispose() { this.disposed = true; }
-  getOriginalEditor() { return { getModel: () => null, updateOptions: () => {} }; }
-  getModifiedEditor() { return { getModel: () => null, updateOptions: () => {} }; }
+  getOriginalEditor() {
+    if (this.throwOnSubEditors) throw new Error('InstantiationService has been disposed');
+    return { getModel: () => null, updateOptions: () => {} };
+  }
+  getModifiedEditor() {
+    if (this.throwOnSubEditors) throw new TypeError("Cannot read properties of undefined (reading 'domNode')");
+    return { getModel: () => null, updateOptions: () => {} };
+  }
 }
 
 const created: FakeModel[] = [];
+let deferMountCallback: (() => void) | null = null;
+let fakeDiffMode: 'sync' | 'deferred' | 'throwOnRender' = 'sync';
 
 vi.mock('@monaco-editor/react', () => ({
   default: () => null,
@@ -45,6 +61,9 @@ vi.mock('@monaco-editor/react', () => ({
   DiffEditor: ({ onMount, keepCurrentOriginalModel, keepCurrentModifiedModel }: {
     onMount?: (d: FakeDiff) => void; keepCurrentOriginalModel?: boolean; keepCurrentModifiedModel?: boolean;
   }) => {
+    if (fakeDiffMode === 'throwOnRender') {
+      throw new Error('InstantiationService has been disposed');
+    }
     useEffect(() => {
       const owner: { diff: FakeDiff | null } = { diff: null };
       const diff = new FakeDiff();
@@ -53,7 +72,16 @@ vi.mock('@monaco-editor/react', () => ({
       const modified = new FakeModel(owner);
       created.push(original, modified);
       diff.setModel({ original, modified });
-      onMount?.(diff);
+
+      if (fakeDiffMode === 'deferred') {
+        deferMountCallback = () => {
+          diff.throwOnSubEditors = true;
+          onMount?.(diff);
+        };
+      } else {
+        onMount?.(diff);
+      }
+
       return () => {
         const m = diff.getModel();
         if (!keepCurrentOriginalModel) m?.original?.dispose();
@@ -72,6 +100,11 @@ vi.mock('@/features/sql-editor/lib/monacoSetup', () => ({
 
 import { SqlDiffEditor } from './SqlEditor';
 
+afterEach(() => {
+  fakeDiffMode = 'sync';
+  deferMountCallback = null;
+});
+
 describe('SqlDiffEditor unmount', () => {
   it('resets the diff model before its text models are disposed, and still disposes them', () => {
     errors.length = 0;
@@ -81,5 +114,32 @@ describe('SqlDiffEditor unmount', () => {
     expect(errors).toEqual([]);
     expect(created).toHaveLength(2);
     expect(created.every((m) => m.disposed)).toBe(true);
+  });
+
+  it('ignores late onMount after unmount and disposes late-arriving models safely', () => {
+    errors.length = 0;
+    created.length = 0;
+    fakeDiffMode = 'deferred';
+    const { unmount } = render(
+      <SqlDiffEditor original="SELECT 1" modified="SELECT 2" dialect="postgres" highlight="SELECT" />
+    );
+    unmount();
+    // Simulate Monaco finishing async initialization after React already unmounted.
+    expect(() => deferMountCallback?.()).not.toThrow();
+    expect(errors).toEqual([]);
+    expect(created).toHaveLength(2);
+    expect(created.every((m) => m.disposed)).toBe(true);
+  });
+
+  it('contains Monaco InstantiationService crashes without crashing the parent tree', () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      fakeDiffMode = 'throwOnRender';
+      expect(() =>
+        render(<SqlDiffEditor original="SELECT 1" modified="SELECT 2" dialect="postgres" />)
+      ).not.toThrow();
+    } finally {
+      spy.mockRestore();
+    }
   });
 });

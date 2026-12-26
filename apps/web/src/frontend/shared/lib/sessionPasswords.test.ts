@@ -2,6 +2,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 import {
   clearSessionPassword,
   getSessionPassword,
+  isPasswordlessSession,
+  markPasswordlessSession,
   resetSessionPasswordsForTests,
   sessionPasswordMap,
   setSessionPassword,
@@ -25,5 +27,20 @@ describe('sessionPasswords', () => {
     setSessionPassword('c1', 'again');
     clearSessionPassword('c1');
     expect(getSessionPassword('c1')).toBeUndefined();
+  });
+
+  it('tracks explicit passwordless sessions and clears them on password set or clear', () => {
+    markPasswordlessSession('crdb');
+    expect(isPasswordlessSession('crdb')).toBe(true);
+    expect(getSessionPassword('crdb')).toBeUndefined();
+
+    setSessionPassword('crdb', 'pw');
+    expect(isPasswordlessSession('crdb')).toBe(false);
+    expect(getSessionPassword('crdb')).toBe('pw');
+
+    markPasswordlessSession('crdb');
+    expect(getSessionPassword('crdb')).toBeUndefined();
+    clearSessionPassword('crdb');
+    expect(isPasswordlessSession('crdb')).toBe(false);
   });
 });

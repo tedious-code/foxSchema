@@ -2,7 +2,8 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import * as engine from '../engine';
 import { createMcpServer } from '../mcpServer';
 
 let dir: string;
@@ -113,5 +114,45 @@ describe('MCP server', () => {
     expect(await toolNames()).toContain('run_query');
     expect(await toolNames(closed)).not.toContain('run_query');
     expect((await call('run_query', { connection: 'dev', sql: 'SELECT 1' }, closed)).error).toMatch(/Unknown tool/);
+  });
+
+  it('refuses compare_schemas cleanly for MongoDB and Redis without loading schemas', async () => {
+    const spy = vi.spyOn(engine, 'loadScopedTables');
+    const mixed = createMcpServer(
+      [
+        { name: 'dev', ref: { dialect: 'sqlite', schema: 'main', option: { database: file('dev') } } },
+        { name: 'mongo', ref: { dialect: 'mongodb', schema: 'app', option: { host: '127.0.0.1', database: 'app' } } },
+        { name: 'cache', ref: { dialect: 'redis', schema: '', option: { host: '127.0.0.1' } } },
+      ],
+      { version: '1' },
+    );
+    try {
+      const mongoErr = await call('compare_schemas', { source: 'mongo', target: 'dev' }, mixed);
+      expect(mongoErr.error).toMatch(/MongoDB/i);
+      const redisErr = await call('compare_schemas', { source: 'dev', target: 'cache' }, mixed);
+      expect(redisErr.error).toMatch(/Redis/i);
+      expect(spy).not.toHaveBeenCalled();
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('redacts connection strings and passwords from caught driver errors', async () => {
+    const spy = vi
+      .spyOn(engine, 'loadScopedTables')
+      .mockRejectedValueOnce(new Error('connect failed for postgres://admin:SuperSecret99@db.internal:5432/prod (Password=TopSecret1;)'));
+    const server = createMcpServer(
+      [{ name: 'pg', ref: { dialect: 'postgres', schema: 'public', option: { host: 'db.internal', database: 'prod' } } }],
+      { version: '1' },
+    );
+    try {
+      const res = await call('search_schema', { connection: 'pg' }, server);
+      expect(res.error).toBeTruthy();
+      expect(res.error).not.toContain('SuperSecret99');
+      expect(res.error).not.toContain('TopSecret1');
+      expect(res.error).toContain('***');
+    } finally {
+      spy.mockRestore();
+    }
   });
 });

@@ -276,6 +276,11 @@ describe('file engines, Redshift, MongoDB, Redis', () => {
     expect(c.backup).toBe('redis-cli -h db.local -p 6379 --user fox --askpass --rdb ./backups/shop_20261004_153005.rdb');
     expect(c.restore.split('\n').every((l) => l.startsWith('#'))).toBe(true);
   });
+
+  it('builds Redis backup commands even when the connection has no database name', () => {
+    const c = ok(buildBackupCommands(conn('redis', { database: '', port: 6379 }), {}, NOW));
+    expect(c.backup).toBe('redis-cli -h db.local -p 6379 --user fox --askpass --rdb ./backups/redis_20261004_153005.rdb');
+  });
 });
 
 describe('backups the server recorded', () => {

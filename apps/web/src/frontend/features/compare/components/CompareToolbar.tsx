@@ -26,7 +26,12 @@ import { schemaCompareBlocker } from '@/shared/lib/dialect-features';
 import { MountWhenOpened } from '@/shared/components/MountWhenOpened';
 import { PasswordInput } from '@/shared/components/PasswordInput';
 import { COMPARE_PAIRS_KEY, userStorageKey } from '@/shared/lib/editorWorkspaceStorage';
-import { getSessionPassword, setSessionPassword } from '@/shared/lib/sessionPasswords';
+import {
+  getSessionPassword,
+  isPasswordlessSession,
+  markPasswordlessSession,
+  setSessionPassword,
+} from '@/shared/lib/sessionPasswords';
 import { useSyncStore } from '../state/useSyncStore';
 import { pointsToSameDatabase } from '../lib/sameDatabase';
 import { BrowseBar } from './BrowseBar';
@@ -158,6 +163,10 @@ export const CompareToolbarStart: React.FC = () => {
         applySavedConnection(side, id, existing);
         return;
       }
+      if (isPasswordlessSession(id)) {
+        applySavedConnection(side, id);
+        return;
+      }
       setPendingPassword({ side, id, name: conn.name });
       setPendingPasswordValue('');
       return;
@@ -213,9 +222,13 @@ export const CompareToolbarStart: React.FC = () => {
   const confirmPendingPassword = () => {
     if (!pendingPassword) return;
     const trimmed = pendingPasswordValue.trim();
-    if (!trimmed) return;
-    setSessionPassword(pendingPassword.id, trimmed);
-    applySavedConnection(pendingPassword.side, pendingPassword.id, trimmed);
+    if (trimmed) {
+      setSessionPassword(pendingPassword.id, trimmed);
+      applySavedConnection(pendingPassword.side, pendingPassword.id, trimmed);
+    } else {
+      markPasswordlessSession(pendingPassword.id);
+      applySavedConnection(pendingPassword.side, pendingPassword.id);
+    }
     setPendingPassword(null);
     setPendingPasswordValue('');
   };
@@ -487,7 +500,7 @@ export const CompareToolbarStart: React.FC = () => {
                 value={pendingPasswordValue}
                 onChange={(e) => setPendingPasswordValue(e.target.value)}
                 onKeyDown={(e) => e.key === 'Enter' && confirmPendingPassword()}
-                placeholder="••••••••"
+                placeholder="Leave blank if no password"
                 className="w-full bg-slate-950 border border-slate-850 accent-focus text-sm text-slate-200 rounded px-3 py-2 outline-none font-mono"
               />
               <div className="flex justify-end gap-2 pt-1">
@@ -499,8 +512,7 @@ export const CompareToolbarStart: React.FC = () => {
                 </button>
                 <button data-testid="toolbar-password-connect"
                   onClick={confirmPendingPassword}
-                  disabled={!pendingPasswordValue.trim()}
-                  className="text-xs font-bold accent-grad on-accent-fg rounded px-4 py-1.5 transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                  className="text-xs font-bold accent-grad on-accent-fg rounded px-4 py-1.5 transition cursor-pointer"
                 >
                   Connect
                 </button>

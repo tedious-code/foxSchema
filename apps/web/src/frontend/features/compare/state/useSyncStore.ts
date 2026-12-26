@@ -26,6 +26,7 @@ import { useUiStore } from '@/platform/uiStore';
 import {
   clearSessionPassword,
   getSessionPassword,
+  isPasswordlessSession,
   sessionPasswordMap,
   setSessionPassword,
 } from '@/shared/lib/sessionPasswords';
@@ -323,7 +324,7 @@ export const useSyncStore = create<SyncState>()(
         // connected to disconnected on every credential reload — saving any
         // other connection knocked the source offline with no way back but
         // reconnecting by hand.
-        const canRetest = !needsSessionPassword(conn, sessionPassword);
+        const canRetest = isPasswordlessSession(id) || !needsSessionPassword(conn, sessionPassword);
         if (side === 'source') {
           patch.selectedSourceConnectionId = id;
           patch.sourceConfig = config;

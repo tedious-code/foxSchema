@@ -37,6 +37,8 @@ const CHECK_TIMEOUT_MS = 5 * 60_000;
 export const RETRY_AFTER_MS = 5 * 60_000;
 /** Failures in a row before people are told by email. The screen shows the first. */
 export const FAILURES_BEFORE_EMAIL = 2;
+/** Maximum drift monitors a single workspace may hold. */
+export const MAX_MONITORS_PER_WORKSPACE = 50;
 
 export interface DriftServiceDeps {
   store: DriftStore;
@@ -145,6 +147,13 @@ export class DriftService {
   }
 
   async create(scope: WorkspaceScope, input: DriftMonitorInput): Promise<DriftMonitor> {
+    const existing = await this.deps.store.list(scope);
+    if (existing.length >= MAX_MONITORS_PER_WORKSPACE) {
+      throw new ServiceError(
+        'invalid_input',
+        `A workspace can have at most ${MAX_MONITORS_PER_WORKSPACE} drift monitors. Remove an unused monitor before creating another.`
+      );
+    }
     const id = await this.deps.store.create(scope, await this.configFrom(scope, input));
     return this.view(scope, id);
   }

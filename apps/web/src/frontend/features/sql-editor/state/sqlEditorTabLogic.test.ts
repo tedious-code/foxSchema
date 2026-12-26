@@ -60,10 +60,16 @@ describe('sqlEditorTabLogic', () => {
     expect(closed.tabs.map((t) => t.id)).toEqual([b.id]);
     expect(closed.activeTabId).toBe(b.id);
 
-    const lastWithSql = closeTab([{ ...b, sql: 'SELECT 1' }], b.id, b.id);
+    const lastWithSql = closeTab(
+      [{ ...b, sql: 'SELECT 1', selectedConnectionIds: ['demo-b'], layout: 'sideBySide' }],
+      b.id,
+      b.id
+    );
     expect(lastWithSql.tabs).toHaveLength(1);
     expect(lastWithSql.tabs[0]!.id).not.toBe(b.id);
     expect(lastWithSql.tabs[0]!.sql).toBe('');
+    expect(lastWithSql.tabs[0]!.selectedConnectionIds).toEqual(['demo-b']);
+    expect(lastWithSql.tabs[0]!.layout).toBe('sideBySide');
 
     const emptyAlone = createTab({ title: 'Query 1', sql: '' });
     const noop = closeTab([emptyAlone], emptyAlone.id, emptyAlone.id);

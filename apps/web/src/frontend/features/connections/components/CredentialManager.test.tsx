@@ -48,6 +48,9 @@ describe('CredentialManager', () => {
     render(<CredentialManager open onClose={onClose} />);
     fireEvent.click(screen.getByRole('button', { name: /Add Credential/ }));
     expect(screen.getByTestId('connection-form')).toBeTruthy();
+    const underlying = screen.getByTestId('cred-manager').querySelector('[role="dialog"]');
+    expect(underlying?.getAttribute('aria-hidden')).toBe('true');
+    expect(underlying?.className).toContain('invisible');
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(onClose).not.toHaveBeenCalled();
   });

@@ -500,10 +500,10 @@ export const ConnectionModal: React.FC<Props> = ({
         role="dialog"
         aria-modal="true"
         aria-label={isCredential ? (initialName ? 'Edit Credential' : 'Add Credential') : 'Connection Parameters'}
-        className="w-full max-w-[500px] max-h-[calc(100dvh-2rem)] flex flex-col bg-slate-900 border border-slate-800 rounded-xl shadow-2xl overflow-hidden"
+        className="w-full max-w-[500px] max-h-[calc(100dvh-2rem)] flex flex-col bg-slate-900 border border-slate-700/80 rounded-xl shadow-2xl ring-1 ring-black/40 overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="shrink-0 flex items-center justify-between px-6 py-4 border-b border-slate-800 bg-slate-950/40">
+        <div className="shrink-0 flex items-center justify-between px-6 py-4 border-b border-slate-800 bg-slate-950">
           <div>
             <h2 className="text-slate-100 font-bold text-base">{isCredential ? (initialName ? 'Edit Credential' : 'Add Credential') : 'Connection Parameters'}</h2>
             <p className="text-xs text-slate-400 mt-0.5">

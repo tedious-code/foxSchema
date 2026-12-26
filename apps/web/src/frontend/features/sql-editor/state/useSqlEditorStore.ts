@@ -70,6 +70,8 @@ import {
 import type { InboundForeignKey } from '@/shared/lib/tablePreview';
 import {
   getSessionPassword,
+  isPasswordlessSession,
+  markPasswordlessSession,
   sessionPasswordMap,
   setSessionPassword,
 } from '@/shared/lib/sessionPasswords';
@@ -80,6 +82,14 @@ function sessionPasswordFor(
   map: Record<string, string>
 ): string | undefined {
   return getSessionPassword(connectionId) || map[connectionId] || undefined;
+}
+
+function connectionNeedsPassword(
+  conn: { id: string; hasPassword?: boolean; dialect: string; authMethod?: string; username?: string },
+  map: Record<string, string>
+): boolean {
+  if (isPasswordlessSession(conn.id)) return false;
+  return needsSessionPassword(conn, sessionPasswordFor(conn.id, map));
 }
 import { mergeVaultSecretsIntoVariables } from '@/features/sql-editor/lib/mergeVaultSecrets';
 import {
@@ -748,7 +758,7 @@ export const useSqlEditorStore = create<SqlEditorState>()(
         // A file database has no password to be missing. Prompting for one
         // left the destination checkbox refusing to tick, so SQLite could not
         // be run against at all.
-        if (conn && needsSessionPassword(conn, sessionPasswordFor(id, sessionPasswords))) {
+        if (conn && connectionNeedsPassword(conn, sessionPasswords)) {
           set({
             pendingPassword: {
               id,
@@ -769,7 +779,7 @@ export const useSqlEditorStore = create<SqlEditorState>()(
         const tab = tabs.find((t) => t.id === activeTabId);
         if (!tab || !id) return;
         const conn = useSyncStore.getState().connections.find((c) => c.id === id);
-        if (conn && needsSessionPassword(conn, sessionPasswordFor(id, sessionPasswords))) {
+        if (conn && connectionNeedsPassword(conn, sessionPasswords)) {
           set({
             pendingPassword: {
               id,
@@ -925,7 +935,6 @@ export const useSqlEditorStore = create<SqlEditorState>()(
         if (!pendingPassword) return;
         const { id, resumeExecute, connectionIds, statementIndices } = pendingPassword;
         const trimmed = password.trim();
-        if (!trimmed) return;
 
         const current = shareDestinations
           ? sharedConnectionIds
@@ -936,13 +945,17 @@ export const useSqlEditorStore = create<SqlEditorState>()(
             ? destinationIdsPatch(shareDestinations, tabs, activeTabId, [...current, id])
             : {};
 
-        setSessionPassword(id, trimmed);
+        if (trimmed) {
+          setSessionPassword(id, trimmed);
+          warmSyncConfigs(id, trimmed);
+        } else {
+          markPasswordlessSession(id);
+        }
         set({
           sessionPasswords: sessionPasswordMap(),
           pendingPassword: null,
           ...destPatch,
         });
-        warmSyncConfigs(id, trimmed);
         if (resumeExecute) {
           void get().execute({
             ...(connectionIds?.length ? { connectionIds } : {}),
@@ -1030,7 +1043,7 @@ export const useSqlEditorStore = create<SqlEditorState>()(
         }
 
         const { sessionPasswords } = get();
-        if (needsSessionPassword(conn, sessionPasswordFor(connectionId, sessionPasswords))) {
+        if (connectionNeedsPassword(conn, sessionPasswords)) {
           set({
             pendingPassword: {
               id: connectionId,
@@ -1195,7 +1208,7 @@ export const useSqlEditorStore = create<SqlEditorState>()(
           connections = [LOCAL_CODE_RUN_TARGET];
         }
 
-        const needingPassword = connections.find((c) => needsSessionPassword(c, sessionPasswordFor(c.id, sessionPasswords)));
+        const needingPassword = connections.find((c) => connectionNeedsPassword(c, sessionPasswords));
         if (needingPassword) {
           set({
             pendingPassword: {

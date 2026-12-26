@@ -202,6 +202,7 @@ export function createAuthRoutes(
       return;
     }
     if ((await auth.emailVerification(session.user.id)).verified) {
+      codeSentTo.delete(session.user.id);
       res.send({ ok: true, verified: true });
       return;
     }
@@ -222,6 +223,7 @@ export function createAuthRoutes(
     const { code } = (req.body ?? {}) as { code?: unknown };
     try {
       await auth.verifyEmail(session.user.id, code);
+      codeSentTo.delete(session.user.id);
       res.send({ ok: true, verified: true });
     } catch (error: unknown) {
       sendError(res, 'invalid_input', error instanceof Error ? error.message : 'Could not verify the email.');

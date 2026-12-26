@@ -546,3 +546,109 @@ describe('data migrate between engines', () => {
     expect(plan({ dialect: 'postgres', destColumns: ['id', 'active'], ops }).plans[0]!.plan.params).toEqual([1, true]);
   });
 });
+
+describe('data migrate plans · Include identity / IDs unchecked omits auto-generated IDs', () => {
+  const ops: ClassifiedRowDiff[] = [
+    { op: 'insert', keyLabel: 'id=10', sourceRow: [10, 'Alice'] },
+  ];
+
+  it('omits Postgres SERIAL (nextval default) id when includeIdentity is false', () => {
+    const { plans, errors } = buildDataMigratePlans({
+      tableName: 'users',
+      dialect: 'postgres',
+      sourceColumns: ['id', 'name'],
+      destColumns: ['id', 'name'],
+      keyNames: ['id'],
+      ops,
+      includeIdentity: false,
+      identityColumns: new Set(),
+      columnTypes: [
+        { name: 'id', type: 'integer', primaryKey: true, defaultValue: "nextval('users_id_seq'::regclass)" },
+        { name: 'name', type: 'varchar(100)' },
+      ],
+    });
+    expect(errors).toEqual([]);
+    expect(plans[0]!.plan.sql).toBe('INSERT INTO "users" ("name") VALUES ($1)');
+    expect(plans[0]!.plan.params).toEqual(['Alice']);
+  });
+
+  it('includes Postgres SERIAL id when includeIdentity is true', () => {
+    const { plans, errors } = buildDataMigratePlans({
+      tableName: 'users',
+      dialect: 'postgres',
+      sourceColumns: ['id', 'name'],
+      destColumns: ['id', 'name'],
+      keyNames: ['id'],
+      ops,
+      includeIdentity: true,
+      identityColumns: new Set(),
+      columnTypes: [
+        { name: 'id', type: 'integer', primaryKey: true, defaultValue: "nextval('users_id_seq'::regclass)" },
+        { name: 'name', type: 'varchar(100)' },
+      ],
+    });
+    expect(errors).toEqual([]);
+    expect(plans[0]!.plan.sql).toBe('INSERT INTO "users" ("id", "name") VALUES ($1, $2)');
+    expect(plans[0]!.plan.params).toEqual([10, 'Alice']);
+  });
+
+  it('omits CockroachDB unique_rowid() id when includeIdentity is false', () => {
+    const { plans, errors } = buildDataMigratePlans({
+      tableName: 'users',
+      dialect: 'cockroachdb',
+      sourceColumns: ['id', 'name'],
+      destColumns: ['id', 'name'],
+      keyNames: ['id'],
+      ops,
+      includeIdentity: false,
+      identityColumns: new Set(),
+      columnTypes: [
+        { name: 'id', type: 'bigint', primaryKey: true, defaultValue: 'unique_rowid()' },
+        { name: 'name', type: 'varchar(100)' },
+      ],
+    });
+    expect(errors).toEqual([]);
+    expect(plans[0]!.plan.sql).toBe('INSERT INTO "users" ("name") VALUES ($1)');
+    expect(plans[0]!.plan.params).toEqual(['Alice']);
+  });
+
+  it('omits SQLite single-column INTEGER PRIMARY KEY id when includeIdentity is false', () => {
+    const { plans, errors } = buildDataMigratePlans({
+      tableName: 'users',
+      dialect: 'sqlite',
+      sourceColumns: ['id', 'name'],
+      destColumns: ['id', 'name'],
+      keyNames: ['id'],
+      ops,
+      includeIdentity: false,
+      identityColumns: new Set(),
+      columnTypes: [
+        { name: 'id', type: 'INTEGER', primaryKey: true },
+        { name: 'name', type: 'TEXT' },
+      ],
+    });
+    expect(errors).toEqual([]);
+    expect(plans[0]!.plan.sql).toBe('INSERT INTO "users" ("name") VALUES (?)');
+    expect(plans[0]!.plan.params).toEqual(['Alice']);
+  });
+
+  it('keeps non-generated Postgres INT PRIMARY KEY when includeIdentity is false', () => {
+    const { plans, errors } = buildDataMigratePlans({
+      tableName: 'users',
+      dialect: 'postgres',
+      sourceColumns: ['id', 'name'],
+      destColumns: ['id', 'name'],
+      keyNames: ['id'],
+      ops,
+      includeIdentity: false,
+      identityColumns: new Set(),
+      columnTypes: [
+        { name: 'id', type: 'integer', primaryKey: true },
+        { name: 'name', type: 'varchar(100)' },
+      ],
+    });
+    expect(errors).toEqual([]);
+    expect(plans[0]!.plan.sql).toBe('INSERT INTO "users" ("id", "name") VALUES ($1, $2)');
+    expect(plans[0]!.plan.params).toEqual([10, 'Alice']);
+  });
+});

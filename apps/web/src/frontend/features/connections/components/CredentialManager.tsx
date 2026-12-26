@@ -180,21 +180,26 @@ export const CredentialManager: React.FC<Props> = ({ open, onClose }) => {
     return groups;
   }, [visible]);
 
+  const childFormOpen = adding || !!editing;
+
   // Escape closes the manager, but not while the credential form is open on top.
-  useEscapeKey(onClose, open && !adding && !editing);
+  useEscapeKey(onClose, open && !childFormOpen);
 
   if (!open) return null;
 
   return createPortal(
     <div
       data-testid="cred-manager"
-      className="fixed inset-0 z-[90] flex items-center justify-center bg-black/80 backdrop-blur-sm p-4"
+      className="fixed inset-0 z-[90] flex items-center justify-center bg-black/85 backdrop-blur-md p-4"
     >
       <div
         role="dialog"
         aria-modal="true"
+        aria-hidden={childFormOpen}
         aria-labelledby="cred-manager-title"
-        className="w-full max-w-[620px] bg-slate-900 border border-slate-800 rounded-xl shadow-2xl overflow-hidden"
+        className={`w-full max-w-[620px] bg-slate-900 border border-slate-700/80 rounded-xl shadow-2xl overflow-hidden ${
+          childFormOpen ? 'invisible pointer-events-none' : ''
+        }`}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between px-6 py-4 border-b border-slate-800 bg-slate-950/40">

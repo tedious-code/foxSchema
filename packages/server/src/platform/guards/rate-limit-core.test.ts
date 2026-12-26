@@ -78,4 +78,18 @@ describe('memory safety under a distinct-key flood', () => {
     expect(core.consume('fresh', now + 1_500).allowed).toBe(true);
     expect(core.size).toBe(2);
   });
+
+  it('clears sweep watermarks on reset so earlier timestamps can still sweep', () => {
+    const core = new RateLimitCore({ windowMs: 60_000, max: 5 });
+    const highNow = 1_000_000;
+    // Fill to MAX_KEYS and trigger a sweep at highNow so nothingExpiresUntil = 1_060_000 and lastSweep = 1_000_000.
+    for (let i = 0; i < 20_001; i++) core.consume(`a-${i}`, highNow);
+    core.reset();
+
+    // Refill at an earlier timestamp, then advance past windowMs (still < highNow).
+    const lowNow = 100_000;
+    for (let i = 0; i < 20_000; i++) core.consume(`b-${i}`, lowNow);
+    // All 20,000 keys from lowNow have expired at lowNow + 70_000; sweep must reclaim them.
+    expect(core.consume('fresh', lowNow + 70_000).allowed).toBe(true);
+  });
 });

@@ -88,7 +88,7 @@ export function normalizeTableInsightRows(
   const seen = new Set<string>();
   for (const row of rows) {
     if (estimatedRows == null) {
-      if (d === 'sqlite' || d === 'duckdb') {
+      if (d === 'sqlite') {
         estimatedRows = parseSqliteStat1(row.n_distinct ?? row.stat).estimatedRows;
       } else {
         estimatedRows = num(row.estimated_rows ?? row.TABLE_ROWS ?? row.num_rows);
@@ -98,7 +98,7 @@ export function normalizeTableInsightRows(
     const name = str(row.column_name ?? row.idx);
     if (!name || seen.has(name.toLowerCase())) continue;
     seen.add(name.toLowerCase());
-    if (d === 'sqlite' || d === 'duckdb') {
+    if (d === 'sqlite') {
       const parsed = parseSqliteStat1(row.n_distinct ?? row.stat);
       columns.push({ name, nDistinct: parsed.nDistinct, nullFrac: null });
     } else {

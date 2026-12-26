@@ -8,7 +8,7 @@ or `TestIds` for the same tree with autocomplete. `{name}` marks a part filled i
 time; "in FilterPicker" marks an ID a shared component draws from the prop written here.
 How to write a test with them: [WRITING_E2E.md](WRITING_E2E.md).
 
-Every control has a test ID: **1310** buttons, text boxes, selects and textareas.
+Every control has a test ID: **1312** buttons, text boxes, selects and textareas.
 
 ## access
 
@@ -56,7 +56,7 @@ Every control has a test ID: **1310** buttons, text boxes, selects and textareas
   - `access-permission-stage` · div in Segmented
   - `access-permission-stage-{value}` · button in Segmented
   - `access-permission-status` · p
-  - `access-permission-unsupported` · div in EmptyState · Catalog unavailable
+  - `access-permission-unsupported` · div
   - `access-principals-add-user` · button · Add user
   - `access-principals-counts` · span
   - `access-principals-filter-{id}` · button
@@ -71,6 +71,7 @@ Every control has a test ID: **1310** buttons, text boxes, selects and textareas
   - `report-schema` · input
   - `report-table` · table
   - `report-tiles` · div
+  - `report-unsupported` · div
   - `report-who` · div
 - **AccessView** · `features/access/components/AccessView.tsx`
   - `access-add-connection` · button · Add connection
@@ -170,6 +171,7 @@ Every control has a test ID: **1310** buttons, text boxes, selects and textareas
   - `inspector-summary` · div
   - `inspector-summary-{p}` · div
   - `inspector-table` · table
+  - `inspector-unsupported` · div
   - `inspector-warnings` · section · Warnings
   - `inspector-why-stack` · tr
   - `inspector-why-toggle` · button
@@ -1010,7 +1012,10 @@ Every control has a test ID: **1310** buttons, text boxes, selects and textareas
 - **VersionCompareModal** · `features/lokee-weave/components/VersionCompareModal.tsx`
   - `lokee-cmp-already-hint` · span
   - `lokee-cmp-briefing` · div in DiffBriefingChips · Object-level + / ~ / − — no extra query.
+  - `lokee-cmp-confirm-cancel` · button · Cancel
+  - `lokee-cmp-confirm-execute` · button
   - `lokee-cmp-confirm-lossy` · input
+  - `lokee-cmp-confirm-modal` · div · Confirm destructive revert
   - `lokee-cmp-ddl` · div
   - `lokee-cmp-ddl-diff` · div
   - `lokee-cmp-detail` · div
@@ -1207,7 +1212,7 @@ Every control has a test ID: **1310** buttons, text boxes, selects and textareas
   - `sql-destinations-trigger` · button in FilterPicker · Filter by name, host, database, user, port…
   - `sql-session-password` · div · Password for “ ”
   - `sql-session-password-cancel` · button · Cancel
-  - `sql-session-password-input` · input · ••••••••
+  - `sql-session-password-input` · input · Leave blank if no password
   - `sql-session-password-submit` · button · Use for session
   - `sql-share-destinations` · input
   - `sql-share-destinations-chip` · button · Shared
@@ -1934,7 +1939,7 @@ Every control has a test ID: **1310** buttons, text boxes, selects and textareas
   - `db-access-save` · button · Save
   - `db-access-status` · p
   - `db-access-toggle-group-{kind}` · button
-  - `db-access-unsupported` · p
+  - `db-access-unsupported` · div
 - **DbaHealthScorecardModal** · `features/utilities/components/DbaHealthScorecardModal.tsx`
   - `dba-health-scorecard-modal` · div
   - `dba-scorecard-check-{id}` · button

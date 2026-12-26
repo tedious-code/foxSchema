@@ -144,12 +144,15 @@ export function buildBackupCommands(
 ): BackupCommands | { error: string } {
   const support = resolveBackup(conn.dialect);
   if (!support) return { error: `Fox Schema has no backup commands for ${conn.dialect || 'this engine'}.` };
-  if (!conn.database?.trim()) return { error: 'This connection names no database to back up.' };
+  const dbName = conn.database?.trim() ?? '';
+  if (!dbName && support.requiresDatabase !== false) {
+    return { error: 'This connection names no database to back up.' };
+  }
   const settled = normalizeBackupSettings(conn.dialect, settings);
   if (support.folder && !settled.folder) return { error: `${support.folder.label} is required.` };
   const request: BackupRequest = {
     ...settled,
-    fileName: settings.fileName?.trim() || backupFileName(conn.database, now),
+    fileName: settings.fileName?.trim() || backupFileName(dbName || conn.dialect, now),
     tables: support.tables ? [...(settings.tables ?? [])].map((t) => t.trim()).filter(Boolean) : [],
     restoreFrom: settings.restoreFrom?.trim() || undefined,
   };

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { dialectSupportsDbAccess } from '@foxschema/ui-shared';
 import { useSqlEditorStore } from '@/features/sql-editor/state';
 import { fetchDbAccess, fetchSchemaList } from '@/shared/api/schemaApi';
 import { findCachedTable, tableNameParts } from '@/shared/lib/tablePreview';
@@ -54,8 +55,17 @@ export function useAccessCatalog(connectionId: string, conn: Conn) {
   const principalsToken = useRef(0);
   const schemasToken = useRef(0);
 
+  const canQueryDbAccess = !conn?.dialect || dialectSupportsDbAccess(conn.dialect).query;
+
   const loadPrincipals = useCallback(async (opts?: { force?: boolean }) => {
     if (!connectionId) return;
+    if (!canQueryDbAccess) {
+      ++principalsToken.current;
+      setLoadingPrincipals(false);
+      setCatalogError(null);
+      setPrincipals([]);
+      return;
+    }
     const token = ++principalsToken.current;
     const superseded = () => principalsToken.current !== token;
     setLoadingPrincipals(true);
@@ -74,7 +84,7 @@ export function useAccessCatalog(connectionId: string, conn: Conn) {
     } finally {
       if (!superseded()) setLoadingPrincipals(false);
     }
-  }, [connectionId, conn?.schema, sessionPasswords]);
+  }, [connectionId, canQueryDbAccess, conn?.schema, sessionPasswords]);
 
   const loadSchemas = useCallback(async () => {
     if (!connectionId) return;

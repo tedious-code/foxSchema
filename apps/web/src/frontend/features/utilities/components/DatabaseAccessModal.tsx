@@ -21,6 +21,7 @@ import {
   allPrivilegeTargets,
   buildGrantRevokeSql,
   describeAllowAll,
+  dialectFeatures,
   dialectSupportsDbAccess,
   findAllowAllByName,
   groupDbPrincipals,
@@ -263,6 +264,12 @@ export const DatabaseAccessModal: React.FC<Props> = ({
   );
   const dialect = conn?.dialect ?? '';
   const support = dialect ? dialectSupportsDbAccess(dialect) : null;
+  const dbAccessUnsupported = Boolean(dialect && support && !support.query);
+  const unsupportedReason = dbAccessUnsupported
+    ? dialectFeatures(dialect).dbAccess.reason ||
+      support?.hint ||
+      'This engine does not have a SQL user or grant catalog.'
+    : null;
 
   useEffect(() => {
     if (!open) return;
@@ -280,6 +287,17 @@ export const DatabaseAccessModal: React.FC<Props> = ({
 
   const load = useCallback(async (opts?: { force?: boolean }) => {
     if (!connectionId || needsPassword) return;
+    if (dbAccessUnsupported) {
+      ++loadToken.current;
+      setLoading(false);
+      setPrincipals([]);
+      setPrivileges([]);
+      setWarning(null);
+      setHint(null);
+      setError(null);
+      setStatus(null);
+      return;
+    }
     const mine = ++loadToken.current;
     setLoading(true);
     setError(null);
@@ -305,15 +323,26 @@ export const DatabaseAccessModal: React.FC<Props> = ({
     } finally {
       if (loadToken.current === mine) setLoading(false);
     }
-  }, [connectionId, needsPassword, sessionPasswords, conn?.schema, selectedName]);
+  }, [connectionId, needsPassword, dbAccessUnsupported, sessionPasswords, conn?.schema, selectedName]);
 
   useEffect(() => {
     if (!open || !connectionId || needsPassword) return;
+    if (dbAccessUnsupported) {
+      ++loadToken.current;
+      setLoading(false);
+      setPrincipals([]);
+      setPrivileges([]);
+      setWarning(null);
+      setHint(null);
+      setError(null);
+      setStatus(null);
+      return;
+    }
     void load();
     // Load when the credential is chosen; selectedName is intentionally omitted
     // so picking a user does not refetch the catalog.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, connectionId, needsPassword]);
+  }, [open, connectionId, needsPassword, dbAccessUnsupported]);
 
   /**
    * Who may do anything, and through whom. Worked out once per catalog read:
@@ -589,7 +618,7 @@ export const DatabaseAccessModal: React.FC<Props> = ({
           <button
             type="button"
             data-testid="db-access-load"
-            disabled={!connectionId || loading || needsPassword}
+            disabled={!connectionId || loading || needsPassword || dbAccessUnsupported}
             onClick={() => void load({ force: true })}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-md border border-slate-600 bg-slate-800 text-slate-100 hover:bg-slate-700 disabled:opacity-50"
           >
@@ -604,17 +633,21 @@ export const DatabaseAccessModal: React.FC<Props> = ({
             className="bg-slate-950 border border-slate-700 rounded-md px-2.5 py-1.5 text-sm text-slate-100 outline-none accent-focus min-w-[10rem]"
           />
         </div>
-        {support && !support.query && (
-          <p data-testid="db-access-unsupported" className="text-[11px] text-amber-200">
-            {support.hint}
-          </p>
+        {dbAccessUnsupported && unsupportedReason && (
+          <div
+            data-testid="db-access-unsupported"
+            role="status"
+            className="rounded-lg border border-amber-500/35 bg-amber-950/30 px-3 py-2 text-xs text-amber-200"
+          >
+            {unsupportedReason}
+          </div>
         )}
         {hint && support?.query && (
           <p className="text-[11px] text-slate-500">{hint}</p>
         )}
       </div>
 
-      {(error || warning || status) && (
+      {!dbAccessUnsupported && (error || warning || status) && (
         <div className="px-5 py-2 shrink-0 space-y-1">
           {error && (
             <p data-testid="db-access-error" className="text-[11px] text-rose-300">

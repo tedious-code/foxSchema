@@ -73,6 +73,7 @@ describe('POST /api/feedback', () => {
       null,
       { ...report, kind: 'spam' },
       { ...report, title: '  ' },
+      { ...report, title: '\u0000\u0007\u001b\u007f' },
       { ...report, description: 'x'.repeat(10_001) },
       { ...report, details: ['a'] },
       { ...report, replyTo: 'a@b.c, d@e.f' },
@@ -81,6 +82,24 @@ describe('POST /api/feedback', () => {
     }
     expect((await post({ ...report, kind: 'spam' })).status).toBe(400);
     expect(relay).not.toHaveBeenCalled();
+  });
+
+  it('strips ASCII control characters in readReport while preserving multiline description/details', async () => {
+    const { readReport } = await import('./feedback.service');
+    const cleaned = readReport({
+      kind: 'bug',
+      title: 'Crash\u0000\u0007 on\u001b[31m save\u007f',
+      description: 'Line 1\u0000\nLine 2\u0008\tindented\u007f',
+      details: '- Version: 1\u0000\n- OS: mac\u001b',
+      replyTo: 'ann\u0000@example.com\u0007',
+    });
+    expect(cleaned).toEqual({
+      kind: 'bug',
+      title: 'Crash on[31m save',
+      description: 'Line 1\nLine 2\tindented',
+      details: '- Version: 1\n- OS: mac',
+      replyTo: 'ann@example.com',
+    });
   });
 
   it('says so when the service is unreachable, refuses or is turned off', async () => {

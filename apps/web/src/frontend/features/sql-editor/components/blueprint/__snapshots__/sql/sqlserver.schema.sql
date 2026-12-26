@@ -1,5 +1,5 @@
 -- ## add column
-ALTER TABLE app.orders ADD nickname varchar(255);
+ALTER TABLE app.orders ADD nickname nvarchar(255);
 
 -- ## add column with default, NOT NULL and UNIQUE
 ALTER TABLE app.orders ADD qty integer DEFAULT 0 NOT NULL UNIQUE;
@@ -15,7 +15,7 @@ DECLARE @df_9lfg6j sysname, @dd_9lfg6j nvarchar(max); SELECT @df_9lfg6j = dc.nam
 DECLARE @df_mwke9y sysname; SELECT @df_mwke9y = dc.name FROM sys.default_constraints dc JOIN sys.columns c ON c.object_id = dc.parent_object_id AND c.column_id = dc.parent_column_id WHERE dc.parent_object_id = OBJECT_ID('app.orders') AND c.name = 'status'; IF @df_mwke9y IS NOT NULL EXEC('ALTER TABLE app.orders DROP CONSTRAINT [' + @df_mwke9y + ']'); ALTER TABLE app.orders ADD DEFAULT 'open' FOR status;
 
 -- ## rename a column added in this session
-ALTER TABLE app.orders ADD renamed varchar(255);
+ALTER TABLE app.orders ADD renamed nvarchar(255);
 
 -- ## composite primary key, reordered
 ALTER TABLE app.orders DROP CONSTRAINT orders_pkey;

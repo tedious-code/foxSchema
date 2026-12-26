@@ -141,6 +141,8 @@ export class RateLimitCore {
   /** Test seam and connection-edit reset. */
   reset(): void {
     this.buckets.clear();
+    this.nothingExpiresUntil = 0;
+    this.lastSweep = 0;
   }
 }
 

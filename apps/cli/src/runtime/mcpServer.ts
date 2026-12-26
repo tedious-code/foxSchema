@@ -4,8 +4,8 @@
  *
  * No SDK: MCP over stdio is newline-delimited JSON-RPC, a few methods.
  */
-import { hasSqlDialect, type TableSchema } from '@foxschema/db';
-import { lintMigration } from '@foxschema/features';
+import { hasSqlDialect, redactCredentials, type TableSchema } from '@foxschema/db';
+import { lintMigration, schemaCompareBlocker } from '@foxschema/features';
 import { databaseKeepsReadOnly, runAgentQuery } from '@foxschema/server';
 import type { ResolvedRef } from './connectionRef';
 import { compareModule, filterIndexDiffs, loadScopedTables, sqlGenerator } from './engine';
@@ -140,6 +140,8 @@ export function createMcpServer(connections: readonly McpConnection[], opts: { v
       run: async (args) => {
         const source = find(args, 'source');
         const target = find(args, 'target');
+        const blocked = schemaCompareBlocker(source.dialect, target.dialect);
+        if (blocked) throw new ToolError(blocked);
         const sourceSchema = optional(args, 'source_schema') ?? source.schema;
         const targetSchema = optional(args, 'target_schema') ?? target.schema;
         const [from, to] = await Promise.all([schemaOf(source, sourceSchema), schemaOf(target, targetSchema)]);
@@ -215,7 +217,7 @@ export function createMcpServer(connections: readonly McpConnection[], opts: { v
     try {
       return say(JSON.stringify(await tool.run((params.arguments ?? {}) as Args)));
     } catch (error) {
-      return say(error instanceof Error ? error.message : String(error), true);
+      return say(redactCredentials(error instanceof Error ? error.message : String(error)), true);
     }
   }
 

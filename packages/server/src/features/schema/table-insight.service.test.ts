@@ -54,4 +54,29 @@ describe('probeTableInsight (SQLite sqlite_stat1)', () => {
       expect(res.failure.error).toMatch(/SQLITE_CORRUPT/);
     }
   });
+
+  it('probes DuckDB using duckdb_tables() instead of sqlite_stat1', async () => {
+    const spy = vi.spyOn(ConnectionFactory, 'executeQuery').mockResolvedValueOnce([
+      { column_name: null, n_distinct: null, null_frac: null, estimated_rows: 128, size_bytes: null },
+    ]);
+
+    const res = await probeTableInsight({
+      dialect: 'duckdb',
+      option: { database: '/tmp/analytics.duckdb' },
+      schema: 'main',
+      table: 'events',
+    });
+
+    expect(spy).toHaveBeenCalledTimes(1);
+    const [, , sql, params] = spy.mock.calls[0]!;
+    expect(sql.toLowerCase()).not.toContain('sqlite_stat1');
+    expect(sql.toLowerCase()).toContain('duckdb_tables()');
+    expect(params).toEqual(['main', 'events']);
+    expect(res.ok).toBe(true);
+    if (res.ok) {
+      expect(res.value.estimatedRows).toBe(128);
+      expect(res.value.columns).toEqual([]);
+      expect(res.value.sizeBytes).toBeNull();
+    }
+  });
 });

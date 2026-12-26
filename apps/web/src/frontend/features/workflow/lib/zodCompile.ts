@@ -9,6 +9,11 @@ import { z } from 'zod';
 
 const ZOD_MAX_CODE_LENGTH = 50_000;
 
+/**
+ * Explains an unsupported name to the author. Not a security boundary: split
+ * strings get past it. The worker's own policy is what keeps the code off the
+ * network (`WORKER_POLICIES` in the server's security-headers-core.ts).
+ */
 const BLOCKED_ZOD_PATTERNS: Array<{ re: RegExp; label: string }> = [
   { re: /\b(?:window|document|globalThis|self|top|parent|frames)\b/, label: 'browser globals' },
   { re: /\b(?:fetch|XMLHttpRequest|WebSocket|EventSource|navigator|location)\b/, label: 'network or navigation globals' },

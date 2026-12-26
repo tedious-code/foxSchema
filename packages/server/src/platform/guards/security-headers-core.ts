@@ -40,13 +40,29 @@ function isSafeOrigin(raw: string | undefined): raw is string {
 }
 
 /**
- * Workers whose job is to run code the person at the keyboard typed: JavaScript
- * cells and Zod schemas. A worker follows the policy on its own file, so only
- * these may compile text. The page never may: that is what stops injected
- * script there. They have no DOM and may reach nothing but this server.
+ * Workers whose job is to run typed code: JavaScript cells and Zod schemas. A
+ * worker follows the policy on its own file, so only these may compile text.
+ * The page never may: that is what stops injected script there. They have no
+ * DOM, and each gets only the network its job needs.
+ *
+ * Browsers cache an asset for a year with its headers, so a tighter policy
+ * reaches a returning browser only when the worker's file name changes.
  */
-const CODE_WORKER = /^\/assets\/(?:codeCell|zodSchema)\.worker-[\w-]+\.js$/;
-const CODE_WORKER_CSP = "default-src 'none'; script-src 'self' 'unsafe-eval'; connect-src 'self'";
+const WORKER_POLICIES: ReadonlyArray<{ file: RegExp; csp: string }> = [
+  {
+    // Cells may call this server and nothing else.
+    file: /^\/assets\/codeCell\.worker-[\w-]+\.js$/,
+    csp: "default-src 'none'; script-src 'self' 'unsafe-eval'; connect-src 'self'",
+  },
+  {
+    // A schema is saved with its workflow, so the code may be a teammate's:
+    // with a connection it could call the API as whoever edits it. worker-src
+    // is spelled out because it falls back to script-src, which would let the
+    // code start the cell worker above and borrow its connection.
+    file: /^\/assets\/zodCompile\.worker-[\w-]+\.js$/,
+    csp: "default-src 'none'; script-src 'self' 'unsafe-eval'; worker-src 'none'",
+  },
+];
 
 function cspFor(isProduction: boolean, allowPyodideCdn: boolean, sentryIngestOrigin?: string): string {
   const scriptSrc = allowPyodideCdn
@@ -118,9 +134,9 @@ export function securityHeadersFor(
     headers['Strict-Transport-Security'] = 'max-age=31536000; includeSubDomains';
   }
   if (servesUi && !isApi) {
-    headers['Content-Security-Policy'] = CODE_WORKER.test(path)
-      ? CODE_WORKER_CSP
-      : cspFor(isProduction, allowPyodideCdn, sentryIngestOrigin);
+    headers['Content-Security-Policy'] =
+      WORKER_POLICIES.find((worker) => worker.file.test(path))?.csp ??
+      cspFor(isProduction, allowPyodideCdn, sentryIngestOrigin);
   }
   return headers;
 }

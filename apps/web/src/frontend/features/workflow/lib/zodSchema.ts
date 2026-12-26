@@ -11,8 +11,10 @@ import type { CompiledZodSchema } from './zodCompile';
 const TIMEOUT_MS = 5_000;
 const NOT_LOADED: CompiledZodSchema = { error: 'Could not load Zod. Check the connection and try again.' };
 
-// Fetched when someone first types a schema, not with the designer.
-const loadWorker = loadOnce(async () => (await import('./zodSchema.worker.ts?worker')).default);
+// Fetched when someone first types a schema, not with the designer. The server
+// matches this file name to keep the worker off the network
+// (security-headers-core.ts), so rename both together.
+const loadWorker = loadOnce(async () => (await import('./zodCompile.worker.ts?worker')).default);
 
 let worker: Worker | null = null;
 let previous: Promise<unknown> = Promise.resolve();
@@ -43,9 +45,10 @@ async function compileInWorker(code: string): Promise<CompiledZodSchema> {
 /**
  * Compile designer-authored Zod code into an ajv-compatible JSON Schema
  * (draft-7). Accepts a bare expression (`z.object({...})`) or statements
- * ending in `return`. Runs only in the author's own browser — the server
- * stores and enforces the compiled JSON Schema, never the code — and there in
- * a worker, because the served page may not compile text.
+ * ending in `return`. Runs in the browser of whoever edits the schema, who may
+ * not be its author — the server stores and enforces the compiled JSON Schema,
+ * never the code — and there in a worker with no network access, because the
+ * served page may not compile text.
  *
  * Answers arrive in the order they were asked for, an empty code's too.
  */

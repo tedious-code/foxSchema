@@ -66,6 +66,17 @@ own app with `SSO_*`. Until then people sign in with their Fox password. Someone
 who never had one can use **Forgot password**; an admin locked out can run
 `foxschema reset-password` on the server.
 
+## MySQL 8 connections without TLS
+
+Connecting to MySQL 8 without TLS failed after each restart of the server, with a
+driver message about its "RSA public key". A MySQL on the same machine
+(`localhost`, `127.x.x.x`, `::1`) works again without TLS, for saved connections,
+workflows, SQL schedules and Fox's own database (`APP_DB_URL`).
+
+For a server on another host, Fox still does not fetch that key, because someone
+on the network could swap it and read the password. The message now says what to
+do: turn on **Enable SSL Connection**.
+
 ## Workflow: correct totals, de-duplication and values between databases
 
 Found by running a 2,500-row PostgreSQL ↔ MySQL migration through the engine;

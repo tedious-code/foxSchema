@@ -1,0 +1,19 @@
+column NOT NULL: yes
+column UNIQUE: yes
+column auto increment: yes
+identity generations: none
+auto increment clause: → IDENTITY(1,1)
+add index: yes
+edit index: yes
+drop index: yes
+defragment index: yes
+index UNIQUE choice: yes
+index column order: yes
+index WHERE: yes
+index unknown filter warning: yes
+add foreign key: yes
+composite foreign key: yes
+on delete: NO ACTION|CASCADE|SET NULL|SET DEFAULT|RESTRICT
+trigger timings: AFTER|INSTEAD OF
+trigger events: INSERT|UPDATE|DELETE
+trigger placeholder: "BEGIN\n  -- T-SQL body\nEND;"

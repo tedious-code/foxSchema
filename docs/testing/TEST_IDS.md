@@ -1160,6 +1160,39 @@ Every control has a test ID: **1310** buttons, text boxes, selects and textareas
 
 ## sql-editor
 
+- **BlueprintFooter** · `features/sql-editor/components/blueprint/BlueprintFooter.tsx`
+  - `blueprint-apply` · button · Apply
+  - `blueprint-drop-table` · button · Drop table
+  - `blueprint-error` · p
+  - `blueprint-footer-close` · button · Close
+  - `blueprint-insert-sql` · button · Insert SQL
+- **BlueprintHeader** · `features/sql-editor/components/blueprint/BlueprintHeader.tsx`
+  - `blueprint-close` · button · Close
+  - `blueprint-table-name` · input · new_table_name
+- **ColumnForm** · `features/sql-editor/components/blueprint/ColumnForm.tsx`
+  - `blueprint-auto-increment` · div
+  - `blueprint-bool-default` · select
+  - `blueprint-column-cancel` · button · Cancel
+  - `blueprint-column-default` · input · —
+  - `blueprint-column-form` · div
+  - `blueprint-column-identity` · input
+  - `blueprint-column-identity-generation` · select
+  - `blueprint-column-name` · input
+  - `blueprint-column-nullable` · input
+  - `blueprint-column-save` · button · Save
+  - `blueprint-type-custom` · input · custom type
+  - `blueprint-type-length` · input · e.g. 255
+  - `blueprint-type-precision` · input · 10
+  - `blueprint-type-scale` · input · 2
+  - `blueprint-type-select` · select · Custom…
+  - `blueprint-unique` · input
+- **ColumnRow** · `features/sql-editor/components/blueprint/ColumnRow.tsx`
+  - `blueprint-ai-{name}` · input
+  - `blueprint-column-drop-{name}` · button · Drop column
+  - `blueprint-column-edit-{name}` · button · Edit column
+  - `blueprint-column-undo-drop-{name}` · button · Undo drop
+- **ColumnsSection** · `features/sql-editor/components/blueprint/ColumnsSection.tsx`
+  - `blueprint-add-column` · button · Add column
 - **ConnectionChecklist** · `features/sql-editor/components/ConnectionChecklist.tsx`
   - `sql-add-connection-btn` · button · Add connection
   - `sql-conn-check-{value}` · input
@@ -1320,6 +1353,14 @@ Every control has a test ID: **1310** buttons, text boxes, selects and textareas
   - `sql-tab-dirty-{id}` · span · Modified from saved bookmark
   - `sql-tab-rename` · input
   - `sql-tab-rename-btn-{id}` · button · Rename query
+- **ExistingIndexRow** · `features/sql-editor/components/blueprint/ExistingIndexRow.tsx`
+  - `blueprint-index-cols-{name}` · div in IndexColumnsLine
+  - `blueprint-index-cols-{name}-toggle` · button in IndexColumnsLine
+  - `blueprint-index-defrag-{name}` · button · Defrag
+  - `blueprint-index-drop-{name}` · button · Drop index
+  - `blueprint-index-edit-{name}` · button · Edit index
+  - `blueprint-index-frag-{name}` · div
+  - `blueprint-index-row-{name}` · li
 - **FileImportsPanel** · `features/sql-editor/components/FileImportsPanel.tsx`
   - `file-import-{id}` · div
   - `file-import-csv-json` · button · Import CSV, JSON, or fixed-width text
@@ -1331,6 +1372,53 @@ Every control has a test ID: **1310** buttons, text boxes, selects and textareas
   - `file-imports-panel` · div
   - `file-imports-refresh` · button · Refresh
   - `file-imports-table-head` · div
+- **ForeignKeyForm** · `features/sql-editor/components/blueprint/ForeignKeyForm.tsx`
+  - `blueprint-fk-cancel` · button · Cancel
+  - `blueprint-fk-column-{name}` · input
+  - `blueprint-fk-column-down-{name}` · button · Move down
+  - `blueprint-fk-column-up-{name}` · button · Move up
+  - `blueprint-fk-form` · div
+  - `blueprint-fk-name` · input
+  - `blueprint-fk-on-delete` · select
+  - `blueprint-fk-on-update` · select
+  - `blueprint-fk-ref-column-{name}` · input
+  - `blueprint-fk-ref-column-down-{name}` · button · Move down
+  - `blueprint-fk-ref-column-up-{name}` · button · Move up
+  - `blueprint-fk-ref-table` · input in Autocomplete · Type table name…
+  - `blueprint-fk-ref-table-option-{value}` · button in Autocomplete · Type table name…
+  - `blueprint-fk-ref-table-toggle` · button in Autocomplete · Type table name…
+  - `blueprint-fk-save` · button · Add FK
+- **ForeignKeysSection** · `features/sql-editor/components/blueprint/ForeignKeysSection.tsx`
+  - `blueprint-add-fk` · button · Add foreign key
+  - `blueprint-fk-drop-{name}` · button · Drop foreign key
+  - `blueprint-fk-undo-drop-{n}` · button · Undo
+  - `blueprint-pending-fk-remove-{name}` · button · Remove
+- **IndexColumnsLine** · `features/sql-editor/components/blueprint/IndexColumnsLine.tsx`
+  - `{testId}` · div · passed in by the parent
+  - `{testId}-toggle` · button · passed in by the parent
+- **IndexesSection** · `features/sql-editor/components/blueprint/IndexesSection.tsx`
+  - `blueprint-add-index` · button · Add index
+  - `blueprint-frag-legend` · p
+  - `blueprint-index-undo-drop-{n}` · button · Undo
+  - `blueprint-refresh-frag` · button · Refresh index fragmentation
+  - `table-blueprint-indexes` · section · Indexes ( )
+- **IndexForm** · `features/sql-editor/components/blueprint/IndexForm.tsx`
+  - `blueprint-index-cancel` · button · Cancel
+  - `blueprint-index-column-{name}` · button
+  - `blueprint-index-column-earlier-{name}` · button · Move earlier
+  - `blueprint-index-column-later-{name}` · button · Move later
+  - `blueprint-index-column-order-{name}` · button
+  - `blueprint-index-confirm-no-filter` · input
+  - `blueprint-index-form` · div
+  - `blueprint-index-name` · input
+  - `blueprint-index-save` · button
+  - `blueprint-index-unique` · input
+  - `blueprint-index-where` · input · e.g. status = 'active' AND deleted_at IS NULL
+- **IndexFragmentationPanel** · `features/sql-editor/components/blueprint/IndexFragmentationPanel.tsx`
+  - `blueprint-frag-custom` · div
+  - `blueprint-frag-custom-show` · button
+  - `blueprint-frag-custom-sql` · textarea
+  - `blueprint-frag-run-custom` · button · Run custom probe
 - **MissingDriverBanner** · `features/sql-editor/components/MissingDriverBanner.tsx`
   - `{testId}` · button · Install the driver package on the server · passed in by the parent
   - `{testId}-banner` · div · passed in by the parent
@@ -1384,6 +1472,15 @@ Every control has a test ID: **1310** buttons, text boxes, selects and textareas
   - `peek-row-select-all-cols` · button · All
   - `peek-row-select-none-cols` · button · None
   - `peek-row-submit` · button · Preview
+- **PendingIndexRow** · `features/sql-editor/components/blueprint/PendingIndexRow.tsx`
+  - `blueprint-pending-index-cols-{i}` · div in IndexColumnsLine
+  - `blueprint-pending-index-cols-{i}-toggle` · button in IndexColumnsLine
+  - `blueprint-pending-index-edit-{name}` · button · Edit
+  - `blueprint-pending-index-remove-{name}` · button · Remove
+- **PrimaryKeySection** · `features/sql-editor/components/blueprint/PrimaryKeySection.tsx`
+  - `blueprint-pk-column-{name}` · input
+  - `blueprint-pk-column-down-{name}` · button · Move down in key
+  - `blueprint-pk-column-up-{name}` · button · Move up in key
 - **ResultChart** · `features/sql-editor/components/ResultChart.tsx`
   - `{testId}` · div · passed in by the parent
   - `{testId}-bar-{i}` · rect · passed in by the parent
@@ -1611,107 +1708,26 @@ Every control has a test ID: **1310** buttons, text boxes, selects and textareas
   - `sql-statement-label-{i}` · button
   - `sql-statement-run-{i}` · button
 - **TableBlueprintModal** · `features/sql-editor/components/TableBlueprintModal.tsx`
-  - `{testId}` · div · passed in by the parent
-  - `{testId}-toggle` · button · passed in by the parent
-  - `blueprint-add-column` · button · Add column
-  - `blueprint-add-fk` · button · Add foreign key
-  - `blueprint-add-index` · button · Add index
-  - `blueprint-add-trigger` · button · Create trigger
-  - `blueprint-ai-{name}` · input
-  - `blueprint-apply` · button · Apply
-  - `blueprint-auto-increment` · div
-  - `blueprint-bool-default` · select
-  - `blueprint-close` · button · Close
-  - `blueprint-column-cancel` · button · Cancel
-  - `blueprint-column-default` · input · —
-  - `blueprint-column-drop-{name}` · button · Drop column
-  - `blueprint-column-edit-{name}` · button · Edit column
-  - `blueprint-column-form` · div
-  - `blueprint-column-identity` · input
-  - `blueprint-column-identity-generation` · select
-  - `blueprint-column-name` · input
-  - `blueprint-column-nullable` · input
-  - `blueprint-column-save` · button · Save
-  - `blueprint-column-undo-drop-{name}` · button · Undo drop
-  - `blueprint-drop-table` · button · Drop table
-  - `blueprint-error` · p
-  - `blueprint-fk-cancel` · button · Cancel
-  - `blueprint-fk-column-{name}` · input
-  - `blueprint-fk-column-down-{name}` · button · Move down
-  - `blueprint-fk-column-up-{name}` · button · Move up
-  - `blueprint-fk-drop-{name}` · button · Drop foreign key
-  - `blueprint-fk-form` · div
-  - `blueprint-fk-name` · input
-  - `blueprint-fk-on-delete` · select
-  - `blueprint-fk-on-update` · select
-  - `blueprint-fk-ref-column-{name}` · input
-  - `blueprint-fk-ref-column-down-{name}` · button · Move down
-  - `blueprint-fk-ref-column-up-{name}` · button · Move up
-  - `blueprint-fk-ref-table` · input in Autocomplete · Type table name…
-  - `blueprint-fk-ref-table-option-{value}` · button in Autocomplete · Type table name…
-  - `blueprint-fk-ref-table-toggle` · button in Autocomplete · Type table name…
-  - `blueprint-fk-save` · button · Add FK
-  - `blueprint-fk-undo-drop-{n}` · button · Undo
-  - `blueprint-footer-close` · button · Close
-  - `blueprint-frag-custom` · div
-  - `blueprint-frag-custom-show` · button
-  - `blueprint-frag-custom-sql` · textarea
-  - `blueprint-frag-legend` · p
-  - `blueprint-frag-run-custom` · button · Run custom probe
-  - `blueprint-index-cancel` · button · Cancel
-  - `blueprint-index-cols-{name}` · div in IndexColumnsLine
-  - `blueprint-index-cols-{name}-toggle` · button in IndexColumnsLine
-  - `blueprint-index-column-{name}` · button
-  - `blueprint-index-column-earlier-{name}` · button · Move earlier
-  - `blueprint-index-column-later-{name}` · button · Move later
-  - `blueprint-index-column-order-{name}` · button
-  - `blueprint-index-confirm-no-filter` · input
-  - `blueprint-index-defrag-{name}` · button · Defrag
-  - `blueprint-index-drop-{name}` · button · Drop index
-  - `blueprint-index-edit-{name}` · button · Edit index
-  - `blueprint-index-form` · div
-  - `blueprint-index-frag-{name}` · div
-  - `blueprint-index-name` · input
-  - `blueprint-index-row-{name}` · li
-  - `blueprint-index-save` · button
-  - `blueprint-index-undo-drop-{n}` · button · Undo
-  - `blueprint-index-unique` · input
-  - `blueprint-index-where` · input · e.g. status = 'active' AND deleted_at IS NULL
-  - `blueprint-insert-sql` · button · Insert SQL
-  - `blueprint-pending-fk-remove-{name}` · button · Remove
-  - `blueprint-pending-index-cols-{i}` · div in IndexColumnsLine
-  - `blueprint-pending-index-cols-{i}-toggle` · button in IndexColumnsLine
-  - `blueprint-pending-index-edit-{name}` · button · Edit
-  - `blueprint-pending-index-remove-{name}` · button · Remove
-  - `blueprint-pending-trigger-remove-{name}` · button
-  - `blueprint-pk-column-{name}` · input
-  - `blueprint-pk-column-down-{name}` · button · Move down in key
-  - `blueprint-pk-column-up-{name}` · button · Move up in key
-  - `blueprint-refresh-frag` · button · Refresh index fragmentation
-  - `blueprint-table-name` · input · new_table_name
-  - `blueprint-trigger-cancel` · button · Cancel
-  - `blueprint-trigger-definition` · textarea
-  - `blueprint-trigger-drop-{name}` · button · Drop trigger
-  - `blueprint-trigger-event` · select
-  - `blueprint-trigger-expand-{name}` · button
-  - `blueprint-trigger-form` · div
-  - `blueprint-trigger-name` · input
-  - `blueprint-trigger-save` · button · Add trigger
-  - `blueprint-trigger-timing` · select
-  - `blueprint-trigger-undo-drop-{n}` · button · Undo
-  - `blueprint-type-custom` · input · custom type
-  - `blueprint-type-length` · input · e.g. 255
-  - `blueprint-type-precision` · input · 10
-  - `blueprint-type-scale` · input · 2
-  - `blueprint-type-select` · select · Custom…
-  - `blueprint-unique` · input
-  - `table-blueprint-indexes` · section · Indexes ( )
-  - `table-blueprint-modal` · div · Columns ( )
+  - `table-blueprint-modal` · div
 - **TabSessionBadge** · `features/sql-editor/components/TabSessionBadge.tsx`
   - `sql-editor-open-transaction` · span · This tab's statements run on one session per destination. COMMIT or ROLLBACK ends the transaction; until then it holds its locks. Closing the tab rolls it back.
   - `sql-editor-reset-session` · button · Roll back and close this tab's session on every destination
 - **TransactionModeLabel** · `features/sql-editor/components/TransactionModeLabel.tsx`
   - `sql-editor-tx-mode` · span
+- **TriggerForm** · `features/sql-editor/components/blueprint/TriggerForm.tsx`
+  - `blueprint-trigger-cancel` · button · Cancel
+  - `blueprint-trigger-definition` · textarea
+  - `blueprint-trigger-event` · select
+  - `blueprint-trigger-form` · div
+  - `blueprint-trigger-name` · input
+  - `blueprint-trigger-save` · button · Add trigger
+  - `blueprint-trigger-timing` · select
+- **TriggersSection** · `features/sql-editor/components/blueprint/TriggersSection.tsx`
+  - `blueprint-add-trigger` · button · Create trigger
+  - `blueprint-pending-trigger-remove-{name}` · button
+  - `blueprint-trigger-drop-{name}` · button · Drop trigger
+  - `blueprint-trigger-expand-{name}` · button
+  - `blueprint-trigger-undo-drop-{n}` · button · Undo
 - **usePeekGridCrud** · `features/sql-editor/components/usePeekGridCrud.tsx`
   - `{testId('add')}` · button · Add row · passed in by the parent
   - `{testId('clone')}` · button · Clone selected row · passed in by the parent

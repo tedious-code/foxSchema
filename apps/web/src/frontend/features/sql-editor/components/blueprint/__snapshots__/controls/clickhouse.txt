@@ -1,0 +1,13 @@
+column NOT NULL: yes
+column UNIQUE: no
+column auto increment: yes
+identity generations: none
+auto increment clause: → identity
+add index: no
+edit index: no
+drop index: no
+defragment index: yes
+add foreign key: no
+trigger timings: BEFORE|AFTER
+trigger events: INSERT|UPDATE|DELETE
+trigger placeholder: "BEGIN\n  -- trigger body\nEND;"

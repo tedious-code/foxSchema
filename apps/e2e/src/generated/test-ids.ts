@@ -2148,6 +2148,72 @@ export const TestIds = {
     },
   },
   sqlEditor: {
+    BlueprintFooter: {
+      /** button · Apply */
+      blueprintApply: 'blueprint-apply',
+      /** button · Drop table */
+      blueprintDropTable: 'blueprint-drop-table',
+      /** p */
+      blueprintError: 'blueprint-error',
+      /** button · Close */
+      blueprintFooterClose: 'blueprint-footer-close',
+      /** button · Insert SQL */
+      blueprintInsertSql: 'blueprint-insert-sql',
+    },
+    BlueprintHeader: {
+      /** button · Close */
+      blueprintClose: 'blueprint-close',
+      /** input · new_table_name */
+      blueprintTableName: 'blueprint-table-name',
+    },
+    ColumnForm: {
+      /** div */
+      blueprintAutoIncrement: 'blueprint-auto-increment',
+      /** select */
+      blueprintBoolDefault: 'blueprint-bool-default',
+      /** button · Cancel */
+      blueprintColumnCancel: 'blueprint-column-cancel',
+      /** input · — */
+      blueprintColumnDefault: 'blueprint-column-default',
+      /** div */
+      blueprintColumnForm: 'blueprint-column-form',
+      /** input */
+      blueprintColumnIdentity: 'blueprint-column-identity',
+      /** select */
+      blueprintColumnIdentityGeneration: 'blueprint-column-identity-generation',
+      /** input */
+      blueprintColumnName: 'blueprint-column-name',
+      /** input */
+      blueprintColumnNullable: 'blueprint-column-nullable',
+      /** button · Save */
+      blueprintColumnSave: 'blueprint-column-save',
+      /** input · custom type */
+      blueprintTypeCustom: 'blueprint-type-custom',
+      /** input · e.g. 255 */
+      blueprintTypeLength: 'blueprint-type-length',
+      /** input · 10 */
+      blueprintTypePrecision: 'blueprint-type-precision',
+      /** input · 2 */
+      blueprintTypeScale: 'blueprint-type-scale',
+      /** select · Custom… */
+      blueprintTypeSelect: 'blueprint-type-select',
+      /** input */
+      blueprintUnique: 'blueprint-unique',
+    },
+    ColumnRow: {
+      /** input */
+      blueprintAi: (name: string | number) => `blueprint-ai-${name}`,
+      /** button · Drop column */
+      blueprintColumnDrop: (name: string | number) => `blueprint-column-drop-${name}`,
+      /** button · Edit column */
+      blueprintColumnEdit: (name: string | number) => `blueprint-column-edit-${name}`,
+      /** button · Undo drop */
+      blueprintColumnUndoDrop: (name: string | number) => `blueprint-column-undo-drop-${name}`,
+    },
+    ColumnsSection: {
+      /** button · Add column */
+      blueprintAddColumn: 'blueprint-add-column',
+    },
     ConnectionChecklist: {
       /** button · Add connection */
       sqlAddConnectionBtn: 'sql-add-connection-btn',
@@ -2468,6 +2534,22 @@ export const TestIds = {
       /** button · Rename query */
       sqlTabRenameBtn: (id: string | number) => `sql-tab-rename-btn-${id}`,
     },
+    ExistingIndexRow: {
+      /** div */
+      blueprintIndexCols: (name: string | number) => `blueprint-index-cols-${name}`,
+      /** button */
+      blueprintIndexColsToggle: (name: string | number) => `blueprint-index-cols-${name}-toggle`,
+      /** button · Defrag */
+      blueprintIndexDefrag: (name: string | number) => `blueprint-index-defrag-${name}`,
+      /** button · Drop index */
+      blueprintIndexDrop: (name: string | number) => `blueprint-index-drop-${name}`,
+      /** button · Edit index */
+      blueprintIndexEdit: (name: string | number) => `blueprint-index-edit-${name}`,
+      /** div */
+      blueprintIndexFrag: (name: string | number) => `blueprint-index-frag-${name}`,
+      /** li */
+      blueprintIndexRow: (name: string | number) => `blueprint-index-row-${name}`,
+    },
     FileImportsPanel: {
       /** div */
       fileImport: (id: string | number) => `file-import-${id}`,
@@ -2489,6 +2571,94 @@ export const TestIds = {
       fileImportsRefresh: 'file-imports-refresh',
       /** div */
       fileImportsTableHead: 'file-imports-table-head',
+    },
+    ForeignKeyForm: {
+      /** button · Cancel */
+      blueprintFkCancel: 'blueprint-fk-cancel',
+      /** input */
+      blueprintFkColumn: (name: string | number) => `blueprint-fk-column-${name}`,
+      /** button · Move down */
+      blueprintFkColumnDown: (name: string | number) => `blueprint-fk-column-down-${name}`,
+      /** button · Move up */
+      blueprintFkColumnUp: (name: string | number) => `blueprint-fk-column-up-${name}`,
+      /** div */
+      blueprintFkForm: 'blueprint-fk-form',
+      /** input */
+      blueprintFkName: 'blueprint-fk-name',
+      /** select */
+      blueprintFkOnDelete: 'blueprint-fk-on-delete',
+      /** select */
+      blueprintFkOnUpdate: 'blueprint-fk-on-update',
+      /** input */
+      blueprintFkRefColumn: (name: string | number) => `blueprint-fk-ref-column-${name}`,
+      /** button · Move down */
+      blueprintFkRefColumnDown: (name: string | number) => `blueprint-fk-ref-column-down-${name}`,
+      /** button · Move up */
+      blueprintFkRefColumnUp: (name: string | number) => `blueprint-fk-ref-column-up-${name}`,
+      /** input · Type table name… */
+      blueprintFkRefTable: 'blueprint-fk-ref-table',
+      /** button · Type table name… */
+      blueprintFkRefTableOption: (value: string | number) => `blueprint-fk-ref-table-option-${value}`,
+      /** button · Type table name… */
+      blueprintFkRefTableToggle: 'blueprint-fk-ref-table-toggle',
+      /** button · Add FK */
+      blueprintFkSave: 'blueprint-fk-save',
+    },
+    ForeignKeysSection: {
+      /** button · Add foreign key */
+      blueprintAddFk: 'blueprint-add-fk',
+      /** button · Drop foreign key */
+      blueprintFkDrop: (name: string | number) => `blueprint-fk-drop-${name}`,
+      /** button · Undo */
+      blueprintFkUndoDrop: (n: string | number) => `blueprint-fk-undo-drop-${n}`,
+      /** button · Remove */
+      blueprintPendingFkRemove: (name: string | number) => `blueprint-pending-fk-remove-${name}`,
+    },
+    IndexesSection: {
+      /** button · Add index */
+      blueprintAddIndex: 'blueprint-add-index',
+      /** p */
+      blueprintFragLegend: 'blueprint-frag-legend',
+      /** button · Undo */
+      blueprintIndexUndoDrop: (n: string | number) => `blueprint-index-undo-drop-${n}`,
+      /** button · Refresh index fragmentation */
+      blueprintRefreshFrag: 'blueprint-refresh-frag',
+      /** section · Indexes ( ) */
+      tableBlueprintIndexes: 'table-blueprint-indexes',
+    },
+    IndexForm: {
+      /** button · Cancel */
+      blueprintIndexCancel: 'blueprint-index-cancel',
+      /** button */
+      blueprintIndexColumn: (name: string | number) => `blueprint-index-column-${name}`,
+      /** button · Move earlier */
+      blueprintIndexColumnEarlier: (name: string | number) => `blueprint-index-column-earlier-${name}`,
+      /** button · Move later */
+      blueprintIndexColumnLater: (name: string | number) => `blueprint-index-column-later-${name}`,
+      /** button */
+      blueprintIndexColumnOrder: (name: string | number) => `blueprint-index-column-order-${name}`,
+      /** input */
+      blueprintIndexConfirmNoFilter: 'blueprint-index-confirm-no-filter',
+      /** div */
+      blueprintIndexForm: 'blueprint-index-form',
+      /** input */
+      blueprintIndexName: 'blueprint-index-name',
+      /** button */
+      blueprintIndexSave: 'blueprint-index-save',
+      /** input */
+      blueprintIndexUnique: 'blueprint-index-unique',
+      /** input · e.g. status = 'active' AND deleted_at IS NULL */
+      blueprintIndexWhere: 'blueprint-index-where',
+    },
+    IndexFragmentationPanel: {
+      /** div */
+      blueprintFragCustom: 'blueprint-frag-custom',
+      /** button */
+      blueprintFragCustomShow: 'blueprint-frag-custom-show',
+      /** textarea */
+      blueprintFragCustomSql: 'blueprint-frag-custom-sql',
+      /** button · Run custom probe */
+      blueprintFragRunCustom: 'blueprint-frag-run-custom',
     },
     PeekDatePicker: {
       /** button */
@@ -2589,6 +2759,24 @@ export const TestIds = {
       peekRowSelectNoneCols: 'peek-row-select-none-cols',
       /** button · Preview */
       peekRowSubmit: 'peek-row-submit',
+    },
+    PendingIndexRow: {
+      /** div */
+      blueprintPendingIndexCols: (i: string | number) => `blueprint-pending-index-cols-${i}`,
+      /** button */
+      blueprintPendingIndexColsToggle: (i: string | number) => `blueprint-pending-index-cols-${i}-toggle`,
+      /** button · Edit */
+      blueprintPendingIndexEdit: (name: string | number) => `blueprint-pending-index-edit-${name}`,
+      /** button · Remove */
+      blueprintPendingIndexRemove: (name: string | number) => `blueprint-pending-index-remove-${name}`,
+    },
+    PrimaryKeySection: {
+      /** input */
+      blueprintPkColumn: (name: string | number) => `blueprint-pk-column-${name}`,
+      /** button · Move down in key */
+      blueprintPkColumnDown: (name: string | number) => `blueprint-pk-column-down-${name}`,
+      /** button · Move up in key */
+      blueprintPkColumnUp: (name: string | number) => `blueprint-pk-column-up-${name}`,
     },
     ResultsPanel: {
       /** button · Clear results */
@@ -3037,193 +3225,7 @@ export const TestIds = {
       sqlStatementRun: (i: string | number) => `sql-statement-run-${i}`,
     },
     TableBlueprintModal: {
-      /** button · Add column */
-      blueprintAddColumn: 'blueprint-add-column',
-      /** button · Add foreign key */
-      blueprintAddFk: 'blueprint-add-fk',
-      /** button · Add index */
-      blueprintAddIndex: 'blueprint-add-index',
-      /** button · Create trigger */
-      blueprintAddTrigger: 'blueprint-add-trigger',
-      /** input */
-      blueprintAi: (name: string | number) => `blueprint-ai-${name}`,
-      /** button · Apply */
-      blueprintApply: 'blueprint-apply',
       /** div */
-      blueprintAutoIncrement: 'blueprint-auto-increment',
-      /** select */
-      blueprintBoolDefault: 'blueprint-bool-default',
-      /** button · Close */
-      blueprintClose: 'blueprint-close',
-      /** button · Cancel */
-      blueprintColumnCancel: 'blueprint-column-cancel',
-      /** input · — */
-      blueprintColumnDefault: 'blueprint-column-default',
-      /** button · Drop column */
-      blueprintColumnDrop: (name: string | number) => `blueprint-column-drop-${name}`,
-      /** button · Edit column */
-      blueprintColumnEdit: (name: string | number) => `blueprint-column-edit-${name}`,
-      /** div */
-      blueprintColumnForm: 'blueprint-column-form',
-      /** input */
-      blueprintColumnIdentity: 'blueprint-column-identity',
-      /** select */
-      blueprintColumnIdentityGeneration: 'blueprint-column-identity-generation',
-      /** input */
-      blueprintColumnName: 'blueprint-column-name',
-      /** input */
-      blueprintColumnNullable: 'blueprint-column-nullable',
-      /** button · Save */
-      blueprintColumnSave: 'blueprint-column-save',
-      /** button · Undo drop */
-      blueprintColumnUndoDrop: (name: string | number) => `blueprint-column-undo-drop-${name}`,
-      /** button · Drop table */
-      blueprintDropTable: 'blueprint-drop-table',
-      /** p */
-      blueprintError: 'blueprint-error',
-      /** button · Cancel */
-      blueprintFkCancel: 'blueprint-fk-cancel',
-      /** input */
-      blueprintFkColumn: (name: string | number) => `blueprint-fk-column-${name}`,
-      /** button · Move down */
-      blueprintFkColumnDown: (name: string | number) => `blueprint-fk-column-down-${name}`,
-      /** button · Move up */
-      blueprintFkColumnUp: (name: string | number) => `blueprint-fk-column-up-${name}`,
-      /** button · Drop foreign key */
-      blueprintFkDrop: (name: string | number) => `blueprint-fk-drop-${name}`,
-      /** div */
-      blueprintFkForm: 'blueprint-fk-form',
-      /** input */
-      blueprintFkName: 'blueprint-fk-name',
-      /** select */
-      blueprintFkOnDelete: 'blueprint-fk-on-delete',
-      /** select */
-      blueprintFkOnUpdate: 'blueprint-fk-on-update',
-      /** input */
-      blueprintFkRefColumn: (name: string | number) => `blueprint-fk-ref-column-${name}`,
-      /** button · Move down */
-      blueprintFkRefColumnDown: (name: string | number) => `blueprint-fk-ref-column-down-${name}`,
-      /** button · Move up */
-      blueprintFkRefColumnUp: (name: string | number) => `blueprint-fk-ref-column-up-${name}`,
-      /** input · Type table name… */
-      blueprintFkRefTable: 'blueprint-fk-ref-table',
-      /** button · Type table name… */
-      blueprintFkRefTableOption: (value: string | number) => `blueprint-fk-ref-table-option-${value}`,
-      /** button · Type table name… */
-      blueprintFkRefTableToggle: 'blueprint-fk-ref-table-toggle',
-      /** button · Add FK */
-      blueprintFkSave: 'blueprint-fk-save',
-      /** button · Undo */
-      blueprintFkUndoDrop: (n: string | number) => `blueprint-fk-undo-drop-${n}`,
-      /** button · Close */
-      blueprintFooterClose: 'blueprint-footer-close',
-      /** div */
-      blueprintFragCustom: 'blueprint-frag-custom',
-      /** button */
-      blueprintFragCustomShow: 'blueprint-frag-custom-show',
-      /** textarea */
-      blueprintFragCustomSql: 'blueprint-frag-custom-sql',
-      /** p */
-      blueprintFragLegend: 'blueprint-frag-legend',
-      /** button · Run custom probe */
-      blueprintFragRunCustom: 'blueprint-frag-run-custom',
-      /** button · Cancel */
-      blueprintIndexCancel: 'blueprint-index-cancel',
-      /** div */
-      blueprintIndexCols: (name: string | number) => `blueprint-index-cols-${name}`,
-      /** button */
-      blueprintIndexColsToggle: (name: string | number) => `blueprint-index-cols-${name}-toggle`,
-      /** button */
-      blueprintIndexColumn: (name: string | number) => `blueprint-index-column-${name}`,
-      /** button · Move earlier */
-      blueprintIndexColumnEarlier: (name: string | number) => `blueprint-index-column-earlier-${name}`,
-      /** button · Move later */
-      blueprintIndexColumnLater: (name: string | number) => `blueprint-index-column-later-${name}`,
-      /** button */
-      blueprintIndexColumnOrder: (name: string | number) => `blueprint-index-column-order-${name}`,
-      /** input */
-      blueprintIndexConfirmNoFilter: 'blueprint-index-confirm-no-filter',
-      /** button · Defrag */
-      blueprintIndexDefrag: (name: string | number) => `blueprint-index-defrag-${name}`,
-      /** button · Drop index */
-      blueprintIndexDrop: (name: string | number) => `blueprint-index-drop-${name}`,
-      /** button · Edit index */
-      blueprintIndexEdit: (name: string | number) => `blueprint-index-edit-${name}`,
-      /** div */
-      blueprintIndexForm: 'blueprint-index-form',
-      /** div */
-      blueprintIndexFrag: (name: string | number) => `blueprint-index-frag-${name}`,
-      /** input */
-      blueprintIndexName: 'blueprint-index-name',
-      /** li */
-      blueprintIndexRow: (name: string | number) => `blueprint-index-row-${name}`,
-      /** button */
-      blueprintIndexSave: 'blueprint-index-save',
-      /** button · Undo */
-      blueprintIndexUndoDrop: (n: string | number) => `blueprint-index-undo-drop-${n}`,
-      /** input */
-      blueprintIndexUnique: 'blueprint-index-unique',
-      /** input · e.g. status = 'active' AND deleted_at IS NULL */
-      blueprintIndexWhere: 'blueprint-index-where',
-      /** button · Insert SQL */
-      blueprintInsertSql: 'blueprint-insert-sql',
-      /** button · Remove */
-      blueprintPendingFkRemove: (name: string | number) => `blueprint-pending-fk-remove-${name}`,
-      /** div */
-      blueprintPendingIndexCols: (i: string | number) => `blueprint-pending-index-cols-${i}`,
-      /** button */
-      blueprintPendingIndexColsToggle: (i: string | number) => `blueprint-pending-index-cols-${i}-toggle`,
-      /** button · Edit */
-      blueprintPendingIndexEdit: (name: string | number) => `blueprint-pending-index-edit-${name}`,
-      /** button · Remove */
-      blueprintPendingIndexRemove: (name: string | number) => `blueprint-pending-index-remove-${name}`,
-      /** button */
-      blueprintPendingTriggerRemove: (name: string | number) => `blueprint-pending-trigger-remove-${name}`,
-      /** input */
-      blueprintPkColumn: (name: string | number) => `blueprint-pk-column-${name}`,
-      /** button · Move down in key */
-      blueprintPkColumnDown: (name: string | number) => `blueprint-pk-column-down-${name}`,
-      /** button · Move up in key */
-      blueprintPkColumnUp: (name: string | number) => `blueprint-pk-column-up-${name}`,
-      /** button · Refresh index fragmentation */
-      blueprintRefreshFrag: 'blueprint-refresh-frag',
-      /** input · new_table_name */
-      blueprintTableName: 'blueprint-table-name',
-      /** button · Cancel */
-      blueprintTriggerCancel: 'blueprint-trigger-cancel',
-      /** textarea */
-      blueprintTriggerDefinition: 'blueprint-trigger-definition',
-      /** button · Drop trigger */
-      blueprintTriggerDrop: (name: string | number) => `blueprint-trigger-drop-${name}`,
-      /** select */
-      blueprintTriggerEvent: 'blueprint-trigger-event',
-      /** button */
-      blueprintTriggerExpand: (name: string | number) => `blueprint-trigger-expand-${name}`,
-      /** div */
-      blueprintTriggerForm: 'blueprint-trigger-form',
-      /** input */
-      blueprintTriggerName: 'blueprint-trigger-name',
-      /** button · Add trigger */
-      blueprintTriggerSave: 'blueprint-trigger-save',
-      /** select */
-      blueprintTriggerTiming: 'blueprint-trigger-timing',
-      /** button · Undo */
-      blueprintTriggerUndoDrop: (n: string | number) => `blueprint-trigger-undo-drop-${n}`,
-      /** input · custom type */
-      blueprintTypeCustom: 'blueprint-type-custom',
-      /** input · e.g. 255 */
-      blueprintTypeLength: 'blueprint-type-length',
-      /** input · 10 */
-      blueprintTypePrecision: 'blueprint-type-precision',
-      /** input · 2 */
-      blueprintTypeScale: 'blueprint-type-scale',
-      /** select · Custom… */
-      blueprintTypeSelect: 'blueprint-type-select',
-      /** input */
-      blueprintUnique: 'blueprint-unique',
-      /** section · Indexes ( ) */
-      tableBlueprintIndexes: 'table-blueprint-indexes',
-      /** div · Columns ( ) */
       tableBlueprintModal: 'table-blueprint-modal',
     },
     TabSessionBadge: {
@@ -3235,6 +3237,34 @@ export const TestIds = {
     TransactionModeLabel: {
       /** span */
       sqlEditorTxMode: 'sql-editor-tx-mode',
+    },
+    TriggerForm: {
+      /** button · Cancel */
+      blueprintTriggerCancel: 'blueprint-trigger-cancel',
+      /** textarea */
+      blueprintTriggerDefinition: 'blueprint-trigger-definition',
+      /** select */
+      blueprintTriggerEvent: 'blueprint-trigger-event',
+      /** div */
+      blueprintTriggerForm: 'blueprint-trigger-form',
+      /** input */
+      blueprintTriggerName: 'blueprint-trigger-name',
+      /** button · Add trigger */
+      blueprintTriggerSave: 'blueprint-trigger-save',
+      /** select */
+      blueprintTriggerTiming: 'blueprint-trigger-timing',
+    },
+    TriggersSection: {
+      /** button · Create trigger */
+      blueprintAddTrigger: 'blueprint-add-trigger',
+      /** button */
+      blueprintPendingTriggerRemove: (name: string | number) => `blueprint-pending-trigger-remove-${name}`,
+      /** button · Drop trigger */
+      blueprintTriggerDrop: (name: string | number) => `blueprint-trigger-drop-${name}`,
+      /** button */
+      blueprintTriggerExpand: (name: string | number) => `blueprint-trigger-expand-${name}`,
+      /** button · Undo */
+      blueprintTriggerUndoDrop: (n: string | number) => `blueprint-trigger-undo-drop-${n}`,
     },
     WriteConfirmDialog: {
       /** div */

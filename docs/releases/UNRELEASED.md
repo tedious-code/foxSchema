@@ -323,6 +323,18 @@ provider list has loaded.
   migration to PostgreSQL or CockroachDB is no longer refused for these.
 - **A true/false default moves between engines.** `DEFAULT 1` was refused by
   PostgreSQL and CockroachDB, and `DEFAULT true` was left out elsewhere.
+- **Compare Schema between different engines stops reporting what is not a
+  change:** a type that became the nearest one the other engine has (boolean and
+  SQLite `INTEGER`, integer and Oracle `NUMBER(10)`), `int` and `int(11)`,
+  foreign-key names on SQLite, and the index MySQL makes for a foreign key. A
+  text length on a SQLite target is no longer reported, as SQLite ignores it.
+- **Oracle times in the hour daylight saving skips** were shown, and copied to
+  other databases, an hour late.
+- **SQL Server times migrated to PostgreSQL** are created with the six digits of
+  a second PostgreSQL keeps, and the script says so.
+- **Db2 `TIMESTAMP(n)`** keeps its precision; it was read as plain `TIMESTAMP`.
+- **Two SQLite foreign keys to one parent** get different names. The same name
+  twice made PostgreSQL and others refuse the script.
 - **SQLite with Schema set to `main`:** a script with a foreign key was refused.
 - **Copying rows between engines** uses the destination's spelling of column
   names (Oracle and Db2 `ID`, PostgreSQL `id`), and copies true/false to SQLite.

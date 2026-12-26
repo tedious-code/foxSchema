@@ -25,6 +25,7 @@ export const MigrationProgressPanel: React.FC = () => {
     migrationRolledBack,
     migrationPartial,
     migrationCommittedSteps,
+    migrationSkipped = [],
     clearMigrationProgress,
     skipObjectAndRetry,
     setNonDestructive,
@@ -38,6 +39,7 @@ export const MigrationProgressPanel: React.FC = () => {
       migrationRolledBack: s.migrationRolledBack,
       migrationPartial: s.migrationPartial,
       migrationCommittedSteps: s.migrationCommittedSteps,
+      migrationSkipped: s.migrationSkipped,
       clearMigrationProgress: s.clearMigrationProgress,
       skipObjectAndRetry: s.skipObjectAndRetry,
       setNonDestructive: s.setNonDestructive,
@@ -63,6 +65,15 @@ export const MigrationProgressPanel: React.FC = () => {
   // failure-and-rollback, whatever error text comes with it.
   const runError = migrationPartial ? null : migrationError;
   const partial = migrationPartial || failedCount > 0;
+  // Skipped steps, and what Skip & retry took out before this run: neither
+  // reached the target, so neither reads as a plain success.
+  const skippedCount = migrationProgress.filter((i) => i.status === 'SKIPPED').length + migrationSkipped.length;
+  const deployedCount = migrationProgress.filter((i) => i.status === 'SUCCESS').length;
+  const nothingRan = !partial && deployedCount === 0 && skippedCount > 0;
+  const rows = [
+    ...migrationProgress,
+    ...migrationSkipped.map((o) => ({ ...o, status: 'SKIPPED' as const, error: o.reason })),
+  ];
 
   const downloadSnapshot = () => {
     if (!snapshotDdl) return;
@@ -79,7 +90,7 @@ export const MigrationProgressPanel: React.FC = () => {
     <div data-testid="migration-progress-panel" className={`fixed bottom-6 right-6 ${collapsed ? 'w-auto' : 'w-[380px]'} max-h-[60vh] flex flex-col bg-slate-900/95 border border-slate-700 rounded-xl shadow-2xl backdrop-blur-md z-50 overflow-hidden`}>
       <div className={`flex items-center justify-between gap-3 px-4 py-3 bg-slate-950/60 ${collapsed ? '' : 'border-b border-slate-800'}`}>
         <h4
-          data-testid={isMigrating ? 'migration-running' : runError ? 'migration-failed' : partial ? 'migration-partial' : 'migration-complete'}
+          data-testid={isMigrating ? 'migration-running' : runError ? 'migration-failed' : partial ? 'migration-partial' : nothingRan ? 'migration-nothing-ran' : 'migration-complete'}
           className="text-xs font-bold text-slate-100 flex items-center gap-2"
         >
           {isMigrating ? (
@@ -88,6 +99,10 @@ export const MigrationProgressPanel: React.FC = () => {
             <><XCircle className="w-4 h-4 text-rose-400" /> Migration Failed</>
           ) : partial ? (
             <><AlertCircle className="w-4 h-4 text-amber-400" /> Completed With Failures</>
+          ) : nothingRan ? (
+            <><MinusCircle className="w-4 h-4 text-amber-400" /> Nothing Was Changed</>
+          ) : skippedCount > 0 ? (
+            <><AlertCircle className="w-4 h-4 text-amber-400" /> Completed, {skippedCount} Skipped</>
           ) : (
             <><CheckCircle2 className="w-4 h-4 text-emerald-400" /> Migration Complete</>
           )}
@@ -127,9 +142,9 @@ export const MigrationProgressPanel: React.FC = () => {
       {!collapsed && (
         <>
         <div className="flex-1 overflow-y-auto p-2 space-y-1">
-          {migrationProgress.map((item) => (
+          {rows.map((item) => (
             <div
-              key={`${item.action}-${item.objectName}`}
+              key={`${item.action}-${item.objectType}-${item.objectName}`}
               data-testid="migration-progress-item"
               data-object={item.objectName}
               data-status={item.status}
@@ -229,26 +244,26 @@ export const MigrationProgressPanel: React.FC = () => {
           );
         })()}
 
-        {!isMigrating && !runError && (() => {
-          const skipped = migrationProgress.filter((i) => i.status === 'SKIPPED').length;
-          const deployed = migrationProgress.length - skipped - failedCount;
-          return (
-            <div className={`px-4 py-3 border-t border-slate-800 ${partial ? 'bg-amber-950/20' : 'bg-emerald-950/20'}`}>
-              <p data-testid="migration-summary" className="text-[11px] text-slate-300">
-                {deployed} object(s) deployed and committed to the target.
-                {failedCount > 0 && (
-                  <span className="text-amber-400 ml-1">
-                    {failedCount} failed and {failedCount === 1 ? 'was' : 'were'} skipped — objects depending on{' '}
-                    {failedCount === 1 ? 'it' : 'them'} may have failed too; review the errors above.
-                  </span>
-                )}
-                {skipped > 0 && (
-                  <span className="text-amber-400 ml-1">{skipped} skipped (no definition available).</span>
-                )}
-              </p>
-            </div>
-          );
-        })()}
+        {!isMigrating && !runError && (
+          <div className={`px-4 py-3 border-t border-slate-800 ${partial || skippedCount > 0 ? 'bg-amber-950/20' : 'bg-emerald-950/20'}`}>
+            <p data-testid="migration-summary" className="text-[11px] text-slate-300">
+              {nothingRan
+                ? 'No statement ran, so the target is as it was.'
+                : `${deployedCount} object(s) deployed and committed to the target.`}
+              {failedCount > 0 && (
+                <span className="text-amber-400 ml-1">
+                  {failedCount} failed and {failedCount === 1 ? 'was' : 'were'} skipped — objects depending on{' '}
+                  {failedCount === 1 ? 'it' : 'them'} may have failed too; review the errors above.
+                </span>
+              )}
+              {skippedCount > 0 && (
+                <span className="text-amber-400 ml-1">
+                  {skippedCount} not applied; the list above says why.
+                </span>
+              )}
+            </p>
+          </div>
+        )}
         </>
       )}
     </div>

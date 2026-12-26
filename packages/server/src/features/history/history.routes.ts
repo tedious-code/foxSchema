@@ -252,6 +252,10 @@ export function createHistoryRoutes(deps: HistoryRouteDeps): Router {
         sendError(res, 'not_found', 'Database not found');
         return;
       }
+      if (identityMatch === 'superseded') {
+        sendError(res, 'conflict', 'This is an older history of the same database, from before its schema was named. Open the history with the schema name (main) and revert from there.');
+        return;
+      }
       if (identityMatch === 'mismatch') {
         sendError(res, 'conflict', 'The selected connection does not match this schema history. Choose the credential for the same database before reverting.');
         return;

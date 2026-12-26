@@ -47,6 +47,9 @@ export {
   CODE_CELL_SANDBOX_BUNDLE_FILE,
 } from './features/sql-editor/code-cell-sandbox.service';
 
+/** One read-only query, for the AI tool behind `foxschema mcp`. */
+export { databaseKeepsReadOnly, runAgentQuery } from './features/sql-editor/agent-query.service';
+
 /** Logging, so a host process writes into the same stream as the server. */
 export { getLogger } from './platform/logger/logger';
 export { initSentryServer, flushSentry } from './platform/logger/sentry';

@@ -102,6 +102,7 @@ export {
 export type { ExclusionBlock, ExclusionContext } from '@foxschema/sql';
 
 // Migration DDL: generating it, checking a plan, keeping secrets out of it.
+export { sqliteAddColumnIssues } from '@foxschema/features';
 export {
   SqlGeneratorModule, extractReviewNotices, findDropDependencies, findLeftoverSecrets,
   findMissingFkTargets, findNarrowingTypeChanges, scrubSecrets, validateMigrationPlan,

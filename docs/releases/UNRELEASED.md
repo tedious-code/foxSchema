@@ -3,6 +3,21 @@
 Notes for the next release. At ship time, rename this file to that version's
 `RELEASE_<version>.md` and use it as the GitHub Release body.
 
+## Let an AI tool read your database, safely
+
+`foxschema mcp --connection dev` lets Claude Code, Cursor and other AI tools look
+up tables, run read-only queries, compare two databases and check the migrations
+they write. They see only the connections you name, never the passwords, and
+cannot write. `--schema-only` keeps the rows private.
+
+## Check migrations before they run
+
+`foxschema lint migrations --dialect postgres` finds statements that would delete
+data, fail on a table with rows, or lock it for a long time. It connects to
+nothing, and can comment on the line in a GitHub pull request.
+
+Both: [AI tools and migration checks](../guides/ai-and-ci.md).
+
 ## Updating no longer deletes your workflows
 
 An `npm install -g` update deleted every saved workflow, its credentials and its
@@ -17,6 +32,14 @@ npm install -g --allow-scripts=foxschema foxschema@latest
 ```
 
 npm 11 and older need nothing extra. Docker was not affected.
+
+## Fixed: terminal commands after starting the app
+
+If you started Fox with `foxschema` and never ran `foxschema setup`, every terminal
+command that needs a saved connection, such as `compare` and `migrate`, stopped
+with "Encryption key unavailable", and so did `reset-password`. They work now.
+`foxschema setup` also keeps the key you already have; before, it made a new one
+and your saved passwords could no longer be read.
 
 ## Fox's data folder is private
 
@@ -37,6 +60,16 @@ page; the page itself still refuses to run text as code.
 
 A JavaScript cell can still call only your Fox server. To call another website, use a
 `-- @node` cell.
+
+## Fixed: a restored SQLite or DuckDB file was not noticed
+
+If a database file was deleted, replaced or restored from a backup while Fox was
+running, Fox went on reading the old one until it was restarted, in every feature
+including Compare. It now reads the new file at once. If the file is gone, it says
+so. Work already running on the old file finishes there first.
+
+When you restore a SQLite file, also delete the `-wal` and `-shm` files beside it.
+SQLite would otherwise apply the old changes in them to the restored database.
 
 ## Fixed: Clone Table on SQLite with a UNIQUE rule
 
@@ -227,3 +260,33 @@ provider list has loaded.
 - **Three new data/DBA transform pipes:** **Deduplicate rows** (`transform.dedupe`), **Aggregate / group rows** (`transform.aggregate`), and **Redact / mask fields** (`transform.redact` — mask, SHA-256 hash, last-4, email domain, or drop), with visual configuration forms in the Workflow Inspector.
 - **Four practical DBA sample workflows:** **Add samples** now installs **DBA: Schema & Catalog Health Audit**, **DBA: Table Retention & Archival Maintenance**, **DBA: Ledger Verify & Quarantine**, and **DBA: PII Redact, Dedupe & Rollup**, with category filter chips (**All**, **DBA & SQL**, **Samples**, **Scheduled / Webhook**), 1-click **Run** from the Workflows list, and **Re-run** / **Open workflow** from Runs.
 - **SQL Editor UX:** Added view-wide keyboard shortcuts (`Cmd/Ctrl+S` bookmark, `Cmd/Ctrl+Shift+F` format SQL, `Cmd/Ctrl+Shift+S` toggle Safe mode) and status-bar split-ratio presets (**Editor 75%**, **50:50**, **Results 78%**).
+
+## Fixes from a new-user test of the installed app
+
+- **Each person gets their own SQL Editor in a shared browser.** After one
+  person signed out, the next one to sign in saw their open SQL and saved
+  scripts. Open tabs, bookmarks and saved compare pairs now belong to the
+  signed-in user. What was saved before this update goes to the first person
+  who signs in on that browser afterwards.
+- **A migration says what it left out.** Skip & retry lists every object it
+  skipped, also skips later views and routines that use them, and ends
+  "Completed, N Skipped". A run with nothing to execute says nothing was changed.
+- **Index changes that are not included are named** before Deploy, with a button
+  to include them.
+- **SQLite: warned before a column that cannot be added.** SQLite refuses to add
+  a NOT NULL column with no default, or one whose default is not a constant, to
+  a table that has rows. The migration screen now names those columns first.
+- **SQLite history: a blank schema and `main` are one database.** They kept two
+  histories, and a revert was refused with "does not match this schema history".
+  The history kept under the blank schema goes on. Where both exist, the older
+  one stays readable and says which one to revert from.
+- **The verify-email reminder says a code was sent only when one was**, and asks
+  for no code on an install that cannot send email.
+- **Data Peek confirmations show the values**, not `?` placeholders. Values are
+  still sent as bind parameters and stay out of Recent.
+- **SQL Editor samples that call a web API run on the server** (`-- @node`). A
+  browser cell cannot call other sites, and now says so and what to change.
+  Samples you already installed keep their old text until you choose **Bookmarks → Refresh samples**.
+- Quick fill no longer offers the developers' demo SQLite files.
+- The Workflows screen says that workflows and their runs are shared by every
+  workspace on the install.

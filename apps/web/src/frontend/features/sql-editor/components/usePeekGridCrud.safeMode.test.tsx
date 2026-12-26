@@ -93,6 +93,9 @@ describe('Safe mode on grid writes', () => {
     expect(screen.getByTestId('peek-row-safe-mode-confirm').textContent).toMatch(/safe mode/i);
     // The SQL confirmed is the SQL that runs: schema-qualified on SQL Server.
     expect(screen.getByTestId('peek-row-preview-sql').textContent).toMatch(/^INSERT INTO \[demo_b\]\.\[customers\]/);
+    // With the values, not the placeholders they are sent under.
+    expect(screen.getByTestId('peek-row-preview-sql').textContent).toContain("'z@example.com'");
+    expect(screen.getByTestId('peek-row-preview-sql').textContent).not.toMatch(/@p\d/);
     expect(executeSql).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByTestId('peek-row-save'));
@@ -122,6 +125,7 @@ describe('Safe mode on grid writes', () => {
     fireEvent.click(screen.getByTestId('peek-row-submit'));
     expect(screen.getByTestId('peek-row-safe-mode-confirm')).toBeTruthy();
     expect(screen.getByTestId('peek-row-preview-sql').textContent).toMatch(/^UPDATE \[demo_b\]\.\[customers\]/);
+    expect(screen.getByTestId('peek-row-preview-sql').textContent).toMatch(/'b@example\.com'.*WHERE .*= 7/);
     fireEvent.click(screen.getByTestId('peek-row-save'));
     expect(screen.queryByTestId('sql-write-confirm')).toBeNull();
     await waitFor(() => expect(executeSql).toHaveBeenCalledTimes(1));
@@ -132,7 +136,7 @@ describe('Safe mode on grid writes', () => {
     render(<Harness />);
     fireEvent.click(screen.getByTestId('t-select'));
     fireEvent.click(screen.getByTestId('t-delete'));
-    expect(screen.getByTestId('sql-write-confirm')).toBeTruthy();
+    expect(screen.getByTestId('sql-write-confirm').textContent).toMatch(/WHERE \[id\] = 7/);
     expect(executeSql).not.toHaveBeenCalled();
     fireEvent.click(screen.getByTestId('sql-write-confirm-btn'));
     await waitFor(() => expect(executeSql).toHaveBeenCalledTimes(1));

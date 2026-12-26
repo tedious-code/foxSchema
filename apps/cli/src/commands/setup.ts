@@ -1,7 +1,7 @@
 import { input } from '@inquirer/prompts';
 import chalk from 'chalk';
 import { readConfig, CONFIG_FILE } from '../runtime/config';
-import { performSetup, EMAIL_RE } from '../runtime/setup';
+import { KeyInUseError, performSetup, EMAIL_RE } from '../runtime/setup';
 
 /**
  * One-time (re-runnable) setup: bind an email-derived encryption key, stored in
@@ -29,6 +29,7 @@ export async function runSetup(opts: { email?: string }): Promise<void> {
   try {
     ({ cfg, created } = performSetup(email));
   } catch (e) {
+    if (e instanceof KeyInUseError) throw e;
     throw new Error(
       `Couldn't store the key in the OS keychain (${e instanceof Error ? e.message : e}). ` +
         'On a headless server, set FOXSCHEMA_KEY to a 64-hex key and skip setup.'

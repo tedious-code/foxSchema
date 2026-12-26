@@ -161,8 +161,9 @@ return [{ a: grouped.a.length, b: grouped.b.length }];
   },
   {
     id: 'sample-js-async-fetch',
-    title: '★ Sample · JS async fetch',
-    sql: `-- @js
+    title: '★ Sample · JS async fetch (on the server)',
+    sql: `-- @node
+// @node runs on the Fox server: a cell in the browser cannot call other sites.
 const res = await fetch('https://httpbin.org/get');
 const json = await res.json();
 return [{
@@ -190,8 +191,9 @@ return [{
   },
   {
     id: 'sample-ts-async-fetch',
-    title: '★ Sample · TS async fetch',
-    sql: `-- @ts
+    title: '★ Sample · TS async fetch (on the server)',
+    sql: `-- @nodets
+// @nodets runs on the Fox server: a cell in the browser cannot call other sites.
 type HttpBinGet = { url?: string; origin?: string };
 
 const res = await fetch('https://httpbin.org/get');
@@ -200,7 +202,7 @@ return [{
   status: res.status,
   url: json.url ?? '',
   origin: json.origin ?? '',
-  runtime: 'browser-ts',
+  runtime: 'node-ts',
 }];
 -- @end
 `,
@@ -285,8 +287,9 @@ return grid.rows.map((r) => ({
   },
   {
     id: 'sample-js-promise-all',
-    title: '★ Sample · JS Promise.all fetch',
-    sql: `-- @js
+    title: '★ Sample · JS Promise.all fetch (on the server)',
+    sql: `-- @node
+// @node runs on the Fox server: a cell in the browser cannot call other sites.
 const urls = [
   'https://httpbin.org/uuid',
   'https://httpbin.org/uuid',
@@ -349,8 +352,9 @@ return {
   },
   {
     id: 'sample-js-api-post',
-    title: '★ Sample · JS API POST (headers/query/body)',
-    sql: `-- @js
+    title: '★ Sample · JS API POST (on the server)',
+    sql: `-- @node
+// @node runs on the Fox server: a cell in the browser cannot call other sites.
 // Query string, custom headers, and JSON body (httpbin echoes them back).
 const url = new URL('https://httpbin.org/post');
 url.searchParams.set('source', 'foxschema');
@@ -382,11 +386,12 @@ return [{
   },
   {
     id: 'sample-js-api-bearer-secret',
-    title: '★ Sample · JS API Bearer from secret',
+    title: '★ Sample · JS API Bearer from secret (on the server)',
     sql: `-- Add Variables → apiToken (check Secret) and set a session value, or create
 -- an App Secret named apiToken (Secrets sidebar). Then Run.
 
--- @js
+-- @node
+// @node runs on the Fox server: a cell in the browser cannot call other sites.
 const token = vars.apiToken?.value;
 if (token === undefined || token === null || String(token).length === 0) {
   return [{

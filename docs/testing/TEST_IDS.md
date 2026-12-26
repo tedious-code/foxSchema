@@ -8,7 +8,7 @@ or `TestIds` for the same tree with autocomplete. `{name}` marks a part filled i
 time; "in FilterPicker" marks an ID a shared component draws from the prop written here.
 How to write a test with them: [WRITING_E2E.md](WRITING_E2E.md).
 
-Every control has a test ID: **1286** buttons, text boxes, selects and textareas.
+Every control has a test ID: **1289** buttons, text boxes, selects and textareas.
 
 ## access
 
@@ -522,7 +522,7 @@ Every control has a test ID: **1286** buttons, text boxes, selects and textareas
   - `account-register-dialog` · div · Create your account
   - `account-register-dismiss` · button · Hide until next time
   - `account-register-open` · button · Create account
-  - `account-verify-banner` · form
+  - `account-verify-banner` · div
   - `account-verify-code` · input · Verification code
   - `account-verify-dismiss` · button · Hide until next time
   - `account-verify-resend` · button
@@ -656,12 +656,14 @@ Every control has a test ID: **1286** buttons, text boxes, selects and textareas
   - `deploy-confirm-btn` · button · Execute
   - `deploy-confirm-dialog` · div · Execute sync script?
   - `deploy-dont-ask-again` · input
+  - `deploy-omitted-indexes` · p
 - **MigrationProgressPanel** · `features/compare/components/MigrationProgressPanel.tsx`
   - `migration-clear-migration-progress` · button · Dismiss migration results
   - `migration-collapse-progress` · button
   - `migration-complete` · h4
   - `migration-download-pre-migration` · button · Download pre-migration schema snapshot
   - `migration-failed` · h4
+  - `migration-nothing-ran` · h4
   - `migration-outcome` · p
   - `migration-partial` · h4
   - `migration-progress-item` · div
@@ -678,13 +680,17 @@ Every control has a test ID: **1286** buttons, text boxes, selects and textareas
   - `browse-store-type` · span
   - `execute-btn` · button
   - `git-commit-btn` · button
+  - `migrate-add-column-warning` · div
   - `migrate-copy-blueprint-ddl` · button
   - `migrate-copy-sql` · button
   - `migrate-cross-dialect-migration` · button · Cross-dialect migration — click for a per-object-type breakdown of what's translated vs. flagged for manual review
   - `migrate-download-sql` · button · Download the active migration or rollback SQL as a .sql file
   - `migrate-ignore-case` · input
+  - `migrate-include-indexes` · button · Include them
   - `migrate-inline-diff` · button
+  - `migrate-omitted-indexes` · div
   - `migrate-open-in-sql-editor` · button · Open this SQL script in the SQL Editor bound to the Target connection
+  - `migrate-review-add-columns` · button · View columns
   - `migrate-review-conflicts` · button · Review conflicts
   - `migrate-review-dependencies` · button · Review conflicts
   - `migrate-show-unchanged-detail` · input
@@ -2614,6 +2620,7 @@ Every control has a test ID: **1286** buttons, text boxes, selects and textareas
   - `workflow-list-logs-{id}` · Button · Log: runs, failures and what to check
   - `workflow-list-open-in-designer-{id}` · button · Open in designer
   - `workflow-list-run-{id}` · Button
+  - `workflows-shared-note` · p
 - **WorkflowView** · `features/workflow/components/WorkflowView.tsx`
   - `workflow-menu` · nav · Workflow
   - `workflow-no-panes` · p

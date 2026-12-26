@@ -105,7 +105,7 @@ describe('PeekRowEditor pending generation', () => {
     });
     expect(reviewedPlan.params).toEqual(['reviewed-value']);
     expect(actualPlan.params).toEqual(reviewedPlan.params);
-    expect(actualPlan.displaySql).toBe(previewSql);
+    expect(actualPlan.literalSql).toBe(previewSql);
   });
 
   it('submits the update-column snapshot captured while Generate continues', async () => {

@@ -251,7 +251,9 @@ export function WorkflowsPanel({
       <header className="workflows-header">
         <div>
           <h3>Workflows</h3>
-          <p>{workflows.length} saved</p>
+          <p data-testid="workflows-shared-note">
+            {workflows.length} saved · shared by every workspace on this install, with their runs
+          </p>
         </div>
         <div className="workflows-actions">
           {/* Utilities, not workflow.css: that sheet is in @layer components,

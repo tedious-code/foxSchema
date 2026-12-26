@@ -140,6 +140,18 @@ describe('ConnectionModal', () => {
     expect((screen.getByTestId('conn-database-input') as HTMLInputElement).value).toBe(':memory:');
   });
 
+  it('does not offer the seeded demo files outside development', () => {
+    vi.stubEnv('DEV', false);
+    try {
+      render(<ConnectionModal open dialect="sqlite" onClose={() => undefined} onSave={() => undefined} />);
+      expect(screen.getByTestId('conn-quick-path-memory')).toBeTruthy();
+      expect(screen.queryByTestId('conn-quick-path-demo-a')).toBeNull();
+      expect(screen.queryByTestId('conn-quick-path-demo-b')).toBeNull();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('fills dialect, host, port, database, user, password, and SSL from a pasted connection URL', () => {
     render(<ConnectionModal open mode="credential" dialect="sqlite" onClose={() => undefined} onSaveCredential={vi.fn()} />);
     fireEvent.change(screen.getByTestId('conn-url-input'), {

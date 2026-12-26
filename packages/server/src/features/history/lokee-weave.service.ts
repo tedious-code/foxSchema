@@ -28,7 +28,7 @@
 import type { WorkspaceScope } from '../../platform/http/scope';
 import { createHash, randomUUID } from 'node:crypto';
 import { CompareModule, type MigrationStep, type SchemaCompareResult, type TableSchema } from '@foxschema/sql';
-import { assembleBlueprint, migrationFromCompare, canonicalizeSchema, changeKindsByOwner, collapseObjectHistory, countSourceLines, databaseIdentity, hashObject, hydrateTableSchemas, isLokeeTableLikeType, objectKeyKind, objectKeyOwner, mergeBody, planReversal, renderLokeeObjectScript, roundTrips, shapeKey, splitBody, stableStringify, weave, type CanonicalObject, type DatabaseIdentityInput, type HashOptions, type LokeeObjectType, type ObjectChange, type ObjectChangeKind, type StoredWeaveObject } from '@foxschema/features';
+import { assembleBlueprint, migrationFromCompare, canonicalizeSchema, changeKindsByOwner, collapseObjectHistory, countSourceLines, databaseIdentity, hashObject, hydrateTableSchemas, isLokeeTableLikeType, objectKeyKind, objectKeyOwner, mergeBody, namedSchema, planReversal, renderLokeeObjectScript, roundTrips, shapeKey, splitBody, stableStringify, weave, type CanonicalObject, type DatabaseIdentityInput, type HashOptions, type LokeeObjectType, type ObjectChange, type ObjectChangeKind, type StoredWeaveObject } from '@foxschema/features';
 import { getStore } from '../../database/store';
 import type {
   CaptureResult,
@@ -305,6 +305,17 @@ export function reconstructStates(
   return states;
 }
 
+/**
+ * The fingerprint of a history kept while the schema was blank, when `input`
+ * names the schema a blank one stands for. Null when there is no such history
+ * to look for.
+ */
+function blankSchemaFingerprint(input: DatabaseIdentityInput): string | null {
+  const implied = namedSchema(input.dialect, null);
+  if (!implied || input.schema?.trim().toLowerCase() !== implied) return null;
+  return databaseIdentity({ ...input, schema: null }, sha256);
+}
+
 export class LokeeWeaveStore {
   /** Injectable so tests can run against an in-memory SQLite metadata store. */
   constructor(private readonly resolveStore: () => Promise<MetadataStore> = getStore) {}
@@ -333,6 +344,25 @@ export class LokeeWeaveStore {
     if (existing) {
       await store.run('UPDATE lokee_databases SET last_seen_at = ? WHERE id = ?', [now, existing]);
       return existing;
+    }
+
+    // Kept under a blank schema until now: the same database, so the same
+    // history goes on, under the schema's name.
+    const blank = blankSchemaFingerprint(input);
+    if (blank) {
+      const row = await store.get<{ id: string }>(
+        'SELECT id FROM lokee_databases WHERE workspace_id = ? AND fingerprint = ?',
+        [scope.workspaceId, blank]
+      );
+      if (row) {
+        await store.run('UPDATE lokee_databases SET fingerprint = ?, "schema" = ?, last_seen_at = ? WHERE id = ?', [
+          fingerprint,
+          input.schema ?? null,
+          now,
+          row.id,
+        ]);
+        return row.id;
+      }
     }
 
     const id = randomUUID();
@@ -545,7 +575,8 @@ export class LokeeWeaveStore {
    * Creates a version only when the root hash moved. An unchanged schema is
    * recorded as another observation of the version already at the head.
    */
-  async capture(scope: WorkspaceScope, input: CaptureInput): Promise<CaptureResult> {
+  async capture(scope: WorkspaceScope, captured: CaptureInput): Promise<CaptureResult> {
+    const input = { ...captured, schema: namedSchema(captured.dialect, captured.schema) };
     const store = await this.store();
     // Lock on the identity, not the row id: the row may not exist yet, and two
     // concurrent first-captures would otherwise both try to create it.
@@ -687,19 +718,31 @@ export class LokeeWeaveStore {
    * Revert plans from `databaseId` history but executes on a caller-supplied
    * connection. Refuse when that connection’s identity is not the same row —
    * otherwise DDL from one history can run against another database.
+   *
+   * `superseded`: the same database, but this history was kept under a blank
+   * schema beside one under the schema's name, and only that one still grows.
+   * This one's newest version may be out of date, so it is not planned from.
    */
   async matchDatabaseIdentity(
     scope: WorkspaceScope,
     databaseId: string,
-    input: DatabaseIdentityInput
-  ): Promise<'ok' | 'not_found' | 'mismatch'> {
+    asked: DatabaseIdentityInput
+  ): Promise<'ok' | 'not_found' | 'mismatch' | 'superseded'> {
+    const input = { ...asked, schema: namedSchema(asked.dialect, asked.schema) };
     const store = await this.store();
     const row = await store.get<{ fingerprint: string }>(
       'SELECT fingerprint FROM lokee_databases WHERE id = ? AND workspace_id = ?',
       [databaseId, scope.workspaceId]
     );
     if (!row) return 'not_found';
-    return row.fingerprint === databaseIdentity(input, sha256) ? 'ok' : 'mismatch';
+    const fingerprint = databaseIdentity(input, sha256);
+    if (row.fingerprint === fingerprint) return 'ok';
+    if (row.fingerprint !== blankSchemaFingerprint(input)) return 'mismatch';
+    const named = await store.get<{ id: string }>(
+      'SELECT id FROM lokee_databases WHERE workspace_id = ? AND fingerprint = ?',
+      [scope.workspaceId, fingerprint]
+    );
+    return named ? 'superseded' : 'ok';
   }
 
   private toVersionSummary(row: VersionRow, emails: ReadonlyMap<string, string>): VersionSummary {

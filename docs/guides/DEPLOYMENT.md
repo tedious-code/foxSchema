@@ -255,7 +255,7 @@ which claims the existing local account — nothing is lost. Deployments that
 already ran with `LOCAL_SINGLE_USER=false` keep their accounts and passwords and
 never show setup; their local account cannot be claimed.
 
-**Query files / SQL Editor:** browser localStorage (`foxschema-sql-editor`) and
+**Query files / SQL Editor:** browser localStorage (`foxschema-sql-editor:<workspace>:<account>`) and
 saved credentials keep working. New **Utilities → Query files** workspaces appear
 as `Files: …` SQLite connections; expired temp DBs (~24h) are removed and their
 orphan credentials are pruned on the next connections/Files list load — regular

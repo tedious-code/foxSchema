@@ -25,6 +25,7 @@ import { needsSessionPassword } from '@/shared/lib/provider-settings';
 import { schemaCompareBlocker } from '@/shared/lib/dialect-features';
 import { MountWhenOpened } from '@/shared/components/MountWhenOpened';
 import { PasswordInput } from '@/shared/components/PasswordInput';
+import { COMPARE_PAIRS_KEY, userStorageKey } from '@/shared/lib/editorWorkspaceStorage';
 import { getSessionPassword, setSessionPassword } from '@/shared/lib/sessionPasswords';
 import { useSyncStore } from '../state/useSyncStore';
 import { pointsToSameDatabase } from '../lib/sameDatabase';
@@ -34,7 +35,6 @@ import { ConnectionChip } from './ConnectionChips';
 // Opened on a click: loaded on the first open.
 const ConnectionModal = lazy(loadConnectionModal);
 
-const LS_COMPARE_PAIRS = 'foxschema-saved-compare-pairs';
 
 export interface SavedComparePair {
   id: string;
@@ -45,7 +45,7 @@ export interface SavedComparePair {
 
 function loadSavedComparePairs(): SavedComparePair[] {
   try {
-    const raw = localStorage.getItem(LS_COMPARE_PAIRS);
+    const raw = localStorage.getItem(userStorageKey(COMPARE_PAIRS_KEY));
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     return Array.isArray(parsed) ? (parsed as SavedComparePair[]) : [];
@@ -56,7 +56,7 @@ function loadSavedComparePairs(): SavedComparePair[] {
 
 function persistSavedComparePairs(pairs: SavedComparePair[]): void {
   try {
-    localStorage.setItem(LS_COMPARE_PAIRS, JSON.stringify(pairs));
+    localStorage.setItem(userStorageKey(COMPARE_PAIRS_KEY), JSON.stringify(pairs));
   } catch {
     /* ignore quota errors */
   }

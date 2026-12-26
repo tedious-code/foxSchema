@@ -2375,6 +2375,8 @@ export const TestIds = {
       sqlGridSaveResultAs: 'sql-grid-save-result-as',
       /** button · Save result as table… */
       sqlGridSaveResultAsMode: 'sql-grid-save-result-as-mode',
+      /** button · Search cells (Cmd/Ctrl+F) */
+      sqlGridSearchBtn: 'sql-grid-search-btn',
       /** button · Grid | Record */
       sqlGridViewMode: 'sql-grid-view-mode',
       /** span */
@@ -2574,6 +2576,28 @@ export const TestIds = {
       /** li */
       blueprintIndexRow: (name: string | number) => `blueprint-index-row-${name}`,
     },
+    ExplainPlanModal: {
+      /** button · Close execution plan */
+      sqlExplainClose: 'sql-explain-close',
+      /** button */
+      sqlExplainCopy: 'sql-explain-copy',
+      /** div */
+      sqlExplainError: 'sql-explain-error',
+      /** button · Close */
+      sqlExplainFooterClose: 'sql-explain-footer-close',
+      /** div · Execution Plan */
+      sqlExplainModal: 'sql-explain-modal',
+      /** button · Raw */
+      sqlExplainModeRaw: 'sql-explain-mode-raw',
+      /** button · Tree */
+      sqlExplainModeTree: 'sql-explain-mode-tree',
+      /** div */
+      sqlExplainNode: (id: string | number) => `sql-explain-node-${id}`,
+      /** pre */
+      sqlExplainRaw: 'sql-explain-raw',
+      /** button · View raw plan */
+      sqlExplainSwitchRaw: 'sql-explain-switch-raw',
+    },
     FileImportsPanel: {
       /** div */
       fileImport: (id: string | number) => `file-import-${id}`,
@@ -2637,6 +2661,20 @@ export const TestIds = {
       blueprintFkUndoDrop: (n: string | number) => `blueprint-fk-undo-drop-${n}`,
       /** button · Remove */
       blueprintPendingFkRemove: (name: string | number) => `blueprint-pending-fk-remove-${name}`,
+    },
+    GridSearchBar: {
+      /** div · Find in results */
+      sqlGridSearchBar: 'sql-grid-search-bar',
+      /** button · Close find bar */
+      sqlGridSearchClose: 'sql-grid-search-close',
+      /** span */
+      sqlGridSearchCount: 'sql-grid-search-count',
+      /** input · Find in results */
+      sqlGridSearchInput: 'sql-grid-search-input',
+      /** button · Next match */
+      sqlGridSearchNext: 'sql-grid-search-next',
+      /** button · Previous match */
+      sqlGridSearchPrev: 'sql-grid-search-prev',
     },
     GridStatusBar: {
       /** div · Selection statistics */
@@ -3049,6 +3087,8 @@ export const TestIds = {
       sqlEditorStatusBar: 'sql-editor-status-bar',
       /** div */
       sqlEditorView: 'sql-editor-view',
+      /** button · Explain */
+      sqlExplainBtn: 'sql-explain-btn',
       /** button · Pretty-print SQL and JS/TS/Node cells (Cmd/Ctrl+Shift+F) */
       sqlFormatBtn: 'sql-format-btn',
       /** span */
@@ -3091,6 +3131,8 @@ export const TestIds = {
       sqlSplitEqual: 'sql-split-equal',
       /** button · Expand results grid pane (78%) */
       sqlSplitResultsMax: 'sql-split-results-max',
+      /** button · Cancel running query (Cmd/Ctrl+.) */
+      sqlStopBtn: 'sql-stop-btn',
     },
     SqlRunsDrawer: {
       /** button · Clear recent */
@@ -6832,6 +6874,17 @@ export type TestId =
   | 'sql-editor-tabs'
   | 'sql-editor-tx-mode'
   | 'sql-editor-view'
+  | 'sql-explain-btn'
+  | 'sql-explain-close'
+  | 'sql-explain-copy'
+  | 'sql-explain-error'
+  | 'sql-explain-footer-close'
+  | 'sql-explain-modal'
+  | 'sql-explain-mode-raw'
+  | 'sql-explain-mode-tree'
+  | `sql-explain-node-${string}`
+  | 'sql-explain-raw'
+  | 'sql-explain-switch-raw'
   | `sql-explorer-col-insert-${string}-${string}`
   | `sql-explorer-col-select-${string}-${string}`
   | `sql-explorer-columns-toggle-${string}`
@@ -6904,6 +6957,13 @@ export type TestId =
   | 'sql-grid-save-name'
   | 'sql-grid-save-result-as'
   | 'sql-grid-save-result-as-mode'
+  | 'sql-grid-search-bar'
+  | 'sql-grid-search-btn'
+  | 'sql-grid-search-close'
+  | 'sql-grid-search-count'
+  | 'sql-grid-search-input'
+  | 'sql-grid-search-next'
+  | 'sql-grid-search-prev'
   | 'sql-grid-status-bar'
   | 'sql-grid-status-inspect'
   | `sql-grid-status-stat-${string}`
@@ -7133,6 +7193,7 @@ export type TestId =
   | `sql-statement-include-${string}`
   | `sql-statement-label-${string}`
   | `sql-statement-run-${string}`
+  | 'sql-stop-btn'
   | 'sql-tab-add'
   | `sql-tab-close-${string}`
   | `sql-tab-dialect-${string}`

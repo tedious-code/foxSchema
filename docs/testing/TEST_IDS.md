@@ -8,7 +8,7 @@ or `TestIds` for the same tree with autocomplete. `{name}` marks a part filled i
 time; "in FilterPicker" marks an ID a shared component draws from the prop written here.
 How to write a test with them: [WRITING_E2E.md](WRITING_E2E.md).
 
-Every control has a test ID: **1344** buttons, text boxes, selects and textareas.
+Every control has a test ID: **1357** buttons, text boxes, selects and textareas.
 
 ## access
 
@@ -1274,6 +1274,7 @@ Every control has a test ID: **1344** buttons, text boxes, selects and textareas
   - `sql-grid-save-name` · input · variable_name
   - `sql-grid-save-result-as` · button · Save result as table…
   - `sql-grid-save-result-as-mode` · button · Save result as table…
+  - `sql-grid-search-btn` · button · Search cells (Cmd/Ctrl+F)
   - `sql-grid-view-mode` · button · Grid \| Record
   - `sql-grid-view-scope` · span
   - `sql-page-next` · button
@@ -1373,6 +1374,17 @@ Every control has a test ID: **1344** buttons, text boxes, selects and textareas
   - `blueprint-index-edit-{name}` · button · Edit index
   - `blueprint-index-frag-{name}` · div
   - `blueprint-index-row-{name}` · li
+- **ExplainPlanModal** · `features/sql-editor/components/grid/ExplainPlanModal.tsx`
+  - `sql-explain-close` · button · Close execution plan
+  - `sql-explain-copy` · button
+  - `sql-explain-error` · div
+  - `sql-explain-footer-close` · button · Close
+  - `sql-explain-modal` · div · Execution Plan
+  - `sql-explain-mode-raw` · button · Raw
+  - `sql-explain-mode-tree` · button · Tree
+  - `sql-explain-node-{id}` · div
+  - `sql-explain-raw` · pre
+  - `sql-explain-switch-raw` · button · View raw plan
 - **FileImportsPanel** · `features/sql-editor/components/FileImportsPanel.tsx`
   - `file-import-{id}` · div
   - `file-import-csv-json` · button · Import CSV, JSON, or fixed-width text
@@ -1405,6 +1417,13 @@ Every control has a test ID: **1344** buttons, text boxes, selects and textareas
   - `blueprint-fk-drop-{name}` · button · Drop foreign key
   - `blueprint-fk-undo-drop-{n}` · button · Undo
   - `blueprint-pending-fk-remove-{name}` · button · Remove
+- **GridSearchBar** · `features/sql-editor/components/grid/GridSearchBar.tsx`
+  - `sql-grid-search-bar` · div · Find in results
+  - `sql-grid-search-close` · button · Close find bar
+  - `sql-grid-search-count` · span
+  - `sql-grid-search-input` · input · Find in results
+  - `sql-grid-search-next` · button · Next match
+  - `sql-grid-search-prev` · button · Previous match
 - **GridStatusBar** · `features/sql-editor/components/grid/GridStatusBar.tsx`
   - `sql-grid-status-bar` · div · Selection statistics
   - `sql-grid-status-inspect` · button · Inspect active cell value
@@ -1620,6 +1639,7 @@ Every control has a test ID: **1344** buttons, text boxes, selects and textareas
   - `sql-editor-resize` · div · Resize editor and results
   - `sql-editor-status-bar` · div
   - `sql-editor-view` · div
+  - `sql-explain-btn` · button · Explain
   - `sql-format-btn` · button · Pretty-print SQL and JS/TS/Node cells (Cmd/Ctrl+Shift+F)
   - `sql-format-note` · span
   - `sql-multi-table-threshold` · input
@@ -1641,6 +1661,7 @@ Every control has a test ID: **1344** buttons, text boxes, selects and textareas
   - `sql-split-editor-max` · button · Expand SQL editor pane (75%)
   - `sql-split-equal` · button · Balanced split (48% / 52%)
   - `sql-split-results-max` · button · Expand results grid pane (78%)
+  - `sql-stop-btn` · button · Cancel running query (Cmd/Ctrl+.)
 - **SqlRunsDrawer** · `features/sql-editor/components/SqlRunsDrawer.tsx`
   - `sql-runs-clear` · button · Clear recent
   - `sql-runs-clear-cancel` · button · Cancel

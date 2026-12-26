@@ -6,7 +6,7 @@
  * Result DataGrid (paper surface, paging, FK drill links for Data Peek).
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, ChevronDown, ClipboardCopy, Download, GripVertical, Pin, RefreshCw } from 'lucide-react';
+import { AlertTriangle, ChevronDown, ClipboardCopy, Download, GripVertical, Pin, RefreshCw, Search } from 'lucide-react';
 import type { SqlStatementResult } from '@/shared/api/sqlApi';
 import { CELL_DIFF_CLASS, type CellDiffKind } from '@/features/sql-editor/lib/resultDataDiff';
 import { schemaTypeToGridKind } from '@/features/sql-editor/lib/columnTypeKind';
@@ -30,6 +30,12 @@ import {
   toSqlInsert,
 } from '@/features/sql-editor/utils/copyGridFormats';
 import { computeGridSelectionStats } from '@/features/sql-editor/utils/gridSelectionStats';
+import {
+  findGridMatches,
+  stepMatchIndex,
+  type GridSearchMatch,
+} from '@/features/sql-editor/utils/gridSearch';
+import { GridSearchBar } from './grid/GridSearchBar';
 import { GridStatusBar } from './grid/GridStatusBar';
 import { RecordView } from './grid/RecordView';
 import { ValueInspectorDrawer, type InspectedCell } from './grid/ValueInspectorDrawer';
@@ -261,6 +267,8 @@ function GridToolbar({
   copyScope,
   viewMode,
   onToggleViewMode,
+  searchOpen,
+  onToggleSearch,
   viewControls,
   emphasis,
   toolbarExtra,
@@ -285,6 +293,10 @@ function GridToolbar({
   viewMode?: 'grid' | 'record';
   /** Toggle between Grid and Record view. */
   onToggleViewMode?: () => void;
+  /** Whether the inline find bar is open. */
+  searchOpen?: boolean;
+  /** Toggle the inline find bar. */
+  onToggleSearch?: () => void;
   /** Sort/filter toggle, scope note, and Apply — rendered by the grid. */
   viewControls?: React.ReactNode;
   emphasis?: boolean;
@@ -419,6 +431,20 @@ function GridToolbar({
             </div>
           )}
         </div>
+      )}
+      {onToggleSearch && (
+        <button
+          type="button"
+          data-testid="sql-grid-search-btn"
+          aria-pressed={Boolean(searchOpen)}
+          title="Search cells (Cmd/Ctrl+F)"
+          onClick={onToggleSearch}
+          className={`flex items-center gap-0.5 ${chrome} transition shrink-0 ${
+            searchOpen ? 'text-cyan-300' : 'text-slate-500 hover:text-cyan-400'
+          }`}
+        >
+          <Search className="w-3 h-3 text-cyan-400" strokeWidth={SQL_ICON_STROKE} /> Find
+        </button>
       )}
       {onToggleViewMode && (
         <button
@@ -666,6 +692,9 @@ export const DataGrid: React.FC<{
    */
   const [view, setView] = useState<GridViewState>(EMPTY_VIEW);
   const [showFilters, setShowFilters] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchMatchIdx, setSearchMatchIdx] = useState(0);
   const [viewMode, setViewMode] = useState<'grid' | 'record'>('grid');
   const [recordRowIdx, setRecordRowIdx] = useState(0);
   const [editingCell, setEditingCell] = useState<{
@@ -778,6 +807,9 @@ export const DataGrid: React.FC<{
     setActiveCell(null);
     setInspected(null);
     setEditingCell(null);
+    setSearchOpen(false);
+    setSearchQuery('');
+    setSearchMatchIdx(0);
     selAnchor.current = null;
   }, [columnSignature]);
 
@@ -1010,6 +1042,55 @@ export const DataGrid: React.FC<{
     },
     [rowH, showFilters, viewportH]
   );
+
+  const searchResult = useMemo(
+    () =>
+      searchOpen && searchQuery
+        ? findGridMatches(viewRows, order, searchQuery)
+        : { matches: [] as GridSearchMatch[], truncated: false },
+    [searchOpen, searchQuery, viewRows, order]
+  );
+  const searchMatches = searchResult.matches;
+  const safeSearchMatchIdx =
+    searchMatches.length === 0
+      ? -1
+      : Math.min(Math.max(searchMatchIdx, 0), searchMatches.length - 1);
+  const searchMatchSet = useMemo(() => {
+    if (searchMatches.length === 0) return null;
+    const set = new Set<string>();
+    for (const m of searchMatches) set.add(`${m.visualRow}:${m.visualCol}`);
+    return set;
+  }, [searchMatches]);
+  const activeSearchMatch =
+    safeSearchMatchIdx >= 0 ? (searchMatches[safeSearchMatchIdx] ?? null) : null;
+
+  const handleSearchQueryChange = useCallback(
+    (q: string) => {
+      setSearchQuery(q);
+      setSearchMatchIdx(0);
+      if (q.length > 0) {
+        const next = findGridMatches(viewRows, order, q);
+        if (next.matches[0]) ensureRowVisible(next.matches[0].visualRow);
+      }
+    },
+    [viewRows, order, ensureRowVisible]
+  );
+
+  const handleSearchStep = useCallback(
+    (delta: -1 | 1) => {
+      if (searchMatches.length === 0) return;
+      const nextIdx = stepMatchIndex(safeSearchMatchIdx, searchMatches.length, delta);
+      setSearchMatchIdx(nextIdx);
+      const target = searchMatches[nextIdx];
+      if (target) ensureRowVisible(target.visualRow);
+    },
+    [searchMatches, safeSearchMatchIdx, ensureRowVisible]
+  );
+
+  const handleSearchClose = useCallback(() => {
+    setSearchOpen(false);
+    scrollRef.current?.focus();
+  }, []);
 
   const togglePinCol = useCallback((colIdx: number) => {
     setPinnedCols((prev) =>
@@ -1539,6 +1620,8 @@ export const DataGrid: React.FC<{
         onExportJson={sourceColumns.length > 0 ? exportOrderedJson : undefined}
         viewMode={viewMode}
         onToggleViewMode={sourceColumns.length > 0 ? toggleViewMode : undefined}
+        searchOpen={searchOpen}
+        onToggleSearch={sourceColumns.length > 0 ? () => setSearchOpen((v) => !v) : undefined}
         viewControls={
           sourceColumns.length > 0 ? (
             <div className="flex items-center gap-1.5 shrink-0">
@@ -1589,6 +1672,18 @@ export const DataGrid: React.FC<{
         toolbarExtra={toolbarExtra}
         emphasis={emphasis}
       />
+      {searchOpen && (
+        <GridSearchBar
+          open={searchOpen}
+          query={searchQuery}
+          matchIndex={safeSearchMatchIdx}
+          matchCount={searchMatches.length}
+          truncated={searchResult.truncated}
+          onQueryChange={handleSearchQueryChange}
+          onStep={handleSearchStep}
+          onClose={handleSearchClose}
+        />
+      )}
       <div className="flex-1 min-h-0 flex min-w-0">
       <div
         ref={scrollRef}
@@ -1609,6 +1704,22 @@ export const DataGrid: React.FC<{
               targetEl.tagName === 'TEXTAREA' ||
               targetEl.tagName === 'SELECT' ||
               targetEl.isContentEditable);
+
+          if (
+            (e.metaKey || e.ctrlKey) &&
+            !e.shiftKey &&
+            !e.altKey &&
+            e.key.toLowerCase() === 'f' &&
+            sourceColumns.length > 0 &&
+            !savePrompt &&
+            !colPickerOpen &&
+            !editingCell
+          ) {
+            e.preventDefault();
+            e.stopPropagation();
+            setSearchOpen(true);
+            return;
+          }
 
           if (
             e.altKey &&
@@ -2018,6 +2129,19 @@ export const DataGrid: React.FC<{
                       const pinnedLeft = pinnedLeftByCol.get(colIdx);
                       const isPinned = pinnedLeft !== undefined;
                       const isLastPinned = lastPinnedCol === colIdx;
+                      const isSearchActive =
+                        activeSearchMatch !== null &&
+                        activeSearchMatch.visualRow === i &&
+                        activeSearchMatch.visualCol === visualIdx;
+                      const isSearchMatch =
+                        !isSearchActive &&
+                        searchMatchSet !== null &&
+                        searchMatchSet.has(`${i}:${visualIdx}`);
+                      const searchMatchAttr = isSearchActive
+                        ? 'active'
+                        : isSearchMatch
+                          ? 'match'
+                          : undefined;
                       const cellBg = hlClass || `${rowBg} group-hover:bg-[var(--fox-grid-bg-hover)]`;
                       return (
                         <td
@@ -2027,6 +2151,7 @@ export const DataGrid: React.FC<{
                           data-selected={inSel ? 'true' : undefined}
                           data-active={isActive ? 'true' : undefined}
                           data-pinned={isPinned ? 'true' : undefined}
+                          data-search-match={searchMatchAttr}
                           className={`${isPinned ? 'sticky z-[5]' : ''} ${
                             isEditing ? 'px-1' : 'px-3'
                           } overflow-hidden text-ellipsis ${cellBg} ${KIND_CELL_CLASS[kind]} ${
@@ -2041,6 +2166,12 @@ export const DataGrid: React.FC<{
                             inSel && !isDirtyCell
                               ? 'bg-sky-500/20 ring-1 ring-inset ring-sky-400/60'
                               : ''
+                          } ${
+                            isSearchActive
+                              ? 'bg-yellow-400/35 ring-1 ring-inset ring-yellow-400'
+                              : isSearchMatch
+                                ? 'bg-yellow-500/20'
+                                : ''
                           } ${
                             isActive ? 'outline outline-2 -outline-offset-2 outline-cyan-400' : ''
                           }`}

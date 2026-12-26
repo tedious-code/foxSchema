@@ -3,11 +3,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const setupState = vi.fn();
 const me = vi.fn();
+const loginAs = vi.fn();
 vi.mock('@/shared/api/authApi', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   apiSetupState: () => setupState(),
   apiSession: () => me(),
-  apiLogin: async () => user,
+  apiLogin: () => loginAs(),
+  apiLogout: async () => undefined,
 }));
 
 const reloadPage = vi.fn();
@@ -32,6 +34,7 @@ describe('auth startup', () => {
     useAuthStore.setState({ status: 'loading', user: null });
     localStorage.clear();
     reloadPage.mockReset();
+    loginAs.mockReset().mockResolvedValue(user);
   });
 
   it('asks for the setup state and the session at once, and a second init joins the first', async () => {
@@ -91,5 +94,37 @@ describe('auth startup', () => {
     await useAuthStore.getState().login('a@b.c', 'pw');
     await vi.waitFor(() => expect(reloadPage).toHaveBeenCalledTimes(1));
     expect(localStorage.getItem('foxschema-active-workspace')).toBe('own');
+  });
+
+  describe('another account signs in on the same page', () => {
+    const viewer = { ...user, id: 'u2', email: 'v@b.c', role: 'viewer' };
+
+    it('reloads before showing anything of the previous account', async () => {
+      // Open tabs, results and typed passwords are in memory, and the next
+      // account may be in the same workspace, so nothing else would reload.
+      setupState.mockResolvedValue({ setupRequired: false });
+      me.mockResolvedValue(signedIn);
+      await useAuthStore.getState().init();
+      expect(reloadPage).not.toHaveBeenCalled();
+      await useAuthStore.getState().logout();
+
+      loginAs.mockResolvedValue(viewer);
+      me.mockResolvedValue({ ...signedIn, user: viewer });
+      await useAuthStore.getState().login('v@b.c', 'pw');
+      expect(reloadPage).toHaveBeenCalledTimes(1);
+      expect(useAuthStore.getState().status).not.toBe('ready');
+      expect(localStorage.getItem('foxschema-active-user')).toBe('u2');
+    });
+
+    it('does not reload when the same account signs in again', async () => {
+      setupState.mockResolvedValue({ setupRequired: false });
+      me.mockResolvedValue(signedIn);
+      await useAuthStore.getState().init();
+      await useAuthStore.getState().logout();
+      await useAuthStore.getState().login('a@b.c', 'pw');
+      await Promise.resolve();
+      expect(reloadPage).not.toHaveBeenCalled();
+      expect(useAuthStore.getState().status).toBe('ready');
+    });
   });
 });

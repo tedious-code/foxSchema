@@ -202,7 +202,7 @@ describe('creating the account, and verifying the email', () => {
     expect(mailed[0]!.code).toMatch(/^[0-9A-Z]{4}-[0-9A-Z]{4}-[0-9A-Z]{4}$/);
 
     const me = await call('GET', '/auth/me', undefined, withCookie(accountCookie));
-    expect(me.json).toMatchObject({ launch: false, registration: null, emailVerification: { verified: false } });
+    expect(me.json).toMatchObject({ launch: false, registration: null, emailVerification: { verified: false, mail: 'sent' } });
   });
 
   it('takes the right code and nothing else, and the code never sets a password', async () => {
@@ -227,10 +227,14 @@ describe('creating the account, and verifying the email', () => {
     const failed = await call('POST', '/auth/verify/send', {}, withCookie(accountCookie));
     expect(failed.status).toBe(503);
     expect(failed.json.error).toMatch(/could not send it \(503\)/);
+    // The reminder must not say a code was sent: none was.
+    const mail = async () => (await call('GET', '/auth/me', undefined, withCookie(accountCookie))).json.emailVerification;
+    expect(await mail()).toEqual({ verified: false, mail: 'not_sent' });
 
     process.env.FOX_VERIFY_MAIL_URL = 'off';
     const off = await call('POST', '/auth/verify/send', {}, withCookie(accountCookie));
     expect(off.status).toBe(503);
     expect(off.json.error).toMatch(/turned off/);
+    expect(await mail()).toEqual({ verified: false, mail: 'off' });
   });
 });

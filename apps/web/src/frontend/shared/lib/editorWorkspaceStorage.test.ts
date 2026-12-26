@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 // @vitest-environment jsdom
+import { flushDeferredStorage } from './deferredLocalStorage';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   SQL_EDITOR_PERSIST_KEY,
@@ -12,6 +13,8 @@ import {
   editorStorageKey,
   followServerWorkspace,
   prepareWorkspaceSwitch,
+  userStorageKey,
+  workspaceEditorStorage,
 } from './editorWorkspaceStorage';
 
 const snapshot = (sql: string) => JSON.stringify({ version: 8, state: { tabs: [{ sql }] } });
@@ -87,5 +90,54 @@ describe('following the workspace the server opened', () => {
     claimEditorWorkspace('ws-a');
     expect(followServerWorkspace('  ')).toBe('same');
     expect(activeEditorWorkspaceId()).toBe('ws-a');
+  });
+});
+
+describe('two people on one browser', () => {
+  const admin = 'user-admin';
+  const viewer = 'user-viewer';
+  const adminKey = `${SQL_EDITOR_PERSIST_KEY}:ws-a:${admin}`;
+  const viewerKey = `${SQL_EDITOR_PERSIST_KEY}:ws-a:${viewer}`;
+
+  it('does not show one person’s scripts to the next one in the same workspace', () => {
+    followServerWorkspace('ws-a', admin);
+    localStorage.setItem(editorStorageKey(), snapshot('admin secret'));
+    expect(followServerWorkspace('ws-a', viewer)).toBe('moved');
+    expect(editorStorageKey()).toBe(viewerKey);
+    expect(localStorage.getItem(viewerKey)).toBeNull();
+    // And they are still there when the first one comes back.
+    expect(followServerWorkspace('ws-a', admin)).toBe('moved');
+    expect(localStorage.getItem(editorStorageKey())).toBe(snapshot('admin secret'));
+  });
+
+  it('gives scripts saved before the split, in every workspace, to the first account only', () => {
+    localStorage.setItem('foxschema-active-workspace', 'ws-a');
+    localStorage.setItem(`${SQL_EDITOR_PERSIST_KEY}:ws-a`, snapshot('in a'));
+    localStorage.setItem(`${SQL_EDITOR_PERSIST_KEY}:ws-b`, snapshot('in b'));
+    localStorage.setItem('foxschema-saved-compare-pairs', '[1]');
+    // Nothing on screen changes for them, so no reload.
+    expect(followServerWorkspace('ws-a', admin)).toBe('claimed');
+    expect(localStorage.getItem(adminKey)).toBe(snapshot('in a'));
+    expect(userStorageKey('foxschema-saved-compare-pairs')).toBe(`foxschema-saved-compare-pairs:${admin}`);
+    expect(localStorage.getItem(`foxschema-saved-compare-pairs:${admin}`)).toBe('[1]');
+
+    expect(followServerWorkspace('ws-b', viewer)).toBe('moved');
+    expect(localStorage.getItem(editorStorageKey())).toBeNull();
+    expect(localStorage.getItem(`${SQL_EDITOR_PERSIST_KEY}:ws-b`)).toBeNull();
+    expect(localStorage.getItem(userStorageKey('foxschema-saved-compare-pairs'))).toBeNull();
+    expect(followServerWorkspace('ws-b', admin)).toBe('moved');
+    expect(localStorage.getItem(editorStorageKey())).toBe(snapshot('in b'));
+  });
+
+  it('a tab still open for the first person keeps saving to their own copy', () => {
+    followServerWorkspace('ws-a', admin);
+    const storage = workspaceEditorStorage<{ sql: string }>();
+    storage.getItem(SQL_EDITOR_PERSIST_KEY);
+    // The second person signs in in another tab: only the stored pointer moves.
+    localStorage.setItem('foxschema-active-user', viewer);
+    storage.setItem(SQL_EDITOR_PERSIST_KEY, { version: 9, state: { sql: 'admin typing' } });
+    flushDeferredStorage();
+    expect(localStorage.getItem(viewerKey)).toBeNull();
+    expect(localStorage.getItem(adminKey)).toContain('admin typing');
   });
 });

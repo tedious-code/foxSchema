@@ -344,7 +344,7 @@ export const PeekRowEditor: React.FC<Props> = ({
         columnTypes: table.columns,
       });
       if ('error' in plan) return { error: plan.error };
-      return { sql: plan.displaySql || plan.sql };
+      return { sql: plan.literalSql || plan.sql };
     }
     const plan = buildPeekInsert({
       tableName,
@@ -355,7 +355,7 @@ export const PeekRowEditor: React.FC<Props> = ({
       columnTypes: table.columns,
     });
     if ('error' in plan) return { error: plan.error };
-    return { sql: plan.displaySql || plan.sql };
+    return { sql: plan.literalSql || plan.sql };
   };
 
   if (!open) return null;

@@ -21,6 +21,8 @@
  */
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { newToken } from '../crypto/crypto';
+import type { AppRequest } from '../http/types';
+import { isDirectLocalRequest } from './setup-code';
 
 /** As long as a sign-in in the browser may take. */
 const WAIT_MS = 60 * 60 * 1000;
@@ -48,17 +50,33 @@ interface Waiting {
   result?: AppSignInResult;
 }
 
+/** This process's key, once taken: more than one feature answers the app. */
+let taken = '';
+
 /**
  * The key from the environment, taken out of it: programs this server starts
  * (code cells, workflow steps) must not inherit it.
  */
 export function takeAppSignInKey(env: NodeJS.ProcessEnv = process.env): string {
-  const key = env.FOXSCHEMA_APP_SIGN_IN_KEY?.trim() ?? '';
+  const found = env.FOXSCHEMA_APP_SIGN_IN_KEY?.trim() ?? '';
   delete env.FOXSCHEMA_APP_SIGN_IN_KEY;
-  return key.length >= MIN_KEY_LENGTH ? key : '';
+  const key = found.length >= MIN_KEY_LENGTH ? found : '';
+  if (env !== process.env) return key;
+  if (key) taken = key;
+  return taken;
 }
 
 const digest = (text: string) => createHash('sha256').update(text).digest();
+
+const APP_KEY_HEADER = 'x-fox-app-key';
+
+/** Whether the program that started this server asks, from this machine. */
+export function isOwnerApp(req: AppRequest, key: string): boolean {
+  const supplied = req.headers[APP_KEY_HEADER];
+  return (
+    key !== '' && typeof supplied === 'string' && isDirectLocalRequest(req) && timingSafeEqual(digest(supplied), digest(key))
+  );
+}
 
 export class AppSignIns {
   private readonly waiting = new Map<string, Waiting>();
@@ -68,8 +86,8 @@ export class AppSignIns {
     private readonly now: () => number = Date.now
   ) {}
 
-  keyMatches(supplied: unknown): boolean {
-    return this.key !== '' && typeof supplied === 'string' && timingSafeEqual(digest(supplied), digest(this.key));
+  mayAsk(req: AppRequest): boolean {
+    return isOwnerApp(req, this.key);
   }
 
   /** A new sign-in, by the id the browser and the app both name it with. */

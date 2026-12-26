@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
+import { chmodSync, mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { readConfig, writeConfig, DEFAULT_DB_PATH } from './config';
@@ -21,6 +21,20 @@ function writeLocalKeyFile(hex: string): void {
 }
 
 /**
+ * Fox's databases hold accounts, sign-ins and query history, and SQLite makes
+ * files every account on the computer may read. Closing the folder covers them
+ * and whatever SQLite adds beside them, for an install that exists already too.
+ */
+export function makePrivateDir(dir: string): void {
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  try {
+    chmodSync(dir, 0o700);
+  } catch {
+    // Someone else's folder, shared on purpose: not ours to close, and no reason not to start.
+  }
+}
+
+/**
  * Ensure encryption + metadata DB env is ready for the browser UI launcher.
  * Preference order:
  *   1. Existing CLI setup (keychain / FOXSCHEMA_KEY) via applyEnv()
@@ -28,7 +42,7 @@ function writeLocalKeyFile(hex: string): void {
  *   3. Generate a new file-backed v1 key and mark setup complete
  */
 export function ensureUiEnv(): { source: 'keychain' | 'env' | 'file' | 'generated' } {
-  mkdirSync(DATA_DIR, { recursive: true });
+  makePrivateDir(DATA_DIR);
 
   if (process.env.FOXSCHEMA_KEY || process.env.APP_ENCRYPTION_KEY) {
     applyEnv();

@@ -6,82 +6,59 @@
  * Workflow designer — ported from FoxAgent (lib/zod-schema.ts).
  */
 import { loadOnce } from '@/shared/lib/loadOnce';
+import type { CompiledZodSchema } from './zodCompile';
 
-// The author's code gets the whole `z` namespace, so all of zod (340 kB) is
-// kept: fetched when someone first types a schema, not with the designer.
-const loadZod = loadOnce(() => import('zod'));
+const TIMEOUT_MS = 5_000;
+const NOT_LOADED: CompiledZodSchema = { error: 'Could not load Zod. Check the connection and try again.' };
 
-const ZOD_MAX_CODE_LENGTH = 50_000;
+// Fetched when someone first types a schema, not with the designer.
+const loadWorker = loadOnce(async () => (await import('./zodSchema.worker.ts?worker')).default);
 
-const BLOCKED_ZOD_PATTERNS: Array<{ re: RegExp; label: string }> = [
-  { re: /\b(?:window|document|globalThis|self|top|parent|frames)\b/, label: 'browser globals' },
-  { re: /\b(?:fetch|XMLHttpRequest|WebSocket|EventSource|navigator|location)\b/, label: 'network or navigation globals' },
-  { re: /\b(?:localStorage|sessionStorage|indexedDB|caches|cookie)\b/, label: 'browser storage' },
-  { re: /\b(?:eval|Function|import|require|Reflect|Proxy)\b/, label: 'dynamic execution' },
-  { re: /\.constructor\b|__proto__|\bgetPrototypeOf\b|\bgetOwnPropertyDescriptor\b/, label: 'prototype access' },
-  { re: /\[[\s]*['"]constructor['"][\s]*\]/, label: 'constructor access' },
-];
+let worker: Worker | null = null;
+let previous: Promise<unknown> = Promise.resolve();
 
-const SHADOWED_GLOBALS = [
-  'window',
-  'document',
-  'globalThis',
-  'self',
-  'fetch',
-  'XMLHttpRequest',
-  'WebSocket',
-  'EventSource',
-  'localStorage',
-  'sessionStorage',
-  'navigator',
-  'location',
-  'Function',
-] as const;
-
-function validateZodSnippetSafety(code: string): string | null {
-  if (code.length > ZOD_MAX_CODE_LENGTH) {
-    return `Schema code must be under ${ZOD_MAX_CODE_LENGTH} characters.`;
-  }
-  for (const { re, label } of BLOCKED_ZOD_PATTERNS) {
-    if (re.test(code)) {
-      return `Schema code may not reference ${label}.`;
-    }
-  }
-  return null;
+/** One at a time: the worker answers without saying to which question. */
+async function compileInWorker(code: string): Promise<CompiledZodSchema> {
+  const WorkerCtor = await loadWorker();
+  const running = (worker ??= new WorkerCtor());
+  return new Promise((resolve) => {
+    const drop = (result: CompiledZodSchema) => {
+      running.terminate();
+      worker = null;
+      resolve(result);
+    };
+    const timer = setTimeout(() => drop({ error: 'The schema took too long to compile.' }), TIMEOUT_MS);
+    running.onmessage = (ev: MessageEvent<CompiledZodSchema>) => {
+      clearTimeout(timer);
+      resolve(ev.data);
+    };
+    running.onerror = () => {
+      clearTimeout(timer);
+      drop(NOT_LOADED);
+    };
+    running.postMessage(code);
+  });
 }
 
 /**
  * Compile designer-authored Zod code into an ajv-compatible JSON Schema
  * (draft-7). Accepts a bare expression (`z.object({...})`) or statements
  * ending in `return`. Runs only in the author's own browser — the server
- * stores and enforces the compiled JSON Schema, never the code.
+ * stores and enforces the compiled JSON Schema, never the code — and there in
+ * a worker, because the served page may not compile text.
+ *
+ * Answers arrive in the order they were asked for, an empty code's too.
  */
-export async function compileZodSchema(
-  code: string,
-): Promise<{ schema: Record<string, unknown> } | { error: string } | null> {
-  // Every call waits on the same load, an empty one too, so results reach the
-  // editor in the order it asked for them.
-  let zod: typeof import('zod').z;
-  try {
-    zod = (await loadZod()).z;
-  } catch {
-    return code.trim() ? { error: 'Could not load Zod. Check the connection and try again.' } : null;
-  }
-  if (!code.trim()) return null;
-  const blocked = validateZodSnippetSafety(code);
-  if (blocked) return { error: blocked };
-  try {
-    let built: unknown;
+export function compileZodSchema(code: string): Promise<CompiledZodSchema | null> {
+  const answer = previous.then(async () => {
+    if (!code.trim()) return null;
     try {
-      built = new Function('z', ...SHADOWED_GLOBALS, `"use strict"; return (${code});`)(zod);
+      if (typeof Worker === 'undefined') return (await import('./zodCompile')).compileZodCode(code);
+      return await compileInWorker(code);
     } catch {
-      built = new Function('z', ...SHADOWED_GLOBALS, `"use strict"; ${code}`)(zod);
+      return NOT_LOADED;
     }
-    const schema = zod.toJSONSchema(built as never, {
-      target: 'draft-7',
-    }) as Record<string, unknown>;
-    return { schema };
-  } catch (error) {
-    return { error: (error as Error).message };
-  }
+  });
+  previous = answer;
+  return answer;
 }

@@ -43,6 +43,18 @@ describe('security headers', () => {
     expect(run('/assets/app-abc123.js')['Cache-Control']).toBeUndefined();
   });
 
+  it('lets only the workers that run typed code compile text, never the page', () => {
+    for (const worker of ['/assets/codeCell.worker-Bi_Ipcbu.js', '/assets/zodSchema.worker-a-b_1.js']) {
+      const csp = run(worker)['Content-Security-Policy'];
+      expect(csp).toContain("script-src 'self' 'unsafe-eval'");
+      expect(csp).toContain("connect-src 'self'");
+      expect(csp).toContain("default-src 'none'");
+    }
+    for (const other of ['/', '/index.html', '/assets/index-abc.js', '/assets/pythonCell.worker-abc.js', '/x/assets/codeCell.worker-a.js', '/assets/codeCell.worker-a.js/x.html']) {
+      expect(run(other)['Content-Security-Policy']).not.toContain("'unsafe-eval'");
+    }
+  });
+
   it('sends a CSP for UI routes but not for API responses', () => {
     expect(run('/index.html')['Content-Security-Policy']).toBeTruthy();
     // A CSP on a JSON body does nothing; it would just be noise.

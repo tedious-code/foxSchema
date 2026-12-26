@@ -36,6 +36,26 @@ foxschema doctor
 Works on **arm64 and x64**. Use a native Node build for your CPU
 (`node -p process.arch` should match the machine).
 
+### Update
+
+```bash
+foxschema stop
+npm install -g foxschema@latest
+foxschema
+```
+
+**Coming from 0.3.89 or older with saved workflows, on npm 12:** use this once
+instead, and not **Update now** in the app. Those versions kept workflows inside
+the package, which npm replaces. The new version's install step saves them, and
+npm 12 runs that step only when told to (`npm --version` shows yours):
+
+```bash
+npm install -g --allow-scripts=foxschema foxschema@latest
+```
+
+npm 11 and older need nothing extra. From then on workflows are in Fox's data
+folder, with your saved connections, and updates do not touch them.
+
 ---
 
 ## Homebrew (macOS)

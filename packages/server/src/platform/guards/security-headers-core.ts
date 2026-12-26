@@ -39,6 +39,15 @@ function isSafeOrigin(raw: string | undefined): raw is string {
   }
 }
 
+/**
+ * Workers whose job is to run code the person at the keyboard typed: JavaScript
+ * cells and Zod schemas. A worker follows the policy on its own file, so only
+ * these may compile text. The page never may: that is what stops injected
+ * script there. They have no DOM and may reach nothing but this server.
+ */
+const CODE_WORKER = /^\/assets\/(?:codeCell|zodSchema)\.worker-[\w-]+\.js$/;
+const CODE_WORKER_CSP = "default-src 'none'; script-src 'self' 'unsafe-eval'; connect-src 'self'";
+
 function cspFor(isProduction: boolean, allowPyodideCdn: boolean, sentryIngestOrigin?: string): string {
   const scriptSrc = allowPyodideCdn
     ? `script-src 'self' 'wasm-unsafe-eval' ${PYODIDE_CDN_PREFIX}`
@@ -109,7 +118,9 @@ export function securityHeadersFor(
     headers['Strict-Transport-Security'] = 'max-age=31536000; includeSubDomains';
   }
   if (servesUi && !isApi) {
-    headers['Content-Security-Policy'] = cspFor(isProduction, allowPyodideCdn, sentryIngestOrigin);
+    headers['Content-Security-Policy'] = CODE_WORKER.test(path)
+      ? CODE_WORKER_CSP
+      : cspFor(isProduction, allowPyodideCdn, sentryIngestOrigin);
   }
   return headers;
 }

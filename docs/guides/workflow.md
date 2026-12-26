@@ -106,8 +106,16 @@ workflow engine so initial installs work with a single key. Set
 `FOXFLOW_ENCRYPTION_KEY` explicitly if you want a separate key for the workflow
 credential store.
 
-All engine stores share one SQLite file. The default path is **repo-root**
-`workflow-engine.sqlite`, not `process.cwd()`. Set `FOXFLOW_DB_PATH` to override.
+All engine stores share one SQLite file, `workflow-engine.sqlite`. An installed
+Fox keeps it in Fox's data folder (`foxschema doctor` prints it), so an update
+does not remove it; run from source, it is at the **repo root**, not
+`process.cwd()`. Set `FOXFLOW_DB_PATH` to override. Versions up to 0.3.89 kept it
+inside the installed package: see [install.md](install.md#update).
+
+`GET /api/workflow/background` counts the workflows that start by themselves and
+the runs under way. It answers only the program that started this server (the
+desktop app), which uses it to decide whether to keep Fox running on quit.
+
 A later optional extract can split scheduler/worker processes; they are not a
 second API.
 

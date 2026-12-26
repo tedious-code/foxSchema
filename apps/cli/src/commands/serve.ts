@@ -20,9 +20,10 @@
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { ensureUiEnv } from '../runtime/ensureUiEnv';
+import { prepareWorkflowData } from '../runtime/workflowData';
 import { launchAddress } from '../runtime/launchLink';
 import { readCliPackageVersion } from '../runtime/packageVersion';
-import { DEFAULT_UI_PORT, PORT_FILE } from '../runtime/paths';
+import { DATA_DIR, DEFAULT_UI_PORT, PORT_FILE } from '../runtime/paths';
 import { resolveStaticDir, resolveUiServerEntry } from '../runtime/resolvePaths';
 import {
   clearLock,
@@ -100,6 +101,7 @@ export async function runServe(opts: ServeOptions = {}): Promise<void> {
 
   const { port } = await resolveListenPort(preferred, opts.port == null);
   ensureUiEnv();
+  prepareWorkflowData(DATA_DIR);
   for (const [key, value] of Object.entries(uiServerEnv(port, resolveStaticDir(), version))) {
     // Assigning undefined to process.env stores the text "undefined".
     if (value !== undefined) process.env[key] = value;

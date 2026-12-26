@@ -17,6 +17,8 @@
  *   1. The package installs and `foxschema open` answers /api/health.
  *   2. The workflow engine is running (GET /api/system/services).
  *   3. A trigger → map workflow test-runs to `succeeded` inside the sandbox.
+ *   4. Workflows are outside the package folder, and ones that 0.3.89 and older
+ *      kept inside it survive an update.
  *
  * Everything runs in a temp HOME with its own keys and database, and nothing
  * is sent to foxschema.com (sign-up, mail and update feeds are off). Needs the
@@ -24,10 +26,10 @@
  */
 import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -72,9 +74,6 @@ const env = {
   FOXSCHEMA_KEY: randomBytes(32).toString('hex'),
   APP_DB_PATH: join(data, 'foxschema.db'),
   FOXFLOW_ENCRYPTION_KEY: randomBytes(32).toString('hex'),
-  FOXFLOW_DB_PATH: join(data, 'workflow-engine.sqlite'),
-  FOXFLOW_FILES_DIR: join(data, 'workflow-files'),
-  WORKFLOW_LOG_DIR: join(data, 'workflow-logs'),
   SIGNUP_WEBHOOK_URL: 'off',
   UPDATE_FEED_URL: 'off',
   FOX_VERIFY_MAIL_URL: 'off',
@@ -89,7 +88,8 @@ let cookie = '';
 async function call(method, path, body) {
   const res = await fetch(`${base}${path}`, {
     method,
-    headers: { ...(cookie ? { cookie } : {}), ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
+    // A kept connection would outlive the server when it is restarted below.
+    headers: { connection: 'close', ...(cookie ? { cookie } : {}), ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const sid = res.headers.get('set-cookie')?.match(/sid=[^;]+/)?.[0];
@@ -123,7 +123,11 @@ let started = false;
 try {
   step('pack and install the CLI');
   const tarball = run('npm', ['pack', '--silent', '--pack-destination', work], { cwd: packDir }).trim().split('\n').pop();
-  run('npm', ['install', '-g', '--prefix', join(work, 'install'), '--no-audit', '--no-fund', '--loglevel=error', join(work, tarball)]);
+  // npm 12 runs no install scripts unless told to; docs/guides/install.md says how.
+  const scripts = Number(run('npm', ['--version']).split('.')[0]) >= 12 ? [`--allow-scripts=file:${join(work, tarball)}`] : [];
+  const install = () =>
+    run('npm', ['install', '-g', '--prefix', join(work, 'install'), '--no-audit', '--no-fund', '--loglevel=error', ...scripts, join(work, tarball)]);
+  install();
   check('installed', existsSync(join(work, 'install', 'bin', 'foxschema')));
 
   step(`start it with foxschema open on port ${port}`);
@@ -139,6 +143,9 @@ try {
     password: randomBytes(18).toString('base64url'),
   });
   check('first admin created over loopback', setup.status === 200 && Boolean(cookie), String(setup.status));
+  // Bundled TypeScript once failed here only: it reads __filename, which an ES module lacks.
+  const compiled = await call('POST', '/api/sql/code-cell/transpile', { source: 'const n: number = 1; return n;' });
+  check('a TypeScript cell compiles', compiled.status === 200 && Boolean(compiled.json?.js), JSON.stringify(compiled.json).slice(0, 200));
   const services = await call('GET', '/api/system/services');
   check('engine is running', services.json?.engine?.state === 'running', JSON.stringify(services.json?.engine));
 
@@ -153,6 +160,23 @@ try {
     status = (await call('GET', `/api/workflow/engine/runs/${runId}`)).json?.status ?? status;
   }
   check('test run succeeded in the sandbox', status === 'succeeded', status);
+
+  step('an update keeps the workflows');
+  const packageDir = join(work, 'install', process.platform === 'win32' ? '' : 'lib', 'node_modules', 'foxschema');
+  const inPackage = () => readdirSync(packageDir).filter((name) => name.startsWith('workflow-'));
+  const dbFiles = readdirSync(home, { recursive: true }).filter((name) => /^workflow-engine\.sqlite/.test(basename(name)));
+  check('workflows are in the data folder', dbFiles.length > 0 && inPackage().length === 0, inPackage().join(', ') || dbFiles[0]);
+  fox('stop');
+  // As 0.3.89 and older left them.
+  for (const name of readdirSync(home, { recursive: true }).filter((n) => /^workflow-engine\.sqlite/.test(basename(n)))) {
+    renameSync(join(home, name), join(packageDir, basename(name)));
+  }
+  install();
+  check('the update carried them over', inPackage().includes('workflow-engine.sqlite'), inPackage().join(', '));
+  fox('open', '--no-open', '--port', String(port));
+  const kept = await call('GET', `/api/workflow/engine/workflows/${SMOKE_WORKFLOW.id}`);
+  check('the saved workflow is still there', kept.status === 200, String(kept.status));
+  check('and no longer in the package folder', inPackage().length === 0, inPackage().join(', '));
 } catch (error) {
   check('smoke run', false, error instanceof Error ? error.message : String(error));
 } finally {

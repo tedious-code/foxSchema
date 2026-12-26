@@ -27,6 +27,16 @@ const DRIVER_EXTERNAL = [
 // this build ships pre-built instead (below).
 const NOT_SHIPPED = ['esbuild'];
 
+// What bundled CommonJS packages expect and an ES module lacks. TypeScript reads
+// `__filename` when it loads: without it every `-- @ts` cell failed, installed only.
+const CJS_SHIM = [
+  'import { createRequire as ___cr } from "node:module";',
+  'import { fileURLToPath as ___fp } from "node:url";',
+  'const require = ___cr(import.meta.url);',
+  'const __filename = ___fp(import.meta.url);',
+  'const __dirname = ___fp(new URL(".", import.meta.url));',
+].join('\n');
+
 // Bundle the CLI to a single ESM file. @foxschema/* TS sources are inlined;
 // native drivers stay external (resolved from node_modules at runtime). The
 // banner shims `require` for any bundled CJS deps.
@@ -52,9 +62,7 @@ await build({
   outfile: 'dist/index.js',
   // esbuild keeps the source's `#!/usr/bin/env node`; the banner only shims
   // `require` for any bundled CJS deps.
-  banner: {
-    js: ['import { createRequire as ___cr } from "node:module";', 'const require = ___cr(import.meta.url);'].join('\n'),
-  },
+  banner: { js: CJS_SHIM },
   external: [...DRIVER_EXTERNAL, ...NOT_SHIPPED],
   define: { __CLI_VERSION__: JSON.stringify(pkg.version) },
   logLevel: 'info',
@@ -71,14 +79,26 @@ await build({
   format: 'esm',
   target: 'node22',
   outfile: 'dist/ui-server.js',
-  banner: {
-    js: ['import { createRequire as ___cr } from "node:module";', 'const require = ___cr(import.meta.url);'].join('\n'),
-  },
+  banner: { js: CJS_SHIM },
   external: [...DRIVER_EXTERNAL, ...NOT_SHIPPED],
   logLevel: 'info',
 });
 chmodSync('dist/ui-server.js', 0o755);
 console.log('✔ built dist/ui-server.js');
+
+// The published package's install script: Node built-ins only, so it runs before
+// (and without) the package's dependencies.
+await build({
+  entryPoints: ['src/keep-workflows.ts'],
+  bundle: true,
+  platform: 'node',
+  format: 'esm',
+  target: 'node22',
+  outfile: 'dist/keep-workflows.js',
+  external: [...NOT_SHIPPED],
+  logLevel: 'info',
+});
+console.log('✔ built dist/keep-workflows.js');
 
 // The workflow engine's sandbox worker, pre-built so the packaged server never
 // has to build it at startup (src/runtime/sandboxWorker.ts points the server
@@ -92,9 +112,7 @@ await build({
   format: 'esm',
   target: 'node22',
   outfile: 'dist/workflow-sandbox.worker.mjs',
-  banner: {
-    js: ['import { createRequire as ___cr } from "node:module";', 'const require = ___cr(import.meta.url);'].join('\n'),
-  },
+  banner: { js: CJS_SHIM },
   external: [...DRIVER_EXTERNAL, ...NOT_SHIPPED],
   logLevel: 'info',
 });

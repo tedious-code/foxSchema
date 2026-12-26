@@ -7,7 +7,6 @@ import { decryptSecret, encryptSecret, newToken } from '../../platform/crypto/cr
 import { readCookie, secureCookie, setSessionCookie } from '../../platform/identity/auth.guard';
 import { authorizeUrl, exchangeSignInCode, identityProviderKey, installOrigin, newPkce, redirectUri } from '../../platform/identity/sso.service';
 import { appSignInPage, AppSignIns, takeAppSignInKey } from '../../platform/identity/app-sign-in';
-import { isDirectLocalRequest } from '../../platform/identity/setup-code';
 import { DEFAULT_CLERK_ORIGINS, defaultClerkAddressError, SignInSettings } from '../../platform/identity/sign-in-settings.service';
 import { sendError } from '../../platform/http/respond';
 import { setCookie, clearCookie } from '../../platform/http/reply';
@@ -19,7 +18,6 @@ const LINK_COOKIE = 'sso_link';
 const STATE_PATH = '/api/auth/sso';
 /** Marks the state cookie of a sign-in an app waits for (see platform/identity/app-sign-in). */
 const FOR_APP = 'app';
-const APP_KEY_HEADER = 'x-fox-app-key';
 const LINK_TTL_MS = 10 * 60 * 1000;
 /** Long enough to sign up at the provider, confirm an email and come back. */
 const STATE_TTL_MS = 60 * 60 * 1000;
@@ -163,7 +161,7 @@ export function createSsoRoutes(
   /** Only the program that started this server, from this machine. Answers the request itself when not. */
   const refusedApp = (req: AppRequest, res: FastifyReply): boolean => {
     res.header('cache-control', 'no-store');
-    if (isDirectLocalRequest(req) && appSignIns.keyMatches(req.headers[APP_KEY_HEADER])) return false;
+    if (appSignIns.mayAsk(req)) return false;
     sendError(res, 'forbidden', 'Only the app that started this server can sign in this way.');
     return true;
   };

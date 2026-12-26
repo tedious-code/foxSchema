@@ -838,7 +838,8 @@ function createTableBody(
   dialectName: string,
   pkName?: string,
   foreignKeys?: BlueprintFkDraft[],
-  schema?: string
+  schema?: string,
+  uniques?: string[][]
 ): string {
   const d = dialectName.toLowerCase();
   const sqliteIdentityPkCol =
@@ -870,6 +871,9 @@ function createTableBody(
   for (const fk of foreignKeys ?? []) {
     const line = formatForeignKeyConstraintLine(fk, dialectName, schema);
     if (line) lines.push(`  ${line}`);
+  }
+  for (const unique of uniques ?? []) {
+    lines.push(`  UNIQUE (${unique.map((c) => quoteIdent(c, dialectName)).join(', ')})`);
   }
   return `(\n${lines.join(',\n')}\n)`;
 }
@@ -915,14 +919,14 @@ export function generateCreateTableSql(
   pkName?: string,
   foreignKeys?: BlueprintFkDraft[],
   schema?: string,
-  opts?: { ifNotExists?: boolean }
+  opts?: { ifNotExists?: boolean; uniques?: string[][] }
 ): string[] {
   const name = tableName.trim();
   if (!name || columns.length === 0) return [];
   const qTable = qualifiedQuotedTable(name, schema, dialectName);
   const support = dialectFkConstraintSupport(dialectName);
   const inlineFks = support.createInline ? foreignKeys : undefined;
-  const body = createTableBody(columns, pkColumns, dialectName, pkName, inlineFks, schema);
+  const body = createTableBody(columns, pkColumns, dialectName, pkName, inlineFks, schema, opts?.uniques);
   const suffix = createTableSuffixSql(name, columns, pkColumns, dialectName);
   const d = dialectName.toLowerCase();
   const objectIdName = qualifyTableName(name, schema, dialectName);
@@ -1860,7 +1864,7 @@ export function generateCloneTableSql(args: CloneTableOptions): CloneTablePlan {
   const outboundFks = (table.foreignKeys ?? []).filter((fk) => fk.name && fk.columns?.length);
   const pkCols = pkColumnsFromTable(table);
   const pkKey = pkCols.map((c) => c.toLowerCase()).join('\0');
-  const indexes = (table.indices ?? []).filter((idx) => {
+  const tableIndexes = (table.indices ?? []).filter((idx) => {
     if (!idx.name || !idx.columns?.length) return false;
     // PRIMARY KEY already creates a unique index — skip the catalog twin.
     if (
@@ -1872,6 +1876,11 @@ export function generateCloneTableSql(args: CloneTableOptions): CloneTablePlan {
     }
     return true;
   });
+  // SQLite keeps a UNIQUE rule as an index with a reserved name. It moves with
+  // the archive, and CREATE INDEX refuses it, so the new table declares it instead.
+  const isSqlite = dialect.toLowerCase() === 'sqlite';
+  const indexes = isSqlite ? tableIndexes.filter((idx) => !idx.constraint) : tableIndexes;
+  const uniques = isSqlite ? tableIndexes.filter((idx) => idx.constraint).map((idx) => idx.columns) : [];
 
   // 2) Free schema-unique names on the archive so the new table can reuse them.
   if (keepForeignKeys && outboundFks.length > 0 && dialectNeedsFkDropOnArchive(dialect)) {
@@ -1896,7 +1905,7 @@ export function generateCloneTableSql(args: CloneTableOptions): CloneTablePlan {
       stmts.push(`-- Rename PK constraint on archive so ${bare} can reuse ${pkName}`);
       stmts.push(...renames);
     }
-  } else if (dialectNeedsIndexRenameOnArchive(dialect) && pkCols.length > 0) {
+  } else if (dialectNeedsIndexRenameOnArchive(dialect) && pkCols.length > 0 && !isSqlite) {
     const guessed = `${bare}_pkey`;
     const newPk = archiveSuffixName(guessed, archiveNumber);
     stmts.push(
@@ -1904,7 +1913,6 @@ export function generateCloneTableSql(args: CloneTableOptions): CloneTablePlan {
     );
   }
 
-  const dLower = dialect.toLowerCase();
   if (keepIndexes && indexes.length > 0 && dialectNeedsIndexRenameOnArchive(dialect)) {
     stmts.push(`-- Rename/move indexes on archive ${archiveName} so names can be reused`);
     for (const idx of indexes) {
@@ -1917,7 +1925,7 @@ export function generateCloneTableSql(args: CloneTableOptions): CloneTablePlan {
       }
       stmts.push(...generateRenameIndexSql(idx.name, newName, archiveName, dialect, schema));
       // SQLite has no RENAME INDEX — recreate under the suffixed name after DROP.
-      if (dLower === 'sqlite') {
+      if (isSqlite) {
         stmts.push(
           ...generateCreateIndexSql(
             archiveName,
@@ -1944,7 +1952,7 @@ export function generateCloneTableSql(args: CloneTableOptions): CloneTablePlan {
       pkName,
       inlineFks,
       schema,
-      { ifNotExists: false }
+      { ifNotExists: false, uniques }
     )
   );
 

@@ -51,6 +51,7 @@ export function TriggersSection({
       </div>
       <div className="bg-orange-950/15 border border-orange-400/25 rounded-xl overflow-hidden">
         {existing.length === 0 &&
+        droppedNames.size === 0 &&
         pending.length === 0 &&
         !adding ? (
           <p className="px-3 py-3 text-[12px] text-slate-500">

@@ -377,11 +377,11 @@ async function load(side: Side): Promise<TableSchema[]> {
   return normalizeTableSchemas(await provider.getTables!(side.engine.options(side.ns), side.engine.schema(side.ns)));
 }
 
-async function compare(source: Side, target: Side, edit?: Edit): Promise<TableDiff[]> {
+async function compare(source: Side, target: Side): Promise<TableDiff[]> {
   const [a, b] = await Promise.all([load(source), load(target)]);
   const result = await compareModule.compare(
-    edit ? edit(a) : a,
-    edit ? edit(b) : b,
+    a,
+    b,
     { source: source.engine.dialect, target: target.engine.dialect },
     { source: source.engine.schema(source.ns), target: target.engine.schema(target.ns) }
   );
@@ -405,60 +405,15 @@ function differences(diffs: TableDiff[]): string[] {
     });
 }
 
-type Edit = (tables: TableSchema[]) => TableSchema[];
-type Column = TableSchema['columns'][number];
-const editColumns = (change: (column: Column) => Partial<Column>): Edit => (tables) =>
-  tables.map((t) => ({ ...t, columns: t.columns.map((c) => ({ ...c, ...change(c) })) }));
-
-/**
- * What a user edits by hand when Fox's script is refused (see KNOWN_GAPS), one
- * at a time: each edit is added to those before it, so one fault does not hide
- * the next.
- */
-const HAND_EDITS: Edit[] = [
-  editColumns((c) => (same(c.name, 'active') ? { defaultValue: undefined } : {})),
-];
-
-/**
- * Migrate with Fox's own script; where the engine refuses it, note why and try
- * again with the hand edits, so the steps after this one still have tables to
- * work on. Returns what was refused, and whether an attempt went through.
- */
-async function migrateOrEdit(source: Side, target: Side, reset: () => Promise<void>): Promise<{ problems: string[]; done: boolean }> {
-  const refused: string[] = [];
-  const edited = (count: number): Edit => (tables) => HAND_EDITS.slice(0, count).reduce((t, edit) => edit(t), tables);
-  const attempts = [
-    () => migrate(source, target),
-    ...HAND_EDITS.map((_, i) => () => migrate(source, target, edited(i + 1))),
-    // SQLite again, as if Schema had been left blank.
-    () => migrate(source, target, edited(HAND_EDITS.length), ''),
-  ];
-  for (const attempt of attempts) {
-    try {
-      await attempt();
-      return { problems: refused, done: true };
-    } catch (error) {
-      refused.push(message(error));
-      await reset();
-    }
-  }
-  return { problems: refused, done: false };
-}
-
 /** Compare, plan and run, the way Compare Schema does with everything ticked. */
-async function migrate(
-  source: Side,
-  target: Side,
-  edit?: Edit,
-  targetSchema = target.engine.schema(target.ns)
-): Promise<void> {
-  const diffs = await compare(source, target, edit);
+async function migrate(source: Side, target: Side): Promise<void> {
+  const diffs = await compare(source, target);
   const plan = generator.generateMigrationPlan(
     diffs.filter((d) => d.status !== 'UNCHANGED'),
     target.engine.dialect,
     {
       sourceSchema: source.engine.schema(source.ns),
-      targetSchema,
+      targetSchema: target.engine.schema(target.ns),
       sourceDialect: source.engine.dialect,
       targetDialect: target.engine.dialect,
     },
@@ -594,19 +549,14 @@ async function copyRows(source: Side, target: Side, name: string): Promise<strin
  */
 const KNOWN_GAPS: Array<{ on: string; problem: RegExp; why: string }> = [
   {
+    on: 'postgres:sqlite',
+    problem: /column ACTIVE MODIFIED: .*"type":"(boolean|bit|tinyint\(1\))".*"defaultValue":"(true|1)".* -> .*"type":"(INTEGER|NUMBER\(1,0\))".*"defaultValue":"1"/i,
+    why: 'a boolean column becomes INTEGER on SQLite and NUMBER(1) on Oracle, and the compare reports it as different',
+  },
+  {
     on: 'cockroachdb:sqlite',
     problem: /column \w*ID MODIFIED.*"bigint".*"INTEGER"/,
     why: 'bigint becomes INTEGER on SQLite (64-bit there too), and the compare reports it as different',
-  },
-  {
-    on: 'sqlite:postgres',
-    problem: /^(column "active" is of type boolean but default expression is of type integer|expected DEFAULT .* to have type bool)/,
-    why: 'DEFAULT 1 is kept on a column that becomes a Postgres boolean',
-  },
-  {
-    on: 'postgres:mysql',
-    problem: /column ACTIVE MODIFIED/,
-    why: 'a boolean default does not reach the target, and the compare keeps reporting it',
   },
   {
     on: 'sqlite:mysql',
@@ -627,11 +577,6 @@ const KNOWN_GAPS: Array<{ on: string; problem: RegExp; why: string }> = [
     on: 'mariadb:postgres',
     problem: /column (CREDIT|JOINED|NOTES|TIER) MODIFIED.*NULL::/,
     why: "MariaDB's implied DEFAULT NULL is compared with Postgres's NULL::type",
-  },
-  {
-    on: 'postgres:sqlite',
-    problem: /^near "\.": syntax error/,
-    why: 'with Schema set to main, the SQLite script names a table as main.x where SQLite takes only x',
   },
   {
     on: 'postgres:oracle',
@@ -739,15 +684,10 @@ for (const from of ENGINES) {
         beforeAll(() => admin(to, to.create(target.ns)), 60_000);
         afterAll(() => cleanUp(target), 60_000);
 
-        it('creates the tables', async (ctx) => {
-          const { problems, done } = await migrateOrEdit(v1, target, async () => {
-            // MySQL and Oracle keep the tables made before the failure.
-            await admin(to, to.drop(target.ns), true);
-            await admin(to, to.create(target.ns));
-          });
-          created = done;
+        it('creates the tables', async () => {
+          await migrate(v1, target);
+          created = true;
           ranPairs.add(`${from.dialect}:${to.dialect}`);
-          judge(ctx, problems);
         }, 60_000);
 
         it('finds nothing left to migrate', async (ctx) => {
@@ -867,9 +807,8 @@ for (const from of ENGINES) {
         it('migrates a later version over the rows', async (ctx) => {
           if (!copied) ctx.skip();
           const before = await preview(target, tableOf(await load(target), 'customers'));
-          const { problems, done } = await migrateOrEdit(v2, target, async () => undefined);
-          if (!done) return judge(ctx, problems);
-          problems.push(...differences(await compare(v2, target)));
+          await migrate(v2, target);
+          const problems = differences(await compare(v2, target));
           const customers = tableOf(await load(target), 'customers');
           const after = await preview(target, customers);
           expect(after.columns.map((c) => c.toLowerCase())).toContain('tier');

@@ -321,6 +321,9 @@ provider list has loaded.
   carry the source's collation names, PostgreSQL's identity sequences as
   separate objects, or (from or to Db2) roles of the whole database. A second
   migration to PostgreSQL or CockroachDB is no longer refused for these.
+- **A true/false default moves between engines.** `DEFAULT 1` was refused by
+  PostgreSQL and CockroachDB, and `DEFAULT true` was left out elsewhere.
+- **SQLite with Schema set to `main`:** a script with a foreign key was refused.
 - **Copying rows between engines** uses the destination's spelling of column
   names (Oracle and Db2 `ID`, PostgreSQL `id`), and copies true/false to SQLite.
 - **`ORDER BY` works in paged results on MariaDB, TiDB and CockroachDB.** Data

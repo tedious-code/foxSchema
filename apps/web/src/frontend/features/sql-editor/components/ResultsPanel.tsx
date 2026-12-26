@@ -513,6 +513,7 @@ const ResultGridPane: React.FC<{
   return (
     <div className="flex flex-col min-h-0 h-full">
       {crud.writeErrorBanner}
+      {crud.pendingEditsBar}
       {chartOn && chartSeries && (
         <ResultChart
           series={chartSeries}
@@ -567,6 +568,7 @@ const ResultGridPane: React.FC<{
         columnTypes={columnTypes}
         tableName={tableName || undefined}
         rowSync={rowSync}
+        inlineEdit={crud.inlineEdit}
       />
       {linkColumns && linkColumns.size > 0 && (
         <p

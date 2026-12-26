@@ -7,8 +7,9 @@ import { Play, RefreshCw, FileText, FileCode2, CheckCircle2, Copy, Download, Ale
 import { CommitMigrationDialog, commitRequirement, useGitStore } from '@/features/git';
 import { executeClick, executeGate } from '../lib/executeGate';
 import { SqlGeneratorModule } from '@/shared/lib/sql-generator';
-import { findDropDependencies, isSubsetDialect } from '@foxschema/ui-shared';
-import { findMissingFkTargets, findNarrowingTypeChanges, extractReviewNotices, resolveDialect } from '@/shared/lib/migration-validation';
+import { omittedIndexChanges } from '../lib/omittedIndexes';
+import { dialectFamily, findDropDependencies, isSubsetDialect } from '@foxschema/ui-shared';
+import { findMissingFkTargets, findNarrowingTypeChanges, extractReviewNotices, resolveDialect, sqliteAddColumnIssues } from '@/shared/lib/migration-validation';
 import { buildIncludedDiffs, applySelectionsForScan, invertTableDiff } from '@/features/compare/state/syncHelpers';
 import { useSqlFormat, type SqlFormat } from '@/shared/utils/useSqlFormat';
 import { SchemaBlueprint, DiffBriefingPanel } from '@/features/schema-diff/ui';
@@ -89,6 +90,7 @@ export const ObjectDetailPanel: React.FC = () => {
     indexSelection,
     toggleIndexSelection,
     setAllIndexSelection,
+    includeIndexChanges,
     columnSelection,
     toggleColumnSelection,
     setAllColumnSelection,
@@ -121,6 +123,7 @@ export const ObjectDetailPanel: React.FC = () => {
       indexSelection: s.indexSelection,
       toggleIndexSelection: s.toggleIndexSelection,
       setAllIndexSelection: s.setAllIndexSelection,
+      includeIndexChanges: s.includeIndexChanges,
       columnSelection: s.columnSelection,
       toggleColumnSelection: s.toggleColumnSelection,
       setAllColumnSelection: s.setAllColumnSelection,
@@ -160,6 +163,7 @@ export const ObjectDetailPanel: React.FC = () => {
   const [showFkDialog, setShowFkDialog] = useState(false);
   const [showNarrowingDialog, setShowNarrowingDialog] = useState(false);
   const [showReviewDialog, setShowReviewDialog] = useState(false);
+  const [showAddColumnDialog, setShowAddColumnDialog] = useState(false);
   const [showReadinessDialog, setShowReadinessDialog] = useState(false);
 
   /**
@@ -227,6 +231,18 @@ export const ObjectDetailPanel: React.FC = () => {
     // The plan changes exactly when these do; the store caches it on them.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [compareResult, includedDiffs, sourceConfig, targetConfig, nonDestructive, targetServerVersion]);
+  // Columns SQLite refuses once the table has rows. Fox does not know whether
+  // it has, so this warns rather than blocks; a refusal rolls back.
+  const addColumnIssues = useMemo(() => {
+    if (!compareResult || dialectFamily(targetConfig.dialect) !== 'sqlite') return [];
+    return sqliteAddColumnIssues(currentMigrationPlan());
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [compareResult, includedDiffs, sourceConfig, targetConfig, nonDestructive, targetServerVersion]);
+  const omittedIndexes = useMemo(
+    () => omittedIndexChanges(compareResult?.tables ?? [], syncSelection, indexSelection),
+    [compareResult, syncSelection, indexSelection]
+  );
+  const omittedIndexCount = omittedIndexes.reduce((n, t) => n + t.indexes.length, 0);
   const hasMissingFkTargets = missingFkIssues.length > 0;
   const hasNarrowingChanges = narrowingIssues.length > 0;
   const narrowingAcked = narrowingAckSql !== null && narrowingAckSql === generatedSql;
@@ -904,6 +920,13 @@ export const ObjectDetailPanel: React.FC = () => {
           />
 
           <ValidationWarningsDialog
+            title="Columns SQLite may refuse to add"
+            description="These work on an empty table. If the table already has rows, SQLite stops at the first one and the whole migration is rolled back."
+            issues={showAddColumnDialog ? addColumnIssues : []}
+            onCancel={() => setShowAddColumnDialog(false)}
+          />
+
+          <ValidationWarningsDialog
             title="Manual review notes"
             description="The generator flagged these — usually a cross-dialect type mapping with no exact equivalent, or a procedural body it couldn't auto-translate. The migration is still runnable; review these before deploying."
             issues={showReviewDialog ? reviewIssues : []}
@@ -921,6 +944,7 @@ export const ObjectDetailPanel: React.FC = () => {
             open={showConfirm}
             dialect={targetConfig.dialect}
             count={includedCount}
+            omittedIndexCount={omittedIndexCount}
             dontAskAgain={dontAskAgain}
             onToggleDontAsk={setDontAskAgain}
             onCancel={() => setShowConfirm(false)}
@@ -932,7 +956,7 @@ export const ObjectDetailPanel: React.FC = () => {
       {/* Safety gate banner — anything that currently blocks Execute, with the
           action needed to clear it. Visible on every tab, not just Migration SQL,
           since Execute lives in the toolbar above regardless of active tab. */}
-      {!browseMode && (!targetConnected || hasMissingFkTargets || hasUnresolvedDropDeps || hasNarrowingChanges || (hasDestructiveDrops && !destructiveDropsAcked) || (deploysRoutineToMySql && !mysqlRiskAcked) || reviewIssues.length > 0) && (
+      {!browseMode && (!targetConnected || hasMissingFkTargets || hasUnresolvedDropDeps || hasNarrowingChanges || (hasDestructiveDrops && !destructiveDropsAcked) || (deploysRoutineToMySql && !mysqlRiskAcked) || reviewIssues.length > 0 || addColumnIssues.length > 0 || omittedIndexCount > 0) && (
         <div className="border-b border-slate-800 bg-slate-950/60 divide-y divide-slate-800/60">
           {!targetConnected && (
             <div className="flex items-center gap-2.5 px-4 py-2 text-[11px] text-rose-300">
@@ -991,6 +1015,38 @@ export const ObjectDetailPanel: React.FC = () => {
               </button>
               . I understand and want to proceed.
             </label>
+          )}
+          {addColumnIssues.length > 0 && (
+            <div data-testid="migrate-add-column-warning" className="flex items-center justify-between gap-2.5 px-4 py-2 text-[11px] text-amber-200">
+              <span className="flex items-center gap-2.5">
+                <AlertTriangle className="w-3.5 h-3.5 shrink-0 text-amber-400" />
+                SQLite will refuse {addColumnIssues.length} new column{addColumnIssues.length === 1 ? '' : 's'} if the table already has rows.
+              </span>
+              <button data-testid="migrate-review-add-columns"
+                onClick={() => setShowAddColumnDialog(true)}
+                className="shrink-0 text-[10px] font-semibold rounded px-2 py-1 text-amber-200 bg-amber-950/50 border border-amber-500/40 hover:bg-amber-900/50 transition"
+              >
+                View columns
+              </button>
+            </div>
+          )}
+          {omittedIndexCount > 0 && (
+            <div
+              data-testid="migrate-omitted-indexes"
+              title={omittedIndexes.map((t) => `${t.tableName}: ${t.indexes.join(', ')}`).join('\n')}
+              className="flex items-center justify-between gap-2.5 px-4 py-2 text-[11px] text-amber-200"
+            >
+              <span className="flex items-center gap-2.5">
+                <AlertTriangle className="w-3.5 h-3.5 shrink-0 text-amber-400" />
+                {omittedIndexCount} index change{omittedIndexCount === 1 ? ' is' : 's are'} not in this deploy ({omittedIndexes.map((t) => t.tableName).join(', ')}). Indexes are ticked separately.
+              </span>
+              <button data-testid="migrate-include-indexes"
+                onClick={() => includeIndexChanges(omittedIndexes.map((t) => t.tableName))}
+                className="shrink-0 text-[10px] font-semibold rounded px-2 py-1 text-amber-200 bg-amber-950/50 border border-amber-500/40 hover:bg-amber-900/50 transition"
+              >
+                Include them
+              </button>
+            </div>
           )}
           {reviewIssues.length > 0 && (
             <div className="flex items-center justify-between gap-2.5 px-4 py-2 text-[11px] text-slate-400">

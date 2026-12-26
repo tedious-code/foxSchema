@@ -15,6 +15,7 @@ vi.mock('@/shared/api/schemaApi', async (importOriginal) => {
   return { ...actual, executeMigration: (...args: unknown[]) => executeMigration(...args) };
 });
 
+import { useToastStore } from '@/platform/toastStore';
 import { useSyncStore } from './useSyncStore';
 import { loadSqlGenerator } from './syncHelpers';
 import type { TableDiff } from '@/shared/lib/types';
@@ -65,6 +66,7 @@ beforeEach(() => {
     targetConfig: { dialect: 'postgres', schema: 'public' } as never,
     nonDestructive: false,
     committedMigration: null,
+    migrationSkipped: [],
     runSchemaComparison: vi.fn(async () => undefined),
   });
 });
@@ -118,6 +120,22 @@ describe('committed migrations', () => {
     await useSyncStore.getState().skipObjectAndRetry('ORDERS');
     expect(executeMigration).toHaveBeenCalledTimes(1);
     expect(sentGit()).toBeUndefined();
+  });
+
+  it('skip & retry remembers what it left out until the next Execute', async () => {
+    useSyncStore.setState({ compareResult: { tables: [ordersDiff, itemsDiff] } as never, syncSelection: { ORDERS: true, ITEMS: true } });
+    await useSyncStore.getState().skipObjectAndRetry('ORDERS');
+    expect(useSyncStore.getState().migrationSkipped.map((o) => o.objectName)).toEqual(['ORDERS']);
+    useSyncStore.setState({ syncSelection: { ITEMS: true } });
+    await useSyncStore.getState().applyMigration();
+    expect(useSyncStore.getState().migrationSkipped).toEqual([]);
+  });
+
+  it('skip & retry says so when nothing is left to run', async () => {
+    useSyncStore.setState({ compareResult: { tables: [ordersDiff, itemsDiff] } as never, syncSelection: { ORDERS: true } });
+    await useSyncStore.getState().skipObjectAndRetry('ORDERS');
+    expect(executeMigration).not.toHaveBeenCalled();
+    expect(useToastStore.getState().toasts.at(-1)?.title).toBe('Nothing left to run');
   });
 
   it('reports a refused run as not applied', async () => {

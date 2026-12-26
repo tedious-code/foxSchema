@@ -239,3 +239,33 @@ provider list has loaded.
 - **Three new data/DBA transform pipes:** **Deduplicate rows** (`transform.dedupe`), **Aggregate / group rows** (`transform.aggregate`), and **Redact / mask fields** (`transform.redact` — mask, SHA-256 hash, last-4, email domain, or drop), with visual configuration forms in the Workflow Inspector.
 - **Four practical DBA sample workflows:** **Add samples** now installs **DBA: Schema & Catalog Health Audit**, **DBA: Table Retention & Archival Maintenance**, **DBA: Ledger Verify & Quarantine**, and **DBA: PII Redact, Dedupe & Rollup**, with category filter chips (**All**, **DBA & SQL**, **Samples**, **Scheduled / Webhook**), 1-click **Run** from the Workflows list, and **Re-run** / **Open workflow** from Runs.
 - **SQL Editor UX:** Added view-wide keyboard shortcuts (`Cmd/Ctrl+S` bookmark, `Cmd/Ctrl+Shift+F` format SQL, `Cmd/Ctrl+Shift+S` toggle Safe mode) and status-bar split-ratio presets (**Editor 75%**, **50:50**, **Results 78%**).
+
+## Fixes from a new-user test of the installed app
+
+- **Each person gets their own SQL Editor in a shared browser.** After one
+  person signed out, the next one to sign in saw their open SQL and saved
+  scripts. Open tabs, bookmarks and saved compare pairs now belong to the
+  signed-in user. What was saved before this update goes to the first person
+  who signs in on that browser afterwards.
+- **A migration says what it left out.** Skip & retry lists every object it
+  skipped, also skips later views and routines that use them, and ends
+  "Completed, N Skipped". A run with nothing to execute says nothing was changed.
+- **Index changes that are not included are named** before Deploy, with a button
+  to include them.
+- **SQLite: warned before a column that cannot be added.** SQLite refuses to add
+  a NOT NULL column with no default, or one whose default is not a constant, to
+  a table that has rows. The migration screen now names those columns first.
+- **SQLite history: a blank schema and `main` are one database.** They kept two
+  histories, and a revert was refused with "does not match this schema history".
+  The history kept under the blank schema goes on. Where both exist, the older
+  one stays readable and says which one to revert from.
+- **The verify-email reminder says a code was sent only when one was**, and asks
+  for no code on an install that cannot send email.
+- **Data Peek confirmations show the values**, not `?` placeholders. Values are
+  still sent as bind parameters and stay out of Recent.
+- **SQL Editor samples that call a web API run on the server** (`-- @node`). A
+  browser cell cannot call other sites, and now says so and what to change.
+  Samples you already installed keep their old text until you choose **Bookmarks → Refresh samples**.
+- Quick fill no longer offers the developers' demo SQLite files.
+- The Workflows screen says that workflows and their runs are shared by every
+  workspace on the install.

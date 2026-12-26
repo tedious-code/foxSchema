@@ -20,6 +20,11 @@ describe('targetKey', () => {
     expect(targetKey({ ...target, host: 'DB', schema: 'PUBLIC' })).toBe(targetKey(target));
   });
 
+  it('is one key for a SQLite file with and without its schema named', () => {
+    const file = { dialect: 'sqlite', database: '/data/shop.db' };
+    expect(targetKey({ ...file, schema: '' })).toBe(targetKey({ ...file, schema: 'main' }));
+  });
+
   it('separates schemas in the same database', () => {
     expect(targetKey({ ...target, schema: 'other' })).not.toBe(targetKey(target));
   });

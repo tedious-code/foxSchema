@@ -107,7 +107,7 @@ export class MigrationPage {
   /** Wait until migration finishes (complete or failed). Returns 'complete' | 'failed'. */
   async waitForMigrationDone(timeoutMs = 120_000): Promise<'complete' | 'failed'> {
     await this.page.waitForSelector(
-      '[data-testid="migration-complete"], [data-testid="migration-failed"]',
+      '[data-testid="migration-complete"], [data-testid="migration-nothing-ran"], [data-testid="migration-failed"]',
       { timeout: timeoutMs }
     );
     const failed = await this.page.locator(byTestId('migration-failed')).count();

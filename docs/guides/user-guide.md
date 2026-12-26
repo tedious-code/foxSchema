@@ -765,7 +765,8 @@ Tips:
   a cell with `-- @js` / `-- @ts` … `-- @end` (runs in the browser; inner semicolons are fine)
   or `-- @node` / `-- @nodets` … `-- @end` (runs on the FoxSchema **Node** server). You can use
   local `let`/`const`/`var`, **functions**, loops (`for`, `while`, `for…of`), **`async`/`await`**,
-  and **`fetch`** (headers, query string, JSON body). Allowlisted **imports** (bundled, no CDN):
+  and, in `-- @node` / `-- @nodets` cells, **`fetch`** (headers, query string, JSON body). A browser
+  cell cannot call other sites: Fox's page rules block it. Allowlisted **imports** (bundled, no CDN):
   `lodash`, `lodash-es`, `date-fns`, `@faker-js/faker` (English locale; call `faker.seed(n)`
   for reproducible values) — put `import` lines at the top of the cell. In `-- @node`
   cells lodash comes without `template` / `templateSettings`, which compile strings into code. Prefer `//`
@@ -857,7 +858,7 @@ Tips:
   -- @end
   ```
 
-  Async + fetch (browser or Node):
+  Async + fetch (a Node cell; browser cells cannot call other sites):
 
   ```sql
   -- @node

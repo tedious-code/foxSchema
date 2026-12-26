@@ -171,6 +171,26 @@ describe('verify your email', () => {
     await waitFor(() => expect(screen.getByTestId('account-verify-status').textContent).toMatch(/could not send it \(503\)/));
   });
 
+  it('says a code was sent only when one was', async () => {
+    render(<AccountBanners />);
+    const banner = () => screen.getByTestId('account-verify-banner').textContent ?? '';
+    expect(banner()).not.toMatch(/we sent/);
+    apiSendVerification.mockRejectedValueOnce(new Error('The Fox mail service could not send it (503).'));
+    fireEvent.click(screen.getByTestId('account-verify-resend'));
+    await waitFor(() => expect(banner()).toMatch(/503/));
+    expect(banner()).not.toMatch(/we sent/);
+    apiSendVerification.mockResolvedValueOnce({ delivery: 'service', email: 'owner@example.com' });
+    fireEvent.click(screen.getByTestId('account-verify-resend'));
+    await waitFor(() => expect(banner()).toMatch(/enter the code we sent to owner@example.com/));
+  });
+
+  it('asks for no code on an install that cannot send one', () => {
+    useAuthStore.setState({ emailVerification: { verified: false, mail: 'off' } });
+    render(<AccountBanners />);
+    expect(screen.getByTestId('account-verify-banner').textContent).toMatch(/cannot send email/);
+    expect(screen.queryByTestId('account-verify-code')).toBeNull();
+  });
+
   it('is not shown to a launch session, which has no email of its own yet', () => {
     useAuthStore.setState({ launch: true, registration: { dueAt: new Date(Date.now() + DAY_MS).toISOString(), required: false } });
     render(<AccountBanners />);

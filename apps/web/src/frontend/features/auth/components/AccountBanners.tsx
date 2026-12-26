@@ -10,8 +10,9 @@
  *   button (and the profile menu) opens the form first-run setup uses.
  *   Dismissing hides it until the page is reloaded. When the time is up the
  *   form takes the whole screen.
- * - Verify your email: the account was asked to prove its address. The code
- *   was emailed when the account was created; entering it ends the reminder.
+ * - Verify your email: the account was asked to prove its address. A code is
+ *   emailed when the account is created, if it can be; entering it ends the
+ *   reminder. It says a code was sent only when the server says one was.
  */
 import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -154,6 +155,7 @@ const RegisterDialog: React.FC<{ onClose: () => void }> = ({ onClose }) => {
 
 const VerifyEmailBanner: React.FC = () => {
   const email = useAuthStore((s) => s.user?.email ?? '');
+  const mail = useAuthStore((s) => s.emailVerification?.mail);
   const busy = useAuthStore((s) => s.busy);
   const error = useAuthStore((s) => s.error);
   const verifyEmail = useAuthStore((s) => s.verifyEmail);
@@ -177,6 +179,27 @@ const VerifyEmailBanner: React.FC = () => {
     setSending(false);
   };
 
+  if (mail === 'off') {
+    return (
+      <div data-testid="account-verify-banner" className={`${bannerCls} bg-sky-950/50 border-sky-500/20 text-sky-200`}>
+        <MailCheck className="w-4 h-4 text-sky-400 shrink-0" />
+        <span>
+          <b className="text-sky-100">{email}</b> is not verified. This install cannot send email, so there is no code to
+          enter; an administrator can set up email under App users &amp; roles → Sign-in.
+        </span>
+        <button
+          type="button"
+          data-testid="account-verify-dismiss"
+          aria-label="Hide until next time"
+          onClick={() => setHidden(true)}
+          className={dismissCls}
+        >
+          <X className="w-3.5 h-3.5" />
+        </button>
+      </div>
+    );
+  }
+
   return (
     <form
       data-testid="account-verify-banner"
@@ -185,7 +208,15 @@ const VerifyEmailBanner: React.FC = () => {
     >
       <MailCheck className="w-4 h-4 text-sky-400 shrink-0" />
       <span>
-        Verify your email: enter the code we sent to <b className="text-sky-100">{email}</b>.
+        {mail === 'sent' ? (
+          <>
+            Verify your email: enter the code we sent to <b className="text-sky-100">{email}</b>.
+          </>
+        ) : (
+          <>
+            Verify your email: get a code at <b className="text-sky-100">{email}</b>, then enter it here.
+          </>
+        )}
       </span>
       <input
         data-testid="account-verify-code"
@@ -213,7 +244,7 @@ const VerifyEmailBanner: React.FC = () => {
         onClick={() => void resend()}
         className="underline underline-offset-2 text-sky-300 hover:text-sky-100 disabled:opacity-50 accent-focus focus:outline-none rounded"
       >
-        {sending ? 'Sending…' : 'Send a new code'}
+        {sending ? 'Sending…' : mail === 'sent' ? 'Send a new code' : 'Send a code'}
       </button>
       {(error || sent) && (
         <span

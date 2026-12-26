@@ -52,7 +52,7 @@ export function WorkspaceRailButton({
       .then((next) => {
         if (!alive) return;
         // The server decides which workspace is open; the editor follows it.
-        if (followServerWorkspace(next.currentId) === 'moved') {
+        if (followServerWorkspace(next.currentId, useAuthStore.getState().user?.id) === 'moved') {
           reload();
           return;
         }

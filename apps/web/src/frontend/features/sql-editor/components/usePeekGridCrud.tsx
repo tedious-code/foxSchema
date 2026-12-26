@@ -516,7 +516,7 @@ export function usePeekGridCrud(args: PeekGridCrudArgs): PeekGridCrud {
       )}
       {pendingWrite && (
         <WriteConfirmDialog
-          writeStatements={[pendingWrite.displaySql]}
+          writeStatements={[pendingWrite.literalSql || pendingWrite.sql]}
           credentialCount={1}
           dialects={[dialect]}
           onCancel={() => setPendingWrite(null)}

@@ -1,3 +1,4 @@
+import type { SkippedObject } from '../lib/skipPlan';
 import type { ConnectionOptions, Dialect } from '@/shared/lib/provider-settings';
 import type { DbObjectType, MigrationEvent, SchemaCompareResult, TableDiff } from '@/shared/lib/types';
 import type { SavedConnectionSummary } from '@/shared/api/authApi';
@@ -126,6 +127,8 @@ export interface SyncState {
   indexSelection: Record<string, Record<string, boolean>>;
   toggleIndexSelection: (tableName: string, indexName: string) => void;
   setAllIndexSelection: (tableName: string, selected: boolean) => void;
+  /** Opt in every index change of these tables. */
+  includeIndexChanges: (tableNames: readonly string[]) => void;
   /**
    * Per-column opt-OUT: columnSelection[table][column] === false leaves that
    * column out of the migration. Same polarity as memberSelection — a fresh
@@ -160,6 +163,12 @@ export interface SyncState {
    * Empty when the server named none.
    */
   migrationCommittedSteps: MigrationCommittedStep[];
+  /**
+   * Left out by Skip & retry since the last Execute: the objects skipped, and
+   * those that need them. The run after it never sees them, so its own
+   * progress cannot name them.
+   */
+  migrationSkipped: SkippedObject[];
   /**
    * The current plan, committed to Git. Tied to the plan it was made from
    * (`planKey`): change the selection and the commit no longer describes it,

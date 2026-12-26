@@ -1,7 +1,8 @@
 -- Add Variables → apiToken (check Secret) and set a session value, or create
 -- an App Secret named apiToken (Secrets sidebar). Then Run.
 
--- @js
+-- @node
+// @node runs on the Fox server: a cell in the browser cannot call other sites.
 const token = vars.apiToken?.value;
 if (token === undefined || token === null || String(token).length === 0) {
   return [{

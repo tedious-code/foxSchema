@@ -10,7 +10,7 @@
  * Adding a view: add its id here; TypeScript then requires its entry in
  * `app/features/featureRegistry.ts`.
  */
-export const VIEW_IDS = ['home', 'sync', 'sqlEditor', 'utilities', 'access', 'workflow', 'snapshots', 'settings'] as const;
+export const VIEW_IDS = ['home', 'sync', 'sqlEditor', 'utilities', 'access', 'workflow', 'snapshots', 'settings', 'drift'] as const;
 
 export type ActiveView = (typeof VIEW_IDS)[number];
 

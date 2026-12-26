@@ -815,6 +815,8 @@ export const TestIds = {
       syncPaneHistoryBtn: 'sync-pane-history-btn',
       /** data */
       viewAccessBtn: 'view-access-btn',
+      /** data · Drift */
+      viewDriftBtn: 'view-drift-btn',
       /** data */
       viewSqlEditorBtn: 'view-sql-editor-btn',
       /** data */
@@ -1513,6 +1515,96 @@ export const TestIds = {
       filePickerSelect: 'file-picker-select',
       /** button · Parent directory */
       filePickerUp: 'file-picker-up',
+    },
+  },
+  drift: {
+    DriftAlertDetails: {
+      /** div · : */
+      driftAlert: 'drift-alert',
+      /** button · All monitors */
+      driftAlertBack: 'drift-alert-back',
+      /** ul */
+      driftAlertChanges: 'drift-alert-changes',
+      /** div */
+      driftAlertDiff: 'drift-alert-diff',
+      /** p */
+      driftAlertError: 'drift-alert-error',
+      /** p */
+      driftAlertFailure: 'drift-alert-failure',
+      /** button */
+      driftTab: (id: string | number) => `drift-tab-${id}`,
+    },
+    DriftMonitorForm: {
+      /** form */
+      driftForm: 'drift-form',
+      /** div */
+      driftFormBaseline: 'drift-form-baseline',
+      /** button */
+      driftFormBaselineForValue: (value: string | number) => `drift-form-baseline-${value}`,
+      /** button · Cancel */
+      driftFormCancel: 'drift-form-cancel',
+      /** p */
+      driftFormError: 'drift-form-error',
+      /** select · How often */
+      driftFormEvery: 'drift-form-every',
+      /** input · Name */
+      driftFormName: 'drift-form-name',
+      /** p */
+      driftFormNoMail: 'drift-form-no-mail',
+      /** p */
+      driftFormNoPassword: 'drift-form-no-password',
+      /** input · Schema to compare with */
+      driftFormOtherSchema: 'drift-form-other-schema',
+      /** input · Email */
+      driftFormRecipients: 'drift-form-recipients',
+      /** button */
+      driftFormSave: 'drift-form-save',
+      /** input · Schema */
+      driftFormSchema: 'drift-form-schema',
+      /** select · Snapshots of */
+      driftFormSnapshotDb: 'drift-form-snapshot-db',
+      /** select · Version */
+      driftFormSnapshotVersion: 'drift-form-snapshot-version',
+      /** p */
+      driftFormStaleBaseline: 'drift-form-stale-baseline',
+      /** input · Time */
+      driftFormTime: 'drift-form-time',
+      /** select · Day */
+      driftFormWeekday: 'drift-form-weekday',
+    },
+    DriftView: {
+      /** button · Accept as baseline */
+      driftAccept: 'drift-accept',
+      /** ul */
+      driftAlerts: 'drift-alerts',
+      /** button · Check now */
+      driftCheck: 'drift-check',
+      /** button · Delete */
+      driftDelete: 'drift-delete',
+      /** button · Edit */
+      driftEdit: 'drift-edit',
+      /** div · Nothing is watched yet */
+      driftEmpty: 'drift-empty',
+      /** p */
+      driftError: 'drift-error',
+      /** div */
+      driftFailure: 'drift-failure',
+      /** button */
+      driftHistory: 'drift-history',
+      /** section */
+      driftMonitor: 'drift-monitor',
+      /** button · New monitor */
+      driftNew: 'drift-new',
+      /** p */
+      driftNoLink: 'drift-no-link',
+      /** p */
+      driftNoMail: 'drift-no-mail',
+      /** span */
+      driftStatus: 'drift-status',
+      /** button */
+      driftToggle: 'drift-toggle',
+      /** div · Drift alerts */
+      driftView: 'drift-view',
     },
   },
   feedback: {
@@ -5849,6 +5941,47 @@ export type TestId =
   | `diff-tree-toggle-selection-${string}`
   | 'diff-unsupported'
   | 'dismiss-warnings-btn'
+  | 'drift-accept'
+  | 'drift-alert'
+  | 'drift-alert-back'
+  | 'drift-alert-changes'
+  | 'drift-alert-diff'
+  | 'drift-alert-error'
+  | 'drift-alert-failure'
+  | 'drift-alerts'
+  | 'drift-check'
+  | 'drift-delete'
+  | 'drift-edit'
+  | 'drift-empty'
+  | 'drift-error'
+  | 'drift-failure'
+  | 'drift-form'
+  | 'drift-form-baseline'
+  | `drift-form-baseline-${string}`
+  | 'drift-form-cancel'
+  | 'drift-form-error'
+  | 'drift-form-every'
+  | 'drift-form-name'
+  | 'drift-form-no-mail'
+  | 'drift-form-no-password'
+  | 'drift-form-other-schema'
+  | 'drift-form-recipients'
+  | 'drift-form-save'
+  | 'drift-form-schema'
+  | 'drift-form-snapshot-db'
+  | 'drift-form-snapshot-version'
+  | 'drift-form-stale-baseline'
+  | 'drift-form-time'
+  | 'drift-form-weekday'
+  | 'drift-history'
+  | 'drift-monitor'
+  | 'drift-new'
+  | 'drift-no-link'
+  | 'drift-no-mail'
+  | 'drift-status'
+  | `drift-tab-${string}`
+  | 'drift-toggle'
+  | 'drift-view'
   | 'driver-install-error'
   | 'driver-install-needs-admin'
   | 'driver-not-included'
@@ -7024,6 +7157,7 @@ export type TestId =
   | 'utilities-user-connections'
   | 'utilities-view'
   | 'view-access-btn'
+  | 'view-drift-btn'
   | 'view-settings-btn'
   | 'view-sql-editor-btn'
   | 'view-sync-btn'

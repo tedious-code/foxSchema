@@ -103,6 +103,7 @@ describe('CommandPalette', () => {
       'ws-access',
       'ws-workflow',
       'ws-snapshots',
+      'ws-drift',
       'ws-settings',
     ]);
     expect(screen.getByTestId('command-palette-item-ws-sqlEditor').textContent).toContain('SQL Editor');

@@ -14,6 +14,7 @@ import { DemoBanner } from '@/app/shell/DemoBanner';
 import { CommandPalette } from '@/app/shell/CommandPalette';
 import { WORKSPACE_VIEWS, redirectFor } from '@/app/features/featureRegistry';
 import type { ActiveView } from '@/platform/viewIds';
+import { useDriftLink } from '@/features/drift';
 import {
   loadAccountBanners,
   loadAuthPage,
@@ -127,6 +128,7 @@ const App: React.FC = () => {
   const { status, init } = useAuthStore();
   const { apply, hydrateFromServer } = useUiStore();
   const [linkPurpose, dismissLink] = useLinkCodePurpose(status);
+  useDriftLink(status === 'ready');
 
   useEffect(() => {
     apply(); // apply locally-saved appearance immediately

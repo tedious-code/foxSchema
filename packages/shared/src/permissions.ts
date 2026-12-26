@@ -38,6 +38,7 @@ export const PERMISSIONS = [
   'schema.compare',
   'schema.migrate',
   'schema.migrate.force',
+  'schema.monitor',
   // SQL Editor
   'editor.access',
   'editor.run',
@@ -118,6 +119,7 @@ export const PERMISSION_META: PermissionMeta[] = [
   { id: 'schema.compare', group: 'Schema Sync', label: 'Compare schemas', description: 'Run source vs target compare.' },
   { id: 'schema.migrate', group: 'Schema Sync', label: 'Execute migrations', description: 'Deploy generated migration SQL.' },
   { id: 'schema.migrate.force', group: 'Schema Sync', label: 'Force-migrate a version to any database', description: 'Apply a stored schema version to a database that is not the one the history was captured from. Deliberately skips the identity check that keeps reverts on their own database, so it can rewrite an unrelated schema — separate from Execute migrations, and not granted to owner by default.' },
+  { id: 'schema.monitor', group: 'Schema Sync', label: 'Manage drift alerts', description: 'Create, change, run and delete scheduled schema checks, choose who is emailed, and accept a changed schema as the new baseline. Seeing drift alerts needs only Compare schemas.' },
   { id: 'editor.access', group: 'SQL Editor', label: 'Open SQL Editor', description: 'Switch to the SQL Editor workspace.' },
   { id: 'editor.run', group: 'SQL Editor', label: 'Run queries', description: 'Execute SELECT / read statements.' },
   { id: 'editor.write', group: 'SQL Editor', label: 'Run writes (legacy)', description: 'Umbrella kept for grants made before the DML/DDL split; implies both.' },
@@ -202,6 +204,7 @@ const VIEWER: Permission[] = [...DEMO, 'workflow.access', 'git.view', 'app.write
 
 const EDITOR: Permission[] = [
   ...VIEWER,
+  'schema.monitor',
   // Data and schema on the objects an editor owns day to day. No GRANT (cannot
   // widen its own access) and no schema.migrate (deploying a generated plan to
   // a target database has a blast radius beyond one statement) — both on OWNER.

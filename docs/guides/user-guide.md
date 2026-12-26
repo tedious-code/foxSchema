@@ -17,6 +17,7 @@ SQL to make one match the other. This guide is for **using** Fox Schema — no c
 - [Workflow](#workflow)
 - [Access control](#access-control)
 - [Snapshots](#snapshots-schema-history)
+- [Drift alerts](#drift-alerts)
 - [Applies](#applies-migration-runs)
 - [Troubleshooting](#troubleshooting)
 
@@ -149,7 +150,7 @@ shows, plus recents. Press **?** (outside an input or the editor) or the **?**
 button on the top toolbar for keyboard shortcuts (command palette, SQL Editor
 run / format / bookmark / Safe mode, Workflow save / box-select / delete). The left rail is the Fox mark (Home), the **workspace**
 button (the one workspace this account is acting in), then **Compare**,
-**Editor**, **Utils**, **Access**, **Workflow**, **Snapshots**, and **Creds** and
+**Editor**, **Utils**, **Access**, **Workflow**, **Snapshots**, **Drift**, and **Creds** and
 **Applies** at the bottom. Home → **Services** still reports the workflow
 engine. Accounts without Workflow access are sent Home. A launch session
 (`foxschema open` before you create an account) hides the workspace button —
@@ -1515,6 +1516,68 @@ appear only for real changes.
 
 SQLite and DuckDB file credentials can be picked from a Browse dialog on the
 machine running Fox Schema.
+
+## Drift alerts
+
+Left rail **Drift**. A *monitor* compares one database with a baseline on a
+schedule, and alerts you when its schema changed: a hotfix made by hand, a
+migration that ran on staging only, a dropped index.
+
+**Create one.** Press **New monitor** and choose:
+
+- **Watch this database**: a saved connection, and a schema if it is not the
+  connection's own. Checks run with nobody at the keyboard, so if the connection
+  needs a password, save the password with it.
+- **Compare it with**: **The schema now** (Fox takes a snapshot when you save),
+  **A snapshot** you already have, or **Another database**, for example staging
+  against production. Both must be engines Compare can compare.
+- **Check**: every 15 minutes, hour or 6 hours, or daily, on weekdays or weekly
+  at a time you choose. Times are in the time zone of the browser that created
+  the monitor.
+- **Email**: up to 10 addresses. Leave it empty to see alerts in Fox only.
+
+Fox checks a new monitor at once, so one that cannot work says so right away.
+
+**What you are told, and when**
+
+| The check finds | What happens |
+|---|---|
+| Nothing changed | Nothing. The monitor shows **No drift** |
+| A change | One alert that names each object, with **See the diff** |
+| The same change as last time | Nothing. It was reported; the monitor stays on **Drift** |
+| A further change | A new alert. Changes reported before are listed apart |
+| A change undone, then made again | A new alert |
+| It could not check | **Check failed** with the reason, at once. Fox tries again within 5 minutes, and sends one email if that fails too |
+
+A failed check is never shown as "No drift". Failed includes a connection that
+was deleted, a database file that is gone, a snapshot that no longer exists, a
+schema where Fox can read no objects, and a view or routine whose text the
+account may no longer read.
+
+Open an alert to see the objects and their diff as they were when Fox looked,
+even if the database has changed since. **Original** is the watched database,
+**Target** is the baseline. Fox keeps the newest 50 alerts of each monitor.
+
+**When a change was intended**, press **Accept as baseline**. If the schema
+changed again after the last alert, nothing is accepted: you get an alert for the
+new change first. A monitor that compares with another database has no such
+button; it goes quiet when the two match.
+
+**Before you rely on it**
+
+- Checks run only while Fox is running. One that was missed runs once at the next
+  start.
+- Email needs this Fox's own mail server, and the link in it needs the public
+  URL. An admin sets both under **App users & roles → Sign-in**. An alert that
+  could not be sent says why, and is sent again at the next check while the
+  change is still there.
+- Database users and roles are not checked, only schema objects.
+- If a SQLite file is **replaced** by another file with the same name (a restore,
+  for example), restart Fox: it goes on reading the old one until then.
+
+Monitors and alerts belong to the workspace. Seeing them takes permission to
+compare (`schema.compare`); creating, changing, checking or accepting takes
+**Manage drift alerts** (`schema.monitor`), which editors and owners have.
 
 ## Applies (migration runs)
 

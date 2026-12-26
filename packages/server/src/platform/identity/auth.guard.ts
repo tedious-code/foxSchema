@@ -14,6 +14,7 @@ import { WORKSPACE_UNAVAILABLE_HEADER, type Permission, type WorkspaceRole } fro
 import { type AuthModule, SESSION_COOKIE, SESSION_MAX_AGE_MS, type AuthUser } from './auth.service';
 import { sendError } from '../http/respond';
 import { ServiceError } from '../contracts/actor';
+import { isDirectLocalRequest } from './setup-code';
 import { READ_ONLY_ACCOUNT, requestAllowed } from '../authorization/read-only';
 
 /** Put the resolved session user's identity + grants on the request. */
@@ -66,10 +67,16 @@ export function readCookie(req: AppRequest, name: string): string | undefined {
  * Whether a cookie set on this reply should be `Secure`: always in production,
  * and whenever the request arrived over HTTPS — directly, or through a proxy
  * this server trusts (`FOX_TRUST_PROXY`; Fastify reads `X-Forwarded-Proto` only
- * from those). Plain-HTTP development on localhost keeps a cookie it can send back.
+ * from those).
+ *
+ * Except on `http://localhost`, where Safari drops a Secure cookie (Chrome and
+ * Firefox keep it), so nobody could sign in. In production that is only the
+ * install `foxschema open` started, which listens on loopback alone: see
+ * `isDirectLocalRequest`. The cookie then never crosses a network.
  */
 export function secureCookie(res: FastifyReply): boolean {
-  return process.env.NODE_ENV === 'production' || res.request?.protocol === 'https';
+  if (res.request?.protocol === 'https') return true;
+  return process.env.NODE_ENV === 'production' && !(res.request && isDirectLocalRequest(res.request as AppRequest));
 }
 
 export function setSessionCookie(res: FastifyReply, token: string): void {

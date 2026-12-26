@@ -265,6 +265,31 @@ describe('first-run setup over HTTP', () => {
     }
   });
 
+  it('in production, leaves Secure off only for the local install asked directly: Safari drops it on http://localhost', async () => {
+    const saved = { ...process.env };
+    try {
+      process.env.NODE_ENV = 'production';
+      const cookie = async (headers: Record<string, string> = {}) => {
+        const res = await fetch(`${base}/auth/login`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', ...headers },
+          body: JSON.stringify({ email: 'owner@example.com', password: 'blue-lantern-42' }),
+        });
+        expect(res.status).toBe(200);
+        return res.headers.get('set-cookie');
+      };
+      delete process.env.FOX_SETUP_ALLOW_LOCAL_WITHOUT_CODE;
+      expect(await cookie(), 'a hosted server').toMatch(/;\s*Secure/i);
+
+      process.env.FOX_SETUP_ALLOW_LOCAL_WITHOUT_CODE = 'true';
+      expect(await cookie(), 'the local install').not.toMatch(/;\s*Secure/i);
+      expect(await cookie({ 'x-forwarded-for': '203.0.113.9' }), 'through a proxy').toMatch(/;\s*Secure/i);
+      expect(await cookie({ 'x-forwarded-proto': 'https' }), 'over HTTPS').toMatch(/;\s*Secure/i);
+    } finally {
+      process.env = saved;
+    }
+  });
+
   it('keeps self-registration closed', async () => {
     const res = await call('POST', '/auth/register', { email: 'walk-in@example.com', password: 'walk-in-pass' });
     expect(res.status).toBe(403);

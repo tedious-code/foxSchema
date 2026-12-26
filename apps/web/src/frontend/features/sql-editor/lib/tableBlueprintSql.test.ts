@@ -89,6 +89,17 @@ describe('listDialectDataTypes', () => {
     expect(defaultDialectColumnType('postgres')).toBe('varchar(255)');
     expect(defaultDialectColumnType('mysql')).toBe('varchar(255)');
   });
+
+  // The engine renders SQL Server text as NVARCHAR/NCHAR, which once left the
+  // list without VARCHAR or CHAR and made a new column default to nchar(1).
+  it.each(['sqlserver', 'azuresql'])('offers both text spellings on %s', (dialect) => {
+    const values = listDialectDataTypes(dialect).map((t) => t.value);
+    expect(values).toEqual(
+      expect.arrayContaining(['char(1)', 'nchar(1)', 'varchar(255)', 'nvarchar(255)', 'nvarchar(max)'])
+    );
+    expect(values).not.toContain('varchar(max)');
+    expect(defaultDialectColumnType(dialect)).toBe('varchar(255)');
+  });
 });
 
 describe('classifyColumnType / sizes / boolean defaults', () => {

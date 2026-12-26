@@ -538,6 +538,16 @@ export function dialectIdentitySupport(dialectName: string): IdentitySupport {
   };
 }
 
+/**
+ * `renderType` translates types coming from another engine, so it spells SQL
+ * Server text as NVARCHAR / NCHAR. A column added here may be either.
+ */
+function nativeSpellings(rendered: string, dialectName: string): string[] {
+  const unicodeText =
+    dialectFamily(dialectName) === 'sqlserver' && /^n(var)?char\(\d+\)$/i.test(rendered);
+  return unicodeText ? [rendered.slice(1), rendered] : [rendered];
+}
+
 /** Canonical templates rendered through each dialect's `renderType` for the dropdown. */
 const TYPE_TEMPLATES: CanonicalType[] = [
   { base: 'boolean', raw: 'boolean' },
@@ -614,16 +624,18 @@ export function listDialectDataTypes(dialectName: string): DialectDataTypeOption
     if (rendered.warning && /no .+ equivalent/i.test(rendered.warning) && value === tmpl.raw) {
       continue;
     }
-    const key = value.toLowerCase();
-    if (seen.has(key)) continue;
-    seen.add(key);
-    out.push({
-      value,
-      label: value,
-      group: TYPE_GROUP[tmpl.base] ?? 'Other',
-      kind: classifyColumnType(value),
-      integerLike: isIntegerAutoIncrementType(value),
-    });
+    for (const spelling of nativeSpellings(value, dialectName)) {
+      const key = spelling.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push({
+        value: spelling,
+        label: spelling,
+        group: TYPE_GROUP[tmpl.base] ?? 'Other',
+        kind: classifyColumnType(spelling),
+        integerLike: isIntegerAutoIncrementType(spelling),
+      });
+    }
   }
 
   // Prefer integer-like types first within each group for create UX.

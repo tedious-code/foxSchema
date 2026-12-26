@@ -2341,6 +2341,8 @@ export const TestIds = {
       sqlGridCtxOpenRow: 'sql-grid-ctx-open-row',
       /** button */
       sqlGridCtxPinCol: 'sql-grid-ctx-pin-col',
+      /** button · Revert cell edit */
+      sqlGridCtxRevertCell: 'sql-grid-ctx-revert-cell',
       /** div */
       sqlGridError: 'sql-grid-error',
       /** button · Export CSV */
@@ -2359,6 +2361,10 @@ export const TestIds = {
       sqlGridExportYaml: 'sql-grid-export-yaml',
       /** button · Filter and sort the rows on this page */
       sqlGridFilterToggle: 'sql-grid-filter-toggle',
+      /** input */
+      sqlGridInlineInput: 'sql-grid-inline-input',
+      /** button · Set cell to NULL */
+      sqlGridInlineNull: 'sql-grid-inline-null',
       /** button · Save cell as variable… */
       sqlGridSaveCellAs: 'sql-grid-save-cell-as',
       /** button · Save column as list… */
@@ -2369,6 +2375,8 @@ export const TestIds = {
       sqlGridSaveResultAs: 'sql-grid-save-result-as',
       /** button · Save result as table… */
       sqlGridSaveResultAsMode: 'sql-grid-save-result-as-mode',
+      /** button · Grid | Record */
+      sqlGridViewMode: 'sql-grid-view-mode',
       /** span */
       sqlGridViewScope: 'sql-grid-view-scope',
       /** button */
@@ -2784,6 +2792,20 @@ export const TestIds = {
       /** button · Preview */
       peekRowSubmit: 'peek-row-submit',
     },
+    PendingEditsBar: {
+      /** div */
+      sqlGridPendingBar: 'sql-grid-pending-bar',
+      /** button · Commit ( ) */
+      sqlGridPendingCommit: 'sql-grid-pending-commit',
+      /** button · Discard all pending edits */
+      sqlGridPendingDiscard: 'sql-grid-pending-discard',
+      /** div */
+      sqlGridPendingError: 'sql-grid-pending-error',
+      /** button · Preview SQL */
+      sqlGridPendingPreview: 'sql-grid-pending-preview',
+      /** div */
+      sqlGridPendingSql: 'sql-grid-pending-sql',
+    },
     PendingIndexRow: {
       /** div */
       blueprintPendingIndexCols: (i: string | number) => `blueprint-pending-index-cols-${i}`,
@@ -2801,6 +2823,30 @@ export const TestIds = {
       blueprintPkColumnDown: (name: string | number) => `blueprint-pk-column-down-${name}`,
       /** button · Move up in key */
       blueprintPkColumnUp: (name: string | number) => `blueprint-pk-column-up-${name}`,
+    },
+    RecordView: {
+      /** button */
+      sqlRecordCopy: (colIdx: string | number) => `sql-record-copy-${colIdx}`,
+      /** div */
+      sqlRecordEmpty: 'sql-record-empty',
+      /** div */
+      sqlRecordFilterEmpty: 'sql-record-filter-empty',
+      /** button */
+      sqlRecordInspect: (colIdx: string | number) => `sql-record-inspect-${colIdx}`,
+      /** button · Next row */
+      sqlRecordNextRow: 'sql-record-next-row',
+      /** button · Previous row */
+      sqlRecordPrevRow: 'sql-record-prev-row',
+      /** span */
+      sqlRecordRowIndicator: 'sql-record-row-indicator',
+      /** input · Filter columns */
+      sqlRecordSearch: 'sql-record-search',
+      /** button · Clear column filter */
+      sqlRecordSearchClear: 'sql-record-search-clear',
+      /** button · Clear filter */
+      sqlRecordSearchClearEmpty: 'sql-record-search-clear-empty',
+      /** div */
+      sqlRecordView: 'sql-record-view',
     },
     ResultsPanel: {
       /** button · Clear results */
@@ -6835,6 +6881,7 @@ export type TestId =
   | 'sql-grid-ctx-inspect-cell'
   | 'sql-grid-ctx-open-row'
   | 'sql-grid-ctx-pin-col'
+  | 'sql-grid-ctx-revert-cell'
   | 'sql-grid-error'
   | 'sql-grid-export-btn'
   | 'sql-grid-export-csv'
@@ -6844,6 +6891,14 @@ export type TestId =
   | 'sql-grid-export-text'
   | 'sql-grid-export-yaml'
   | 'sql-grid-filter-toggle'
+  | 'sql-grid-inline-input'
+  | 'sql-grid-inline-null'
+  | 'sql-grid-pending-bar'
+  | 'sql-grid-pending-commit'
+  | 'sql-grid-pending-discard'
+  | 'sql-grid-pending-error'
+  | 'sql-grid-pending-preview'
+  | 'sql-grid-pending-sql'
   | 'sql-grid-save-cell-as'
   | 'sql-grid-save-column-as'
   | 'sql-grid-save-name'
@@ -6853,6 +6908,7 @@ export type TestId =
   | 'sql-grid-status-inspect'
   | `sql-grid-status-stat-${string}`
   | 'sql-grid-value-inspector'
+  | 'sql-grid-view-mode'
   | 'sql-grid-view-scope'
   | 'sql-inspector-body'
   | 'sql-inspector-close'
@@ -6907,6 +6963,17 @@ export type TestId =
   | 'sql-recent-list'
   | `sql-recent-open-${string}`
   | 'sql-recent-tab'
+  | `sql-record-copy-${string}`
+  | 'sql-record-empty'
+  | 'sql-record-filter-empty'
+  | `sql-record-inspect-${string}`
+  | 'sql-record-next-row'
+  | 'sql-record-prev-row'
+  | 'sql-record-row-indicator'
+  | 'sql-record-search'
+  | 'sql-record-search-clear'
+  | 'sql-record-search-clear-empty'
+  | 'sql-record-view'
   | 'sql-refresh-btn'
   | 'sql-reload-schema'
   | `sql-result-${string}-${string}`

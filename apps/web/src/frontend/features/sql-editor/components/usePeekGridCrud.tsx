@@ -31,6 +31,15 @@ import { executeSql } from '@/shared/api/sqlApi';
 import type { TableSchema } from '@/shared/lib/types';
 import { PeekRowEditor, type PeekRowEditorMode, type PeekRowEditorSubmit } from './PeekRowEditor';
 import { WriteConfirmDialog } from './WriteConfirmDialog';
+import { PendingEditsBar } from './grid/PendingEditsBar';
+import {
+  buildStagedUpdatePlans,
+  isCellInlineEditable,
+  useInlineCellEdit,
+  type PendingCellEdit,
+  type StagedRowUpdate,
+} from './grid/useInlineCellEdit';
+import type { DataGridInlineEdit } from './DataGrid';
 import { SQL_ICON_STROKE } from '@/shared/lib/iconStyle';
 
 function recordPeekRun(args: {
@@ -85,6 +94,10 @@ export interface PeekGridCrud {
   overlays: React.ReactNode;
   /** True while the row form or write confirm is open (Escape ownership). */
   overlayOpen: boolean;
+  /** Staged inline cell editing handlers for DataGrid (undefined when read-only). */
+  inlineEdit: DataGridInlineEdit | undefined;
+  /** Amber staging bar rendered when there are pending inline cell edits. */
+  pendingEditsBar: React.ReactNode;
 }
 
 export function usePeekGridCrud(args: PeekGridCrudArgs): PeekGridCrud {
@@ -125,29 +138,44 @@ export function usePeekGridCrud(args: PeekGridCrudArgs): PeekGridCrud {
     originalRow?: unknown[];
   } | null>(null);
   const [pendingWrite, setPendingWrite] = useState<PeekWritePlan | null>(null);
+  const [pendingStagedCommit, setPendingStagedCommit] = useState<StagedRowUpdate[] | null>(null);
+  const [stagedError, setStagedError] = useState<string | null>(null);
   const [writeError, setWriteError] = useState<string | null>(null);
   const [writing, setWriting] = useState(false);
 
+  // Token changes whenever either sessionKey or resultEpoch changes (supports
+  // both primitive epochs and object references like SqlStatementResult).
+  const inlineSessionToken = useMemo(
+    () => ({ sessionKey, resultEpoch }),
+    [sessionKey, resultEpoch]
+  );
+  const inlineState = useInlineCellEdit(inlineSessionToken);
+
   useEffect(() => {
-    if (!pendingWrite) return;
+    if (!pendingWrite && !pendingStagedCommit) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
       e.preventDefault();
       e.stopPropagation();
       setPendingWrite(null);
+      setPendingStagedCommit(null);
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [pendingWrite]);
+  }, [pendingWrite, pendingStagedCommit]);
 
   useEffect(() => {
     setSelectedRowIndex(null);
     setEditor(null);
     setPendingWrite(null);
+    setPendingStagedCommit(null);
+    setStagedError(null);
     setWriteError(null);
   }, [sessionKey]);
 
   useEffect(() => {
+    setPendingStagedCommit(null);
+    setStagedError(null);
     if (editor || pendingWrite) return;
     setSelectedRowIndex(null);
   }, [resultEpoch, editor, pendingWrite]);
@@ -164,6 +192,199 @@ export function usePeekGridCrud(args: PeekGridCrudArgs): PeekGridCrud {
   const canAnyRowAction = canInsert || canUpdate || canDelete;
   const showCrud = gridWritable && resultOk && !!table && canAnyRowAction;
   const canMutateRow = gridWritable && selectedRowIndex != null && Boolean(selectedRow);
+  const canInlineEdit = gridWritable && canUpdate && canWriteSql && resultOk && Boolean(table);
+
+  const stageInlineCell = useCallback(
+    (edit: PendingCellEdit) => {
+      setStagedError(null);
+      inlineState.stageCell(edit);
+    },
+    [inlineState]
+  );
+
+  const revertInlineCell = useCallback(
+    (rowIdx: number, colIdx: number) => {
+      setStagedError(null);
+      inlineState.revertCell(rowIdx, colIdx);
+    },
+    [inlineState]
+  );
+
+  const discardAllInline = useCallback(() => {
+    setStagedError(null);
+    setPendingStagedCommit(null);
+    inlineState.discardAll();
+  }, [inlineState]);
+
+  const inlineEdit = useMemo<DataGridInlineEdit | undefined>(() => {
+    if (!canInlineEdit) return undefined;
+    return {
+      canEditCell: (colName: string) =>
+        isCellInlineEditable({ colName, editability, table }),
+      getCellEdit: inlineState.getCellEdit,
+      isDirty: inlineState.isDirty,
+      stageCell: stageInlineCell,
+      revertCell: revertInlineCell,
+    };
+  }, [
+    canInlineEdit,
+    editability,
+    table,
+    inlineState.getCellEdit,
+    inlineState.isDirty,
+    stageInlineCell,
+    revertInlineCell,
+  ]);
+
+  const stagedPlans = useMemo(() => {
+    if (!canInlineEdit || inlineState.pendingCount === 0) {
+      return { updates: [] as StagedRowUpdate[], errors: [] as string[] };
+    }
+    return buildStagedUpdatePlans({
+      edits: inlineState.editList,
+      dialect,
+      tableName,
+      schema: conn?.schema,
+      table,
+      columns,
+      rows,
+      editability,
+    });
+  }, [
+    canInlineEdit,
+    inlineState.pendingCount,
+    inlineState.editList,
+    dialect,
+    tableName,
+    conn?.schema,
+    table,
+    columns,
+    rows,
+    editability,
+  ]);
+
+  const runStagedUpdates = useCallback(
+    async (updates: StagedRowUpdate[]) => {
+      if (writing || updates.length === 0) return;
+      setWriting(true);
+      setStagedError(null);
+      setPendingStagedCommit(null);
+      let committedCount = 0;
+      try {
+        for (const u of updates) {
+          const { results } = await executeSql(
+            {
+              connectionId,
+              password: sessionPasswords[connectionId] || undefined,
+              schema: conn?.schema?.trim() || undefined,
+            },
+            [u.plan.sql],
+            undefined,
+            undefined,
+            u.plan.params.length ? [u.plan.params] : undefined,
+            { datagridAction: 'update' }
+          );
+          const failed = results.find((r) => !r.ok);
+          if (failed && !failed.ok) {
+            const err = failed.error || 'Update failed';
+            setStagedError(
+              committedCount > 0
+                ? `Updated ${committedCount} ${committedCount === 1 ? 'row' : 'rows'}, then failed on row ${u.rowIdx + 1}: ${err}`
+                : err
+            );
+            recordPeekRun({
+              kind: 'update',
+              tableName,
+              connectionId,
+              sql: u.plan.displaySql || u.plan.sql,
+              failed: true,
+            });
+            if (committedCount > 0) {
+              await onAfterWrite();
+            }
+            return;
+          }
+          committedCount += 1;
+          recordPeekRun({
+            kind: 'update',
+            tableName,
+            connectionId,
+            sql: u.plan.displaySql || u.plan.sql,
+          });
+        }
+        inlineState.discardAll();
+        toast({
+          tone: 'success',
+          title: `Updated ${committedCount} ${committedCount === 1 ? 'row' : 'rows'}`,
+          durationMs: 2_500,
+        });
+        await onAfterWrite();
+      } catch (e) {
+        const err = e instanceof Error ? e.message : String(e);
+        setStagedError(
+          committedCount > 0
+            ? `Updated ${committedCount} ${committedCount === 1 ? 'row' : 'rows'}, then failed: ${err}`
+            : err
+        );
+        if (committedCount > 0) {
+          await onAfterWrite();
+        }
+      } finally {
+        setWriting(false);
+      }
+    },
+    [
+      writing,
+      connectionId,
+      sessionPasswords,
+      conn?.schema,
+      tableName,
+      inlineState,
+      onAfterWrite,
+    ]
+  );
+
+  const handleCommitStaged = useCallback(() => {
+    if (!canInlineEdit || writing || openTransactionHere) return;
+    setStagedError(null);
+    const { updates, errors } = buildStagedUpdatePlans({
+      edits: inlineState.editList,
+      dialect,
+      tableName,
+      schema: conn?.schema,
+      table,
+      columns,
+      rows,
+      editability,
+    });
+    if (errors.length > 0) {
+      setStagedError(errors.join('; '));
+      return;
+    }
+    if (updates.length === 0) {
+      inlineState.discardAll();
+      return;
+    }
+    if (safeMode) {
+      setPendingStagedCommit(updates);
+      return;
+    }
+    void runStagedUpdates(updates);
+  }, [
+    canInlineEdit,
+    writing,
+    openTransactionHere,
+    inlineState,
+    dialect,
+    tableName,
+    conn?.schema,
+    table,
+    columns,
+    rows,
+    editability,
+    safeMode,
+    runStagedUpdates,
+  ]);
 
   const runWrite = useCallback(
     async (plan: PeekWritePlan) => {
@@ -486,6 +707,24 @@ export function usePeekGridCrud(args: PeekGridCrudArgs): PeekGridCrud {
       </>
     ) : null;
 
+  const pendingEditsBar =
+    canInlineEdit && inlineState.pendingCount > 0 ? (
+      <PendingEditsBar
+        pendingCount={inlineState.pendingCount}
+        dirtyRowCount={inlineState.dirtyRowCount}
+        previewSqlStatements={stagedPlans.updates.map((u) => u.plan.displaySql)}
+        committing={writing}
+        disabledReason={
+          openTransactionHere
+            ? 'Commit or roll back the open SQL editor transaction on this connection before committing staged edits.'
+            : null
+        }
+        error={stagedError ?? (stagedPlans.errors.length > 0 ? stagedPlans.errors.join('; ') : null)}
+        onDiscardAll={discardAllInline}
+        onCommit={handleCommitStaged}
+      />
+    ) : null;
+
   const overlays = (
     <>
       {editor && table && resultOk && (
@@ -523,6 +762,15 @@ export function usePeekGridCrud(args: PeekGridCrudArgs): PeekGridCrud {
           onConfirm={() => void runWrite(pendingWrite)}
         />
       )}
+      {pendingStagedCommit && (
+        <WriteConfirmDialog
+          writeStatements={pendingStagedCommit.map((u) => u.plan.displaySql)}
+          credentialCount={1}
+          dialects={[dialect]}
+          onCancel={() => setPendingStagedCommit(null)}
+          onConfirm={() => void runStagedUpdates(pendingStagedCommit)}
+        />
+      )}
     </>
   );
 
@@ -535,6 +783,8 @@ export function usePeekGridCrud(args: PeekGridCrudArgs): PeekGridCrud {
     crudButtons,
     writeErrorBanner,
     overlays,
-    overlayOpen: Boolean(editor || pendingWrite),
+    overlayOpen: Boolean(editor || pendingWrite || pendingStagedCommit),
+    inlineEdit,
+    pendingEditsBar,
   };
 }

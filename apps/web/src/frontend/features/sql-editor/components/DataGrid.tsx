@@ -31,8 +31,10 @@ import {
 } from '@/features/sql-editor/utils/copyGridFormats';
 import { computeGridSelectionStats } from '@/features/sql-editor/utils/gridSelectionStats';
 import { GridStatusBar } from './grid/GridStatusBar';
+import { RecordView } from './grid/RecordView';
 import { ValueInspectorDrawer, type InspectedCell } from './grid/ValueInspectorDrawer';
 import { useGridKeyboard, type GridCellCoord } from './grid/useGridKeyboard';
+import type { PendingCellEdit } from './grid/useInlineCellEdit';
 import { writeClipboard } from '@/shared/utils/clipboard';
 import { isWriteStatement } from '@/shared/lib/sql-splitter';
 import {
@@ -257,6 +259,8 @@ function GridToolbar({
   onCopy,
   onChooseColumns,
   copyScope,
+  viewMode,
+  onToggleViewMode,
   viewControls,
   emphasis,
   toolbarExtra,
@@ -277,6 +281,10 @@ function GridToolbar({
   onChooseColumns?: () => void;
   /** `n of m` when a column subset is active, so the filter is never hidden. */
   copyScope?: { picked: number; total: number } | null;
+  /** Current grid display mode (horizontal table vs transposed single-record view). */
+  viewMode?: 'grid' | 'record';
+  /** Toggle between Grid and Record view. */
+  onToggleViewMode?: () => void;
   /** Sort/filter toggle, scope note, and Apply — rendered by the grid. */
   viewControls?: React.ReactNode;
   emphasis?: boolean;
@@ -412,6 +420,25 @@ function GridToolbar({
           )}
         </div>
       )}
+      {onToggleViewMode && (
+        <button
+          type="button"
+          data-testid="sql-grid-view-mode"
+          aria-pressed={viewMode === 'record'}
+          aria-label={viewMode === 'record' ? 'Switch to Grid view' : 'Switch to Record view'}
+          title={
+            viewMode === 'record'
+              ? 'Switch to Grid view (Alt+V)'
+              : 'Switch to Record view (Alt+V)'
+          }
+          onClick={onToggleViewMode}
+          className={`inline-flex items-center gap-1 rounded border border-slate-700/80 bg-slate-900/70 px-1.5 py-0.5 ${chrome} text-slate-400 hover:border-cyan-500/50 hover:text-cyan-300 transition shrink-0`}
+        >
+          <span className={viewMode !== 'record' ? 'text-cyan-300' : 'text-slate-500'}>Grid</span>
+          <span className="text-slate-600" aria-hidden="true">|</span>
+          <span className={viewMode === 'record' ? 'text-cyan-300' : 'text-slate-500'}>Record</span>
+        </button>
+      )}
       {viewControls}
       {onExport && (
         <div className="relative shrink-0 flex items-center">
@@ -502,6 +529,14 @@ function GridToolbar({
   );
 }
 
+export interface DataGridInlineEdit {
+  canEditCell: (colName: string) => boolean;
+  getCellEdit: (sourceRowIdx: number, colIdx: number) => PendingCellEdit | undefined;
+  isDirty: (sourceRowIdx: number, colIdx: number) => boolean;
+  stageCell: (edit: PendingCellEdit) => void;
+  revertCell: (sourceRowIdx: number, colIdx: number) => void;
+}
+
 /**
  * Result grid — virtualized rows, column-level type colors (no per-cell regex).
  * Right-click a cell or column header to save as a SQL Editor variable.
@@ -580,6 +615,8 @@ export const DataGrid: React.FC<{
     isChecked: (rowIdx: number) => boolean | null;
     onToggle: (rowIdx: number, checked: boolean) => void;
   };
+  /** Staged inline cell editing handlers (provided by usePeekGridCrud when writable). */
+  inlineEdit?: DataGridInlineEdit;
 }> = React.memo(
   ({
     result,
@@ -612,6 +649,7 @@ export const DataGrid: React.FC<{
     columnTypes,
     tableName,
     rowSync,
+    inlineEdit,
   }) => {
   const upsertVariable = useSqlEditorStore((s) => s.upsertVariable);
   const rowH = emphasis ? ROW_H_EMPHASIS_PX : ROW_H_PX;
@@ -628,6 +666,18 @@ export const DataGrid: React.FC<{
    */
   const [view, setView] = useState<GridViewState>(EMPTY_VIEW);
   const [showFilters, setShowFilters] = useState(false);
+  const [viewMode, setViewMode] = useState<'grid' | 'record'>('grid');
+  const [recordRowIdx, setRecordRowIdx] = useState(0);
+  const [editingCell, setEditingCell] = useState<{
+    visualRow: number;
+    sourceRow: number;
+    colIdx: number;
+    colName: string;
+    originalValue: unknown;
+    draft: string;
+  } | null>(null);
+  const inlineEditInputRef = useRef<HTMLInputElement>(null);
+  const suppressBlurCommitRef = useRef(false);
   /** Matches GridToolbar's own type scale, which is local to that component. */
   const toolbarChrome = emphasis ? 'text-xs font-bold' : 'text-[10px] font-semibold';
 
@@ -637,7 +687,15 @@ export const DataGrid: React.FC<{
     setView(EMPTY_VIEW);
     setActiveCell(null);
     setInspected(null);
+    setRecordRowIdx(0);
+    setEditingCell(null);
   }, [result]);
+
+  useEffect(() => {
+    if (sourceColumns.length === 0) {
+      setViewMode('grid');
+    }
+  }, [sourceColumns.length]);
 
   const viewIndices = useMemo(() => applyGridView(sourceRows, view), [sourceRows, view]);
   /** Identical to `sourceRows` when nothing is set, so the common path copies nothing. */
@@ -719,8 +777,22 @@ export const DataGrid: React.FC<{
     setPinnedCols([]);
     setActiveCell(null);
     setInspected(null);
+    setEditingCell(null);
     selAnchor.current = null;
   }, [columnSignature]);
+
+  useEffect(() => {
+    if (activeCell) {
+      setRecordRowIdx(activeCell.row);
+    }
+  }, [activeCell]);
+
+  useEffect(() => {
+    const viewRow = toViewRow(selectedRowIndex);
+    if (viewRow !== null) {
+      setRecordRowIdx(viewRow);
+    }
+  }, [selectedRowIndex, toViewRow]);
 
   useEffect(() => {
     const up = () => {
@@ -797,14 +869,125 @@ export const DataGrid: React.FC<{
     if (inspected.rowIndex < 0 || inspected.rowIndex >= viewRows.length) return null;
     const colName = sourceColumns[inspected.colIdx];
     if (colName === undefined) return null;
+    const srcRow = toSourceRow(inspected.rowIndex);
+    const staged = inlineEdit?.getCellEdit(srcRow, inspected.colIdx);
     return {
       columnName: colName,
       columnType: columnTypes?.[colName.toLowerCase()],
       rowIndex: inspected.rowIndex,
       totalRows: viewRows.length,
-      value: viewRows[inspected.rowIndex]?.[inspected.colIdx],
+      value: staged ? staged.nextValue : viewRows[inspected.rowIndex]?.[inspected.colIdx],
     };
-  }, [inspected, viewRows, sourceColumns, columnTypes]);
+  }, [inspected, viewRows, sourceColumns, columnTypes, toSourceRow, inlineEdit]);
+
+  const toggleViewMode = useCallback(() => {
+    setEditingCell(null);
+    setViewMode((prev) => {
+      const next = prev === 'grid' ? 'record' : 'grid';
+      if (next === 'record') {
+        const selectedView = toViewRow(selectedRowIndex);
+        if (activeCell) {
+          setRecordRowIdx(activeCell.row);
+        } else if (selectedView !== null) {
+          setRecordRowIdx(selectedView);
+        }
+      }
+      return next;
+    });
+  }, [activeCell, selectedRowIndex, toViewRow]);
+
+  const startInlineEdit = useCallback(
+    (visualRow: number, colIdx: number) => {
+      if (!inlineEdit) return;
+      const colName = sourceColumns[colIdx];
+      if (!colName || !inlineEdit.canEditCell(colName)) return;
+      const sourceRow = toSourceRow(visualRow);
+      const row = viewRows[visualRow];
+      if (!row) return;
+      const originalValue = row[colIdx];
+      const existingEdit = inlineEdit.getCellEdit(sourceRow, colIdx);
+      const currentVal = existingEdit ? existingEdit.nextValue : originalValue;
+      const draft =
+        currentVal === null || currentVal === undefined
+          ? ''
+          : typeof currentVal === 'string'
+            ? currentVal
+            : String(currentVal);
+      suppressBlurCommitRef.current = false;
+      setEditingCell({
+        visualRow,
+        sourceRow,
+        colIdx,
+        colName,
+        originalValue,
+        draft,
+      });
+    },
+    [inlineEdit, sourceColumns, toSourceRow, viewRows]
+  );
+
+  const commitInlineEdit = useCallback(
+    (nextValue: unknown) => {
+      if (!editingCell || !inlineEdit) {
+        setEditingCell(null);
+        return;
+      }
+      inlineEdit.stageCell({
+        rowIdx: editingCell.sourceRow,
+        colIdx: editingCell.colIdx,
+        colName: editingCell.colName,
+        originalValue: editingCell.originalValue,
+        nextValue,
+      });
+      setEditingCell(null);
+    },
+    [editingCell, inlineEdit]
+  );
+
+  const cancelInlineEdit = useCallback(() => {
+    suppressBlurCommitRef.current = true;
+    setEditingCell(null);
+  }, []);
+
+  const safeRecordRowIdx =
+    viewRows.length > 0 ? Math.min(Math.max(recordRowIdx, 0), viewRows.length - 1) : 0;
+
+  const handleRecordStepRow = useCallback(
+    (delta: -1 | 1) => {
+      if (viewRows.length === 0) return;
+      const nextRow = Math.max(0, Math.min(viewRows.length - 1, safeRecordRowIdx + delta));
+      setRecordRowIdx(nextRow);
+      onSelectRow?.(toSourceRow(nextRow));
+      if (activeCell) {
+        setActiveCell({ row: nextRow, col: activeCell.col });
+      }
+    },
+    [viewRows.length, safeRecordRowIdx, onSelectRow, toSourceRow, activeCell]
+  );
+
+  const handleRecordInspectCell = useCallback(
+    (visualColIdx: number, rowIdx: number) => {
+      const colIdx = order[visualColIdx] ?? visualColIdx;
+      setInspected({ colIdx, rowIndex: rowIdx });
+    },
+    [order]
+  );
+
+  const recordColumnKinds = useMemo(
+    () => (viewMode === 'record' ? order.map((c) => KIND_LABEL[colKinds[c] ?? 'string']) : undefined),
+    [viewMode, order, colKinds]
+  );
+
+  const recordRows = useMemo(() => {
+    if (viewMode !== 'record') return NO_ROWS;
+    return viewRows.map((row, vIdx) => {
+      const srcRow = toSourceRow(vIdx);
+      return order.map((colIdx) => {
+        const staged = inlineEdit?.getCellEdit(srcRow, colIdx);
+        return staged ? staged.nextValue : row[colIdx];
+      });
+    });
+  }, [viewMode, viewRows, order, toSourceRow, inlineEdit]);
 
   const ensureRowVisible = useCallback(
     (rowIdx: number) => {
@@ -900,7 +1083,13 @@ export const DataGrid: React.FC<{
     rowCount: viewRows.length,
     colCount: order.length,
     active: activeCell,
-    enabled: result.ok && sourceColumns.length > 0 && !savePrompt && !colPickerOpen,
+    enabled:
+      result.ok &&
+      sourceColumns.length > 0 &&
+      !savePrompt &&
+      !colPickerOpen &&
+      !editingCell &&
+      viewMode === 'grid',
     onMove: handleKeyboardMove,
     onExtend: handleKeyboardExtend,
     onInspect: openInspectorForActive,
@@ -1348,6 +1537,8 @@ export const DataGrid: React.FC<{
         onRefresh={onRefresh}
         onExport={sourceColumns.length > 0 ? exportOrdered : undefined}
         onExportJson={sourceColumns.length > 0 ? exportOrderedJson : undefined}
+        viewMode={viewMode}
+        onToggleViewMode={sourceColumns.length > 0 ? toggleViewMode : undefined}
         viewControls={
           sourceColumns.length > 0 ? (
             <div className="flex items-center gap-1.5 shrink-0">
@@ -1411,8 +1602,48 @@ export const DataGrid: React.FC<{
         style={{ overflowX: 'auto', overflowY: 'auto' }}
         onScroll={onScroll}
         onKeyDown={(e) => {
+          const targetEl = e.target as HTMLElement | null;
+          const inFormControl =
+            targetEl instanceof HTMLElement &&
+            (targetEl.tagName === 'INPUT' ||
+              targetEl.tagName === 'TEXTAREA' ||
+              targetEl.tagName === 'SELECT' ||
+              targetEl.isContentEditable);
+
+          if (
+            e.altKey &&
+            !e.ctrlKey &&
+            !e.metaKey &&
+            (e.key.toLowerCase() === 'v' || e.code === 'KeyV') &&
+            sourceColumns.length > 0 &&
+            !savePrompt &&
+            !colPickerOpen &&
+            !inFormControl
+          ) {
+            e.preventDefault();
+            toggleViewMode();
+            return;
+          }
+
+          if (
+            e.key === 'F2' &&
+            viewMode === 'grid' &&
+            !editingCell &&
+            activeCell &&
+            inlineEdit &&
+            !inFormControl
+          ) {
+            const colIdx = order[activeCell.col];
+            const colName = colIdx !== undefined ? sourceColumns[colIdx] : undefined;
+            if (colIdx !== undefined && colName && inlineEdit.canEditCell(colName)) {
+              e.preventDefault();
+              startInlineEdit(activeCell.row, colIdx);
+              return;
+            }
+          }
+
           if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'c') {
-            if (sourceColumns.length === 0) return;
+            if (sourceColumns.length === 0 || inFormControl) return;
             // Never hijack a real text selection — highlighting one cell's text
             // and pressing Cmd-C must still copy just that text.
             const sel = window.getSelection();
@@ -1421,7 +1652,9 @@ export const DataGrid: React.FC<{
             void copyToClipboard(e.shiftKey);
             return;
           }
-          handleGridKeyDown(e);
+          if (viewMode === 'grid') {
+            handleGridKeyDown(e);
+          }
         }}
         onMouseLeave={() => {
           if (hoverRow !== null) publishHoverRow(null);
@@ -1441,6 +1674,19 @@ export const DataGrid: React.FC<{
                 : 'Statement executed successfully'
               : '0 rows (column names unavailable for empty results)'}
           </div>
+        ) : viewMode === 'record' ? (
+          <RecordView
+            columns={orderedColumns}
+            columnKinds={recordColumnKinds}
+            rows={recordRows}
+            rowIndex={safeRecordRowIdx}
+            onStepRow={handleRecordStepRow}
+            onCopyValue={(_colName, value) => {
+              void copyCellValue(value);
+            }}
+            onInspectCell={handleRecordInspectCell}
+            emphasis={emphasis}
+          />
         ) : (
           <table
             className={`text-left border-collapse whitespace-nowrap table-fixed ${
@@ -1752,11 +1998,19 @@ export const DataGrid: React.FC<{
                       {absRow}
                     </td>
                     {order.map((colIdx, visualIdx) => {
+                      const sourceRowIdx = toSourceRow(i);
                       const cell = row[colIdx];
+                      const stagedEdit = inlineEdit?.getCellEdit(sourceRowIdx, colIdx);
+                      const isDirtyCell = Boolean(stagedEdit);
+                      const displayValue = stagedEdit ? stagedEdit.nextValue : cell;
+                      const isEditing =
+                        editingCell !== null &&
+                        editingCell.visualRow === i &&
+                        editingCell.colIdx === colIdx;
                       const w = colWidths[colIdx] ?? COL_DEFAULT_PX;
-                      const { text, title, isNull } = cellDisplay(cell);
+                      const { text, title, isNull } = cellDisplay(displayValue);
                       const kind = isNull ? 'null' : (colKinds[colIdx] ?? 'string');
-                      const hl = cellHighlight?.(toSourceRow(i), colIdx) ?? null;
+                      const hl = cellHighlight?.(sourceRowIdx, colIdx) ?? null;
                       const hlClass = hl ? CELL_DIFF_CLASS[hl] : '';
                       const inSel = selectionHasCell(cellSel, i, visualIdx);
                       const isActive =
@@ -1769,15 +2023,24 @@ export const DataGrid: React.FC<{
                         <td
                           key={colIdx}
                           data-diff={hl ?? undefined}
+                          data-dirty={isDirtyCell ? 'true' : undefined}
                           data-selected={inSel ? 'true' : undefined}
                           data-active={isActive ? 'true' : undefined}
                           data-pinned={isPinned ? 'true' : undefined}
-                          className={`${isPinned ? 'sticky z-[5]' : ''} px-3 overflow-hidden text-ellipsis ${cellBg} ${KIND_CELL_CLASS[kind]} ${
+                          className={`${isPinned ? 'sticky z-[5]' : ''} ${
+                            isEditing ? 'px-1' : 'px-3'
+                          } overflow-hidden text-ellipsis ${cellBg} ${KIND_CELL_CLASS[kind]} ${
                             isLastPinned ? 'border-r-2 border-r-cyan-500/50' : ''
                           } ${
                             emphasis && kind === 'string' ? 'font-semibold' : ''
                           } ${emphasis && kind === 'number' ? 'font-bold' : ''} ${
-                            inSel ? 'bg-sky-500/20 ring-1 ring-inset ring-sky-400/60' : ''
+                            isDirtyCell
+                              ? 'bg-amber-500/15 ring-1 ring-inset ring-amber-400/50'
+                              : ''
+                          } ${
+                            inSel && !isDirtyCell
+                              ? 'bg-sky-500/20 ring-1 ring-inset ring-sky-400/60'
+                              : ''
                           } ${
                             isActive ? 'outline outline-2 -outline-offset-2 outline-cyan-400' : ''
                           }`}
@@ -1787,7 +2050,13 @@ export const DataGrid: React.FC<{
                             maxWidth: w,
                             ...(isPinned ? { left: pinnedLeft } : {}),
                           }}
-                          title={hl ? `${hl}: ${title}` : title}
+                          title={
+                            isDirtyCell
+                              ? `Edited (staged): ${title}`
+                              : hl
+                                ? `${hl}: ${title}`
+                                : title
+                          }
                           onMouseDown={(e) => {
                             if (e.button !== 0) return;
                             if ((e.target as HTMLElement).closest('button, input, a')) return;
@@ -1795,8 +2064,15 @@ export const DataGrid: React.FC<{
                             beginCellSel(i, visualIdx, e.shiftKey, e.metaKey || e.ctrlKey);
                           }}
                           onDoubleClick={(e) => {
-                            // The whole row, without hunting for its number cell.
                             if ((e.target as HTMLElement).closest('button, input, a')) return;
+                            const colName = sourceColumns[colIdx] ?? '';
+                            if (inlineEdit?.canEditCell(colName)) {
+                              e.preventDefault();
+                              e.stopPropagation();
+                              startInlineEdit(i, colIdx);
+                              return;
+                            }
+                            // The whole row, without hunting for its number cell.
                             e.preventDefault();
                             selectRow(i, false, e.metaKey || e.ctrlKey);
                           }}
@@ -1813,13 +2089,73 @@ export const DataGrid: React.FC<{
                               x: e.clientX,
                               y: e.clientY,
                               colIdx,
-                              rowIdx: toSourceRow(i),
+                              rowIdx: sourceRowIdx,
                               viewRowIdx: i,
-                              value: cell,
+                              value: displayValue,
                             });
                           }}
                         >
-                          {linkColumns?.has(colIdx) && !isNull ? (
+                          {isEditing ? (
+                            <div
+                              className="flex items-center gap-1 w-full h-full"
+                              onClick={(e) => e.stopPropagation()}
+                              onMouseDown={(e) => e.stopPropagation()}
+                            >
+                              <input
+                                ref={inlineEditInputRef}
+                                type="text"
+                                autoFocus
+                                data-testid="sql-grid-inline-input"
+                                aria-label={`Edit ${editingCell.colName}`}
+                                value={editingCell.draft}
+                                onChange={(e) =>
+                                  setEditingCell((prev) =>
+                                    prev ? { ...prev, draft: e.target.value } : null
+                                  )
+                                }
+                                onKeyDown={(e) => {
+                                  e.stopPropagation();
+                                  if (e.key === 'Enter') {
+                                    e.preventDefault();
+                                    suppressBlurCommitRef.current = true;
+                                    commitInlineEdit(editingCell.draft);
+                                  } else if (e.key === 'Escape') {
+                                    e.preventDefault();
+                                    cancelInlineEdit();
+                                  }
+                                }}
+                                onBlur={(e) => {
+                                  if (suppressBlurCommitRef.current) {
+                                    suppressBlurCommitRef.current = false;
+                                    return;
+                                  }
+                                  const related = e.relatedTarget as HTMLElement | null;
+                                  if (related?.getAttribute('data-testid') === 'sql-grid-inline-null') {
+                                    return;
+                                  }
+                                  commitInlineEdit(editingCell.draft);
+                                }}
+                                className="min-w-0 flex-1 bg-slate-950 border border-cyan-400 rounded px-1.5 py-0.5 text-xs font-mono text-slate-100 outline-none"
+                              />
+                              <button
+                                type="button"
+                                data-testid="sql-grid-inline-null"
+                                title="Set cell to NULL"
+                                aria-label={`Set ${editingCell.colName} to NULL`}
+                                onMouseDown={(e) => {
+                                  e.preventDefault();
+                                  suppressBlurCommitRef.current = true;
+                                }}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  commitInlineEdit(null);
+                                }}
+                                className="shrink-0 rounded border border-slate-600 bg-slate-800 px-1 py-0.5 text-[9px] font-bold uppercase text-slate-300 hover:border-amber-400 hover:text-amber-200"
+                              >
+                                NULL
+                              </button>
+                            </div>
+                          ) : linkColumns?.has(colIdx) && !isNull ? (
                             <button
                               type="button"
                               data-testid={`grid-fk-link-${i}-${colIdx}`}
@@ -1829,7 +2165,7 @@ export const DataGrid: React.FC<{
                               // read the NEXT row's value.
                               onClick={(e) => {
                                 e.stopPropagation();
-                                onLinkClick?.(colIdx, toSourceRow(i));
+                                onLinkClick?.(colIdx, sourceRowIdx);
                               }}
                               // Rust ID color + solid underline — pale cyan was unreadable.
                               className="underline decoration-solid underline-offset-2 decoration-2 decoration-[var(--fox-grid-link)] text-[var(--fox-grid-link)] font-bold hover:brightness-110"
@@ -2111,6 +2447,19 @@ export const DataGrid: React.FC<{
                   }}
                 >
                   Open {openRowTarget(menu.colIdx, menu.rowIdx)} row
+                </button>
+              )}
+              {menu.kind === 'cell' && inlineEdit?.isDirty(menu.rowIdx, menu.colIdx) && (
+                <button
+                  type="button"
+                  data-testid="sql-grid-ctx-revert-cell"
+                  className="w-full text-left px-3 py-1.5 text-amber-300 hover:bg-slate-800"
+                  onClick={() => {
+                    inlineEdit.revertCell(menu.rowIdx, menu.colIdx);
+                    setMenu(null);
+                  }}
+                >
+                  Revert cell edit
                 </button>
               )}
               {menu.kind === 'cell' && (

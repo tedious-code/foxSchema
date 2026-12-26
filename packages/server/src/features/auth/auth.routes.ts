@@ -147,8 +147,21 @@ export function createAuthRoutes(
     res.send({ ok: true });
   });
 
-  const sendVerificationCode = async (user: AuthUser) =>
-    mailer.sendVerification(await auth.issueVerifyCode(user.id));
+  /**
+   * Accounts whose latest code went out, so the reminder says "the code we
+   * sent" only when one was. In memory: after a restart it offers to send one.
+   */
+  const codeSentTo = new Set<string>();
+  const sendVerificationCode = async (user: AuthUser) => {
+    // A new code replaces the last one, so an earlier success no longer counts.
+    codeSentTo.delete(user.id);
+    const delivery = await mailer.sendVerification(await auth.issueVerifyCode(user.id));
+    codeSentTo.add(user.id);
+    return delivery;
+  };
+  /** `sent`: a code is on its way. `off`: this install has no way to send one. */
+  const verificationMail = async (userId: string): Promise<'sent' | 'not_sent' | 'off'> =>
+    codeSentTo.has(userId) ? 'sent' : (await mailer.canSendVerification()) ? 'not_sent' : 'off';
 
   /**
    * The launch link `foxschema open` opens: exchange its one-time token for a
@@ -320,7 +333,9 @@ export function createAuthRoutes(
         workspace,
         launch,
         registration: launch ? await auth.registrationState() : null,
-        emailVerification: verification?.required ? { verified: verification.verified } : null,
+        emailVerification: verification?.required
+          ? { verified: verification.verified, ...(verification.verified ? {} : { mail: await verificationMail(user.id) }) }
+          : null,
       });
       return;
     }

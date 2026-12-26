@@ -1,7 +1,7 @@
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { readConfig, DEFAULT_DB_PATH } from './config';
-import { getDek } from './keyring';
+import { getDek, readLocalKeyFile } from './keyring';
 
 /**
  * Push the stored config + key into process.env so the shared backend modules
@@ -11,7 +11,9 @@ import { getDek } from './keyring';
  */
 export function applyEnv(): boolean {
   const c = readConfig();
-  const dek = process.env.FOXSCHEMA_KEY || getDek(c.email) || '';
+  // With an email the key is in the keychain; without one it is in the file the
+  // app made on its first start, and the app reads that same file.
+  const dek = process.env.FOXSCHEMA_KEY || (c.email ? getDek(c.email) : readLocalKeyFile()) || '';
   if (dek) process.env.APP_ENCRYPTION_KEY = dek;
   if (c.email) process.env.APP_USER_EMAIL = c.email;
   // The email-bound scheme needs an email. A key from the environment comes
@@ -36,10 +38,11 @@ export function applyEnv(): boolean {
  * its own wording, and the two had already drifted apart.
  */
 export function requireReady(): void {
-  if (!readConfig().setupComplete) {
-    throw new Error('Not set up yet — run `fox setup` first.');
-  }
-  if (!applyEnv()) {
+  const ready = checkReady();
+  if (ready.ready) return;
+  if (ready.reason === 'not-set-up') {
+    throw new Error('Not set up yet — start the app once with `foxschema`, or run `fox setup`.');
+  } else {
     throw new Error(
       'Encryption key unavailable (keychain locked or on a different machine). ' +
         'Re-run `fox setup`, or set FOXSCHEMA_KEY for headless use.'
@@ -53,7 +56,7 @@ export function requireReady(): void {
  * screen. Line commands use requireReady(), directly or through getContext().
  */
 export function checkReady(): { ready: true } | { ready: false; reason: 'not-set-up' | 'key-unreachable' } {
-  if (!readConfig().setupComplete) return { ready: false, reason: 'not-set-up' };
-  if (!applyEnv()) return { ready: false, reason: 'key-unreachable' };
-  return { ready: true };
+  // A key is all it takes: FOXSCHEMA_KEY alone is how a server with no keychain runs.
+  if (applyEnv()) return { ready: true };
+  return { ready: false, reason: readConfig().setupComplete ? 'key-unreachable' : 'not-set-up' };
 }

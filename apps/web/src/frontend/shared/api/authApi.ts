@@ -72,6 +72,12 @@ export interface RegistrationDue {
   required: boolean;
 }
 
+/** `mail`: a code was `sent`, none went out yet, or this install cannot send one (`off`). */
+export interface EmailVerification {
+  verified: boolean;
+  mail?: 'sent' | 'not_sent' | 'off';
+}
+
 /**
  * The signed-in session. `launch` is the owner of a personal install who came
  * in through `foxschema open` before creating an account; `registration` says
@@ -83,7 +89,7 @@ export interface SessionInfo {
   user: AuthUser;
   launch: boolean;
   registration: RegistrationDue | null;
-  emailVerification: { verified: boolean } | null;
+  emailVerification: EmailVerification | null;
   workspaceId?: string;
 }
 

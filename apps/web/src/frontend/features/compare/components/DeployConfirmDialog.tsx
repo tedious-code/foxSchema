@@ -6,6 +6,8 @@ interface Props {
   open: boolean;
   dialect: string;
   count: number;
+  /** Index changes of the deployed tables that were not ticked. */
+  omittedIndexCount?: number;
   dontAskAgain: boolean;
   onToggleDontAsk: (v: boolean) => void;
   onCancel: () => void;
@@ -13,7 +15,7 @@ interface Props {
 }
 
 /** Final "are you sure?" gate before a migration runs against the target. */
-export const DeployConfirmDialog: React.FC<Props> = ({ open, dialect, count, dontAskAgain, onToggleDontAsk, onCancel, onConfirm }) => {
+export const DeployConfirmDialog: React.FC<Props> = ({ open, dialect, count, omittedIndexCount = 0, dontAskAgain, onToggleDontAsk, onCancel, onConfirm }) => {
   if (!open) return null;
   return createPortal(
     <div
@@ -37,6 +39,11 @@ export const DeployConfirmDialog: React.FC<Props> = ({ open, dialect, count, don
             <span className="font-bold text-slate-100">{count}</span> object change{count === 1 ? '' : 's'}.
             This cannot be undone automatically.
           </p>
+          {omittedIndexCount > 0 && (
+            <p data-testid="deploy-omitted-indexes" className="text-xs text-amber-300 leading-relaxed">
+              {omittedIndexCount} index change{omittedIndexCount === 1 ? '' : 's'} on these tables {omittedIndexCount === 1 ? 'is' : 'are'} not included.
+            </p>
+          )}
           <label className="flex items-center gap-2 text-xs text-slate-400 cursor-pointer select-none">
             <input data-testid="deploy-dont-ask-again"
               type="checkbox"

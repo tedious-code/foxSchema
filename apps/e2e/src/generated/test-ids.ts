@@ -985,7 +985,7 @@ export const TestIds = {
       accountRegisterDismiss: 'account-register-dismiss',
       /** button · Create account */
       accountRegisterOpen: 'account-register-open',
-      /** form */
+      /** div */
       accountVerifyBanner: 'account-verify-banner',
       /** input · Verification code */
       accountVerifyCode: 'account-verify-code',
@@ -1249,6 +1249,8 @@ export const TestIds = {
       deployConfirmDialog: 'deploy-confirm-dialog',
       /** input */
       deployDontAskAgain: 'deploy-dont-ask-again',
+      /** p */
+      deployOmittedIndexes: 'deploy-omitted-indexes',
     },
     MigrationProgressPanel: {
       /** button · Dismiss migration results */
@@ -1261,6 +1263,8 @@ export const TestIds = {
       migrationDownloadPreMigration: 'migration-download-pre-migration',
       /** h4 */
       migrationFailed: 'migration-failed',
+      /** h4 */
+      migrationNothingRan: 'migration-nothing-ran',
       /** p */
       migrationOutcome: 'migration-outcome',
       /** h4 */
@@ -1293,6 +1297,8 @@ export const TestIds = {
       executeBtn: 'execute-btn',
       /** button */
       gitCommitBtn: 'git-commit-btn',
+      /** div */
+      migrateAddColumnWarning: 'migrate-add-column-warning',
       /** button */
       migrateCopyBlueprintDdl: 'migrate-copy-blueprint-ddl',
       /** button */
@@ -1303,10 +1309,16 @@ export const TestIds = {
       migrateDownloadSql: 'migrate-download-sql',
       /** input */
       migrateIgnoreCase: 'migrate-ignore-case',
+      /** button · Include them */
+      migrateIncludeIndexes: 'migrate-include-indexes',
       /** button */
       migrateInlineDiff: 'migrate-inline-diff',
+      /** div */
+      migrateOmittedIndexes: 'migrate-omitted-indexes',
       /** button · Open this SQL script in the SQL Editor bound to the Target connection */
       migrateOpenInSqlEditor: 'migrate-open-in-sql-editor',
+      /** button · View columns */
+      migrateReviewAddColumns: 'migrate-review-add-columns',
       /** button · Review conflicts */
       migrateReviewConflicts: 'migrate-review-conflicts',
       /** button · Review conflicts */
@@ -5087,6 +5099,8 @@ export const TestIds = {
       workflowListOpenInDesigner: (id: string | number) => `workflow-list-open-in-designer-${id}`,
       /** Button */
       workflowListRun: (id: string | number) => `workflow-list-run-${id}`,
+      /** p */
+      workflowsSharedNote: 'workflows-shared-note',
     },
     WorkflowView: {
       /** nav · Workflow */
@@ -5893,6 +5907,7 @@ export type TestId =
   | 'deploy-confirm-btn'
   | 'deploy-confirm-dialog'
   | 'deploy-dont-ask-again'
+  | 'deploy-omitted-indexes'
   | `diff-action-${string}`
   | `diff-action-${string}-${string}`
   | 'diff-add-row'
@@ -6354,6 +6369,7 @@ export type TestId =
   | `matrix-schema-${string}`
   | `matrix-section-${string}`
   | 'matrix-summary'
+  | 'migrate-add-column-warning'
   | 'migrate-copy-blueprint-ddl'
   | 'migrate-copy-sql'
   | 'migrate-cross-dialect-migration'
@@ -6362,8 +6378,11 @@ export type TestId =
   | 'migrate-dependency-warning-close'
   | 'migrate-download-sql'
   | 'migrate-ignore-case'
+  | 'migrate-include-indexes'
   | 'migrate-inline-diff'
+  | 'migrate-omitted-indexes'
   | 'migrate-open-in-sql-editor'
+  | 'migrate-review-add-columns'
   | 'migrate-review-conflicts'
   | 'migrate-review-dependencies'
   | 'migrate-show-unchanged-detail'
@@ -6384,6 +6403,7 @@ export type TestId =
   | 'migration-history-no-match'
   | 'migration-history-open-sql'
   | 'migration-history-search'
+  | 'migration-nothing-ran'
   | 'migration-outcome'
   | 'migration-partial'
   | 'migration-progress-item'
@@ -7583,6 +7603,7 @@ export type TestId =
   | `workflow-verify-rule-remove-${string}`
   | `workflow-verify-rule-value-${string}`
   | 'workflow-view'
+  | 'workflows-shared-note'
   | `workspace-invite-${string}`
   | 'workspace-invite-ceiling'
   | 'workspace-invite-email'

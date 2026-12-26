@@ -20,6 +20,7 @@ import {
 import type { CommittedMigrationRef, ConnectionConfig, SyncState } from './syncTypes';
 import type { MigrationStep } from '@foxschema/ui-shared';
 import { buildRef, buildMapping, formatNoSelectionSql, regenerateSql, buildIncludedDiffs, loadSqlGenerator, sqlGenerator } from './syncHelpers';
+import { objectsToSkip } from '../lib/skipPlan';
 import { toast } from '@/platform/toastStore';
 import { useUiStore } from '@/platform/uiStore';
 import {
@@ -191,6 +192,24 @@ export const useSyncStore = create<SyncState>()(
       return { succeeded: migrationSucceeded, changed: migrationSucceeded || migrationPartial };
     };
 
+    /** Run the current plan. Execute and Skip & retry both end here. */
+    const runCurrentPlan = async (): Promise<void> => {
+      const plan = get().currentMigrationPlan();
+      if (plan.length === 0) return;
+      // Committed and unchanged since: run it from its commit, so what reaches
+      // the database is exactly what was reviewed (the server reads the file).
+      const c = get().committedMigration;
+      const git = c && get().commitMatchesPlan() ? { repoId: c.repoId, branch: c.branch, commit: c.commit, path: c.path } : undefined;
+      const { succeeded, changed } = await runPlan(plan, git);
+      // The committed plan has run; running a teammate's migration from the Git
+      // view (runCommittedMigration) leaves it alone.
+      if (succeeded) set({ committedMigration: null });
+      // Auto-refresh the comparison so the diff list reflects what was just
+      // applied — after a partial (Skip failures) run too: the target changed.
+      // migrationProgress and migration result state are preserved across the refresh.
+      if (changed) await get().runSchemaComparison();
+    };
+
     return {
   // --- Initial States ---
   sourceConfig: {
@@ -252,6 +271,7 @@ export const useSyncStore = create<SyncState>()(
   migrationRolledBack: false,
   migrationPartial: false,
   migrationCommittedSteps: [],
+  migrationSkipped: [],
   committedMigration: null,
 
   // --- Actions ---
@@ -689,6 +709,10 @@ export const useSyncStore = create<SyncState>()(
     });
   },
 
+  includeIndexChanges: (tableNames) => {
+    for (const name of tableNames) get().setAllIndexSelection(name, true);
+  },
+
   loadSchemaList: async (side) => {
     const cfg = side === 'source' ? get().sourceConfig : get().targetConfig;
     try {
@@ -837,18 +861,26 @@ export const useSyncStore = create<SyncState>()(
       migrationRolledBack: false,
       migrationPartial: false,
       migrationCommittedSteps: [],
+      migrationSkipped: [],
     }),
 
   skipObjectAndRetry: async (objectName) => {
     const s = get();
-    // Deselect the failed object so the regenerated plan excludes it, then re-run.
-    const nextSelection = { ...s.syncSelection, [objectName]: false };
+    // Deselect the failed object, and what cannot run without it, so the
+    // regenerated plan excludes them, then re-run.
+    const skipped = objectsToSkip(s.currentMigrationPlan(), objectName);
+    const names = skipped.length ? skipped.map((o) => o.objectName) : [objectName];
+    const nextSelection = { ...s.syncSelection, ...Object.fromEntries(names.map((n) => [n, false])) };
+    // Unticked tables carry no index opt-ins (toggleSyncSelection does the same).
+    const nextIndex = withoutIndexOptIns(s.indexSelection, names);
     set({
       syncSelection: nextSelection,
+      indexSelection: nextIndex,
+      migrationSkipped: [...s.migrationSkipped, ...skipped],
       generatedSql: regenerateSql(s, {
         selection: nextSelection,
         memberSelection: s.memberSelection,
-        indexSelection: s.indexSelection,
+        indexSelection: nextIndex,
         columnSelection: s.columnSelection,
         triggerSelection: s.triggerSelection,
       }),
@@ -871,7 +903,15 @@ export const useSyncStore = create<SyncState>()(
       });
       return;
     }
-    await get().applyMigration();
+    if (get().currentMigrationPlan().length === 0) {
+      toast({
+        tone: 'warning',
+        title: 'Nothing left to run',
+        body: `${names.join(', ')} ${names.length === 1 ? 'was' : 'were'} skipped, and the plan had nothing else. The target was not changed.`,
+      });
+      return;
+    }
+    await runCurrentPlan();
   },
 
   currentMigrationPlan: () => cachedPlan(get()).plan,
@@ -885,23 +925,12 @@ export const useSyncStore = create<SyncState>()(
   },
 
   applyMigration: async () => {
-    const plan = get().currentMigrationPlan();
-    if (plan.length === 0) return;
-    // Committed and unchanged since: run it from its commit, so what reaches
-    // the database is exactly what was reviewed (the server reads the file).
-    const c = get().committedMigration;
-    const git = c && get().commitMatchesPlan() ? { repoId: c.repoId, branch: c.branch, commit: c.commit, path: c.path } : undefined;
-    const { succeeded, changed } = await runPlan(plan, git);
-    // The committed plan has run; running a teammate's migration from the Git
-    // view (runCommittedMigration) leaves it alone.
-    if (succeeded) set({ committedMigration: null });
-    // Auto-refresh the comparison so the diff list reflects what was just
-    // applied — after a partial (Skip failures) run too: the target changed.
-    // migrationProgress and migration result state are preserved across the refresh.
-    if (changed) await get().runSchemaComparison();
+    set({ migrationSkipped: [] });
+    await runCurrentPlan();
   },
 
   runCommittedMigration: async (ref, steps) => {
+    set({ migrationSkipped: [] });
     const { succeeded, changed } = await runPlan(steps, ref);
     if (changed && get().compareResult) await get().runSchemaComparison();
     return succeeded;

@@ -136,7 +136,7 @@ describe('verifying the admin\'s email', () => {
     expect(code).toBeTruthy();
     expect(verification.html).toContain(code);
 
-    expect((await call('GET', '/auth/me', undefined, admin)).json.emailVerification).toEqual({ verified: false });
+    expect((await call('GET', '/auth/me', undefined, admin)).json.emailVerification).toEqual({ verified: false, mail: 'sent' });
     expect((await call('POST', '/auth/verify', { code }, admin)).status).toBe(200);
     expect((await call('GET', '/auth/me', undefined, admin)).json.emailVerification).toEqual({ verified: true });
   });

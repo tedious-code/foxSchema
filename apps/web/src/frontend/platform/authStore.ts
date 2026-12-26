@@ -17,13 +17,14 @@ import {
   apiVerifyEmail,
   type AuthUser,
   type DemoModeInfo,
+  type EmailVerification,
   type RegistrationDue,
   type SessionInfo,
   type SetupState,
   type UserPreferences,
 } from '@/shared/api/authApi';
 import { onWorkspaceUnavailable } from '@/shared/api/client';
-import { followServerWorkspace } from '@/shared/lib/editorWorkspaceStorage';
+import { followServerWorkspace, followSignedInUser } from '@/shared/lib/editorWorkspaceStorage';
 import { reloadPage } from '@/shared/lib/reloadPage';
 import type { Permission } from '@/shared/lib/permissions';
 import { userCan } from '@/shared/lib/permissions';
@@ -52,7 +53,7 @@ interface AuthState {
   /** For a launch session: when the account is due. */
   registration: RegistrationDue | null;
   /** Set for an account asked to verify its email. */
-  emailVerification: { verified: boolean } | null;
+  emailVerification: EmailVerification | null;
   /** The "Create your account" dialog a launch session opens from the banner or the profile menu. */
   registerDialogOpen: boolean;
   setRegisterDialogOpen: (open: boolean) => void;
@@ -105,6 +106,9 @@ function takeSignedInMark(): boolean {
   return true;
 }
 
+/** After the account is created, long enough for the mail service to have answered. */
+const CODE_SENT_CHECK_MS = 5_000;
+
 const SESSION_NOT_KEPT = 'You signed in, but this browser did not keep it. Allow cookies for this site, then try again.';
 
 /**
@@ -141,7 +145,19 @@ function startState(setupState: SetupState, session: SessionInfo | null): Partia
  */
 function followSessionWorkspace(session: SessionInfo | null): boolean {
   if (!session?.workspaceId) return false;
-  if (followServerWorkspace(session.workspaceId) !== 'moved') return false;
+  if (followServerWorkspace(session.workspaceId, session.user?.id) !== 'moved') return false;
+  reloadPage();
+  return true;
+}
+
+/**
+ * An account signed in on a page another one used: that one's tabs, query
+ * results and typed passwords are still in memory, and the two may share a
+ * workspace. Reload before showing anything; the session cookie carries the
+ * sign-in across. Returns true when it is reloading.
+ */
+function reloadForNewUser(user: AuthUser): boolean {
+  if (followSignedInUser(user.id) !== 'moved') return false;
   reloadPage();
   return true;
 }
@@ -211,6 +227,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
   refreshMe: async () => {
     const session = await apiSession();
+    // Someone else signed in from another tab.
+    if (session?.user && reloadForNewUser(session.user)) return;
     set({
       user: session?.user ?? null,
       status: statusFor(session?.user ?? null),
@@ -224,6 +242,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     set({ busy: true, error: null });
     try {
       const user = await apiLogin(email, password);
+      if (reloadForNewUser(user)) return;
       set({ user, status: statusFor(user), busy: false, ...SIGNED_OUT });
       // Whether this account still has its email to verify.
       // And which workspace it opened: the one this browser remembers may
@@ -244,6 +263,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     set({ busy: true, error: null });
     try {
       const user = await apiSetup(email, password, code, subscribe);
+      if (reloadForNewUser(user)) return;
       // The new account is asked to verify its email; the code is on its way.
       set({
         user,
@@ -254,6 +274,12 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         registration: null,
         emailVerification: { verified: false },
       });
+      // Whether the code went out: the server sends it after answering.
+      setTimeout(() => {
+        void apiSession().then((session) => {
+          if (session?.emailVerification && get().user?.id === user.id) set({ emailVerification: session.emailVerification });
+        });
+      }, CODE_SENT_CHECK_MS);
     } catch (e: unknown) {
       set({
         error: e instanceof Error ? e.message : 'Setup failed',
@@ -266,6 +292,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     set({ busy: true, error: null });
     try {
       const user = await apiRedeemCode(code, password, subscribe);
+      if (reloadForNewUser(user)) return true;
       set({ user, status: statusFor(user), busy: false, ...SIGNED_OUT });
       return true;
     } catch (e: unknown) {
@@ -317,6 +344,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         set({ emailVerification: { verified: true } });
         return { ok: true, message: 'Your email is already verified.' };
       }
+      set({ emailVerification: { verified: false, mail: 'sent' } });
       return { ok: true, message: `Code sent to ${sent.email ?? 'your email'}. It works for 30 minutes.` };
     } catch (e: unknown) {
       return { ok: false, message: e instanceof Error ? e.message : 'Could not send the code.' };

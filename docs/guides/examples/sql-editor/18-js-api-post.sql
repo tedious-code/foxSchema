@@ -1,4 +1,5 @@
--- @js
+-- @node
+// @node runs on the Fox server: a cell in the browser cannot call other sites.
 // Query string, custom headers, and JSON body (httpbin echoes them back).
 const url = new URL('https://httpbin.org/post');
 url.searchParams.set('source', 'foxschema');

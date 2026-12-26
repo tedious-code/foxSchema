@@ -7,6 +7,8 @@ import { runDoctor } from './commands/doctor';
 import { runResetPassword } from './commands/reset-password';
 import { addConnection, listConnections, removeConnection } from './commands/connections';
 import { runCompare } from './commands/compare';
+import { runLint } from './commands/lint';
+import { runMcp } from './commands/mcp';
 import { runSnapshot } from './commands/snapshot';
 import { runMigrate } from './commands/migrate';
 import { runSearch } from './commands/search';
@@ -53,6 +55,8 @@ Examples:
   $ foxschema connections add                         Save a connection (prompts for details)
   $ foxschema compare --source prod --target staging  Diff two saved connections
   $ foxschema migrate --source prod --target staging  Dry run — preview the migration SQL
+  $ foxschema lint migrations --dialect postgres      Find what a migration would break
+  $ foxschema mcp --connection dev                    Let an AI tool read a saved connection
   $ foxschema tui                                     Interactive terminal UI
   $ foxschema drivers install db2                     Opt-in DB2 driver
   $ foxschema shortcut                                Put a Fox icon on your Desktop
@@ -178,6 +182,22 @@ program
   .option('--continue-on-error', 'skip a failed object and continue instead of rolling back the whole run')
   .option('--include-indexes', 'also migrate index CREATE/DROP/ALTER changes (excluded by default)')
   .action((opts) => runMigrate(opts));
+
+program
+  .command('lint [paths...]')
+  .description('Read migration files for data loss, locks and other trouble (connects to nothing). Exit 0 = passed, 1 = findings, 2 = could not check')
+  .option('--dialect <dialect>', 'the database the files are for')
+  .option('--format <format>', 'text | json | github (annotations on the pull request)', 'text')
+  .option('--fail-on <level>', 'error | warning | none', 'error')
+  .option('--rules', 'list the rules')
+  .action((paths, opts) => runLint(paths, opts));
+
+program
+  .command('mcp')
+  .description('MCP server on stdin/stdout: lets an AI tool read the saved connections you name, never change them')
+  .option('--connection <name...>', 'saved connection names or ids the tool may read')
+  .option('--schema-only', 'share table definitions but never rows')
+  .action((opts) => runMcp(opts));
 
 const history = program.command('history').description('Migration run history');
 history.command('list').description('List recent migration runs').action(() => listHistory());

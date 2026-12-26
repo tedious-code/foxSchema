@@ -139,6 +139,7 @@ modules/     One folder per feature domain.
 | `sql-editor` | FoxScript parsing, code cells, SELECT aliasing, column origins |
 | `access` | Permission intent, effective access, GRANT/REVOKE and account DDL (facades; emitters live in `providers/<dialect>`) |
 | `utilities` | DBA queries: server insights, index fragmentation (`isSafeIndexFragmentationCustomSql`: one read-only SELECT; Db2 defrag is `providers/db2/db2.index-fragmentation.ts`), backup/restore command builders, SQL Tracer, safe column change (`planColumnChange` in `column-change.ts`; per-engine SQL in `providers/<d>/*.column-change.ts`, registered in `column-change.registry.ts` — all 14 SQL engines; omit one to answer "not yet"). A type change is `alterTypeSteps` in place by default; large-table mode is `rebuildSteps` + `progressSql` (`columnChangeLargeTable`). Safe Index Advisor, Health Scorecard, Server Config drift, and Top-SQL Profiler live in the web feature (`apps/web/.../utilities/lib` and `access/top-sql.service.ts` / `server-config.service.ts` on the server). |
+| `migration-lint` | What a migration script would break, read from its text (`foxschema lint`, the MCP server) |
 | `command-mode` | Per-engine CLI command builders |
 | `capabilities` | Which feature each engine supports, and the reason when not |
 

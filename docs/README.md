@@ -40,6 +40,7 @@ Images and video for the README live in `demo/` and `images/`.
 | Using the app, screen by screen | [user-guide.md](guides/user-guide.md) |
 | Server deploy, env, encryption, SSO, email | [DEPLOYMENT.md](guides/DEPLOYMENT.md) |
 | Sending email through Gmail (Nodemailer, and Fox) | [gmail-smtp.md](guides/gmail-smtp.md) |
+| AI tools (MCP) and checking migrations in CI | [ai-and-ci.md](guides/ai-and-ci.md) |
 | Workflow engine | [workflow.md](guides/workflow.md) |
 | Cutting a release | [publish.md](guides/publish.md) |
 | Refresh the Homebrew formula after npm publish | [packaging/homebrew/README.md](../packaging/homebrew/README.md) |

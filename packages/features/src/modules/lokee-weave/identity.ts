@@ -27,6 +27,16 @@ export interface DatabaseIdentityInput {
   instanceFingerprint?: string | null;
 }
 
+/**
+ * The schema a blank one stands for. A SQLite file has one schema of its own,
+ * `main`, and a connection may be saved with or without naming it: both are
+ * the same database, and must grow one history.
+ */
+export function namedSchema(dialect: string, schema: string | null | undefined): string | null {
+  if (schema?.trim()) return schema;
+  return dialect.trim().toLowerCase() === 'sqlite' ? 'main' : (schema ?? null);
+}
+
 /** Empty and whitespace-only both mean "not supplied". */
 function part(value: string | null | undefined): string {
   return (value ?? '').trim().toLowerCase();

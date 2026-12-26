@@ -53,6 +53,7 @@ export {
 export {
   databaseIdentity,
   databaseIdentityText,
+  namedSchema,
   type DatabaseIdentityInput,
 } from './identity.js';
 export {

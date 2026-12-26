@@ -698,7 +698,8 @@ export const ConnectionModal: React.FC<Props> = ({
                 >
                   :memory:
                 </button>
-                {selDialect === 'sqlite' && (
+                {/* Seeded by scripts/seed: these files exist only on a developer's machine. */}
+                {selDialect === 'sqlite' && import.meta.env.DEV && (
                   <>
                     <button
                       type="button"

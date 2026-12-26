@@ -264,6 +264,18 @@ describe('another connection as the baseline', () => {
       service.create(alice, input(connectionId, { baseline: { kind: 'connection', connectionId } }))
     ).rejects.toMatchObject({ code: 'invalid_input' });
   });
+
+  it('refuses itself when only one side names the schema of a SQLite file', async () => {
+    const { id: connectionId } = await connections.create(alice, {
+      name: 'No schema',
+      dialect: 'sqlite',
+      schema: '',
+      option: { database: database().path } as never,
+    });
+    await expect(
+      service.create(alice, input(connectionId, { baseline: { kind: 'connection', connectionId, schema: 'main' } }))
+    ).rejects.toMatchObject({ code: 'invalid_input' });
+  });
 });
 
 describe('a check that cannot finish', () => {

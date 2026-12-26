@@ -61,7 +61,7 @@ export function sanitizeVarsForCodeCell(variables: VarLike[]): CodeCellVars {
   return out;
 }
 
-/** Shadow browser APIs except `fetch` (allowed for async HTTP). */
+/** Shadow browser APIs except `fetch`, which the page's `connect-src` limits to Fox itself. */
 const SANDBOX_PREAMBLE = `
 "use strict";
 var XMLHttpRequest = undefined;

@@ -1,4 +1,5 @@
--- @ts
+-- @nodets
+// @nodets runs on the Fox server: a cell in the browser cannot call other sites.
 type HttpBinGet = { url?: string; origin?: string };
 
 const res = await fetch('https://httpbin.org/get');
@@ -7,6 +8,6 @@ return [{
   status: res.status,
   url: json.url ?? '',
   origin: json.origin ?? '',
-  runtime: 'browser-ts',
+  runtime: 'node-ts',
 }];
 -- @end

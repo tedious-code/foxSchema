@@ -226,7 +226,7 @@ export const WriteConfirmDialog: React.FC<Props> = ({
                         {noWhere ? ' · no WHERE' : ''}
                       </span>
                     )}
-                    <span className="text-slate-400 truncate min-w-0">{s.replace(/\s+/g, ' ')}</span>
+                    <span className={`text-slate-400 min-w-0 ${writeStatements.length === 1 ? 'break-words' : 'truncate'}`}>{s.replace(/\s+/g, ' ')}</span>
                   </div>
                 );
               })}

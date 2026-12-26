@@ -218,6 +218,11 @@ export class AuthMailer {
     if (!res.ok) throw new Error(`The Fox mail service could not send it (${res.status}).`);
   }
 
+  /** Whether {@link sendVerification} has anything to send through. */
+  async canSendVerification(): Promise<boolean> {
+    return !!(await this.settings.mail()) || !!verifyMailServiceUrl();
+  }
+
   /**
    * Send an email-verification code: through this install's mail server when
    * one is set up, else through the Fox mail service, which is sent the

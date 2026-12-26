@@ -183,6 +183,23 @@ function runInWorker(args: {
   });
 }
 
+/** What each browser says when it refuses or fails a fetch: Chrome and Edge, Firefox, Safari. */
+const FETCH_FAILED = /failed to fetch|networkerror when attempting to fetch|^(?:typeerror: )?load failed$/i;
+
+/**
+ * A browser cell may only call Fox itself (the page's `connect-src`), and the
+ * browser reports a blocked call as the same bare "Failed to fetch" as a dead
+ * network. Say what to change.
+ */
+function explainBlockedFetch(result: SqlStatementResult, kind: string): SqlStatementResult {
+  if (result.ok || !FETCH_FAILED.test(result.error ?? '')) return result;
+  const server = kind === 'ts' ? '-- @nodets' : '-- @node';
+  return {
+    ...result,
+    error: `${result.error}. This cell runs in your browser, where Fox does not let it call other sites. Start it with ${server} instead of -- @${kind} to run it on the Fox server.`,
+  };
+}
+
 /**
  * Execute a fenced code cell. Returns the same shape as SQL statement results.
  * Also returns parsed `@set` directives so the store can apply them.
@@ -264,11 +281,11 @@ export async function runCodeCell(
   const WorkerCtor = await loadWorkerCtor();
   if (!WorkerCtor) {
     return {
-      result: toStatementResult(await executeCodeCell(execArgs), started),
+      result: explainBlockedFetch(toStatementResult(await executeCodeCell(execArgs), started), prepared.kind),
       directives: prepared.directives,
     };
   }
 
   const result = await runInWorker({ WorkerCtor, ...execArgs, timeoutMs, started });
-  return { result, directives: prepared.directives };
+  return { result: explainBlockedFetch(result, prepared.kind), directives: prepared.directives };
 }

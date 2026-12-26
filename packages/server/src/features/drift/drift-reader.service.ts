@@ -10,7 +10,7 @@
  */
 import { existsSync } from 'node:fs';
 import { resolveAuthMethod } from '@foxschema/db';
-import { schemaCompareBlocker } from '@foxschema/features';
+import { namedSchema, schemaCompareBlocker } from '@foxschema/features';
 import type { DriftBaseline } from '@foxschema/shared';
 import { publicThrownMessage, ServiceError } from '../../platform/contracts/actor';
 import { embeddedFilePath, type ConnectionResolver, type ResolvedConnection } from '../../platform/connections/resolve';
@@ -144,7 +144,8 @@ export class DriftReader {
     const other = await this.resolve(scope, baseline);
     this.assertComparable(target.dialect, other.dialect);
     // It would always match, and look like a working monitor.
-    if (baseline.connectionId === watched.connectionId && other.schema === target.schema) {
+    const sameSchema = namedSchema(other.dialect, other.schema) === namedSchema(target.dialect, target.schema);
+    if (baseline.connectionId === watched.connectionId && sameSchema) {
       throw new ServiceError('invalid_input', 'The baseline is the same connection and schema as the one being watched. Choose another.');
     }
     return other.schema;

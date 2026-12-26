@@ -45,7 +45,7 @@ describe('PeekRowEditor preview · Oracle dates', () => {
     );
     fireEvent.click(screen.getByTestId('peek-row-submit'));
     const sql = screen.getByTestId('peek-row-preview-sql').textContent ?? '';
-    expect(sql).toContain("TO_DATE(:2, 'YYYY-MM-DD HH24:MI:SS')");
-    expect(sql).toContain("TO_TIMESTAMP(:3, 'YYYY-MM-DD HH24:MI:SS.FF')");
+    expect(sql).toContain("TO_DATE('2024-01-15', 'YYYY-MM-DD HH24:MI:SS')");
+    expect(sql).toContain("TO_TIMESTAMP('2024-01-15 10:20:30.5', 'YYYY-MM-DD HH24:MI:SS.FF')");
   });
 });

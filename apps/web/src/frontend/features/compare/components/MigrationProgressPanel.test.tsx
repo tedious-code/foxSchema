@@ -114,3 +114,36 @@ describe('MigrationProgressPanel outcome', () => {
     expect(screen.getByTestId('migration-clear-migration-progress').getAttribute('aria-label')).toMatch(/Dismiss/);
   });
 });
+
+describe('MigrationProgressPanel when something was left out', () => {
+  const ok = { objectName: 'ORDERS', objectType: 'TABLE', action: 'ALTER', status: 'SUCCESS' };
+  const done = { ...base, migrationError: null, migrationProgress: [ok] };
+
+  it('names what Skip & retry left out, and does not call it a plain success', () => {
+    state = {
+      ...done,
+      migrationSkipped: [
+        { objectName: 'CUSTOMERS', objectType: 'TABLE', action: 'ALTER', reason: 'Skipped by you after it failed.' },
+        { objectName: 'V_TIERS', objectType: 'VIEW', action: 'CREATE', reason: 'Not run: it uses CUSTOMERS, which was skipped.' },
+      ],
+    };
+    render(<MigrationProgressPanel />);
+    expect(screen.getByTestId('migration-complete').textContent).toMatch(/Completed, 2 Skipped/);
+    expect(screen.getByTestId('migration-summary').textContent).toMatch(/1 object\(s\) deployed.*2 not applied/);
+    const rows = screen.getAllByTestId('migration-progress-item').map((r) => [r.dataset.object, r.dataset.status]);
+    expect(rows).toEqual([['ORDERS', 'SUCCESS'], ['CUSTOMERS', 'SKIPPED'], ['V_TIERS', 'SKIPPED']]);
+  });
+
+  it('says nothing was changed when every step was only comments', () => {
+    state = { ...done, migrationProgress: [{ ...ok, status: 'SKIPPED', error: 'Nothing ran' }] };
+    render(<MigrationProgressPanel />);
+    expect(screen.getByTestId('migration-nothing-ran').textContent).toMatch(/Nothing Was Changed/);
+    expect(document.body.textContent).not.toMatch(/Migration Complete/);
+  });
+
+  it('still says Migration Complete when all of it ran', () => {
+    state = done;
+    render(<MigrationProgressPanel />);
+    expect(screen.getByTestId('migration-complete').textContent).toMatch(/Migration Complete/);
+  });
+});

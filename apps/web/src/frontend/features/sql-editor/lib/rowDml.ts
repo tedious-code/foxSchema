@@ -375,6 +375,7 @@ export function buildPeekUpdate(opts: {
     sql: rendered.text,
     params: rendered.params,
     displaySql: rendered.text,
+    literalSql: renderSqlQuery(query, dialect, { inlineValues: true }).text,
   };
 }
 
@@ -506,6 +507,7 @@ export function buildPeekDelete(opts: {
     sql: rendered.text,
     params: rendered.params,
     displaySql: rendered.text,
+    literalSql: renderSqlQuery(query, dialect, { inlineValues: true }).text,
   };
 }
 

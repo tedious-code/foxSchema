@@ -20,16 +20,20 @@
  *   4. Workflows are outside the package folder, and ones that 0.3.89 and older
  *      kept inside it survive an update.
  *
- * Everything runs in a temp HOME with its own keys and database, and nothing
+ *   5. `foxschema lint` reads a file, and `foxschema mcp` answers with nothing but
+ *      protocol on stdout.
+ *
+ * Everything runs in a temp HOME with its own database, and nothing
  * is sent to foxschema.com (sign-up, mail and update feeds are off). Needs the
  * network to install the package's dependencies. Publishes nothing.
  */
 import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -60,10 +64,11 @@ const freePort = () =>
 
 const work = mkdtempSync(join(tmpdir(), 'fox-cli-smoke-'));
 const home = join(work, 'home');
-const data = join(home, 'data');
-mkdirSync(data, { recursive: true });
+mkdirSync(home, { recursive: true });
 const port = await freePort();
 const base = `http://127.0.0.1:${port}`;
+// No key and no `foxschema setup`: Fox makes its own on the first start, as for
+// most people. Given a key, this once hid that no terminal command could find it.
 const env = {
   PATH: process.env.PATH,
   HOME: home,
@@ -71,9 +76,6 @@ const env = {
   XDG_DATA_HOME: join(home, '.local', 'share'),
   XDG_STATE_HOME: join(home, '.local', 'state'),
   XDG_CACHE_HOME: join(home, '.cache'),
-  FOXSCHEMA_KEY: randomBytes(32).toString('hex'),
-  APP_DB_PATH: join(data, 'foxschema.db'),
-  FOXFLOW_ENCRYPTION_KEY: randomBytes(32).toString('hex'),
   SIGNUP_WEBHOOK_URL: 'off',
   UPDATE_FEED_URL: 'off',
   FOX_VERIFY_MAIL_URL: 'off',
@@ -160,6 +162,25 @@ try {
     status = (await call('GET', `/api/workflow/engine/runs/${runId}`)).json?.status ?? status;
   }
   check('test run succeeded in the sandbox', status === 'succeeded', status);
+
+  step('lint and mcp');
+  const migration = join(work, 'drop.sql');
+  writeFileSync(migration, 'DROP TABLE a;');
+  const linted = JSON.parse(fox('lint', migration, '--dialect', 'postgres', '--format', 'json', '--fail-on', 'none'));
+  check('lint finds a dropped table', linted[0]?.rule === 'drop-table', JSON.stringify(linted));
+  const shop = join(work, 'shop.db');
+  new DatabaseSync(shop).exec('CREATE TABLE t (id INTEGER); INSERT INTO t VALUES (7);');
+  const connection = await call('POST', '/api/connections', { name: 'shop', dialect: 'sqlite', schema: 'main', option: { database: shop } });
+  check('connection saved', connection.status < 300, `${connection.status} ${JSON.stringify(connection.json).slice(0, 200)}`);
+  const ask = (sql) => ({ jsonrpc: '2.0', id: sql, method: 'tools/call', params: { name: 'run_query', arguments: { connection: 'shop', sql } } });
+  const answers = run(join(work, 'install', 'bin', 'foxschema'), ['mcp', '--connection', 'shop'], {
+    env,
+    stdio: ['pipe', 'pipe', 'inherit'],
+    input: [ask('SELECT id FROM t'), ask('DELETE FROM t')].map((m) => JSON.stringify(m)).join('\n'),
+  }).trim().split('\n').map((line) => JSON.parse(line));
+  const answer = (sql) => answers.find((a) => a.id === sql)?.result;
+  check('mcp reads a row', answer('SELECT id FROM t')?.content[0].text.includes('[[7]]'), JSON.stringify(answers).slice(0, 300));
+  check('mcp refuses a write', answer('DELETE FROM t')?.isError === true);
 
   step('an update keeps the workflows');
   const packageDir = join(work, 'install', process.platform === 'win32' ? '' : 'lib', 'node_modules', 'foxschema');

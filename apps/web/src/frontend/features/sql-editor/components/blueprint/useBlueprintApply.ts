@@ -6,7 +6,7 @@
  * What the table blueprint does with its statements: insert them into the
  * editor, or run them, asking first where it must.
  */
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { executeSql } from '@/shared/api/sqlApi';
 import { insertAtCursor } from '../../lib/sqlEditorBridge';
 import { executableSqlStatements } from '../../lib/tableBlueprintSql';
@@ -40,12 +40,17 @@ export function useBlueprintApply({
   const [applying, setApplying] = useState(false);
   const [confirmWrite, setConfirmWrite] = useState(false);
   const [confirmDrop, setConfirmDrop] = useState(false);
-  const [toast, setToast] = useState<string | null>(null);
+  const [toast, setToast] = useState<{ message: string; ms: number } | null>(null);
 
-  const flashToast = (message: string, ms: number) => {
-    setToast(message);
-    setTimeout(() => setToast(null), ms);
-  };
+  // The timer belongs to the message, so closing the modal or showing another
+  // message stops it.
+  useEffect(() => {
+    if (!toast) return;
+    const timer = setTimeout(() => setToast(null), toast.ms);
+    return () => clearTimeout(timer);
+  }, [toast]);
+
+  const flashToast = (message: string, ms: number) => setToast({ message, ms });
 
   const insertSql = () => {
     if (statements.length === 0) return;
@@ -117,7 +122,7 @@ export function useBlueprintApply({
 
   return {
     applying,
-    toast,
+    toast: toast?.message ?? null,
     confirmWrite,
     confirmDrop,
     cancelWrite: () => setConfirmWrite(false),

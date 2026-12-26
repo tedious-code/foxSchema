@@ -180,13 +180,16 @@ describe('indexes', () => {
     expect(insertedSql()).not.toContain('ix_a');
   });
 
-  it('hides the Undo rows when every index is dropped', () => {
+  it('keeps the Undo rows when every index is dropped', () => {
     openEdit('postgres');
     click('blueprint-index-drop-ix_orders_status');
-    expect(maybe('blueprint-index-undo-drop-ix_orders_status')).not.toBeNull();
     click('blueprint-index-drop-ux_orders_ref');
-    expect(maybe('blueprint-index-undo-drop-ix_orders_status')).toBeNull();
+    expect(modal()).not.toContain('No indexes');
     expect(insertedSql()).toContain('ix_orders_status');
+    click('blueprint-index-undo-drop-ix_orders_status');
+    click('blueprint-index-undo-drop-ux_orders_ref');
+    expect(maybe('blueprint-index-drop-ix_orders_status')).not.toBeNull();
+    expect(insertedSql()).toBe('');
   });
 
   it('collapses a long column list until asked', () => {
@@ -267,14 +270,14 @@ describe('foreign keys', () => {
     expect(insertedSql()).toBe('');
   });
 
-  // Current behaviour, not a wish: with nothing else listed the section shows
-  // its empty text, and the struck-through row with its Undo goes with it.
-  it('hides the Undo row when the only key is dropped', () => {
+  it('keeps the Undo row when the only key is dropped', () => {
     openEdit('postgres');
     click('blueprint-fk-drop-fk_orders_customer');
-    expect(maybe('blueprint-fk-undo-drop-fk_orders_customer')).toBeNull();
-    expect(modal()).toContain('No foreign keys');
+    expect(modal()).not.toContain('No foreign keys');
     expect(insertedSql()).toContain('fk_orders_customer');
+    click('blueprint-fk-undo-drop-fk_orders_customer');
+    expect(maybe('blueprint-fk-drop-fk_orders_customer')).not.toBeNull();
+    expect(insertedSql()).toBe('');
   });
 });
 
@@ -311,11 +314,14 @@ describe('triggers', () => {
     expect(insertedSql()).toBe('');
   });
 
-  it('hides the Undo row when the only trigger is dropped', () => {
+  it('keeps the Undo row when the only trigger is dropped', () => {
     openEdit('postgres');
     click('blueprint-trigger-drop-trg_orders_audit');
-    expect(maybe('blueprint-trigger-undo-drop-trg_orders_audit')).toBeNull();
+    expect(modal()).not.toContain('No triggers');
     expect(insertedSql()).toContain('trg_orders_audit');
+    click('blueprint-trigger-undo-drop-trg_orders_audit');
+    expect(maybe('blueprint-trigger-drop-trg_orders_audit')).not.toBeNull();
+    expect(insertedSql()).toBe('');
   });
 
   it('opening one add form closes the others', () => {

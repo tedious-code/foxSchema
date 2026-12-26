@@ -106,6 +106,7 @@ export function IndexesSection({
       )}
     <div className="bg-sky-950/20 border border-sky-400/25 rounded-xl">
       {existing.length === 0 &&
+      droppedNames.size === 0 &&
       pending.length === 0 &&
       !formOpen ? (
         <p className="px-3 py-3 text-[12px] text-slate-500">

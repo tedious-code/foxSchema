@@ -158,8 +158,10 @@ async function defaultClient(context: PipeContext): Promise<MysqlClient> {
   if (typeof where === 'string' && where.trim()) {
     assertSecretAllowsSql(secret, sqlConditionProbe(where.trim()), 'mysql', 'source.db.mysql');
   }
+  const { mysqlConnectError, mysqlKeyRetrieval } = await import('@foxschema/db');
   const mysql = await import('mysql2/promise');
   const connection = await mysql.createConnection({
+    ...mysqlKeyRetrieval(secret as Record<string, unknown>),
     ...(secret as Record<string, unknown>),
     // Keep the wire text for types a JS value cannot hold exactly. `DATETIME`
     // and `TIMESTAMP` become `Date` otherwise, which is milliseconds — MySQL
@@ -169,6 +171,8 @@ async function defaultClient(context: PipeContext): Promise<MysqlClient> {
     decimalNumbers: false,
     supportBigNumbers: true,
     bigNumberStrings: true,
+  }).catch((error: unknown) => {
+    throw mysqlConnectError(error);
   });
   return {
     connect: async () => undefined,

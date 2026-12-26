@@ -7,6 +7,7 @@
  */
 import type { CredentialStore } from '@foxschema/workflow-engine';
 import type { SqlProbe } from '@foxschema/workflow-engine';
+import { mysqlConnectError, mysqlKeyRetrieval } from '@foxschema/db';
 
 /**
  * The database side of a cron precondition.
@@ -52,10 +53,15 @@ export function createSqlProbe(credentials: CredentialStore): SqlProbe {
         end(): Promise<void>;
       }>;
     };
-    const connection = await mysql.createConnection({
-      ...(secret as Record<string, unknown>),
-      connectTimeout: timeoutMs,
-    });
+    const connection = await mysql
+      .createConnection({
+        ...mysqlKeyRetrieval(secret as Record<string, unknown>),
+        ...(secret as Record<string, unknown>),
+        connectTimeout: timeoutMs,
+      })
+      .catch((error: unknown) => {
+        throw mysqlConnectError(error);
+      });
     try {
       // mysql2 takes the cap as a query option; `rows` may also be a result
       // header for non-SELECT statements, which `assertReadOnly` has already

@@ -1,4 +1,5 @@
 import { createRequire } from 'node:module';
+import { mysqlConnectError, mysqlKeyRetrieval } from '@foxschema/db';
 import type { Dialect, MetadataStore, RunResult, SqlParam } from './types';
 import { toMysqlIdentifiers as toMysql } from './sql-dialect';
 
@@ -18,8 +19,13 @@ export class MysqlStore implements MetadataStore {
 
   async init(): Promise<void> {
     const mysql = require('mysql2/promise');
-    this.pool = mysql.createPool(this.connectionString) as MysqlPool;
-    await this.pool.query('SELECT 1');
+    const uri = this.connectionString;
+    this.pool = mysql.createPool({ ...mysqlKeyRetrieval({ uri }), uri }) as MysqlPool;
+    try {
+      await this.pool.query('SELECT 1');
+    } catch (error) {
+      throw mysqlConnectError(error, 'Add ?ssl={"rejectUnauthorized":true} to APP_DB_URL to turn on TLS.');
+    }
   }
 
   private get db(): MysqlPool {

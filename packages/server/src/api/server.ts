@@ -17,6 +17,7 @@ import { bootFeatures, composeFeatures, createFeatureContext, FEATURES } from '.
 import { DEFAULT_API_PORT } from '../defaultApiPort';
 import { assertListenPosture } from '../platform/runtime/deployment';
 import { asAppLogger, getLogger } from '../platform/logger/logger';
+import { flushSentry } from '../platform/logger/sentry';
 import type { RouteDefinition } from '../platform/http/router';
 
 /** Largest request body the API accepts. Enforced by Fastify as bytes arrive. */
@@ -61,6 +62,7 @@ export function installShutdownHandlers(close: () => Promise<void> | void): void
     getLogger().info({ component: 'server', signal }, 'shutting down — closing connection pools');
     await ConnectionFactory.closeAll();
     await close();
+    await flushSentry();
     process.exit(0);
   };
   process.on('SIGTERM', () => void shutdown('SIGTERM'));

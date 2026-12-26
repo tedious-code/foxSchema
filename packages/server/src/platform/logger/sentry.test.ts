@@ -13,6 +13,7 @@ import {
   scrubSentryEvent,
   scrubSentryLog,
   scrubSentryTransaction,
+  scrubSentryValue,
   scrubSqlAndCredentials,
 } from './sentry';
 import { securityHeadersFor } from '../guards/security-headers-core';
@@ -216,5 +217,25 @@ describe('Sentry production configuration & scrubbing', () => {
     });
     expect(tx.spans?.[0]?.description).toBe('[SQL REDACTED]');
     expect(tx.spans?.[0]?.data).toEqual({ 'db.statement': '[SQL REDACTED]', 'db.system': 'postgresql' });
+  });
+
+  it('never leaks secrets via shared references, circular references, or deeply nested objects', () => {
+    const shared = { password: 'secret-password', sql: 'SELECT * FROM users', ok: 'yes' };
+    const dag = scrubSentryValue({ a: shared, b: shared }) as Record<string, unknown>;
+    expect(dag).toEqual({
+      a: { password: '[REDACTED]', sql: '[SQL REDACTED]', ok: 'yes' },
+      b: { password: '[REDACTED]', sql: '[SQL REDACTED]', ok: 'yes' },
+    });
+
+    const cyclic: Record<string, unknown> = { password: 'top-secret' };
+    cyclic.self = cyclic;
+    const scrubbedCyclic = scrubSentryValue(cyclic) as Record<string, unknown>;
+    expect(scrubbedCyclic.password).toBe('[REDACTED]');
+    expect(scrubbedCyclic.self).toBe('[Circular]');
+
+    const deep = { l1: { l2: { l3: { l4: { l5: { l6: { l7: { password: 'leaked' } } } } } } } };
+    const scrubbedDeep = JSON.stringify(scrubSentryValue(deep));
+    expect(scrubbedDeep).not.toContain('leaked');
+    expect(scrubbedDeep).toContain('[MaxDepth]');
   });
 });

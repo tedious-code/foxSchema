@@ -308,6 +308,13 @@ const ONE_TIME_GRANTS: Array<{
     perms: ['utility.dba.control'],
     when: (p) => p.has('schema.migrate'),
   },
+  {
+    // Drift alerts: roles whose defaults include it (editor and owner), while
+    // they may still compare. A viewer reads alerts and never schedules them.
+    key: 'rbac.grant.schema.monitor',
+    perms: ['schema.monitor'],
+    when: (p) => p.has('schema.compare'),
+  },
 ];
 
 async function applyOneTimeGrants(store: MetadataStore): Promise<void> {

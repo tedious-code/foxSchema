@@ -8,7 +8,7 @@ or `TestIds` for the same tree with autocomplete. `{name}` marks a part filled i
 time; "in FilterPicker" marks an ID a shared component draws from the prop written here.
 How to write a test with them: [WRITING_E2E.md](WRITING_E2E.md).
 
-Every control has a test ID: **1289** buttons, text boxes, selects and textareas.
+Every control has a test ID: **1310** buttons, text boxes, selects and textareas.
 
 ## access
 
@@ -434,6 +434,7 @@ Every control has a test ID: **1289** buttons, text boxes, selects and textareas
 - **featureRegistry** · `app/features/featureRegistry.ts`
   - `sync-pane-history-btn` · data · Snapshots
   - `view-access-btn` · data
+  - `view-drift-btn` · data · Drift
   - `view-sql-editor-btn` · data
   - `view-sync-btn` · data
   - `view-utilities-btn` · data · Utils
@@ -797,6 +798,55 @@ Every control has a test ID: **1289** buttons, text boxes, selects and textareas
   - `file-picker-refresh` · button · Refresh
   - `file-picker-select` · button
   - `file-picker-up` · button · Parent directory
+
+## drift
+
+- **DriftAlertDetails** · `features/drift/components/DriftAlertDetails.tsx`
+  - `drift-alert` · div · :
+  - `drift-alert-back` · button · All monitors
+  - `drift-alert-changes` · ul
+  - `drift-alert-diff` · div
+  - `drift-alert-error` · p
+  - `drift-alert-failure` · p
+  - `drift-tab-{id}` · button in DetailTabs
+- **DriftMonitorForm** · `features/drift/components/DriftMonitorForm.tsx`
+  - `{testId}` · select · Choose a connection · passed in by the parent
+  - `drift-form` · form
+  - `drift-form-baseline` · div in Segmented
+  - `drift-form-baseline-{value}` · button in Segmented
+  - `drift-form-cancel` · button · Cancel
+  - `drift-form-error` · p
+  - `drift-form-every` · select · How often
+  - `drift-form-name` · input · Name
+  - `drift-form-no-mail` · p
+  - `drift-form-no-password` · p
+  - `drift-form-other-schema` · input · Schema to compare with
+  - `drift-form-recipients` · input · Email
+  - `drift-form-save` · button
+  - `drift-form-schema` · input · Schema
+  - `drift-form-snapshot-db` · select · Snapshots of
+  - `drift-form-snapshot-version` · select · Version
+  - `drift-form-stale-baseline` · p
+  - `drift-form-time` · input · Time
+  - `drift-form-weekday` · select · Day
+- **DriftView** · `features/drift/components/DriftView.tsx`
+  - `{testId}` · button · passed in by the parent
+  - `drift-accept` · button · Accept as baseline
+  - `drift-alerts` · ul
+  - `drift-check` · button · Check now
+  - `drift-delete` · button · Delete
+  - `drift-edit` · button · Edit
+  - `drift-empty` · div in EmptyState · Nothing is watched yet
+  - `drift-error` · p
+  - `drift-failure` · div
+  - `drift-history` · button
+  - `drift-monitor` · section
+  - `drift-new` · button · New monitor
+  - `drift-no-link` · p
+  - `drift-no-mail` · p
+  - `drift-status` · span
+  - `drift-toggle` · button
+  - `drift-view` · div · Drift alerts
 
 ## feedback
 

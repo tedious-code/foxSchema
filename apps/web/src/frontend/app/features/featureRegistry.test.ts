@@ -78,6 +78,7 @@ describe('the rail', () => {
       ['access', 'Access', 'view-access-btn'],
       ['workflow', 'Workflow', 'view-workflow-btn'],
       ['snapshots', 'Snapshots', 'sync-pane-history-btn'],
+      ['drift', 'Drift', 'view-drift-btn'],
     ]);
   });
 
@@ -88,6 +89,7 @@ describe('the rail', () => {
       'access',
       'workflow',
       'snapshots',
+      'drift',
     ]);
   });
 
@@ -99,7 +101,7 @@ describe('the rail', () => {
   });
 
   it('shows Compare for browsing or comparing alone', () => {
-    expect(railItems(can('schema.compare')).map((i) => i.view)).toEqual(['sync']);
+    expect(railItems(can('schema.compare')).map((i) => i.view)).toEqual(['sync', 'drift']);
     expect(railItems(can('schema.browse')).map((i) => i.view)).toEqual(['sync', 'snapshots']);
   });
 
@@ -134,6 +136,8 @@ describe('redirects', () => {
     expect(redirectFor('utilities', can())).toBe('home');
     expect(redirectFor('snapshots', can('compare.history'))).toBe('home');
     expect(redirectFor('snapshots', can('schema.browse'))).toBeNull();
+    expect(redirectFor('drift', can('schema.browse'))).toBe('home');
+    expect(redirectFor('drift', can('schema.compare'))).toBeNull();
   });
 
   it('never redirects from views that check access themselves', () => {

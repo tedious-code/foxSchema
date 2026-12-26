@@ -18,6 +18,7 @@ export * from './common/definitions/io-schema.js';
 export * from './common/definitions/pipe.js';
 export * from './common/definitions/pipeline.js';
 export * from './common/definitions/conditions.js';
+export { nextCronOccurrence } from './common/definitions/cron-occurrence.js';
 export * from './common/definitions/predicate.js';
 export * from './common/definitions/contract.js';
 export * from './common/pipes/families.js';

@@ -245,6 +245,15 @@ const ROUTES: RouteExpectation[] = [
   { method: 'POST', path: '/api/sql-trace/start', status: 400 },
   { method: 'GET', path: '/api/sql-trace/:id/events', status: 404 },
   { method: 'POST', path: '/api/sql-trace/:id/stop', status: 404 },
+  { method: 'GET', path: '/api/drift', status: 200 },
+  { method: 'GET', path: '/api/drift/alerts/:id', status: 404 },
+  { method: 'POST', path: '/api/drift/monitors', status: 400 },
+  { method: 'PUT', path: '/api/drift/monitors/:id', status: 400 },
+  { method: 'DELETE', path: '/api/drift/monitors/:id', status: 404 },
+  { method: 'POST', path: '/api/drift/monitors/:id/accept', status: 404 },
+  { method: 'GET', path: '/api/drift/monitors/:id/alerts', status: 404 },
+  { method: 'POST', path: '/api/drift/monitors/:id/check', status: 404 },
+  { method: 'PUT', path: '/api/drift/monitors/:id/enabled', status: 400 },
 ];
 
 const KEY = '0'.repeat(64);

@@ -102,6 +102,7 @@ flowchart LR
   SCH --> s2[schema.applies<br/>Migration history]
   SCH --> s3[schema.git<br/>Migrations in Git]
   SCH --> s4[schema.snapshots<br/>Snapshots / Lokee]
+  SCH --> s5[schema.drift<br/>Drift alerts]
 
   DATA --> e1[editor.run<br/>Editor & run]
   DATA --> e2[editor.code<br/>FoxScript code cells]
@@ -162,6 +163,7 @@ in its folders and its e2e specs (`apps/e2e/src/tests`).
 | `schema.applies` | Migration history — runs, search / status filter, script, results, open in SQL Editor, bulk delete | Applies (rail) | `/api/migrations` (5) | server `migration`; web `migrations` | `schema.migrate` | `migration_runs` | server 3, web 1 |
 | `schema.git` | Migrations in Git — repositories (bare local copies), branches, fetch / pull / push, commit a migration, preview, applied tracking, activity | Compare → Git, Admin | `/api/git` (15) | server `git`; web `git` | `git.view`, `git.manage` | `git_repos`, `git_applied`, `git_activity`, `migration_runs.git_*` | server 4, web 1; e2e `git-migrations` |
 | `schema.snapshots` | Snapshots (Lokee Weave) — capture, databases, version timeline, graph, version compare, change chart, object inspector, revert (plan → run; cross-phase drop order, Oracle `CASCADE CONSTRAINTS`, revert errors shown), force-migrate (plan → run), rename a version | Snapshots (rail) | `/api/lokee` (11) | server `history`; web `lokee-weave`; sql `lokee-weave` | `compare.history`, `schema.migrate.force` | `lokee_databases`, `lokee_versions`, `lokee_version_objects`, `lokee_objects`, `lokee_latest_objects`, `lokee_shapes` | sql 15, server 3, web 14; e2e `schema-history`, `schema-revert`, `schema-version-revert-edges`, `schema-force-migrate` |
+| `schema.drift` | Drift alerts — monitors (saved connection against the schema now, a snapshot or another connection), schedule, one alert per change, failed checks shown apart, alert diff, accept as baseline, email with link | Drift (rail) | `/api/drift` (9) | server `drift`; web `drift` | `schema.compare`, `schema.monitor` | `drift_monitors`, `drift_alerts` | server 3, web 2 |
 
 ### SQL editor and data
 

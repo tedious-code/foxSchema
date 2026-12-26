@@ -3,6 +3,22 @@
 Notes for the next release. At ship time, rename this file to that version's
 `RELEASE_<version>.md` and use it as the GitHub Release body.
 
+## New: drift alerts
+
+**Drift** on the left rail watches a database on a schedule and alerts you when its
+schema no longer matches a baseline: the schema as it is now, a snapshot, or
+another saved database. An alert names the changed objects and opens their diff.
+
+- No change, no message. The same change is reported once.
+- A check that fails says **Check failed** and why, never "No drift". Two failures
+  in a row send one email.
+- Email goes through this Fox's own mail server; without one, alerts show in Fox.
+- Editors and owners can create monitors (new permission **Manage drift alerts**);
+  anyone who may compare can see them.
+
+Checks run only while Fox is running. See the
+[user guide](../guides/user-guide.md#drift-alerts).
+
 ## Let an AI tool read your database, safely
 
 `foxschema mcp --connection dev` lets Claude Code, Cursor and other AI tools look

@@ -802,6 +802,66 @@ const MIGRATIONS: Migration[] = [
       ];
     },
   },
+  {
+    id: 35,
+    name: 'drift_monitors',
+    statements: (d) => {
+      const t = types(d);
+      return [
+        // A scheduled comparison of one saved connection with a baseline.
+        // known_changes is what alerts already reported (change -> content
+        // hash), so the same drift is not announced twice. revision moves on
+        // every edit: a check that started before the edit is discarded.
+        // claim_id / claimed_at keep two processes off one check.
+        `CREATE TABLE IF NOT EXISTS drift_monitors (
+           id ${t.id} PRIMARY KEY,
+           workspace_id ${t.id} NOT NULL,
+           created_by ${t.id} NOT NULL,
+           name ${t.str} NOT NULL,
+           connection_id ${t.id} NOT NULL,
+           schema_name ${t.str},
+           baseline ${t.big} NOT NULL,
+           baseline_label ${t.str} NOT NULL,
+           schedule ${t.big} NOT NULL,
+           recipients ${t.big} NOT NULL,
+           enabled ${t.int} NOT NULL DEFAULT 1,
+           revision ${t.int} NOT NULL DEFAULT 1,
+           status ${t.str} NOT NULL,
+           known_changes ${t.big} NOT NULL,
+           last_error ${t.big},
+           consecutive_failures ${t.int} NOT NULL DEFAULT 0,
+           last_checked_at ${t.ts},
+           last_success_at ${t.ts},
+           next_run_at ${t.ts},
+           claim_id ${t.id},
+           claimed_at ${t.ts},
+           created_at ${t.ts} NOT NULL,
+           updated_at ${t.ts} NOT NULL
+         )`,
+        `CREATE INDEX idx_drift_monitors_ws ON drift_monitors(workspace_id)`,
+        `CREATE INDEX idx_drift_monitors_due ON drift_monitors(enabled, next_run_at)`,
+        // One row per thing worth telling someone: new drift, or checks that
+        // keep failing. diff_json is the evidence, kept as Fox saw it, so the
+        // link in an email still shows it after the database moved on.
+        `CREATE TABLE IF NOT EXISTS drift_alerts (
+           id ${t.id} PRIMARY KEY,
+           monitor_id ${t.id} NOT NULL,
+           workspace_id ${t.id} NOT NULL,
+           kind ${t.str} NOT NULL,
+           change_count ${t.int} NOT NULL,
+           new_count ${t.int} NOT NULL,
+           changes_json ${t.big} NOT NULL,
+           diff_json ${t.big} NOT NULL,
+           error_text ${t.big},
+           delivery ${t.str} NOT NULL,
+           delivery_error ${t.big},
+           created_at ${t.ts} NOT NULL
+         )`,
+        `CREATE INDEX idx_drift_alerts_monitor ON drift_alerts(monitor_id, created_at)`,
+        `CREATE INDEX idx_drift_alerts_ws ON drift_alerts(workspace_id, created_at)`,
+      ];
+    },
+  },
 ];
 
 const SIGNUP_WIZARD_SHOWN_KEY = 'signup.wizard_shown';

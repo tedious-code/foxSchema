@@ -46,7 +46,7 @@ export function isProtectedInternalDatabasePath(rawPath: string): boolean {
 const SQLITE_HEADER = 'SQLite format 3\0';
 
 /** The file a SQLite / DuckDB target names, or null for `:memory:` and the like. */
-function embeddedFilePath(raw: string): string | null {
+export function embeddedFilePath(raw: string): string | null {
   const trimmed = raw.trim();
   if (!trimmed || /^(?:file:)?:memory:/i.test(trimmed)) return null;
   if (/^file:/i.test(trimmed)) {

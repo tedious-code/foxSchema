@@ -739,6 +739,12 @@ const FEATURES = [
     code: 'server history · web lokee-weave · sql lokee-weave', perms: 'compare.history, schema.migrate.force',
     tables: 'lokee_databases, lokee_versions, lokee_version_objects, lokee_objects, lokee_latest_objects, lokee_shapes', tests: 'sql 15 · server 3 · web 14 · e2e schema-history, schema-revert, schema-version-revert-edges, schema-force-migrate' },
 
+  { id: 'schema.drift', area: 'schema', name: 'Drift alerts',
+    subs: ['Monitor: connection against the schema now, a snapshot or another connection', 'Schedule', 'One alert per change', 'Failed check shown apart', 'Alert diff', 'Accept as baseline', 'Email with link'],
+    ui: 'Drift (rail)', api: '/api/drift (9)',
+    code: 'server drift · web drift', perms: 'schema.compare, schema.monitor',
+    tables: 'drift_monitors, drift_alerts', tests: 'server 3 · web 2' },
+
   { id: 'editor.run', area: 'editor', name: 'Editor & run',
     subs: ['Tabs, stored per workspace', 'Destinations: per-tab by default, Shared chip', 'Run rail: In [n], ▶, include, Safe-mode marks, copy with values', 'Selection and caret run', 'Safe mode confirm (every write, INSERT included)', 'One transaction (refused when a statement would commit mid-batch, or own BEGIN/COMMIT)', 'Batches of ≤25 statements, 120 SQL requests/min', 'Viewer/Demo read-only session on PostgreSQL family, MySQL, MariaDB, Oracle', 'Editor sessions: one connection per tab and destination while needed', 'Per-dialect write classification (T-SQL batches, EXPLAIN ANALYZE of a write, side-effects)', 'Format SQL+JS', 'Clause-aware completions', 'Column picker', 'Shortcuts'],
     ui: 'Editor (rail)', api: '/api/sql/execute, /api/sql/session/release',
@@ -886,7 +892,7 @@ const ENGINES = {
 // Routes per feature: 179 pinned in http-contract.test.ts (remeasured 2026-12-21).
 const ROUTES = [
   ['platform.admin', 23], ['platform.auth', 21], ['platform.workspaces', 21], ['platform.secrets', 15],
-  ['schema.git', 15], ['platform.system', 13], ['schema.snapshots', 11], ['editor.files', 11],
+  ['schema.git', 15], ['platform.system', 13], ['schema.snapshots', 11], ['schema.drift', 9], ['editor.files', 11],
   ['utilities + access', 10], ['platform.connections', 8], ['workflow.engine', 6], ['editor.datacompare', 6],
   ['schema.applies', 5], ['schema.compare', 4], ['editor.run + code', 4], ['utilities.trace', 4], ['utilities.backup', 2],
 ];
@@ -908,6 +914,7 @@ const TABLES = [
   ['connections', 'platform.connections', 7], ['cloud_provider_credentials', 'platform.secrets', 7], ['app_secrets', 'platform.secrets', 8],
   ['migration_runs', 'schema.applies', 18], ['git_repos', 'schema.git', 12], ['git_applied', 'schema.git', 9], ['git_activity', 'schema.git', 6],
   ['lokee_databases', 'schema.snapshots', 10], ['lokee_versions', 'schema.snapshots', 19], ['lokee_version_objects', 'schema.snapshots', 6], ['lokee_objects', 'schema.snapshots', 9], ['lokee_latest_objects', 'schema.snapshots', 4], ['lokee_shapes', 'schema.snapshots', 3],
+  ['drift_monitors', 'schema.drift', 23], ['drift_alerts', 'schema.drift', 12],
   ['data_migrate_runs', 'editor.datacompare', 19], ['backup_settings', 'utilities.backup', 4],
   ['workflow_settings', 'workflow.engine', 3], ['workflow_connection_grants', 'workflow.engine', 3], ['workflow_credential_owners', 'workflow.engine', 4], ['schema_migrations', 'platform.system', 3],
 ];

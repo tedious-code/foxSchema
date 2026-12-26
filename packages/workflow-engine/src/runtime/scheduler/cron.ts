@@ -21,7 +21,7 @@ import {
   type RunSqlScriptOptions,
   type SqlConnection,
 } from '../../pipes/db/sql.js';
-import { CronExpressionParser } from 'cron-parser';
+import { nextCronOccurrence } from '../../common/definitions/cron-occurrence.js';
 
 interface CronScheduler {
   enqueue(workflow: WorkflowDef, invocation: TriggerInvocation): Promise<unknown>;
@@ -452,13 +452,7 @@ function acceptedOccurrences(
 }
 
 function nextOccurrence(trigger: CronTrigger, currentDate: Date): string {
-  return CronExpressionParser.parse(trigger.cron, {
-    currentDate,
-    tz: trigger.timezone,
-  })
-    .next()
-    .toDate()
-    .toISOString();
+  return nextCronOccurrence(trigger.cron, trigger.timezone, currentDate);
 }
 
 function scheduleFingerprint(trigger: CronTrigger): string {

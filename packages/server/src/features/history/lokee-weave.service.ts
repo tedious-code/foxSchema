@@ -306,6 +306,20 @@ export function reconstructStates(
 }
 
 /**
+ * Tables from canonical objects, with every key in one order. Compare tells
+ * two sequences or two types apart by their JSON text, and a stored body has
+ * its keys sorted where a live read has them as the driver gave them.
+ */
+function tablesInStoredForm(objects: CanonicalObject[]): TableSchema[] {
+  return hydrateTableSchemas(JSON.parse(stableStringify(objects)) as CanonicalObject[]);
+}
+
+/** A live read reduced to what a stored version holds, so the two compare like for like. */
+export function comparableWithVersion(tables: TableSchema[]): TableSchema[] {
+  return tablesInStoredForm(canonicalizeSchema(tables));
+}
+
+/**
  * The fingerprint of a history kept while the schema was blank, when `input`
  * names the schema a blank one stands for. Null when there is no such history
  * to look for.
@@ -1201,6 +1215,43 @@ export class LokeeWeaveStore {
       }
     }
     return out;
+  }
+
+  /**
+   * A stored version as the tables Compare takes, with the dialect and schema
+   * they were read from. Null when it is not in this workspace or is gone.
+   *
+   * A stored version does not hold everything a live read does (a MySQL
+   * table's engine, for one). Pass the other side through
+   * `comparableWithVersion` too, or that difference reads as a change.
+   */
+  async tablesAtVersion(
+    scope: WorkspaceScope,
+    databaseId: string,
+    versionId: string
+  ): Promise<{ tables: TableSchema[]; dialect: string; schema: string; label: string } | null> {
+    const store = await this.store();
+    const row = await store.get<{
+      dialect: string;
+      schema: string | null;
+      database_name: string | null;
+      version_number: number;
+      display_name: string | null;
+    }>(
+      `SELECT d.dialect, d."schema", d.database_name, v.version_number, v.display_name
+         FROM lokee_versions v JOIN lokee_databases d ON d.id = v.database_id
+        WHERE v.id = ? AND d.id = ? AND d.workspace_id = ?`,
+      [versionId, databaseId, scope.workspaceId]
+    );
+    if (!row) return null;
+    const where = [row.database_name, row.schema].filter(Boolean).join(' / ');
+    const version = `v${row.version_number}${row.display_name?.trim() ? ` “${row.display_name.trim()}”` : ''}`;
+    return {
+      tables: tablesInStoredForm(canonicalList(await this.objectsAtVersion(scope, databaseId, versionId))),
+      dialect: row.dialect,
+      schema: row.schema ?? '',
+      label: where ? `${version} of ${where}` : version,
+    };
   }
 
   /**

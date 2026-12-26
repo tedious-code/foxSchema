@@ -17,7 +17,7 @@
  * permissions on the server.
  */
 import type { ComponentType, ElementType } from 'react';
-import { Camera, GitCompareArrows, ShieldCheck, Terminal, Workflow, Wrench } from 'lucide-react';
+import { BellRing, Camera, GitCompareArrows, ShieldCheck, Terminal, Workflow, Wrench } from 'lucide-react';
 import { COMMUNITY_NAV, filterNav, type NavFeatureFlag, type Permission } from '@foxschema/shared';
 import { HomeView } from '@/app/shell/HomeView';
 import { CompareToolbarBelow, CompareToolbarEnd, CompareToolbarStart } from '@/features/compare/toolbar';
@@ -111,6 +111,11 @@ export const WORKSPACE_VIEWS: Record<ActiveView, WorkspaceViewDefinition> = {
     allowed: (can) => can('schema.browse'),
     load: () => import('@/features/lokee-weave/view'),
     toolbar: { start: HistoryToolbar },
+  },
+  drift: {
+    rail: { label: 'Drift', paletteLabel: 'Drift alerts', icon: BellRing, testId: 'view-drift-btn' },
+    allowed: (can) => can('schema.compare'),
+    load: () => import('@/features/drift/view'),
   },
   settings: { load: () => import('@/app/settings/SettingsView') },
 };

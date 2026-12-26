@@ -27,6 +27,7 @@ const VIEW_HEADERS: Record<ActiveView, { title: string; subtitle: string }> = {
   access: { title: 'Access', subtitle: 'Database users, roles & grants' },
   workflow: { title: 'Workflows', subtitle: 'Automated ETL, ELT & DBA pipelines' },
   snapshots: { title: 'Snapshots', subtitle: 'Schema history & timeline' },
+  drift: { title: 'Drift alerts', subtitle: 'Scheduled schema checks' },
   settings: { title: 'Settings', subtitle: 'Appearance, database & security' },
 };
 

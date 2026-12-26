@@ -136,9 +136,8 @@ optional — use **Skip for now** if you prefer. It only appears once per instal
 
 You land on **Home**: quick-launch cards for **Last compare** (or *Run Compare* on a fresh workspace), **Last query** (or *Run SQL*), **Snapshots**, **Utilities**, and **Workflow**, plus saved connections grouped by dialect. A **Services** card lists the **API**
 (this server, with its version), the **Web UI** (this page loaded), and the
-**Workflow engine** — Running, Not configured, or
-Unreachable. A running engine that is Disabled in
-Workflow settings still shows Running, with “Not taking new runs”. The card
+**Workflow engine** — Running, Disabled or Draining (as set under **Workflow →
+Engine**), Not configured, or Unreachable. The card
 refreshes every 10 seconds while Home is open. Status only: there is no Start
 or Stop from here yet. Under it, **Drivers** lists each database driver package
 this install can load (several dialects share one package, e.g. `pg`), whether
@@ -1530,20 +1529,30 @@ applied; **Git** in the header opens the branch view described in
 
 ## Send feedback
 
-**Send feedback** is on the profile menu (the avatar at the foot of the left
-rail). Choose **Something is wrong**, **An idea** or **A question**, give it a
-title and the details, then **Open on GitHub**: a new issue on
-[tedious-code/foxSchema](https://github.com/tedious-code/foxSchema/issues) opens
-in a new tab, filled in with what you wrote. Review it and submit it there with
-your GitHub account. Fox Schema holds no GitHub token and sends nothing itself.
+The **bug button** at the top right, beside **?**, opens a form for a problem, an
+idea or a question. **Report a bug or send feedback** on the profile menu (the
+avatar at the foot of the left rail) opens the same form.
 
-Issues are public. **Include app details** adds the Fox Schema version, your
-browser, the workspace you were in and the engines your saved connections use
-(`postgres`, `oracle`, never a host, database or connection name); the dialog
-lists exactly those lines, and you can untick them. A line that looks like it
-carries a password (`postgres://user:secret@…`, `PASSWORD '…'`) is flagged
-before you send. A description too long for a link opens with its start, and
-says so, so you can paste the rest on GitHub.
+Choose **Something is wrong**, **An idea** or **A question**, give it a title and
+the details, then **Send**. It goes by email to the Fox team at
+contact@foxschema.com. Your account's email is filled in so we can answer; clear
+it to send none.
+
+**Include app details** adds the Fox Schema version, your browser, the workspace
+you were in and the engines your saved connections use (`postgres`, `oracle`,
+never a host, database or connection name); the form lists exactly those lines,
+and you can untick them. A line that looks like it carries a password
+(`postgres://user:secret@…`, `PASSWORD '…'`) is flagged before you send.
+
+If Fox cannot send it, the form keeps what you wrote and offers **Open in your
+email app**, with the message filled in. A shared demo login always sends that
+way.
+
+**Post on GitHub** opens a new public issue on
+[tedious-code/foxSchema](https://github.com/tedious-code/foxSchema/issues)
+instead, filled in with the same text, for you to review and submit with your
+GitHub account. A description too long for a link opens with its start, and the
+form says so, so you can paste the rest there.
 
 ## Troubleshooting
 
@@ -1614,10 +1623,10 @@ off). From the profile menu, **Sign out other sessions** ends every session
 except this one — useful if you left a browser open elsewhere.
 
 **Workflow engine down / Run refused.** Home → **Services** shows whether the
-engine is Running, Not configured (set `FOXFLOW_ENCRYPTION_KEY` on the API) or
+engine is Running, Disabled, Draining, Not configured (set `FOXFLOW_ENCRYPTION_KEY` on the API) or
 Unreachable (the key is set but the engine did not start). Check **Workflow →
 Engine** health too. New installs default to **Enabled**; Enable takes effect
-immediately. A Disabled engine still shows Running, with “Not taking new runs”.
+immediately.
 Saved connections need an explicit grant (pick the connection on a SQL pipe). A
 403 on save or run usually means the workflow names a connection from another
 workspace. An HTTP pipe or **Send chat alert** that fails with “not a public

@@ -20,8 +20,7 @@ vi.mock('@/features/admin/components/AdminAccessPanel', () => ({
     open ? <div data-testid="admin-access-panel">Access control</div> : null,
 }));
 vi.mock('@/features/feedback/components/FeedbackDialog', () => ({
-  FeedbackDialog: ({ open, version }: { open: boolean; version: string | null }) =>
-    open ? <div data-testid="feedback-dialog">Send feedback · {version ?? 'no version'}</div> : null,
+  FeedbackDialog: ({ open }: { open: boolean }) => (open ? <div data-testid="feedback-dialog" /> : null),
 }));
 vi.mock('@/app/settings/SettingsPanel', () => ({
   SettingsPanel: () => null,
@@ -86,7 +85,7 @@ describe('ProfileMenu', () => {
     fireEvent.click(screen.getByTestId('profile-menu-trigger'));
     fireEvent.click(screen.getByTestId('profile-send-feedback'));
     // Loaded on the first open; the menu closes behind it.
-    expect((await screen.findByTestId('feedback-dialog')).textContent).toContain('no version');
+    expect(await screen.findByTestId('feedback-dialog')).toBeTruthy();
     expect(screen.queryByTestId('profile-menu-dropdown')).toBeNull();
   });
 

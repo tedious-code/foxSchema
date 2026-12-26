@@ -7,13 +7,17 @@
  * (`toolbar` on its definition); the shell adds what every view has, the
  * background-activity indicator and the command palette.
  */
-import React, { useEffect, useState } from 'react';
-import { HelpCircle, Moon, Search, Sun } from 'lucide-react';
+import React, { lazy, useEffect, useState } from 'react';
+import { Bug, HelpCircle, Moon, Search, Sun } from 'lucide-react';
 import { useUiStore, type ActiveView } from '@/platform/uiStore';
 import { WORKSPACE_VIEWS } from '@/app/features/featureRegistry';
+import { loadFeedbackDialog } from '@/features/feedback';
+import { MountWhenOpened } from '@/shared/components/MountWhenOpened';
 import { ActivityIndicator } from './ActivityIndicator';
 import { openCommandPalette } from './commandPaletteEvent';
 import { KeyboardShortcutsModal } from './KeyboardShortcutsModal';
+
+const FeedbackDialog = lazy(loadFeedbackDialog);
 
 const VIEW_HEADERS: Record<ActiveView, { title: string; subtitle: string }> = {
   home: { title: 'Home', subtitle: 'Overview & quick launch' },
@@ -39,6 +43,7 @@ export const TopToolbar: React.FC = () => {
   const resolvedMode = useUiStore((s) => s.resolvedMode);
   const setThemeMode = useUiStore((s) => s.setThemeMode);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
   const { start: Start, end: End, below: Below } = WORKSPACE_VIEWS[activeView].toolbar ?? {};
   const header = VIEW_HEADERS[activeView];
 
@@ -97,6 +102,16 @@ export const TopToolbar: React.FC = () => {
             </button>
             <button
               type="button"
+              data-testid="toolbar-feedback-btn"
+              onClick={() => setFeedbackOpen(true)}
+              aria-label="Report a bug or send feedback"
+              title="Report a bug or send feedback"
+              className="inline-flex h-7 w-7 items-center justify-center rounded-full border border-slate-700/80 text-slate-300 hover:border-slate-500 hover:bg-slate-800 hover:text-slate-100 cursor-pointer transition"
+            >
+              <Bug className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
               data-testid="toolbar-shortcuts-btn"
               onClick={() => setShortcutsOpen(true)}
               aria-label="Keyboard shortcuts"
@@ -111,6 +126,9 @@ export const TopToolbar: React.FC = () => {
 
         {Below && <Below />}
       </header>
+      <MountWhenOpened open={feedbackOpen}>
+        <FeedbackDialog open={feedbackOpen} onClose={() => setFeedbackOpen(false)} />
+      </MountWhenOpened>
       <KeyboardShortcutsModal open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
     </>
   );

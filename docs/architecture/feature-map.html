@@ -713,9 +713,9 @@ const FEATURES = [
     code: 'server admin (app-secrets mount)', perms: 'secrets.view, create, edit, delete',
     tables: 'app_secrets, cloud_provider_credentials', tests: 'none dedicated' },
   { id: 'platform.system', area: 'platform', name: 'Shell, health & updates',
-    subs: ['Activity rail and top toolbar', 'Keyboard shortcuts (?)', 'Command palette', 'Home', 'Services card: API, Web UI source, Workflow engine status (no start/stop yet)', 'Drivers card: installed packages, version check, install / update / remove', 'Workflow is on the rail (NAV_FLAGS.workflow)', 'Backend-offline banner', 'Activity', 'App info and config', 'Signed UI bundles', 'Update check and apply', 'Email and update settings', 'Send feedback'],
-    ui: 'App shell, Prefs, Home', api: '/api/health, /api/config, /api/app-info, /api/activity, /api/updates (2), /api/system/services, /api/system/drivers (4)',
-    code: 'server system (service-status, drivers.service) · web app/shell (ServiceStatusCard, DriverInventoryCard), app/features/featureRegistry, app/settings, feedback', perms: 'admin.drivers to change drivers',
+    subs: ['Activity rail and top toolbar', 'Keyboard shortcuts (?)', 'Command palette', 'Home', 'Services card: API, Web UI source, Workflow engine status (no start/stop yet)', 'Drivers card: installed packages, version check, install / update / remove', 'Workflow is on the rail (NAV_FLAGS.workflow)', 'Backend-offline banner', 'Activity', 'App info and config', 'Signed UI bundles', 'Update check and apply', 'Email and update settings', 'Bug reports and feedback by email or GitHub'],
+    ui: 'App shell, Prefs, Home', api: '/api/health, /api/config, /api/app-info, /api/activity, /api/updates (2), /api/feedback, /api/system/services, /api/system/drivers (4)',
+    code: 'server system (service-status, drivers.service), feedback · web app/shell (ServiceStatusCard, DriverInventoryCard), app/features/featureRegistry, app/settings, feedback', perms: 'admin.drivers to change drivers',
     tables: 'app_settings', tests: 'server 2 · web 3 · e2e smoke, lazy-loading, send-feedback, auto-error-catch' },
 
   { id: 'schema.compare', area: 'schema', name: 'Compare & deploy',

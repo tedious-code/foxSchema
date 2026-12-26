@@ -114,6 +114,7 @@ export class WorkflowSettingsService {
     return {
       ok: true,
       acceptsRuns: config.state === 'enabled',
+      state: config.state,
     };
   }
 }

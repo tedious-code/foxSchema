@@ -29,6 +29,14 @@ const ENGINE: Record<EngineServiceStatus['state'], { label: string; tone: Tone }
   not_configured: { label: 'Not configured', tone: 'off' },
 };
 
+/** An engine that is up but switched off takes no runs, so it does not read as Running. */
+function engineLabel(engine: EngineServiceStatus): { label: string; tone: Tone } {
+  if (engine.state !== 'running' || engine.acceptsRuns !== false) return ENGINE[engine.state];
+  if (engine.engineState === 'disabled') return { label: 'Disabled', tone: 'off' };
+  if (engine.engineState === 'draining') return { label: 'Draining', tone: 'warn' };
+  return { label: 'Not taking runs', tone: 'warn' };
+}
+
 const Row: React.FC<{ id: string; name: string; label: string; tone: Tone; detail?: string }> = ({
   id,
   name,
@@ -73,7 +81,7 @@ export const ServiceStatusCard: React.FC = () => {
     return () => clearInterval(timer);
   }, [load]);
 
-  const engine = report ? ENGINE[report.engine.state] : null;
+  const engine = report ? engineLabel(report.engine) : null;
 
   return (
     <section className="mt-6" data-testid="home-services">

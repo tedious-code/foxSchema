@@ -160,6 +160,7 @@ docker compose -f docker-compose.app.yml up -d
 | `FOX_REGISTRATION_GRACE_DAYS` | `7` | How long the owner of a personal install may use Fox through the `foxschema open` launch link before creating an account. `0` asks for the account straight away. See [Using Fox before creating an account](#using-fox-before-creating-an-account). |
 | `FOX_VERIFY_MAIL_URL` | `https://foxschema.com/wp-json/foxschema/v1/verify-email` | Where email-verification codes go when the install has no SMTP relay. `off` sends them nowhere: a new account then stays unverified until email is set up. See [Fox mail service](#fox-mail-service). |
 | `FOX_ACCOUNT_MAIL_URL` | `https://foxschema.com/wp-json/foxschema/v1/account-email` | Where password-reset and invite emails go when the install has no SMTP relay. `off` (or `FOX_VERIFY_MAIL_URL=off`) writes those codes to the server log instead. See [Fox mail service](#fox-mail-service). |
+| `FOX_FEEDBACK_URL` | `https://foxschema.com/wp-json/foxschema/v1/feedback` | Where reports from the bug button go: the Fox mail service, which emails them to contact@foxschema.com. A report holds what the person wrote, the app details they left ticked and the reply address they gave. `off` (or `FOX_VERIFY_MAIL_URL=off`) sends none: the form then offers the person's own mail app and GitHub. |
 | `FOX_SETUP_ALLOW_LOCAL_WITHOUT_CODE` | off | Skip the first-run setup code for a direct loopback request. The `foxschema open` launcher sets this because it binds only to loopback. Never enable it behind a reverse proxy: an unlabelled proxy request is indistinguishable from a local one. Applies only to a request addressed to `localhost`, `127.0.0.1` or `[::1]` (Host, and `X-Forwarded-Host` when present). |
 | `NODE_ENV` | `production` | Set in the image; enables production security defaults (HSTS, Secure cookies, loopback proxy protection). Outside production the session cookie is still Secure whenever the request came over HTTPS, directly or through a proxy in `FOX_TRUST_PROXY` that sends `X-Forwarded-Proto: https`. The install `foxschema open` starts leaves it off for a direct request to `http://localhost`, where Safari does not keep a Secure cookie. |
 | `FOX_ALLOWED_ORIGINS` | — | Comma-separated browser origins allowed to call the API with cookies. When set, it is the entire allowlist. See [Origin policy](#origin-policy). |
@@ -480,12 +481,17 @@ The address is sent to foxschema.com for delivery and recorded in its sign-up
 list; set `FOX_VERIFY_MAIL_URL=off` (or configure SMTP) for an install that
 must not do that.
 
-A relay you host yourself (point `FOX_VERIFY_MAIL_URL` and
+The service also takes reports from the bug button (`/feedback`). Those carry
+free text, so they go to one fixed address, contact@foxschema.com
+(`FOXSCHEMA_FEEDBACK_TO` on a relay of your own), at most 10 an hour per client
+IP and 200 a day in all, and are not stored.
+
+A relay you host yourself (point `FOX_VERIFY_MAIL_URL`, `FOX_FEEDBACK_URL` and
 `FOX_ACCOUNT_MAIL_URL` at it) can refuse callers other than your installs:
 define `FOXSCHEMA_MAIL_SECRET` in its `wp-config.php` and set the same value
 as `FOX_MAIL_SECRET` on each install, which then sends it as
 `X-Foxschema-Mail-Secret`. Defining it on one side only makes every
-verification, reset and invite email fail with `403`. The foxschema.com relay
+verification, reset, invite and report email fail with `403`. The foxschema.com relay
 cannot use a secret, since every public install calls it.
 
 ### Email for invites and resets

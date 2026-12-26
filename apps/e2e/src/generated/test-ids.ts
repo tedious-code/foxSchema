@@ -885,7 +885,7 @@ export const TestIds = {
       profilePreferences: 'profile-preferences',
       /** p */
       profileRole: 'profile-role',
-      /** button · Send feedback */
+      /** button · Report a bug or send feedback */
       profileSendFeedback: 'profile-send-feedback',
       /** button · Sign out */
       profileSignOut: 'profile-sign-out',
@@ -943,6 +943,8 @@ export const TestIds = {
       commandPaletteBtn: 'command-palette-btn',
       /** header */
       toolbar: 'toolbar',
+      /** button · Report a bug or send feedback */
+      toolbarFeedbackBtn: 'toolbar-feedback-btn',
       /** button · Keyboard shortcuts */
       toolbarShortcutsBtn: 'toolbar-shortcuts-btn',
       /** button */
@@ -1515,7 +1517,7 @@ export const TestIds = {
   },
   feedback: {
     FeedbackDialog: {
-      /** button · Cancel */
+      /** button */
       feedbackCancel: 'feedback-cancel',
       /** button · Close */
       feedbackClose: 'feedback-close',
@@ -1523,7 +1525,7 @@ export const TestIds = {
       feedbackDescription: 'feedback-description',
       /** ul */
       feedbackDetails: 'feedback-details',
-      /** div · Send feedback */
+      /** div · Report a bug or send feedback */
       feedbackDialog: 'feedback-dialog',
       /** input */
       feedbackIncludeDetails: 'feedback-include-details',
@@ -1531,10 +1533,18 @@ export const TestIds = {
       feedbackKind: 'feedback-kind',
       /** button */
       feedbackKindForK: (k: string | number) => `feedback-kind-${k}`,
-      /** button · Open on GitHub */
+      /** a */
+      feedbackMailApp: 'feedback-mail-app',
+      /** button · Post on GitHub */
       feedbackOpenGithub: 'feedback-open-github',
+      /** input · you@example.com */
+      feedbackReplyTo: 'feedback-reply-to',
       /** p */
       feedbackSecretWarning: 'feedback-secret-warning',
+      /** button */
+      feedbackSend: 'feedback-send',
+      /** div */
+      feedbackSendError: 'feedback-send-error',
       /** p */
       feedbackSent: 'feedback-sent',
       /** input · One line */
@@ -5852,8 +5862,12 @@ export type TestId =
   | 'feedback-include-details'
   | 'feedback-kind'
   | `feedback-kind-${string}`
+  | 'feedback-mail-app'
   | 'feedback-open-github'
+  | 'feedback-reply-to'
   | 'feedback-secret-warning'
+  | 'feedback-send'
+  | 'feedback-send-error'
   | 'feedback-sent'
   | 'feedback-title'
   | 'feedback-truncated'
@@ -6847,6 +6861,7 @@ export type TestId =
   | 'toolbar'
   | 'toolbar-clear'
   | 'toolbar-compare-pair-select'
+  | 'toolbar-feedback-btn'
   | 'toolbar-object-types-all'
   | 'toolbar-password-cancel'
   | 'toolbar-password-connect'

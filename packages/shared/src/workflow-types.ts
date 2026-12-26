@@ -43,6 +43,8 @@ export interface WorkflowEngineConfig {
 export interface WorkflowHealth {
   ok: boolean;
   acceptsRuns: boolean;
+  /** The saved setting, when the engine is up: why it accepts runs or not. */
+  state?: EngineState;
   version?: string;
 }
 

@@ -362,8 +362,9 @@ them on save and re-reads them every **30 seconds**.
   the API (always `running` if the page loaded) and the in-process engine:
   `running` when `FOXFLOW_ENCRYPTION_KEY` is set and the engine started,
   `not_configured` when the key is missing, or `unreachable` if boot failed.
-  A running engine that is Disabled in Workflow settings still reports
-  `running`, with `detail` “Not taking new runs”. There is no Start / Stop
+  An engine that is up but Disabled or Draining in Workflow settings reports
+  `running` with that `engineState`, and the card shows “Disabled” or
+  “Draining”. There is no Start / Stop
   from the card yet ([plan](../plans/2026-11-01-service-status.md)).
 - **Docker.** Set `FOXFLOW_ENCRYPTION_KEY` on the FoxSchema process. The image
   defaults `FOXFLOW_DB_PATH` to `/data/workflow-engine.sqlite`. See

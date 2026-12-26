@@ -52,6 +52,16 @@ describe('ServiceStatusCard', () => {
     expect(text('home-service-engine-detail')).toBe(detail);
   });
 
+  it.each([
+    ['disabled', 'Disabled · 1.4.0', 'bg-slate-500'],
+    ['draining', 'Draining · 1.4.0', 'bg-amber-400'],
+  ] as const)('does not call an engine that is %s running', async (engineState, label, dot) => {
+    answer(report({ state: 'running', version: '1.4.0', acceptsRuns: false, engineState, detail: 'Not taking new runs (Workflow settings).' }));
+    render(<ServiceStatusCard />);
+    await waitFor(() => expect(text('home-service-engine-state')).toBe(label));
+    expect(screen.getByTestId('home-service-engine').querySelector('[aria-hidden]')!.className).toContain(dot);
+  });
+
   it('asks again while it stays open', async () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
     answer(report({ state: 'unreachable', detail: 'No answer' }));

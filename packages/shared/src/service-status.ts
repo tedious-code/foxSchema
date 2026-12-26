@@ -8,6 +8,8 @@
  * The Web UI is not reported: the page asking is the proof it runs.
  */
 
+import type { EngineState } from './workflow-types';
+
 export interface ApiServiceStatus {
   /** The API answered, so it runs. */
   state: 'running';
@@ -28,6 +30,8 @@ export interface EngineServiceStatus {
   version?: string;
   /** Running and admitting new runs (Workflow settings state `enabled`). */
   acceptsRuns?: boolean;
+  /** Running, but set to this in Workflow settings: only `enabled` takes new runs. */
+  engineState?: EngineState;
 }
 
 export interface UiServiceStatus {

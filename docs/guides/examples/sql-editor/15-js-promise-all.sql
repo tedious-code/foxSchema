@@ -1,4 +1,5 @@
--- @js
+-- @node
+// @node runs on the Fox server: a cell in the browser cannot call other sites.
 const urls = [
   'https://httpbin.org/uuid',
   'https://httpbin.org/uuid',

@@ -3,13 +3,16 @@
  * Copyright 2024-2026 Huy Phan <huyplb@gmail.com>
  * SPDX-License-Identifier: Apache-2.0
  *
- * The SQL editor's saved tabs, scripts, and variables belong to one workspace.
+ * The SQL editor's saved tabs, scripts, and variables belong to one person in
+ * one workspace.
  *
  * They live in this browser, not on the server. One localStorage blob used to
  * follow the account across every workspace, so a switch reloaded the page and
- * brought the other workspace's queries back. The blob is now keyed by
- * workspace id. The copy that already exists, from before that split, stays
- * with whichever workspace is open the first time this runs.
+ * brought the other workspace's queries back. Then it was keyed by workspace
+ * only, so on a shared browser the next person to sign in read the previous
+ * one's SQL. The blob is now keyed by workspace id and account id. Copies from
+ * before each split say nothing about whose they are: they go to whichever
+ * workspace, and then whichever account, is open the first time this runs.
  */
 import type { PersistStorage } from 'zustand/middleware';
 import { deferredLocalStorage, flushDeferredStorage } from '@/shared/lib/deferredLocalStorage';
@@ -18,6 +21,17 @@ import { deferredLocalStorage, flushDeferredStorage } from '@/shared/lib/deferre
 export const SQL_EDITOR_PERSIST_KEY = 'foxschema-sql-editor';
 
 const ACTIVE_WORKSPACE_KEY = 'foxschema-active-workspace';
+const ACTIVE_USER_KEY = 'foxschema-active-user';
+
+/** Kept per account, in every workspace. */
+export const COMPARE_PAIRS_KEY = 'foxschema-saved-compare-pairs';
+
+/**
+ * The key this page's editor was read from. Another tab can sign someone else
+ * in and move the stored pointers; what this page still holds is not theirs,
+ * so it keeps saving where it came from.
+ */
+let pageKey: string | null = null;
 
 function read(key: string): string | null {
   try {
@@ -48,25 +62,69 @@ export function activeEditorWorkspaceId(): string {
   return read(ACTIVE_WORKSPACE_KEY)?.trim() ?? '';
 }
 
+/** The account whose saved work the next read and write should use. */
+function activeUserId(): string {
+  return read(ACTIVE_USER_KEY)?.trim() ?? '';
+}
+
+/** `base` for the signed-in account, or the original key before one is known. */
+export function userStorageKey(base: string): string {
+  const user = activeUserId();
+  return user ? `${base}:${user}` : base;
+}
+
 /**
  * The editor store's persist storage.
  *
- * Zustand still calls this with the stable name. Reads and writes use the
- * active workspace's key, so the saved shape does not change.
+ * Zustand still calls this with the stable name. Reads use the active
+ * workspace and account's key, and writes go back to the key that was read, so
+ * the saved shape does not change.
  */
 export function workspaceEditorStorage<S>(): PersistStorage<S> {
   const inner = deferredLocalStorage<S>();
   return {
-    getItem: () => inner.getItem(editorStorageKey()),
-    setItem: (_name, value) => inner.setItem(editorStorageKey(), value),
-    removeItem: () => inner.removeItem(editorStorageKey()),
+    getItem: () => inner.getItem((pageKey = editorStorageKey())),
+    setItem: (_name, value) => inner.setItem((pageKey ??= editorStorageKey()), value),
+    removeItem: () => inner.removeItem((pageKey ??= editorStorageKey())),
   };
 }
 
-/** Persist key for the workspace currently in force, or the original unscoped key. */
+/** Persist key for the workspace and account in force, or the original unscoped key. */
 export function editorStorageKey(): string {
   const id = activeEditorWorkspaceId();
-  return id ? `${SQL_EDITOR_PERSIST_KEY}:${id}` : SQL_EDITOR_PERSIST_KEY;
+  return id ? userStorageKey(`${SQL_EDITOR_PERSIST_KEY}:${id}`) : SQL_EDITOR_PERSIST_KEY;
+}
+
+/** Move a saved value to its new key, unless something is already there. */
+function moveSaved(from: string, to: string): void {
+  const value = read(from);
+  if (value === null || read(to) !== null) return;
+  write(to, value);
+  // Only once it is safely copied: a full disk must not lose the scripts.
+  if (read(to) === value) remove(from);
+}
+
+/**
+ * The first account to open this browser after the split owns what is saved
+ * in it: all of it, in every workspace, so that nothing is left for the next
+ * account to pick up.
+ */
+function claimForUser(userId: string): void {
+  flushDeferredStorage();
+  const prefix = `${SQL_EDITOR_PERSIST_KEY}:`;
+  let keys: string[] = [];
+  try {
+    keys = Object.keys(localStorage);
+  } catch {
+    /* storage off: nothing saved */
+  }
+  for (const key of keys) {
+    // `<base>:<workspace>` has no account yet; `<base>:<workspace>:<account>` does.
+    if (key.startsWith(prefix) && !key.slice(prefix.length).includes(':')) moveSaved(key, `${key}:${userId}`);
+  }
+  moveSaved(COMPARE_PAIRS_KEY, `${COMPARE_PAIRS_KEY}:${userId}`);
+  write(ACTIVE_USER_KEY, userId);
+  pageKey = null;
 }
 
 /**
@@ -79,12 +137,15 @@ export function claimEditorWorkspace(workspaceId: string): void {
   const id = workspaceId.trim();
   if (!id || activeEditorWorkspaceId()) return;
   flushDeferredStorage();
-  const scoped = `${SQL_EDITOR_PERSIST_KEY}:${id}`;
+  const scoped = userStorageKey(`${SQL_EDITOR_PERSIST_KEY}:${id}`);
   if (!read(scoped)) {
     const legacy = read(SQL_EDITOR_PERSIST_KEY);
     if (legacy) write(scoped, legacy);
   }
+  // Whoever claims it takes it: it must not wait here for the next account.
+  if (read(scoped)) remove(SQL_EDITOR_PERSIST_KEY);
   write(ACTIVE_WORKSPACE_KEY, id);
+  pageKey = null;
 }
 
 /**
@@ -98,9 +159,35 @@ export function claimEditorWorkspace(workspaceId: string): void {
  * is what the editor already holds. `'moved'`: the pointer now names
  * `workspaceId`; the caller reloads, so the editor hydrates from it rather
  * than writing what it holds into the wrong workspace. `'same'`: nothing to do.
+ *
+ * The same goes for `userId`, the account that is signed in.
  */
-export function followServerWorkspace(workspaceId: string): 'same' | 'claimed' | 'moved' {
-  const id = workspaceId.trim();
+export function followServerWorkspace(workspaceId: string, userId = ''): 'same' | 'claimed' | 'moved' {
+  const user = followSignedInUser(userId);
+  const workspace = followWorkspace(workspaceId.trim());
+  if (user === 'moved' || workspace === 'moved') return 'moved';
+  return user === 'claimed' || workspace === 'claimed' ? 'claimed' : 'same';
+}
+
+/**
+ * Keep saved work with the account that is signed in. `'moved'`: another
+ * account was here before, and this page may still hold its tabs, results and
+ * typed passwords, so the caller reloads.
+ */
+export function followSignedInUser(userId: string): 'same' | 'claimed' | 'moved' {
+  const id = userId.trim();
+  const active = activeUserId();
+  if (!id || active === id) return 'same';
+  if (!active) {
+    claimForUser(id);
+    return 'claimed';
+  }
+  flushDeferredStorage();
+  write(ACTIVE_USER_KEY, id);
+  return activeUserId() === id ? 'moved' : 'same';
+}
+
+function followWorkspace(id: string): 'same' | 'claimed' | 'moved' {
   if (!id) return 'same';
   const active = activeEditorWorkspaceId();
   if (!active) {

@@ -21,6 +21,7 @@
  * pointed at one database; that needs a lock the database itself holds, and
  * saying so here is better than implying a guarantee this does not provide.
  */
+import { namedSchema } from '@foxschema/features';
 
 export type TargetOperation = 'migrate' | 'index-maintenance' | 'clone';
 
@@ -62,7 +63,7 @@ export function targetKey(target: {
 }): string {
   const host = (target.host ?? 'local').toLowerCase();
   const database = (target.database ?? '').toLowerCase();
-  const schema = (target.schema ?? '').toLowerCase();
+  const schema = (namedSchema(target.dialect, target.schema) ?? '').toLowerCase();
   return `${target.dialect.toLowerCase()}://${host}/${database}/${schema}`;
 }
 

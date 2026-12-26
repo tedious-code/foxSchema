@@ -30,6 +30,7 @@ export {
   MAX_WINDOW_ITEMS,
   databaseIdentity,
   databaseIdentityText,
+  namedSchema,
   changeKindsByOwner,
   classifyChildChange,
   mergeBody,
@@ -504,3 +505,6 @@ export type {
   OsAccountSteps,
   OsRunMode,
 } from './modules/access/os-account.types.js';
+
+// Before a migration runs: new columns SQLite refuses once a table has rows.
+export { sqliteAddColumnIssues } from './providers/sqlLite/sqlite.add-column.js';

@@ -169,7 +169,9 @@ export class SqlEditorPage {
         // The store writes 400 ms after the last change; flush it, the way
         // leaving the page does, so this reads what was just typed.
         window.dispatchEvent(new Event('pagehide'));
-        const stored = localStorage.getItem('foxschema-sql-editor');
+        // Saved per workspace and account (editorWorkspaceStorage.ts).
+        const parts = ['workspace', 'user'].map((k) => localStorage.getItem(`foxschema-active-${k}`));
+        const stored = localStorage.getItem(['foxschema-sql-editor', ...parts.filter(Boolean)].join(':'));
         if (!stored) return dom();
         const state = JSON.parse(stored)?.state;
         const tabs: Array<{ id?: string; sql?: string }> = state?.tabs ?? [];
@@ -462,7 +464,9 @@ export class SqlEditorPage {
       // Flush a pending write first, or the reload's own flush would write the
       // old tabs back after they were removed.
       window.dispatchEvent(new Event('pagehide'));
-      localStorage.removeItem('foxschema-sql-editor');
+      for (const key of Object.keys(localStorage)) {
+        if (key === 'foxschema-sql-editor' || key.startsWith('foxschema-sql-editor:')) localStorage.removeItem(key);
+      }
       localStorage.removeItem('foxschema-sql-sidebar-sections');
       localStorage.removeItem('foxschema-sql-sidebar-section-heights');
       localStorage.removeItem('foxschema-sql-sidebar-order');

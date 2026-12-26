@@ -9,7 +9,9 @@
  * properties of the database, and a mock would assert only that the code calls
  * the methods it was written to call.
  */
+import { createHash } from 'node:crypto';
 import { afterEach, describe, expect, it } from 'vitest';
+import { databaseIdentity } from '@foxschema/features';
 import type { TableSchema } from '@foxschema/sql';
 import { createMetadataStore } from '../../database/stores/registry';
 import { runMigrations } from '../../database/schema';
@@ -33,6 +35,12 @@ afterEach(async () => {
     open = null;
   }
 });
+
+const sha256 = (text: string): string => createHash('sha256').update(text, 'utf8').digest('hex');
+
+/** The fingerprint a history got when its connection named no schema. */
+const blankFingerprint = (file: { dialect: string; host: null; port: null; database: string }): string =>
+  databaseIdentity({ ...file, schema: '' }, sha256);
 
 async function freshStore(): Promise<{ meta: MetadataStore; weave: LokeeWeaveStore }> {
   const meta = createMetadataStore({ engine: 'sqlite', path: ':memory:' });
@@ -642,6 +650,51 @@ describe('matchDatabaseIdentity', () => {
         database: 'other_shop',
       })
     ).resolves.toBe('mismatch');
+  });
+
+  describe('a SQLite file saved with and without its schema', () => {
+    const FILE = { dialect: 'sqlite', host: null, port: null, database: '/data/shop.db' };
+
+    it('is one database with one history', async () => {
+      const { weave } = await freshStore();
+      const named = await weave.capture(USER, { ...FILE, schema: 'main', tables: [CUSTOMER], source: 'manual' });
+      const blank = await weave.capture(USER, { ...FILE, schema: '', tables: [CUSTOMER], source: 'manual' });
+      expect(blank.databaseId).toBe(named.databaseId);
+      expect(blank.changed).toBe(false);
+      for (const schema of ['', null, 'main']) {
+        await expect(weave.matchDatabaseIdentity(USER, named.databaseId, { ...FILE, schema })).resolves.toBe('ok');
+      }
+      expect(await weave.listDatabases(USER)).toHaveLength(1);
+    });
+
+    it('goes on with a history kept under a blank schema before', async () => {
+      const { weave, meta } = await freshStore();
+      const old = await weave.capture(USER, { ...FILE, schema: 'main', tables: [CUSTOMER], source: 'manual' });
+      await meta.run('UPDATE lokee_databases SET fingerprint = ?, "schema" = ? WHERE id = ?', [blankFingerprint(FILE), '', old.databaseId]);
+      await expect(weave.matchDatabaseIdentity(USER, old.databaseId, { ...FILE, schema: 'main' })).resolves.toBe('ok');
+      const next = await weave.capture(USER, { ...FILE, schema: '', tables: [CUSTOMER], source: 'manual' });
+      expect(next).toMatchObject({ databaseId: old.databaseId, changed: false });
+    });
+
+    it('does not revert from the blank one when both already exist: only the named one still grows', async () => {
+      const { weave, meta } = await freshStore();
+      const old = await weave.capture(USER, { ...FILE, schema: 'main', tables: [CUSTOMER], source: 'manual' });
+      await meta.run('UPDATE lokee_databases SET fingerprint = ?, "schema" = ? WHERE id = ?', [blankFingerprint(FILE), '', old.databaseId]);
+      // As an older Fox left it: a second row, under the name.
+      await meta.run(
+        `INSERT INTO lokee_databases (id, user_id, workspace_id, fingerprint, dialect, host, port, database_name, "schema", created_at, last_seen_at)
+         SELECT 'named', user_id, workspace_id, ?, dialect, host, port, database_name, 'main', created_at, last_seen_at FROM lokee_databases WHERE id = ?`,
+        [databaseIdentity({ ...FILE, schema: 'main' }, sha256), old.databaseId]
+      );
+      await expect(weave.matchDatabaseIdentity(USER, old.databaseId, { ...FILE, schema: '' })).resolves.toBe('superseded');
+      await expect(weave.matchDatabaseIdentity(USER, 'named', { ...FILE, schema: '' })).resolves.toBe('ok');
+    });
+
+    it('leaves other engines alone: a blank PostgreSQL schema is not "main"', async () => {
+      const { weave } = await freshStore();
+      const pg = await weave.capture(USER, { ...IDENTITY, schema: 'main', tables: [CUSTOMER], source: 'manual' });
+      await expect(weave.matchDatabaseIdentity(USER, pg.databaseId, { ...IDENTITY, schema: '' })).resolves.toBe('mismatch');
+    });
   });
 
   it('returns not_found for an unknown or foreign history id', async () => {

@@ -53,6 +53,31 @@ describe('SQL Editor sample bookmarks', () => {
     }
   });
 
+  it('no sample calls another site from the browser, where the page’s rules block it', () => {
+    for (const sample of SQL_EDITOR_SAMPLE_BOOKMARKS) {
+      for (const cell of splitSqlStatements(sample.sql)) {
+        if (cell.kind !== 'js' && cell.kind !== 'ts') continue;
+        expect(cell.text, sample.id).not.toMatch(/\bfetch\s*\(/);
+      }
+    }
+  });
+
+  it('explains a blocked fetch in a browser cell', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new TypeError('Failed to fetch'));
+    try {
+      const { result } = await runCodeCell({
+        statement: `-- @js\nconst r = await fetch('https://example.com');\nreturn [{ s: r.status }];\n-- @end`,
+        last: null,
+        variables: [],
+        maxRows: 10,
+      });
+      expect(result.ok).toBe(false);
+      expect(result.ok ? '' : result.error).toMatch(/Failed to fetch.*-- @node instead of -- @js/);
+    } finally {
+      fetchMock.mockRestore();
+    }
+  });
+
   it('runs the JS-only sample end-to-end', async () => {
     const sample = SQL_EDITOR_SAMPLE_BOOKMARKS.find((s) => s.id === 'sample-js-pure-grid');
     expect(sample).toBeTruthy();

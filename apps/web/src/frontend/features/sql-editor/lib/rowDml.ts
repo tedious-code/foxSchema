@@ -286,7 +286,8 @@ function typeLookup(columnTypes: readonly PeekColumnType[] | undefined): (name: 
 /**
  * The value to put in the statement for `column`: the value itself, or for an
  * Oracle date the bound value inside TO_DATE / TO_TIMESTAMP. A browser
- * datetime's `T` becomes the format's space.
+ * datetime's `T` becomes the format's space. SQLite has no booleans and its
+ * driver refuses one, so true and false are written as 1 and 0.
  */
 function boundValue(
   dialect: string,
@@ -294,6 +295,7 @@ function boundValue(
   column: string,
   value: unknown
 ): unknown {
+  if (typeof value === 'boolean' && dialect.toLowerCase() === 'sqlite') return value ? 1 : 0;
   const kind = oracleTemporalFormat(dialect, typeOf(column));
   if (!kind || typeof value !== 'string' || value === '') return value;
   const text = value.replace(/^(\d{4}-\d{2}-\d{2})T/, '$1 ');

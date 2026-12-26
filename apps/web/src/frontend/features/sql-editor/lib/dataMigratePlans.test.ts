@@ -503,3 +503,46 @@ describe('data migrate plans · Oracle dates', () => {
     expect(plans[0]!.plan.sql).toMatch(/WHERE "HIRED" = TO_DATE\(:\d+, 'YYYY-MM-DD HH24:MI:SS'\)/);
   });
 });
+
+describe('data migrate between engines', () => {
+  const plan = (over: Partial<Parameters<typeof buildDataMigratePlans>[0]>) =>
+    buildDataMigratePlans({
+      tableName: 'people',
+      dialect: 'oracle',
+      sourceColumns: ['id', 'active'],
+      destColumns: ['ID', 'ACTIVE'],
+      keyNames: ['id'],
+      ops: [],
+      includeIdentity: true,
+      identityColumns: new Set(),
+      ...over,
+    });
+
+  it("writes the destination's spelling of the column names", () => {
+    const { plans, errors } = plan({
+      ops: [
+        { op: 'insert', keyLabel: 'id=1', sourceRow: [1, 'y'] },
+        { op: 'update', keyLabel: 'id=2', sourceRow: [2, 'y'], destRow: [2, 'n'] },
+      ] as ClassifiedRowDiff[],
+    });
+    expect(errors).toEqual([]);
+    expect(plans).toHaveLength(2);
+    for (const { plan: p } of plans) {
+      expect(p.sql).toContain('"ID"');
+      expect(p.sql).toContain('"ACTIVE"');
+      expect(p.sql).not.toMatch(/"id"|"active"/);
+    }
+  });
+
+  it('takes the spelling from the table when the destination grid has no columns, and prefers an exact match', () => {
+    const insert = [{ op: 'insert', keyLabel: 'id=1', sourceRow: [1, 'y'] }] as ClassifiedRowDiff[];
+    expect(plan({ ops: insert, destColumns: [], columnTypes: [{ name: 'ID', type: 'NUMBER' }, { name: 'ACTIVE', type: 'CHAR' }] }).plans[0]!.plan.sql).toContain('"ACTIVE"');
+    expect(plan({ ops: insert, destColumns: ['ID', 'id', 'active'] }).plans[0]!.plan.sql).toContain('"id"');
+  });
+
+  it('writes true and false as 1 and 0 on SQLite, which has no booleans', () => {
+    const ops = [{ op: 'insert', keyLabel: 'id=1', sourceRow: [1, true] }] as ClassifiedRowDiff[];
+    expect(plan({ dialect: 'sqlite', destColumns: ['id', 'active'], ops }).plans[0]!.plan.params).toEqual([1, 1]);
+    expect(plan({ dialect: 'postgres', destColumns: ['id', 'active'], ops }).plans[0]!.plan.params).toEqual([1, true]);
+  });
+});

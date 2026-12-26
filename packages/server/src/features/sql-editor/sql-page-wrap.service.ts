@@ -195,6 +195,15 @@ export function wrapSqlForPage(
   if (d === 'db2') {
     return `SELECT * FROM (${inner}) AS ${PAGE_ALIAS} OFFSET ${offset} ROWS FETCH FIRST ${fetchLimit} ROWS ONLY`;
   }
+  // An ORDER BY inside a derived table is not binding, and MariaDB, TiDB and
+  // CockroachDB ignore it, so an ordered statement takes the page itself. A
+  // clause after its ORDER BY (its own LIMIT, FOR UPDATE, ClickHouse SETTINGS)
+  // leaves no room for that. On a new line, so a trailing comment cannot
+  // swallow the limit.
+  const orderAt = findTopLevelOrderByIndex(inner);
+  if (orderAt >= 0 && !/\b(limit|offset|fetch|for|lock|into|procedure|settings|format|with)\b/i.test(inner.slice(orderAt))) {
+    return `${inner}\nLIMIT ${fetchLimit} OFFSET ${offset}`;
+  }
   // Postgres, MySQL, MariaDB, SQLite, Cockroach, Yugabyte, TiDB, DuckDB, ClickHouse-ish
   return `SELECT * FROM (${inner}) AS ${PAGE_ALIAS} LIMIT ${fetchLimit} OFFSET ${offset}`;
 }

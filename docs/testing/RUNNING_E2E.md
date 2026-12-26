@@ -116,6 +116,24 @@ diagnosis before it was written down.
 | A multi-statement script runs only its last statement | With nothing selected, Run runs the statement at the caret | Select all first. Load long text with `keyboard.insertText` |
 | `turbo build` changes `AGENTS.md` | Turbo adds agent rules when it detects an agent | `git checkout -- AGENTS.md` before committing |
 
+## Migration and Data Peek between engines
+
+`packages/server/src/features/migration/cross-dialect-live.test.ts` migrates a
+small schema between every pair of different engines that is running, copies the
+rows, then reads, edits and deletes them the way Data Peek does. It makes its own
+schemas and removes them.
+
+```bash
+FOX_IT_DB=1 npx vitest run --project unit packages/server/src/features/migration/cross-dialect-live.test.ts
+```
+
+- Engines that are down are skipped by name. Start about five at a time.
+- `FOX_IT_PAIRS=postgres:mysql,sqlite:*` runs only those pairs.
+- A step skipped with `known gap: ...` hit a fault in Fox listed in `KNOWN_GAPS`
+  in that file. It is not a pass. When you fix one, the last test fails until
+  you remove its entry.
+- ClickHouse, DuckDB, Redshift, Azure SQL, Redis and MongoDB are not covered.
+
 ## Containers that make a pass meaningless
 
 These containers let a check pass for the wrong reason. Run every such probe

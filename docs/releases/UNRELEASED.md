@@ -279,3 +279,15 @@ provider list has loaded.
 - Quick fill no longer offers the developers' demo SQLite files.
 - The Workflows screen says that workflows and their runs are shared by every
   workspace on the install.
+- **Migrating to SQL Server keeps all letters.** Text columns became `VARCHAR`,
+  which stored letters outside its code page (Chinese, emoji) as `?`. They are
+  now `NVARCHAR`. Tables created by an earlier version keep `VARCHAR`: check
+  them, because letters already stored as `?` cannot be recovered.
+- **Migrating between different engines works more often.** Scripts no longer
+  carry the source's collation names, PostgreSQL's identity sequences as
+  separate objects, or (from or to Db2) roles of the whole database. A second
+  migration to PostgreSQL or CockroachDB is no longer refused for these.
+- **Copying rows between engines** uses the destination's spelling of column
+  names (Oracle and Db2 `ID`, PostgreSQL `id`), and copies true/false to SQLite.
+- **`ORDER BY` works in paged results on MariaDB, TiDB and CockroachDB.** Data
+  Peek and the SQL editor showed the rows unsorted.

@@ -37,4 +37,45 @@ describe('memory safety under a distinct-key flood', () => {
     // Well past the window: the sweep should reclaim and admit new keys.
     expect(core.consume('fresh', now + 60_000).allowed).toBe(true);
   });
+
+  it('does not rescan the whole map for each key it refuses', () => {
+    const core = new RateLimitCore({ windowMs: 60_000, max: 5 });
+    const now = 1_000_000;
+    for (let i = 0; i < 20_000; i++) core.consume(`ip-${i}`, now);
+
+    // Count the buckets the limiter walks over, rather than timing it.
+    const { buckets } = core as unknown as { buckets: Map<string, number[]> };
+    let looked = 0;
+    buckets[Symbol.iterator] = function* () {
+      for (const entry of Map.prototype.entries.call(buckets)) {
+        looked++;
+        yield entry as [string, number[]];
+      }
+      return undefined;
+    };
+
+    for (let i = 0; i < 100; i++) expect(core.consume(`new-${i}`, now).allowed).toBe(false);
+    // One look finds the oldest bucket; nothing can expire before it does.
+    expect(looked).toBe(1);
+  });
+
+  it('reclaims expired keys that sit behind one hit again since', () => {
+    const core = new RateLimitCore({ windowMs: 1_000, max: 5 });
+    const now = 1_000_000;
+    core.consume('returning', now);
+    for (let i = 0; i < 19_999; i++) core.consume(`ip-${i}`, now);
+    core.consume('returning', now + 900);
+    // The flood has expired; the first key inserted has not.
+    expect(core.consume('fresh', now + 1_500).allowed).toBe(true);
+    expect(core.size).toBe(2);
+  });
+
+  it('reclaims expired keys after the clock steps back', () => {
+    const core = new RateLimitCore({ windowMs: 1_000, max: 5 });
+    const now = 1_000_000;
+    core.consume('ahead', now + 3_600_000);
+    for (let i = 0; i < 19_999; i++) core.consume(`ip-${i}`, now);
+    expect(core.consume('fresh', now + 1_500).allowed).toBe(true);
+    expect(core.size).toBe(2);
+  });
 });

@@ -39,8 +39,14 @@ const SWEEP_EVERY_MS = 30_000;
 const MAX_KEYS = 20_000;
 
 export class RateLimitCore {
+  /**
+   * In order of last recorded hit, oldest first: a hit moves its key to the
+   * back. That order is what lets `sweep` stop early.
+   */
   private readonly buckets = new Map<string, number[]>();
   private lastSweep = 0;
+  /** No bucket expires at or before this time, so there is nothing to sweep. */
+  private nothingExpiresUntil = 0;
 
   constructor(private readonly options: RateLimitCoreOptions) {}
 
@@ -59,22 +65,12 @@ export class RateLimitCore {
   consume(key: string, now = Date.now()): RateLimitDecision {
     const { windowMs, max } = this.options;
 
-    if (now - this.lastSweep > SWEEP_EVERY_MS) {
-      this.lastSweep = now;
-      for (const [k, hits] of this.buckets) {
-        if (hits.length === 0 || now - hits[hits.length - 1] > windowMs) this.buckets.delete(k);
-      }
-    }
+    if (now - this.lastSweep > SWEEP_EVERY_MS) this.sweep(now);
 
     let hits = this.buckets.get(key);
     if (!hits) {
-      if (this.buckets.size >= MAX_KEYS) {
-        // Sweep early — most entries at this point are usually expired.
-        this.lastSweep = now;
-        for (const [k, h] of this.buckets) {
-          if (h.length === 0 || now - h[h.length - 1] > windowMs) this.buckets.delete(k);
-        }
-      }
+      // Sweep early — most entries at this point are usually expired.
+      if (this.buckets.size >= MAX_KEYS && now > this.nothingExpiresUntil) this.sweep(now);
       if (this.buckets.size >= MAX_KEYS) {
         // Still full: refuse the *new* key rather than evicting an existing
         // one. Eviction would be backwards here — under a rotating-address
@@ -109,12 +105,37 @@ export class RateLimitCore {
     }
 
     hits.push(now);
+    this.buckets.delete(key);
+    this.buckets.set(key, hits);
     return {
       allowed: true,
       limit: max,
       remaining: Math.max(0, max - hits.length),
       retryAfterSec: 0,
     };
+  }
+
+  /**
+   * Drop the expired buckets, which are all at the front.
+   *
+   * A full map asks for this under a flood of distinct keys, so it must not
+   * look at the whole map: each request would then pay for MAX_KEYS of them.
+   */
+  private sweep(now: number): void {
+    this.lastSweep = now;
+    this.nothingExpiresUntil = 0;
+    for (const [key, hits] of this.buckets) {
+      const last = hits[hits.length - 1];
+      // Stamped ahead of `now`: the clock stepped back. Not expired, and says
+      // nothing about the buckets behind it.
+      if (last > now) continue;
+      // Everything behind a live bucket was hit later, so is live too.
+      if (hits.length > 0 && now - last <= this.options.windowMs) {
+        this.nothingExpiresUntil = last + this.options.windowMs;
+        break;
+      }
+      this.buckets.delete(key);
+    }
   }
 
   /** Test seam and connection-edit reset. */

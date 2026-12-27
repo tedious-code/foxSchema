@@ -10,7 +10,8 @@
  * key's owner money. Settings are for whoever manages users.
  */
 import type { FastifyReply } from 'fastify';
-import { ASSISTANT_MODELS, permissionSatisfied, type AssistantSettings } from '@foxschema/shared';
+import { listModels, notListed, testAi } from '@foxschema/ai';
+import { ASSISTANT_USAGE_DAYS, CLAUDE_PROVIDER, permissionSatisfied, type AssistantSettings, type AssistantTest, type AssistantUsage } from '@foxschema/shared';
 import { requirePermissions } from '../../platform/authorization/rbac.guard';
 import { ServiceError } from '../../platform/contracts/actor';
 import { idempotency } from '../../platform/guards/idempotency';
@@ -19,16 +20,17 @@ import { sendThrown } from '../../platform/http/respond';
 import { Router } from '../../platform/http/router';
 import { scopeOf, type WorkspaceScope } from '../../platform/http/scope';
 import type { AuthedRequest } from '../../platform/http/types';
-import { checkKey } from './anthropic.client';
-import { listModels } from './compatible.client';
 import type { AssistantActivityStore } from './assistant-activity.store';
+import { asServiceError, type AssistantGuards } from './assistant-guards';
+import { summarise } from './assistant-usage';
 import { parseDecision, parseMessage, type AssistantService } from './assistant.service';
 import { parseProviderInput, parseSettingsInput, parseTarget, type AssistantSettingsStore } from './assistant-settings.service';
 
 export function createAssistantRoutes(
   service: AssistantService,
   settings: AssistantSettingsStore,
-  activity: AssistantActivityStore
+  activity: AssistantActivityStore,
+  guards: Pick<AssistantGuards, 'pausedFor'>
 ): Router {
   const router = Router();
   const use = requirePermissions('editor.run', 'schema.browse');
@@ -58,7 +60,7 @@ export function createAssistantRoutes(
         if (!scope) throw new ServiceError('unauthenticated', 'Authentication required');
         res.send(await work(scope, req, res));
       } catch (error: unknown) {
-        sendThrown(res, error, 'The assistant request failed');
+        sendThrown(res, asServiceError(error), 'The assistant request failed');
       }
     };
 
@@ -97,9 +99,29 @@ export function createAssistantRoutes(
   );
 
   router.get('/activity', manage, answer(async (scope) => ({ activity: await activity.list(scope) })));
+  router.get(
+    '/usage',
+    manage,
+    answer(async (_scope, req): Promise<AssistantUsage> => {
+      const days = Number((req.query as { days?: unknown }).days ?? 30);
+      if (!ASSISTANT_USAGE_DAYS.some((d) => d === days)) throw new ServiceError('invalid_input', `days must be one of ${ASSISTANT_USAGE_DAYS.join(', ')}.`);
+      const [rows, prices] = await Promise.all([activity.spending(days), settings.prices()]);
+      return summarise(days, rows, prices);
+    })
+  );
   const readSettings = async (scope: WorkspaceScope): Promise<AssistantSettings> => {
     const [read, used, tokensToday] = await Promise.all([settings.read(scope), activity.usage(scope), activity.tokensByModel()]);
-    return { ...read, usedToday: used.all, tokensToday };
+    const paused = (name: string) => {
+      const pausedSec = guards.pausedFor(name);
+      return pausedSec ? { pausedSec } : {};
+    };
+    return {
+      ...read,
+      claude: { ...read.claude, ...paused(CLAUDE_PROVIDER) },
+      others: read.others.map((o) => ({ ...o, ...paused(o.name) })),
+      usedToday: used.all,
+      tokensToday,
+    };
   };
   router.get('/settings', manage, answer(readSettings));
   router.put(
@@ -114,17 +136,19 @@ export function createAssistantRoutes(
     '/settings/test',
     questions,
     manage,
-    answer(async (scope) => {
-      const { model } = await settings.read(scope);
-      await checkKey(await settings.claudeKey(), ASSISTANT_MODELS.some((m) => m.id === model) ? model : ASSISTANT_MODELS[0]!.id);
-      return { ok: true };
+    answer(async (_scope, req): Promise<AssistantTest> => {
+      const { id } = (req.body ?? {}) as { id?: unknown };
+      if (id !== undefined && typeof id !== 'string') throw new ServiceError('invalid_input', 'Choose one of the listed AIs.');
+      const { target, models } = await settings.provider(id);
+      const found = await testAi(target);
+      return { ok: true, notListed: notListed(models, found.models), keyChecked: found.keyChecked };
     })
   );
   router.post(
     '/settings/providers/models',
     questions,
     manage,
-    answer(async (_scope, req) => ({ models: await listModels({ provider: 'This AI', ...parseTarget(req.body) }) }))
+    answer(async (_scope, req) => ({ models: await listModels({ adapter: 'openai', provider: 'This AI', ...parseTarget(req.body) }) }))
   );
   router.post(
     '/settings/providers',

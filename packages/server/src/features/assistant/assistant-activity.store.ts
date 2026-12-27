@@ -9,6 +9,7 @@
  * record could not take does not run.
  */
 import { randomUUID } from 'node:crypto';
+import type { Tokens } from '@foxschema/ai';
 import type { AssistantActivity, AssistantSettings } from '@foxschema/shared';
 import { getStore } from '../../database/store';
 import { redactCredentials } from '../../platform/http/redact';
@@ -22,6 +23,14 @@ export interface ActivityEntry {
   action: AssistantActivity['action'];
   sql?: string;
   detail?: string;
+}
+
+export interface Spending extends Tokens {
+  day: string;
+  /** Null when the account is gone. */
+  person: string | null;
+  model: string;
+  messages: number;
 }
 
 export class AssistantActivityStore {
@@ -47,8 +56,14 @@ export class AssistantActivityStore {
   }
 
   /** What answering took. Kept for an answer that failed too: it was paid for. */
-  async spent(id: string, model: string, input: number, output: number): Promise<void> {
-    await (await getStore()).run('UPDATE assistant_activity SET model = ?, input_tokens = ?, output_tokens = ? WHERE id = ?', [model, input, output, id]);
+  async spent(id: string, model: string, { input, cached, output }: Tokens): Promise<void> {
+    await (await getStore()).run('UPDATE assistant_activity SET model = ?, input_tokens = ?, cached_tokens = ?, output_tokens = ? WHERE id = ?', [
+      model,
+      input,
+      cached,
+      output,
+      id,
+    ]);
   }
 
   /** How an approved query ended. The approval itself is already on record. */
@@ -92,6 +107,29 @@ export class AssistantActivityStore {
     return rows
       .map((r) => ({ model: String(r.model), messages: Number(r.messages), input: Number(r.input), output: Number(r.output) }))
       .sort((a, b) => b.input + b.output - (a.input + a.output));
+  }
+
+  /** Tokens by day (UTC), person and model, for the whole install. */
+  async spending(days: number): Promise<Spending[]> {
+    const from = new Date(Date.now() - (days - 1) * 24 * 60 * 60_000).toISOString().slice(0, 10);
+    const rows = await (await getStore()).all<Record<'day' | 'model' | 'messages' | 'input' | 'cached' | 'output', string | number> & { person: string | null }>(
+      `SELECT SUBSTR(a.at, 1, 10) AS "day", u.email AS "person", a.model AS "model", COUNT(*) AS "messages",
+              SUM(COALESCE(a.input_tokens, 0)) AS "input", SUM(COALESCE(a.cached_tokens, 0)) AS "cached", SUM(COALESCE(a.output_tokens, 0)) AS "output"
+         FROM assistant_activity a LEFT JOIN users u ON u.id = a.user_id
+        WHERE a.at >= ? AND a.model IS NOT NULL
+        GROUP BY SUBSTR(a.at, 1, 10), u.email, a.model`,
+      [from]
+    );
+    // Some databases count in strings.
+    return rows.map((r) => ({
+      day: String(r.day),
+      person: r.person,
+      model: String(r.model),
+      messages: Number(r.messages),
+      input: Number(r.input),
+      cached: Number(r.cached),
+      output: Number(r.output),
+    }));
   }
 
   /** This workspace's lines, newest first. */

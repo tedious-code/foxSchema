@@ -266,6 +266,7 @@ const ROUTES: RouteExpectation[] = [
   { method: 'POST', path: '/api/assistant/settings/providers/models', status: 400 },
   { method: 'DELETE', path: '/api/assistant/settings/providers/:id', status: 404 },
   { method: 'POST', path: '/api/assistant/settings/test', status: 400 },
+  { method: 'GET', path: '/api/assistant/usage', status: 200 },
 ];
 
 const KEY = '0'.repeat(64);

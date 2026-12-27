@@ -15,6 +15,8 @@ import type {
   AssistantSettings,
   AssistantSettingsInput,
   AssistantStatus,
+  AssistantTest,
+  AssistantUsage,
 } from '@foxschema/shared';
 
 export const fetchAssistantStatus = (): Promise<AssistantStatus> => api.get<AssistantStatus>('/assistant');
@@ -34,6 +36,8 @@ export const addAssistantProvider = (input: AssistantProviderInput): Promise<Ass
   api.post<AssistantSettings>('/assistant/settings/providers', input);
 export const removeAssistantProvider = (id: string): Promise<AssistantSettings> =>
   api.delete<AssistantSettings>(`/assistant/settings/providers/${encodeURIComponent(id)}`);
-export const testAssistantKey = (): Promise<unknown> => api.post('/assistant/settings/test', {});
+/** Free: no question is asked. Without an id it tests Claude's key. */
+export const testAssistantProvider = (id?: string): Promise<AssistantTest> => api.post<AssistantTest>('/assistant/settings/test', id ? { id } : {});
+export const fetchAssistantUsage = (days: number): Promise<AssistantUsage> => api.get<AssistantUsage>(`/assistant/usage?days=${days}`);
 export const fetchAssistantActivity = async (): Promise<AssistantActivity[]> =>
   (await api.get<{ activity: AssistantActivity[] }>('/assistant/activity')).activity;

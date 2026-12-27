@@ -177,6 +177,64 @@ export interface AssistantProvider {
   name: string;
   baseUrl: string;
   models: string[];
+  /** `none`: it takes no key. `unreadable`: saved under another install's key, so remove the AI and add it again. */
+  key?: AssistantKeyState;
+  /** It is not answering; Fox tries it again after this many seconds. */
+  pausedSec?: number;
+}
+
+export type AssistantKeyState = 'saved' | 'none' | 'unreadable';
+
+/** A service an admin can choose by name. */
+export interface AssistantService {
+  name: string;
+  baseUrl: string;
+  /** Where its keys are made. Without one it needs no key. */
+  keyPage?: string;
+}
+
+/** US dollars for a million tokens, as an admin typed them. */
+export interface AssistantPrice {
+  input: number;
+  /** For tokens read from the AI's cache; the input price when left out. */
+  cached?: number;
+  output: number;
+}
+
+export const ASSISTANT_PRICE_MAX = 10_000;
+
+/** What a free connection test found. */
+export interface AssistantTest {
+  ok: true;
+  /** Chosen models the AI did not list. */
+  notListed: string[];
+  /** False when the AI lists its models without a key too, so the key may still be wrong. */
+  keyChecked: boolean;
+}
+
+export const ASSISTANT_USAGE_DAYS = [7, 30, 90] as const;
+
+export interface AssistantUsageLine {
+  /** A day (UTC), a person's email or a model. */
+  name: string;
+  messages: number;
+  /** Includes `cached`. */
+  input: number;
+  cached: number;
+  output: number;
+  /** An estimate in US dollars, for the models with a price; null when none has one. */
+  cost: number | null;
+}
+
+/** Tokens the AIs used, for this whole install. */
+export interface AssistantUsage {
+  days: number;
+  total: AssistantUsageLine | null;
+  byDay: AssistantUsageLine[];
+  byPerson: AssistantUsageLine[];
+  byModel: AssistantUsageLine[];
+  /** Models without a price: no cost includes them. */
+  unpriced: string[];
 }
 
 export interface AssistantProviderInput {
@@ -191,6 +249,12 @@ export interface AssistantProviderInput {
 export interface AssistantSettings {
   enabled: boolean;
   hasKey: boolean;
+  /** Claude's key and state. `none`: not set up. */
+  claude: { key: AssistantKeyState; pausedSec?: number };
+  /** Services to choose from when adding an AI. */
+  services: AssistantService[];
+  /** By model id. */
+  prices: Record<string, AssistantPrice>;
   model: string;
   /** The AI may ask a person to run a query and read its rows. Off by default. */
   mayAskForRows: boolean;
@@ -225,5 +289,7 @@ export interface AssistantSettingsInput {
   dailyTotal?: number;
   dailyTokens?: number;
   modes?: Partial<AssistantModes>;
+  /** By model id; null removes a price. */
+  prices?: Record<string, AssistantPrice | null>;
   connectionIds?: string[];
 }

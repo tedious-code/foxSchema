@@ -10,6 +10,7 @@ sql  ←  db         ←  server  ←  web (serving entry only), cli
 sql  ←  ui-shared  ←  web (frontend)
 sql  ←  shared     ←  server, web, cli, workflow-engine
 sql, shared, db  ←  workflow-engine  ←  server
+ai  ←  server
 ```
 
 Enforced by `packages/sql/src/purity.test.ts`, `packages/shared/src/purity.test.ts`,

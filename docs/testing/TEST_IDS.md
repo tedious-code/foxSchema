@@ -8,7 +8,7 @@ or `TestIds` for the same tree with autocomplete. `{name}` marks a part filled i
 time; "in FilterPicker" marks an ID a shared component draws from the prop written here.
 How to write a test with them: [WRITING_E2E.md](WRITING_E2E.md).
 
-Every control has a test ID: **1412** buttons, text boxes, selects and textareas.
+Every control has a test ID: **1416** buttons, text boxes, selects and textareas.
 
 ## access
 
@@ -522,9 +522,43 @@ Every control has a test ID: **1412** buttons, text boxes, selects and textareas
 
 ## assistant
 
+- **AddAi** · `features/assistant/components/AddAi.tsx`
+  - `admin-ai-other-cancel` · button · Cancel
+  - `admin-ai-other-filter` · input · Filter models
+  - `admin-ai-other-find` · button · Find models
+  - `admin-ai-other-found` · ul
+  - `admin-ai-other-key` · input in PasswordInput · API key
+  - `admin-ai-other-key-link` · a
+  - `admin-ai-other-key-reveal` · button in PasswordInput · Hold to show password
+  - `admin-ai-other-model-{m}` · input
+  - `admin-ai-other-models` · input · Models
+  - `admin-ai-other-name` · input · Name
+  - `admin-ai-other-new` · button · Add another AI
+  - `admin-ai-other-preset` · select · Service
+  - `admin-ai-other-save` · button · Add
+  - `admin-ai-other-url` · input · Address
 - **AiChoice** · `features/assistant/components/AiChoice.tsx`
   - `sql-ai-choice` · select · AI mode or model
   - `sql-ai-choice-note` · span
+- **AiProviders** · `features/assistant/components/AiProviders.tsx`
+  - `{r.id}` · select · passed in by the parent
+  - `admin-ai-key` · input in PasswordInput · Claude API key
+  - `admin-ai-key-link` · a
+  - `admin-ai-key-reveal` · button in PasswordInput · Hold to show password
+  - `admin-ai-key-save` · button · Save
+  - `admin-ai-provider-claude` · li
+  - `admin-ai-remove-claude` · button · Remove
+  - `admin-ai-result-claude` · p
+  - `admin-ai-test-claude` · button
+- **AiUsage** · `features/assistant/components/AiUsage.tsx`
+  - `{testId}` · input · passed in by the parent
+  - `admin-ai-price-{id}-{id2}` · input
+  - `admin-ai-price-save-{id}` · button · Save
+  - `admin-ai-unpriced` · p
+  - `admin-ai-usage` · table
+  - `admin-ai-usage-{id}` · button
+  - `admin-ai-usage-days` · select · Period
+  - `admin-ai-used` · p
 - **AskAiButton** · `features/assistant/components/AskAiButton.tsx`
   - `{testId}` · button · passed in by the parent
 - **AssistantActivityList** · `features/assistant/components/AssistantActivityList.tsx`
@@ -569,19 +603,11 @@ Every control has a test ID: **1412** buttons, text boxes, selects and textareas
   - `sql-ai-total` · span · Tokens read and written in this chat
   - `sql-ai-used` · p
 - **AssistantSettingsPanel** · `features/assistant/components/AssistantSettingsPanel.tsx`
-  - `{testId}` · input · passed in by the parent
   - `admin-ai-connection-{id}` · input
   - `admin-ai-enabled` · input
-  - `admin-ai-key` · input in PasswordInput · Claude API key
-  - `admin-ai-key-link` · a
-  - `admin-ai-key-remove` · button · Remove
-  - `admin-ai-key-reveal` · button in PasswordInput · Hold to show password
-  - `admin-ai-key-save` · button · Save
-  - `admin-ai-key-test` · button · Test
+  - `admin-ai-part-{id}` · button
   - `admin-ai-rows` · input
-  - `admin-ai-settings` · div · Other AIs
-  - `admin-ai-tokens` · table
-  - `admin-ai-used` · p
+  - `admin-ai-settings` · div · Connections it may use
   - `admin-ai-workflows` · input
 - **DraftSql** · `features/assistant/components/DraftSql.tsx`
   - `sql-ai-changes` · p
@@ -595,22 +621,6 @@ Every control has a test ID: **1412** buttons, text boxes, selects and textareas
   - `sql-ai-workflow-links` · p
   - `sql-ai-workflow-open` · button · Open in designer
   - `sql-ai-workflow-step` · li
-- **OtherAis** · `features/assistant/components/OtherAis.tsx`
-  - `admin-ai-other-{id}` · li
-  - `admin-ai-other-cancel` · button · Cancel
-  - `admin-ai-other-filter` · input · Filter models
-  - `admin-ai-other-find` · button · Find models
-  - `admin-ai-other-found` · ul
-  - `admin-ai-other-key` · input in PasswordInput · API key
-  - `admin-ai-other-key-reveal` · button in PasswordInput · Hold to show password
-  - `admin-ai-other-model-{m}` · input
-  - `admin-ai-other-models` · input · Models
-  - `admin-ai-other-name` · input · Name
-  - `admin-ai-other-new` · button · Add another AI
-  - `admin-ai-other-preset` · select · Service
-  - `admin-ai-other-remove-{id}` · button · Remove
-  - `admin-ai-other-save` · button · Add
-  - `admin-ai-other-url` · input · Address
 
 ## auth
 

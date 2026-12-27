@@ -984,11 +984,75 @@ export const TestIds = {
     },
   },
   assistant: {
+    AddAi: {
+      /** button · Cancel */
+      adminAiOtherCancel: 'admin-ai-other-cancel',
+      /** input · Filter models */
+      adminAiOtherFilter: 'admin-ai-other-filter',
+      /** button · Find models */
+      adminAiOtherFind: 'admin-ai-other-find',
+      /** ul */
+      adminAiOtherFound: 'admin-ai-other-found',
+      /** input · API key */
+      adminAiOtherKey: 'admin-ai-other-key',
+      /** a */
+      adminAiOtherKeyLink: 'admin-ai-other-key-link',
+      /** button · Hold to show password */
+      adminAiOtherKeyReveal: 'admin-ai-other-key-reveal',
+      /** input */
+      adminAiOtherModel: (m: string | number) => `admin-ai-other-model-${m}`,
+      /** input · Models */
+      adminAiOtherModels: 'admin-ai-other-models',
+      /** input · Name */
+      adminAiOtherName: 'admin-ai-other-name',
+      /** button · Add another AI */
+      adminAiOtherNew: 'admin-ai-other-new',
+      /** select · Service */
+      adminAiOtherPreset: 'admin-ai-other-preset',
+      /** button · Add */
+      adminAiOtherSave: 'admin-ai-other-save',
+      /** input · Address */
+      adminAiOtherUrl: 'admin-ai-other-url',
+    },
     AiChoice: {
       /** select · AI mode or model */
       sqlAiChoice: 'sql-ai-choice',
       /** span */
       sqlAiChoiceNote: 'sql-ai-choice-note',
+    },
+    AiProviders: {
+      /** input · Claude API key */
+      adminAiKey: 'admin-ai-key',
+      /** a */
+      adminAiKeyLink: 'admin-ai-key-link',
+      /** button · Hold to show password */
+      adminAiKeyReveal: 'admin-ai-key-reveal',
+      /** button · Save */
+      adminAiKeySave: 'admin-ai-key-save',
+      /** li */
+      adminAiProviderClaude: 'admin-ai-provider-claude',
+      /** button · Remove */
+      adminAiRemoveClaude: 'admin-ai-remove-claude',
+      /** p */
+      adminAiResultClaude: 'admin-ai-result-claude',
+      /** button */
+      adminAiTestClaude: 'admin-ai-test-claude',
+    },
+    AiUsage: {
+      /** input */
+      adminAiPrice: (id: string | number, id2: string | number) => `admin-ai-price-${id}-${id2}`,
+      /** button · Save */
+      adminAiPriceSave: (id: string | number) => `admin-ai-price-save-${id}`,
+      /** p */
+      adminAiUnpriced: 'admin-ai-unpriced',
+      /** table */
+      adminAiUsage: 'admin-ai-usage',
+      /** button */
+      adminAiUsageForId: (id: string | number) => `admin-ai-usage-${id}`,
+      /** select · Period */
+      adminAiUsageDays: 'admin-ai-usage-days',
+      /** p */
+      adminAiUsed: 'admin-ai-used',
     },
     AssistantActivityList: {
       /** ul */
@@ -1077,26 +1141,12 @@ export const TestIds = {
       adminAiConnection: (id: string | number) => `admin-ai-connection-${id}`,
       /** input */
       adminAiEnabled: 'admin-ai-enabled',
-      /** input · Claude API key */
-      adminAiKey: 'admin-ai-key',
-      /** a */
-      adminAiKeyLink: 'admin-ai-key-link',
-      /** button · Remove */
-      adminAiKeyRemove: 'admin-ai-key-remove',
-      /** button · Hold to show password */
-      adminAiKeyReveal: 'admin-ai-key-reveal',
-      /** button · Save */
-      adminAiKeySave: 'admin-ai-key-save',
-      /** button · Test */
-      adminAiKeyTest: 'admin-ai-key-test',
+      /** button */
+      adminAiPart: (id: string | number) => `admin-ai-part-${id}`,
       /** input */
       adminAiRows: 'admin-ai-rows',
-      /** div · Other AIs */
+      /** div · Connections it may use */
       adminAiSettings: 'admin-ai-settings',
-      /** table */
-      adminAiTokens: 'admin-ai-tokens',
-      /** p */
-      adminAiUsed: 'admin-ai-used',
       /** input */
       adminAiWorkflows: 'admin-ai-workflows',
     },
@@ -1123,38 +1173,6 @@ export const TestIds = {
       sqlAiWorkflowOpen: 'sql-ai-workflow-open',
       /** li */
       sqlAiWorkflowStep: 'sql-ai-workflow-step',
-    },
-    OtherAis: {
-      /** li */
-      adminAiOther: (id: string | number) => `admin-ai-other-${id}`,
-      /** button · Cancel */
-      adminAiOtherCancel: 'admin-ai-other-cancel',
-      /** input · Filter models */
-      adminAiOtherFilter: 'admin-ai-other-filter',
-      /** button · Find models */
-      adminAiOtherFind: 'admin-ai-other-find',
-      /** ul */
-      adminAiOtherFound: 'admin-ai-other-found',
-      /** input · API key */
-      adminAiOtherKey: 'admin-ai-other-key',
-      /** button · Hold to show password */
-      adminAiOtherKeyReveal: 'admin-ai-other-key-reveal',
-      /** input */
-      adminAiOtherModel: (m: string | number) => `admin-ai-other-model-${m}`,
-      /** input · Models */
-      adminAiOtherModels: 'admin-ai-other-models',
-      /** input · Name */
-      adminAiOtherName: 'admin-ai-other-name',
-      /** button · Add another AI */
-      adminAiOtherNew: 'admin-ai-other-new',
-      /** select · Service */
-      adminAiOtherPreset: 'admin-ai-other-preset',
-      /** button · Remove */
-      adminAiOtherRemove: (id: string | number) => `admin-ai-other-remove-${id}`,
-      /** button · Add */
-      adminAiOtherSave: 'admin-ai-other-save',
-      /** input · Address */
-      adminAiOtherUrl: 'admin-ai-other-url',
     },
   },
   auth: {
@@ -5751,28 +5769,35 @@ export type TestId =
   | 'admin-ai-enabled'
   | 'admin-ai-key'
   | 'admin-ai-key-link'
-  | 'admin-ai-key-remove'
   | 'admin-ai-key-reveal'
   | 'admin-ai-key-save'
-  | 'admin-ai-key-test'
-  | `admin-ai-other-${string}`
   | 'admin-ai-other-cancel'
   | 'admin-ai-other-filter'
   | 'admin-ai-other-find'
   | 'admin-ai-other-found'
   | 'admin-ai-other-key'
+  | 'admin-ai-other-key-link'
   | 'admin-ai-other-key-reveal'
   | `admin-ai-other-model-${string}`
   | 'admin-ai-other-models'
   | 'admin-ai-other-name'
   | 'admin-ai-other-new'
   | 'admin-ai-other-preset'
-  | `admin-ai-other-remove-${string}`
   | 'admin-ai-other-save'
   | 'admin-ai-other-url'
+  | `admin-ai-part-${string}`
+  | `admin-ai-price-${string}-${string}`
+  | `admin-ai-price-save-${string}`
+  | 'admin-ai-provider-claude'
+  | 'admin-ai-remove-claude'
+  | 'admin-ai-result-claude'
   | 'admin-ai-rows'
   | 'admin-ai-settings'
-  | 'admin-ai-tokens'
+  | 'admin-ai-test-claude'
+  | 'admin-ai-unpriced'
+  | 'admin-ai-usage'
+  | `admin-ai-usage-${string}`
+  | 'admin-ai-usage-days'
   | 'admin-ai-used'
   | 'admin-ai-workflows'
   | `admin-change-password-${string}`

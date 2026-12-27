@@ -9,11 +9,15 @@
  * The daily count comes from the activity record, so a restart does not reset
  * it. The rest is per process, like Fox's other limits.
  */
+import { AiDown, AiError } from '@foxschema/ai';
 import { ServiceError } from '../../platform/contracts/actor';
 import type { WorkspaceScope } from '../../platform/http/scope';
-import { AiDown } from './ai-http';
 import type { AssistantActivityStore } from './assistant-activity.store';
 import type { AssistantSettingsStore } from './assistant-settings.service';
+
+/** `@foxschema/ai` knows nothing of the server, so its errors become the API's here. */
+export const asServiceError = (error: unknown): unknown =>
+  error instanceof AiError ? new ServiceError(error.code, error.message, { retryAfterSec: error.retryAfterSec }) : error;
 
 const AT_ONCE = { person: 2, all: 10, database: 2 };
 /** Questions about something else before a person has to wait. */
@@ -82,7 +86,7 @@ export class AssistantGuards {
           state.closedUntil = Date.now() + Math.min(Math.max(PAUSE_MS, asked), LONGEST_PAUSE_MS);
         }
       }
-      throw error;
+      throw asServiceError(error);
     } finally {
       if (probe) state.probing = false;
     }
@@ -90,13 +94,18 @@ export class AssistantGuards {
 
   /** Also asked before a message is counted: it would be spent for nothing. */
   refuseWhileDown(provider: string): void {
-    const state = this.providers.get(provider);
-    const wait = (state?.closedUntil ?? 0) - Date.now();
-    if (wait <= 0 && !state?.probing) return;
-    const retryAfterSec = Math.max(1, Math.ceil(wait / 1000));
+    const retryAfterSec = this.pausedFor(provider);
+    if (!retryAfterSec) return;
     throw new ServiceError('unavailable', `${provider} is not answering, so Fox has paused it. Try again in ${retryAfterSec} seconds, or choose another AI.`, {
       retryAfterSec,
     });
+  }
+
+  /** Seconds until an AI that is down is tried again; 0 when it is not paused. */
+  pausedFor(provider: string): number {
+    const state = this.providers.get(provider);
+    const wait = (state?.closedUntil ?? 0) - Date.now();
+    return wait <= 0 && !state?.probing ? 0 : Math.max(1, Math.ceil(wait / 1000));
   }
 
   private async hold<T>(key: string, max: number, full: string, work: () => Promise<T>): Promise<T> {

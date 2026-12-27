@@ -10,10 +10,9 @@
  * back: it holds a chat's id, which works only for the person who started it.
  */
 import { randomUUID } from 'node:crypto';
+import type { Block, Effort, Level, Turn } from '@foxschema/ai';
 import type { TableSchema } from '@foxschema/db';
 import type { WorkspaceScope } from '../../platform/http/scope';
-import type { Block, Effort, Turn } from './ai-http';
-import type { Level } from './assistant-models';
 
 const KEEP_MS = 60 * 60_000;
 const PER_PERSON = 5;

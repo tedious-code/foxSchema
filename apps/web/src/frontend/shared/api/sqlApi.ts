@@ -71,9 +71,13 @@ export async function executeSql(
     transaction?: boolean;
     /** The SQL editor's tab session. Other callers send none and borrow a pooled connection. */
     session?: EditorSessionRequest;
+    /** Aborting it stops the run: the server asks the database to cancel (statement-cancel). */
+    signal?: AbortSignal;
   }
 ): Promise<{ results: SqlStatementResult[]; session?: EditorSessionInfo }> {
-  const data = await api.post<{ results?: SqlStatementResult[]; session?: EditorSessionInfo; error?: string }>(`/sql/execute`, {
+  const data = await api.post<{ results?: SqlStatementResult[]; session?: EditorSessionInfo; error?: string }>(
+    `/sql/execute`,
+    {
       ...ref,
       statements,
       maxRows,
@@ -85,9 +89,34 @@ export async function executeSql(
       ...(opts?.stopOnError ? { stopOnError: true } : {}),
       ...(opts?.transaction ? { transaction: true } : {}),
       ...(opts?.session ? { session: opts.session } : {}),
-    });
+      ...(opts?.signal ? { cancelOnClose: true } : {}),
+    },
+    opts?.signal ? { signal: opts.signal } : undefined
+  );
   if (!data.results) throw new Error(data.error || 'Query failed: no results returned.');
   return data.session ? { results: data.results, session: data.session } : { results: data.results };
+}
+
+/**
+ * Request an execution plan for a single read-only statement via the dedicated
+ * server-side EXPLAIN endpoint (SQL Server / Azure SQL Showplan XML).
+ */
+export async function explainSql(
+  ref: ConnectionRef,
+  sql: string,
+  opts?: { analyze?: boolean; signal?: AbortSignal }
+): Promise<{ results: SqlStatementResult[] }> {
+  const data = await api.post<{ results?: SqlStatementResult[]; error?: string }>(
+    '/sql/explain',
+    {
+      ...ref,
+      sql,
+      ...(opts?.analyze !== undefined ? { analyze: opts.analyze } : {}),
+    },
+    opts?.signal ? { signal: opts.signal } : undefined
+  );
+  if (!data.results) throw new Error(data.error || 'Explain failed: no results returned.');
+  return { results: data.results };
 }
 
 /** Server Beam endpoint on the wire (alias → saved connection). */
@@ -189,10 +218,15 @@ export async function transpileCodeCell(source: string): Promise<string> {
 
 /** Run a `-- @node` / `-- @nodets` cell on the FoxSchema server. */
 export async function runCodeCellOnServer(
-  payload: ServerCodeCellPayload
+  payload: ServerCodeCellPayload,
+  signal?: AbortSignal
 ): Promise<SqlStatementResult> {
   const { ref, beam, ...rest } = payload;
-  const data = await api.post<unknown>(`/sql/code-cell`, { ...ref, ...rest, ...(beam?.length ? { beam } : {}) });
+  const data = await api.post<unknown>(
+    `/sql/code-cell`,
+    { ...ref, ...rest, ...(beam?.length ? { beam } : {}) },
+    signal ? { signal } : undefined
+  );
   const parsed = parseSqlStatementResult(data);
   if (!parsed.ok) {
     throw new Error(parsed.error);

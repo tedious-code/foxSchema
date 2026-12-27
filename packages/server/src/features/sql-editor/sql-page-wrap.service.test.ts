@@ -126,6 +126,9 @@ describe('sql-page-wrap', () => {
     expect(isPageableStatement('UPDATE t SET a = 1')).toBe(false);
     expect(isPageableStatement('SET search_path TO public')).toBe(false);
     expect(isPageableStatement('EXPLAIN SELECT 1')).toBe(false);
+    expect(isPageableStatement('EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) SELECT 1', 'postgres')).toBe(false);
+    expect(isPageableStatement('EXPLAIN ANALYZE SELECT 1', 'mysql')).toBe(false);
+    expect(isPageableStatement('EXPLAIN QUERY PLAN SELECT 1', 'sqlite')).toBe(false);
     expect(isPageableStatement('WITH c AS (SELECT 1) INSERT INTO t SELECT * FROM c')).toBe(false);
   });
 

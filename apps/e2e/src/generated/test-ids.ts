@@ -2331,10 +2331,28 @@ export const TestIds = {
       sqlGridCtxCopyHeaders: 'sql-grid-ctx-copy-headers',
       /** button */
       sqlGridCtxCopyHeadersOnly: 'sql-grid-ctx-copy-headers-only',
+      /** button · Copy as JSON */
+      sqlGridCtxCopyJson: 'sql-grid-ctx-copy-json',
+      /** button · Copy as Markdown */
+      sqlGridCtxCopyMarkdown: 'sql-grid-ctx-copy-markdown',
+      /** button · Copy as SQL IN (...) */
+      sqlGridCtxCopySqlIn: 'sql-grid-ctx-copy-sql-in',
+      /** button · Copy as SQL INSERT */
+      sqlGridCtxCopySqlInsert: 'sql-grid-ctx-copy-sql-insert',
       /** button */
       sqlGridCtxCopyValues: 'sql-grid-ctx-copy-values',
+      /** button */
+      sqlGridCtxFilterEq: 'sql-grid-ctx-filter-eq',
+      /** button */
+      sqlGridCtxFilterNeq: 'sql-grid-ctx-filter-neq',
+      /** button · Inspect value… */
+      sqlGridCtxInspectCell: 'sql-grid-ctx-inspect-cell',
       /** button · Open row */
       sqlGridCtxOpenRow: 'sql-grid-ctx-open-row',
+      /** button */
+      sqlGridCtxPinCol: 'sql-grid-ctx-pin-col',
+      /** button · Revert cell edit */
+      sqlGridCtxRevertCell: 'sql-grid-ctx-revert-cell',
       /** div */
       sqlGridError: 'sql-grid-error',
       /** button · Export CSV */
@@ -2353,6 +2371,10 @@ export const TestIds = {
       sqlGridExportYaml: 'sql-grid-export-yaml',
       /** button · Filter and sort the rows on this page */
       sqlGridFilterToggle: 'sql-grid-filter-toggle',
+      /** input */
+      sqlGridInlineInput: 'sql-grid-inline-input',
+      /** button · Set cell to NULL */
+      sqlGridInlineNull: 'sql-grid-inline-null',
       /** button · Save cell as variable… */
       sqlGridSaveCellAs: 'sql-grid-save-cell-as',
       /** button · Save column as list… */
@@ -2363,6 +2385,10 @@ export const TestIds = {
       sqlGridSaveResultAs: 'sql-grid-save-result-as',
       /** button · Save result as table… */
       sqlGridSaveResultAsMode: 'sql-grid-save-result-as-mode',
+      /** button · Search cells (Cmd/Ctrl+F) */
+      sqlGridSearchBtn: 'sql-grid-search-btn',
+      /** button · Grid | Record */
+      sqlGridViewMode: 'sql-grid-view-mode',
       /** span */
       sqlGridViewScope: 'sql-grid-view-scope',
       /** button */
@@ -2562,6 +2588,58 @@ export const TestIds = {
       /** li */
       blueprintIndexRow: (name: string | number) => `blueprint-index-row-${name}`,
     },
+    ExplainDiagramView: {
+      /** div */
+      sqlExplainDiagram: 'sql-explain-diagram',
+      /** button */
+      sqlExplainDiagramNode: (id: string | number) => `sql-explain-diagram-node-${id}`,
+    },
+    ExplainPlanModal: {
+      /** button · Clear focus */
+      sqlExplainClearFocus: 'sql-explain-clear-focus',
+      /** button · Close execution plan */
+      sqlExplainClose: 'sql-explain-close',
+      /** button */
+      sqlExplainCopy: 'sql-explain-copy',
+      /** button */
+      sqlExplainCopyIndex: (idx: string | number) => `sql-explain-copy-index-${idx}`,
+      /** div */
+      sqlExplainError: 'sql-explain-error',
+      /** button · Close */
+      sqlExplainFooterClose: 'sql-explain-footer-close',
+      /** button */
+      sqlExplainHotspot: (idx: string | number) => `sql-explain-hotspot-${idx}`,
+      /** section · Top bottlenecks */
+      sqlExplainHotspots: 'sql-explain-hotspots',
+      /** div */
+      sqlExplainIndex: (idx: string | number) => `sql-explain-index-${idx}`,
+      /** pre */
+      sqlExplainIndexSql: (idx: string | number) => `sql-explain-index-sql-${idx}`,
+      /** div · Execution Plan */
+      sqlExplainModal: 'sql-explain-modal',
+      /** button · Diagram */
+      sqlExplainModeDiagram: 'sql-explain-mode-diagram',
+      /** button · Raw */
+      sqlExplainModeRaw: 'sql-explain-mode-raw',
+      /** button · Tree */
+      sqlExplainModeTree: 'sql-explain-mode-tree',
+      /** div */
+      sqlExplainNode: (id: string | number) => `sql-explain-node-${id}`,
+      /** span */
+      sqlExplainPlanBadge: 'sql-explain-plan-badge',
+      /** pre */
+      sqlExplainRaw: 'sql-explain-raw',
+      /** button · Executes this read-only SELECT query to measure real execution time and row counts */
+      sqlExplainRunAnalyze: 'sql-explain-run-analyze',
+      /** pre */
+      sqlExplainSqlPreview: 'sql-explain-sql-preview',
+      /** button */
+      sqlExplainSqlSpan: (spanIndex: string | number) => `sql-explain-sql-span-${spanIndex}`,
+      /** section · Suggested indexes */
+      sqlExplainSuggestedIndexes: 'sql-explain-suggested-indexes',
+      /** button · View raw plan */
+      sqlExplainSwitchRaw: 'sql-explain-switch-raw',
+    },
     FileImportsPanel: {
       /** div */
       fileImport: (id: string | number) => `file-import-${id}`,
@@ -2625,6 +2703,28 @@ export const TestIds = {
       blueprintFkUndoDrop: (n: string | number) => `blueprint-fk-undo-drop-${n}`,
       /** button · Remove */
       blueprintPendingFkRemove: (name: string | number) => `blueprint-pending-fk-remove-${name}`,
+    },
+    GridSearchBar: {
+      /** div · Find in results */
+      sqlGridSearchBar: 'sql-grid-search-bar',
+      /** button · Close find bar */
+      sqlGridSearchClose: 'sql-grid-search-close',
+      /** span */
+      sqlGridSearchCount: 'sql-grid-search-count',
+      /** input · Find in results */
+      sqlGridSearchInput: 'sql-grid-search-input',
+      /** button · Next match */
+      sqlGridSearchNext: 'sql-grid-search-next',
+      /** button · Previous match */
+      sqlGridSearchPrev: 'sql-grid-search-prev',
+    },
+    GridStatusBar: {
+      /** div · Selection statistics */
+      sqlGridStatusBar: 'sql-grid-status-bar',
+      /** button · Inspect active cell value */
+      sqlGridStatusInspect: 'sql-grid-status-inspect',
+      /** button */
+      sqlGridStatusStat: (id: string | number) => `sql-grid-status-stat-${id}`,
     },
     IndexesSection: {
       /** button · Add index */
@@ -2772,6 +2872,20 @@ export const TestIds = {
       /** button · Preview */
       peekRowSubmit: 'peek-row-submit',
     },
+    PendingEditsBar: {
+      /** div */
+      sqlGridPendingBar: 'sql-grid-pending-bar',
+      /** button · Commit ( ) */
+      sqlGridPendingCommit: 'sql-grid-pending-commit',
+      /** button · Discard all pending edits */
+      sqlGridPendingDiscard: 'sql-grid-pending-discard',
+      /** div */
+      sqlGridPendingError: 'sql-grid-pending-error',
+      /** button · Preview SQL */
+      sqlGridPendingPreview: 'sql-grid-pending-preview',
+      /** div */
+      sqlGridPendingSql: 'sql-grid-pending-sql',
+    },
     PendingIndexRow: {
       /** div */
       blueprintPendingIndexCols: (i: string | number) => `blueprint-pending-index-cols-${i}`,
@@ -2789,6 +2903,30 @@ export const TestIds = {
       blueprintPkColumnDown: (name: string | number) => `blueprint-pk-column-down-${name}`,
       /** button · Move up in key */
       blueprintPkColumnUp: (name: string | number) => `blueprint-pk-column-up-${name}`,
+    },
+    RecordView: {
+      /** button */
+      sqlRecordCopy: (colIdx: string | number) => `sql-record-copy-${colIdx}`,
+      /** div */
+      sqlRecordEmpty: 'sql-record-empty',
+      /** div */
+      sqlRecordFilterEmpty: 'sql-record-filter-empty',
+      /** button */
+      sqlRecordInspect: (colIdx: string | number) => `sql-record-inspect-${colIdx}`,
+      /** button · Next row */
+      sqlRecordNextRow: 'sql-record-next-row',
+      /** button · Previous row */
+      sqlRecordPrevRow: 'sql-record-prev-row',
+      /** span */
+      sqlRecordRowIndicator: 'sql-record-row-indicator',
+      /** input · Filter columns */
+      sqlRecordSearch: 'sql-record-search',
+      /** button · Clear column filter */
+      sqlRecordSearchClear: 'sql-record-search-clear',
+      /** button · Clear filter */
+      sqlRecordSearchClearEmpty: 'sql-record-search-clear-empty',
+      /** div */
+      sqlRecordView: 'sql-record-view',
     },
     ResultsPanel: {
       /** button · Clear results */
@@ -2991,6 +3129,8 @@ export const TestIds = {
       sqlEditorStatusBar: 'sql-editor-status-bar',
       /** div */
       sqlEditorView: 'sql-editor-view',
+      /** button · Explain */
+      sqlExplainBtn: 'sql-explain-btn',
       /** button · Pretty-print SQL and JS/TS/Node cells (Cmd/Ctrl+Shift+F) */
       sqlFormatBtn: 'sql-format-btn',
       /** span */
@@ -3033,6 +3173,8 @@ export const TestIds = {
       sqlSplitEqual: 'sql-split-equal',
       /** button · Expand results grid pane (78%) */
       sqlSplitResultsMax: 'sql-split-results-max',
+      /** button · Cancel running query (Cmd/Ctrl+.) */
+      sqlStopBtn: 'sql-stop-btn',
     },
     SqlRunsDrawer: {
       /** button · Clear recent */
@@ -3277,6 +3419,46 @@ export const TestIds = {
       blueprintTriggerExpand: (name: string | number) => `blueprint-trigger-expand-${name}`,
       /** button · Undo */
       blueprintTriggerUndoDrop: (n: string | number) => `blueprint-trigger-undo-drop-${n}`,
+    },
+    ValueInspectorDrawer: {
+      /** aside · Cell value inspector */
+      sqlGridValueInspector: 'sql-grid-value-inspector',
+      /** div */
+      sqlInspectorBody: 'sql-inspector-body',
+      /** button · Close inspector */
+      sqlInspectorClose: 'sql-inspector-close',
+      /** span */
+      sqlInspectorColumnType: 'sql-inspector-column-type',
+      /** button */
+      sqlInspectorCopy: 'sql-inspector-copy',
+      /** button · Download */
+      sqlInspectorDownload: 'sql-inspector-download',
+      /** span */
+      sqlInspectorFormatBadge: 'sql-inspector-format-badge',
+      /** div */
+      sqlInspectorMeta: 'sql-inspector-meta',
+      /** button · Formatted */
+      sqlInspectorModeFormatted: 'sql-inspector-mode-formatted',
+      /** button · Raw */
+      sqlInspectorModeRaw: 'sql-inspector-mode-raw',
+      /** button · Next row */
+      sqlInspectorNextRow: 'sql-inspector-next-row',
+      /** div */
+      sqlInspectorNoMatch: 'sql-inspector-no-match',
+      /** div */
+      sqlInspectorNullState: 'sql-inspector-null-state',
+      /** button · Previous row */
+      sqlInspectorPrevRow: 'sql-inspector-prev-row',
+      /** span */
+      sqlInspectorRowIndicator: 'sql-inspector-row-indicator',
+      /** input · Search cell value */
+      sqlInspectorSearch: 'sql-inspector-search',
+      /** button · Clear search */
+      sqlInspectorSearchClear: 'sql-inspector-search-clear',
+      /** span */
+      sqlInspectorSearchCount: 'sql-inspector-search-count',
+      /** button · Clear search */
+      sqlInspectorSearchReset: 'sql-inspector-search-reset',
     },
     WriteConfirmDialog: {
       /** div */
@@ -6740,6 +6922,31 @@ export type TestId =
   | 'sql-editor-tabs'
   | 'sql-editor-tx-mode'
   | 'sql-editor-view'
+  | 'sql-explain-btn'
+  | 'sql-explain-clear-focus'
+  | 'sql-explain-close'
+  | 'sql-explain-copy'
+  | `sql-explain-copy-index-${string}`
+  | 'sql-explain-diagram'
+  | `sql-explain-diagram-node-${string}`
+  | 'sql-explain-error'
+  | 'sql-explain-footer-close'
+  | `sql-explain-hotspot-${string}`
+  | 'sql-explain-hotspots'
+  | `sql-explain-index-${string}`
+  | `sql-explain-index-sql-${string}`
+  | 'sql-explain-modal'
+  | 'sql-explain-mode-diagram'
+  | 'sql-explain-mode-raw'
+  | 'sql-explain-mode-tree'
+  | `sql-explain-node-${string}`
+  | 'sql-explain-plan-badge'
+  | 'sql-explain-raw'
+  | 'sql-explain-run-analyze'
+  | 'sql-explain-sql-preview'
+  | `sql-explain-sql-span-${string}`
+  | 'sql-explain-suggested-indexes'
+  | 'sql-explain-switch-raw'
   | `sql-explorer-col-insert-${string}-${string}`
   | `sql-explorer-col-select-${string}-${string}`
   | `sql-explorer-columns-toggle-${string}`
@@ -6779,8 +6986,17 @@ export type TestId =
   | 'sql-grid-ctx-copy-header'
   | 'sql-grid-ctx-copy-headers'
   | 'sql-grid-ctx-copy-headers-only'
+  | 'sql-grid-ctx-copy-json'
+  | 'sql-grid-ctx-copy-markdown'
+  | 'sql-grid-ctx-copy-sql-in'
+  | 'sql-grid-ctx-copy-sql-insert'
   | 'sql-grid-ctx-copy-values'
+  | 'sql-grid-ctx-filter-eq'
+  | 'sql-grid-ctx-filter-neq'
+  | 'sql-grid-ctx-inspect-cell'
   | 'sql-grid-ctx-open-row'
+  | 'sql-grid-ctx-pin-col'
+  | 'sql-grid-ctx-revert-cell'
   | 'sql-grid-error'
   | 'sql-grid-export-btn'
   | 'sql-grid-export-csv'
@@ -6790,12 +7006,50 @@ export type TestId =
   | 'sql-grid-export-text'
   | 'sql-grid-export-yaml'
   | 'sql-grid-filter-toggle'
+  | 'sql-grid-inline-input'
+  | 'sql-grid-inline-null'
+  | 'sql-grid-pending-bar'
+  | 'sql-grid-pending-commit'
+  | 'sql-grid-pending-discard'
+  | 'sql-grid-pending-error'
+  | 'sql-grid-pending-preview'
+  | 'sql-grid-pending-sql'
   | 'sql-grid-save-cell-as'
   | 'sql-grid-save-column-as'
   | 'sql-grid-save-name'
   | 'sql-grid-save-result-as'
   | 'sql-grid-save-result-as-mode'
+  | 'sql-grid-search-bar'
+  | 'sql-grid-search-btn'
+  | 'sql-grid-search-close'
+  | 'sql-grid-search-count'
+  | 'sql-grid-search-input'
+  | 'sql-grid-search-next'
+  | 'sql-grid-search-prev'
+  | 'sql-grid-status-bar'
+  | 'sql-grid-status-inspect'
+  | `sql-grid-status-stat-${string}`
+  | 'sql-grid-value-inspector'
+  | 'sql-grid-view-mode'
   | 'sql-grid-view-scope'
+  | 'sql-inspector-body'
+  | 'sql-inspector-close'
+  | 'sql-inspector-column-type'
+  | 'sql-inspector-copy'
+  | 'sql-inspector-download'
+  | 'sql-inspector-format-badge'
+  | 'sql-inspector-meta'
+  | 'sql-inspector-mode-formatted'
+  | 'sql-inspector-mode-raw'
+  | 'sql-inspector-next-row'
+  | 'sql-inspector-no-match'
+  | 'sql-inspector-null-state'
+  | 'sql-inspector-prev-row'
+  | 'sql-inspector-row-indicator'
+  | 'sql-inspector-search'
+  | 'sql-inspector-search-clear'
+  | 'sql-inspector-search-count'
+  | 'sql-inspector-search-reset'
   | `sql-install-driver-${string}`
   | `sql-install-driver-${string}-banner`
   | 'sql-layout-by-credential'
@@ -6831,6 +7085,17 @@ export type TestId =
   | 'sql-recent-list'
   | `sql-recent-open-${string}`
   | 'sql-recent-tab'
+  | `sql-record-copy-${string}`
+  | 'sql-record-empty'
+  | 'sql-record-filter-empty'
+  | `sql-record-inspect-${string}`
+  | 'sql-record-next-row'
+  | 'sql-record-prev-row'
+  | 'sql-record-row-indicator'
+  | 'sql-record-search'
+  | 'sql-record-search-clear'
+  | 'sql-record-search-clear-empty'
+  | 'sql-record-view'
   | 'sql-refresh-btn'
   | 'sql-reload-schema'
   | `sql-result-${string}-${string}`
@@ -6990,6 +7255,7 @@ export type TestId =
   | `sql-statement-include-${string}`
   | `sql-statement-label-${string}`
   | `sql-statement-run-${string}`
+  | 'sql-stop-btn'
   | 'sql-tab-add'
   | `sql-tab-close-${string}`
   | `sql-tab-dialect-${string}`

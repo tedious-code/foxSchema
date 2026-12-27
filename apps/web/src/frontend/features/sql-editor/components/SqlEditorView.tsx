@@ -2,6 +2,8 @@ import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useStat
 import {
   Loader2,
   Play,
+  Square,
+  GitBranch,
   AlignLeft,
   RefreshCw,
   BookmarkPlus,
@@ -19,7 +21,11 @@ import {
 import { useSyncStore } from '@/features/compare';
 import { SCHEMA_ROUTINE_SCOPE, useSqlEditorStore } from '@/features/sql-editor/state/useSqlEditorStore';
 import { useAuthStore } from '@/platform/authStore';
+import { toast } from '@/platform/toastStore';
+import { executeSql, explainSql } from '@/shared/api/sqlApi';
+import { getSessionPassword } from '@/shared/lib/sessionPasswords';
 import { splitSqlStatements } from '@/shared/lib/sql-splitter';
+import { writeClipboard } from '@/shared/utils/clipboard';
 import { formatEditorSql } from '@/shared/utils/formatSql';
 import {
   effectiveConnectionIds,
@@ -29,10 +35,20 @@ import {
   resolveRunStatements,
 } from '@/features/sql-editor/state/sqlEditorTabLogic';
 import { getSelectedSql, setCompletionContextGetter, setSqlMutator } from '../lib/sqlEditorBridge';
+import { fillVariablesForExplain } from '../lib/explainVariables';
+import {
+  buildExplainSql,
+  findSqlHighlightRanges,
+  parseExplainResult,
+  supportsExplainAnalyze,
+  usesServerExplainEndpoint,
+  type ParsedExplainPlan,
+} from '../lib/explainPlan';
 import { ConnectionChecklist } from './ConnectionChecklist';
 import { EditorTabBar } from './EditorTabBar';
 import { ResultsPanel } from './ResultsPanel';
 import { DataPeekPanel } from './DataPeekPanel';
+import { ExplainPlanModal } from './grid/ExplainPlanModal';
 import { SqlBookmarksPanel } from './SqlBookmarksPanel';
 import { SqlVariablesPanel } from './SqlVariablesPanel';
 import { SqlSecretsPanel, type SqlSecretsPanelHandle } from './SqlSecretsPanel';
@@ -118,6 +134,7 @@ export const SqlEditorView: React.FC = () => {
   const pendingWriteConfirm = useSqlEditorStore((s) => s.pendingWriteConfirm);
   const setSql = useSqlEditorStore((s) => s.setSql);
   const execute = useSqlEditorStore((s) => s.execute);
+  const cancelRun = useSqlEditorStore((s) => s.cancelRun);
   // Stable, so the memoised results panel does not re-render on every keystroke.
   const onResultsPage = useCallback(
     (args: Parameters<ReturnType<typeof useSqlEditorStore.getState>['loadResultPage']>[0]) =>
@@ -388,6 +405,170 @@ export const SqlEditorView: React.FC = () => {
 
   const [formatNote, setFormatNote] = useState<string | null>(null);
   const formatNoteTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const explainAbortRef = useRef<AbortController | null>(null);
+  const [explainState, setExplainState] = useState<{
+    open: boolean;
+    loading: boolean;
+    analyzing: boolean;
+    error: string | null;
+    plan: ParsedExplainPlan | null;
+    sql: string;
+  }>({ open: false, loading: false, analyzing: false, error: null, plan: null, sql: '' });
+
+  const explainSqlHighlights = useMemo(
+    () => (explainState.plan && explainState.sql ? findSqlHighlightRanges(explainState.sql, explainState.plan.hotspots) : []),
+    [explainState.plan, explainState.sql]
+  );
+
+  const canExplainAnalyze = Boolean(firstSelected && supportsExplainAnalyze(firstSelected.dialect));
+
+  const closeExplainModal = useCallback(() => {
+    if (explainAbortRef.current) {
+      explainAbortRef.current.abort();
+      explainAbortRef.current = null;
+    }
+    setExplainState((prev) => ({ ...prev, open: false, loading: false, analyzing: false }));
+  }, []);
+
+  const onCopyExplainRaw = useCallback((text: string) => {
+    void writeClipboard(text).then((ok) => {
+      toast({
+        tone: ok ? 'success' : 'warning',
+        title: ok ? 'Copied execution plan' : 'Copy failed',
+        durationMs: 2_000,
+      });
+    });
+  }, []);
+
+  const onCopyExplainIndexSql = useCallback((sql: string) => {
+    void writeClipboard(sql).then((ok) => {
+      toast({
+        tone: ok ? 'success' : 'warning',
+        title: ok ? 'Copied CREATE INDEX SQL' : 'Copy failed',
+        durationMs: 2_000,
+      });
+    });
+  }, []);
+
+  const runExplain = useCallback(
+    (analyze: boolean, overrideSql?: string) => {
+      const primaryConn = firstSelected;
+      if (!primaryConn) return;
+      const stmt = (overrideSql ?? runStatements[0] ?? statements[0] ?? tab.sql).trim();
+      if (explainAbortRef.current) {
+        explainAbortRef.current.abort();
+      }
+      const controller = new AbortController();
+      explainAbortRef.current = controller;
+
+      setExplainState((prev) => ({
+        open: true,
+        loading: !analyze,
+        analyzing: analyze,
+        error: null,
+        plan: analyze ? prev.plan : null,
+        sql: stmt,
+      }));
+
+      const password =
+        getSessionPassword(primaryConn.id) ||
+        useSqlEditorStore.getState().sessionPasswords[primaryConn.id] ||
+        undefined;
+
+      void (async () => {
+        try {
+          const filled = await fillVariablesForExplain({
+            statement: stmt,
+            connectionId: primaryConn.id,
+            variables: useSqlEditorStore.getState().variables,
+            canReadSecrets: useAuthStore.getState().can('secrets.view'),
+          });
+          if (controller.signal.aborted) return;
+          const built =
+            'error' in filled ? filled : buildExplainSql(filled.sql, primaryConn.dialect, { analyze });
+          if ('error' in built) {
+            setExplainState({
+              open: true,
+              loading: false,
+              analyzing: false,
+              error: built.error,
+              plan: null,
+              sql: stmt,
+            });
+            return;
+          }
+          const execRes = usesServerExplainEndpoint(primaryConn.dialect)
+            ? await explainSql(
+                { connectionId: primaryConn.id, password },
+                built.sql,
+                { analyze, signal: controller.signal }
+              )
+            : await executeSql(
+                { connectionId: primaryConn.id, password },
+                [built.sql],
+                500,
+                0,
+                undefined,
+                { signal: controller.signal }
+              );
+          if (controller.signal.aborted) return;
+          const firstRes = execRes.results[0];
+          if (!firstRes) {
+            setExplainState({
+              open: true,
+              loading: false,
+              analyzing: false,
+              error: 'No execution plan was returned by the database.',
+              plan: null,
+              sql: stmt,
+            });
+            return;
+          }
+          if (!firstRes.ok) {
+            setExplainState({
+              open: true,
+              loading: false,
+              analyzing: false,
+              error: firstRes.error,
+              plan: null,
+              sql: stmt,
+            });
+            return;
+          }
+          const parsed = parseExplainResult(primaryConn.dialect, firstRes, stmt);
+          setExplainState({
+            open: true,
+            loading: false,
+            analyzing: false,
+            error: null,
+            plan: parsed,
+            sql: stmt,
+          });
+        } catch (err: unknown) {
+          if (controller.signal.aborted) return;
+          setExplainState({
+            open: true,
+            loading: false,
+            analyzing: false,
+            error: err instanceof Error ? err.message : String(err),
+            plan: null,
+            sql: stmt,
+          });
+        } finally {
+          if (explainAbortRef.current === controller) {
+            explainAbortRef.current = null;
+          }
+        }
+      })();
+    },
+    [firstSelected, runStatements, statements, tab.sql]
+  );
+
+  const onExplain = useCallback(() => runExplain(false), [runExplain]);
+  const onRunExplainAnalyze = useCallback(
+    () => runExplain(true, explainState.sql || undefined),
+    [runExplain, explainState.sql]
+  );
 
   const onFormat = () => {
     void (async () => {
@@ -416,15 +597,24 @@ export const SqlEditorView: React.FC = () => {
   useEffect(() => {
     return () => {
       if (formatNoteTimer.current) clearTimeout(formatNoteTimer.current);
+      if (explainAbortRef.current) {
+        explainAbortRef.current.abort();
+        explainAbortRef.current = null;
+      }
     };
   }, []);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (!(event.metaKey || event.ctrlKey)) return;
+      const key = event.key.toLowerCase();
+      if (key === '.' && !event.shiftKey && running) {
+        event.preventDefault();
+        cancelRun();
+        return;
+      }
       const target = event.target as HTMLElement | null;
       const inMonaco = Boolean(target?.closest('.monaco-editor'));
-      const key = event.key.toLowerCase();
       if (key === 's' && !event.shiftKey) {
         event.preventDefault();
         if (!inMonaco && tab.sql.trim()) {
@@ -840,6 +1030,32 @@ export const SqlEditorView: React.FC = () => {
                   ? `Run · ${liveSelectedIds.length}`
                   : 'Run'}
           </button>
+          {running && (
+            <button
+              type="button"
+              data-testid="sql-stop-btn"
+              onClick={() => cancelRun()}
+              title="Cancel running query (Cmd/Ctrl+.)"
+              className="flex shrink-0 items-center gap-1.5 whitespace-nowrap px-3 py-1.5 rounded text-xs font-bold bg-rose-600 text-white border border-rose-500/70 hover:bg-rose-500 active:bg-rose-700 transition shadow cursor-pointer"
+            >
+              <Square className="w-3 h-3 fill-current" strokeWidth={SQL_ICON_STROKE} />
+              Stop
+            </button>
+          )}
+          <button
+            type="button"
+            data-testid="sql-explain-btn"
+            onClick={onExplain}
+            disabled={!canRun || liveSelectedIds.length === 0 || running}
+            title={
+              liveSelectedIds.length === 0
+                ? 'Check at least one destination server to inspect the execution plan'
+                : 'Inspect execution plan (EXPLAIN)'
+            }
+            className="flex shrink-0 items-center gap-1 whitespace-nowrap px-2.5 py-1.5 rounded text-[11px] font-semibold text-slate-300 border border-slate-700/70 bg-slate-900/70 hover:text-cyan-300 hover:border-cyan-500/50 hover:bg-slate-800/70 transition disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+          >
+            <GitBranch className="w-3.5 h-3.5 text-cyan-400" strokeWidth={SQL_ICON_STROKE} /> Explain
+          </button>
           <button
             type="button"
             data-testid="sql-refresh-btn"
@@ -1132,6 +1348,20 @@ export const SqlEditorView: React.FC = () => {
       )}
       {/* Always mounted so FK clicks from results work even when Schema is collapsed. */}
       <DataPeekPanel />
+      <ExplainPlanModal
+        open={explainState.open}
+        loading={explainState.loading}
+        analyzing={explainState.analyzing}
+        canAnalyze={canExplainAnalyze}
+        error={explainState.error}
+        plan={explainState.plan}
+        sql={explainState.sql}
+        sqlHighlights={explainSqlHighlights}
+        onClose={closeExplainModal}
+        onCopyRaw={onCopyExplainRaw}
+        onCopyIndexSql={onCopyExplainIndexSql}
+        onRunAnalyze={onRunExplainAnalyze}
+      />
     </div>
   );
 };

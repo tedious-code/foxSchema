@@ -8,7 +8,7 @@ or `TestIds` for the same tree with autocomplete. `{name}` marks a part filled i
 time; "in FilterPicker" marks an ID a shared component draws from the prop written here.
 How to write a test with them: [WRITING_E2E.md](WRITING_E2E.md).
 
-Every control has a test ID: **1312** buttons, text boxes, selects and textareas.
+Every control has a test ID: **1366** buttons, text boxes, selects and textareas.
 
 ## access
 
@@ -1252,8 +1252,17 @@ Every control has a test ID: **1312** buttons, text boxes, selects and textareas
   - `sql-grid-ctx-copy-header` · button · Copy header
   - `sql-grid-ctx-copy-headers` · button
   - `sql-grid-ctx-copy-headers-only` · button
+  - `sql-grid-ctx-copy-json` · button · Copy as JSON
+  - `sql-grid-ctx-copy-markdown` · button · Copy as Markdown
+  - `sql-grid-ctx-copy-sql-in` · button · Copy as SQL IN (...)
+  - `sql-grid-ctx-copy-sql-insert` · button · Copy as SQL INSERT
   - `sql-grid-ctx-copy-values` · button
+  - `sql-grid-ctx-filter-eq` · button
+  - `sql-grid-ctx-filter-neq` · button
+  - `sql-grid-ctx-inspect-cell` · button · Inspect value…
   - `sql-grid-ctx-open-row` · button · Open row
+  - `sql-grid-ctx-pin-col` · button
+  - `sql-grid-ctx-revert-cell` · button · Revert cell edit
   - `sql-grid-error` · div
   - `sql-grid-export-btn` · button · Export CSV
   - `sql-grid-export-csv` · button · Export CSV
@@ -1263,11 +1272,15 @@ Every control has a test ID: **1312** buttons, text boxes, selects and textareas
   - `sql-grid-export-text` · button · Export text (aligned)
   - `sql-grid-export-yaml` · button · Export YAML
   - `sql-grid-filter-toggle` · button · Filter and sort the rows on this page
+  - `sql-grid-inline-input` · input
+  - `sql-grid-inline-null` · button · Set cell to NULL
   - `sql-grid-save-cell-as` · button · Save cell as variable…
   - `sql-grid-save-column-as` · button · Save column as list…
   - `sql-grid-save-name` · input · variable_name
   - `sql-grid-save-result-as` · button · Save result as table…
   - `sql-grid-save-result-as-mode` · button · Save result as table…
+  - `sql-grid-search-btn` · button · Search cells (Cmd/Ctrl+F)
+  - `sql-grid-view-mode` · button · Grid \| Record
   - `sql-grid-view-scope` · span
   - `sql-page-next` · button
   - `sql-page-prev` · button · Prev
@@ -1367,6 +1380,32 @@ Every control has a test ID: **1312** buttons, text boxes, selects and textareas
   - `blueprint-index-edit-{name}` · button · Edit index
   - `blueprint-index-frag-{name}` · div
   - `blueprint-index-row-{name}` · li
+- **ExplainDiagramView** · `features/sql-editor/components/grid/ExplainDiagramView.tsx`
+  - `sql-explain-diagram` · div
+  - `sql-explain-diagram-node-{id}` · button
+- **ExplainPlanModal** · `features/sql-editor/components/grid/ExplainPlanModal.tsx`
+  - `sql-explain-clear-focus` · button · Clear focus
+  - `sql-explain-close` · button · Close execution plan
+  - `sql-explain-copy` · button
+  - `sql-explain-copy-index-{idx}` · button
+  - `sql-explain-error` · div
+  - `sql-explain-footer-close` · button · Close
+  - `sql-explain-hotspot-{idx}` · button
+  - `sql-explain-hotspots` · section · Top bottlenecks
+  - `sql-explain-index-{idx}` · div
+  - `sql-explain-index-sql-{idx}` · pre
+  - `sql-explain-modal` · div · Execution Plan
+  - `sql-explain-mode-diagram` · button · Diagram
+  - `sql-explain-mode-raw` · button · Raw
+  - `sql-explain-mode-tree` · button · Tree
+  - `sql-explain-node-{id}` · div
+  - `sql-explain-plan-badge` · span
+  - `sql-explain-raw` · pre
+  - `sql-explain-run-analyze` · button · Executes this read-only SELECT query to measure real execution time and row counts
+  - `sql-explain-sql-preview` · pre
+  - `sql-explain-sql-span-{spanIndex}` · button
+  - `sql-explain-suggested-indexes` · section · Suggested indexes
+  - `sql-explain-switch-raw` · button · View raw plan
 - **FileImportsPanel** · `features/sql-editor/components/FileImportsPanel.tsx`
   - `file-import-{id}` · div
   - `file-import-csv-json` · button · Import CSV, JSON, or fixed-width text
@@ -1399,6 +1438,17 @@ Every control has a test ID: **1312** buttons, text boxes, selects and textareas
   - `blueprint-fk-drop-{name}` · button · Drop foreign key
   - `blueprint-fk-undo-drop-{n}` · button · Undo
   - `blueprint-pending-fk-remove-{name}` · button · Remove
+- **GridSearchBar** · `features/sql-editor/components/grid/GridSearchBar.tsx`
+  - `sql-grid-search-bar` · div · Find in results
+  - `sql-grid-search-close` · button · Close find bar
+  - `sql-grid-search-count` · span
+  - `sql-grid-search-input` · input · Find in results
+  - `sql-grid-search-next` · button · Next match
+  - `sql-grid-search-prev` · button · Previous match
+- **GridStatusBar** · `features/sql-editor/components/grid/GridStatusBar.tsx`
+  - `sql-grid-status-bar` · div · Selection statistics
+  - `sql-grid-status-inspect` · button · Inspect active cell value
+  - `sql-grid-status-stat-{id}` · button
 - **IndexColumnsLine** · `features/sql-editor/components/blueprint/IndexColumnsLine.tsx`
   - `{testId}` · div · passed in by the parent
   - `{testId}-toggle` · button · passed in by the parent
@@ -1478,6 +1528,13 @@ Every control has a test ID: **1312** buttons, text boxes, selects and textareas
   - `peek-row-select-all-cols` · button · All
   - `peek-row-select-none-cols` · button · None
   - `peek-row-submit` · button · Preview
+- **PendingEditsBar** · `features/sql-editor/components/grid/PendingEditsBar.tsx`
+  - `sql-grid-pending-bar` · div
+  - `sql-grid-pending-commit` · button · Commit ( )
+  - `sql-grid-pending-discard` · button · Discard all pending edits
+  - `sql-grid-pending-error` · div
+  - `sql-grid-pending-preview` · button · Preview SQL
+  - `sql-grid-pending-sql` · div
 - **PendingIndexRow** · `features/sql-editor/components/blueprint/PendingIndexRow.tsx`
   - `blueprint-pending-index-cols-{i}` · div in IndexColumnsLine
   - `blueprint-pending-index-cols-{i}-toggle` · button in IndexColumnsLine
@@ -1487,6 +1544,18 @@ Every control has a test ID: **1312** buttons, text boxes, selects and textareas
   - `blueprint-pk-column-{name}` · input
   - `blueprint-pk-column-down-{name}` · button · Move down in key
   - `blueprint-pk-column-up-{name}` · button · Move up in key
+- **RecordView** · `features/sql-editor/components/grid/RecordView.tsx`
+  - `sql-record-copy-{colIdx}` · button
+  - `sql-record-empty` · div
+  - `sql-record-filter-empty` · div
+  - `sql-record-inspect-{colIdx}` · button
+  - `sql-record-next-row` · button · Next row
+  - `sql-record-prev-row` · button · Previous row
+  - `sql-record-row-indicator` · span
+  - `sql-record-search` · input · Filter columns
+  - `sql-record-search-clear` · button · Clear column filter
+  - `sql-record-search-clear-empty` · button · Clear filter
+  - `sql-record-view` · div
 - **ResultChart** · `features/sql-editor/components/ResultChart.tsx`
   - `{testId}` · div · passed in by the parent
   - `{testId}-bar-{i}` · rect · passed in by the parent
@@ -1591,6 +1660,7 @@ Every control has a test ID: **1312** buttons, text boxes, selects and textareas
   - `sql-editor-resize` · div · Resize editor and results
   - `sql-editor-status-bar` · div
   - `sql-editor-view` · div
+  - `sql-explain-btn` · button · Explain
   - `sql-format-btn` · button · Pretty-print SQL and JS/TS/Node cells (Cmd/Ctrl+Shift+F)
   - `sql-format-note` · span
   - `sql-multi-table-threshold` · input
@@ -1612,6 +1682,7 @@ Every control has a test ID: **1312** buttons, text boxes, selects and textareas
   - `sql-split-editor-max` · button · Expand SQL editor pane (75%)
   - `sql-split-equal` · button · Balanced split (48% / 52%)
   - `sql-split-results-max` · button · Expand results grid pane (78%)
+  - `sql-stop-btn` · button · Cancel running query (Cmd/Ctrl+.)
 - **SqlRunsDrawer** · `features/sql-editor/components/SqlRunsDrawer.tsx`
   - `sql-runs-clear` · button · Clear recent
   - `sql-runs-clear-cancel` · button · Cancel
@@ -1744,6 +1815,26 @@ Every control has a test ID: **1312** buttons, text boxes, selects and textareas
   - `{testId('edit')}` · button · Edit selected row · passed in by the parent
   - `{testId('tx-notice')}` · div · passed in by the parent
   - `{testId('write-error')}` · div · passed in by the parent
+- **ValueInspectorDrawer** · `features/sql-editor/components/grid/ValueInspectorDrawer.tsx`
+  - `sql-grid-value-inspector` · aside · Cell value inspector
+  - `sql-inspector-body` · div
+  - `sql-inspector-close` · button · Close inspector
+  - `sql-inspector-column-type` · span
+  - `sql-inspector-copy` · button
+  - `sql-inspector-download` · button · Download
+  - `sql-inspector-format-badge` · span
+  - `sql-inspector-meta` · div
+  - `sql-inspector-mode-formatted` · button · Formatted
+  - `sql-inspector-mode-raw` · button · Raw
+  - `sql-inspector-next-row` · button · Next row
+  - `sql-inspector-no-match` · div
+  - `sql-inspector-null-state` · div
+  - `sql-inspector-prev-row` · button · Previous row
+  - `sql-inspector-row-indicator` · span
+  - `sql-inspector-search` · input · Search cell value
+  - `sql-inspector-search-clear` · button · Clear search
+  - `sql-inspector-search-count` · span
+  - `sql-inspector-search-reset` · button · Clear search
 - **WriteConfirmDialog** · `features/sql-editor/components/WriteConfirmDialog.tsx`
   - `sql-safe-dml-warn` · div
   - `sql-safe-multi-table-warn` · div

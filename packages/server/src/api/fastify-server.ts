@@ -174,6 +174,7 @@ export async function createFastifyApp(
   });
 
   const hsts = options.hsts ?? process.env.FOX_HSTS === '1';
+  const sentryIngestOrigin = resolveFrontendSentryConfig()?.ingestOrigin;
 
   // --- Origin policy, then CORS -------------------------------------------
   // The API holds database credentials and can run migrations, so only named
@@ -208,7 +209,6 @@ export async function createFastifyApp(
   // An onRequest hook covers 404s, rate-limit rejections and error responses,
   // which is exactly where Express middleware ordering tends to leave gaps.
   app.addHook('onRequest', async (req: FastifyRequest, reply: FastifyReply) => {
-    const sentryIngestOrigin = resolveFrontendSentryConfig()?.ingestOrigin;
     for (const [key, value] of Object.entries(securityHeadersFor(pathOf(req), { hsts, sentryIngestOrigin }))) {
       reply.header(key, value);
     }

@@ -167,14 +167,21 @@ export function resolveFrontendSentryConfig(
 }
 
 /** Recursively scrub credentials, raw SQL, and sensitive keys from plain objects/arrays (bounded & cycle-safe). */
-export function scrubSentryValue(value: unknown, depth = 0, seen = new WeakSet<object>()): unknown {
+export function scrubSentryValue(
+  value: unknown,
+  depth = 0,
+  seen = new WeakMap<object, unknown>()
+): unknown {
   if (typeof value === 'string') return scrubSqlAndCredentials(value);
-  if (!value || typeof value !== 'object' || depth > 6 || seen.has(value)) return value;
+  if (!value || typeof value !== 'object') return value;
+  if (seen.has(value)) return seen.get(value);
+  if (depth > 6) return '[MaxDepth]';
+  seen.set(value, '[Circular]');
   if (Array.isArray(value)) {
-    seen.add(value);
-    return value.map((item) => scrubSentryValue(item, depth + 1, seen));
+    const out = value.map((item) => scrubSentryValue(item, depth + 1, seen));
+    seen.set(value, out);
+    return out;
   }
-  seen.add(value);
   const out: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(value)) {
     if (SENSITIVE_KEY_RE.test(k)) {
@@ -185,6 +192,7 @@ export function scrubSentryValue(value: unknown, depth = 0, seen = new WeakSet<o
       out[k] = scrubSentryValue(v, depth + 1, seen);
     }
   }
+  seen.set(value, out);
   return out;
 }
 

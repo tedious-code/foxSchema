@@ -3,17 +3,31 @@
  * Copyright 2024-2026 Huy Phan <huyplb@gmail.com>
  * SPDX-License-Identifier: Apache-2.0
  *
- * The panel sends only on Ask, only for an allowed connection, and puts a
- * draft in the editor only when told to.
+ * The chat sends only on Send, only for an allowed connection, puts a draft in
+ * the editor only when told to, and runs nothing without a click.
  */
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { AssistantItem } from '@foxschema/shared';
 import { AssistantPanel, type AssistantPanelProps } from './AssistantPanel';
 import { FixWithAiButton } from './FixWithAiButton';
 import { useAssistant } from '../state/assistantStore';
+import { useChat } from '../state/chatStore';
 
-const askAssistant = vi.fn();
-vi.mock('../api/assistantApi', () => ({ askAssistant: (...args: unknown[]) => askAssistant(...args) }));
+const AIS = {
+  models: [
+    { id: 'claude-opus-5-6', label: 'Claude Opus 5.6', provider: 'Anthropic' },
+    { id: 'claude-haiku-5-5', label: 'Claude Haiku 5.5', provider: 'Anthropic' },
+    { id: 'x1/small', label: 'small', provider: 'Local AI' },
+  ],
+  modes: { fast: 'claude-haiku-5-5', save: 'claude-haiku-5-5', deep: 'claude-opus-5-6', standard: 'claude-opus-5-6' },
+};
+const send = vi.fn();
+const answer = vi.fn();
+vi.mock('../api/assistantApi', () => ({
+  sendToAssistant: (...args: unknown[]) => send(...args),
+  answerAssistant: (...args: unknown[]) => answer(...args),
+}));
 
 const props = (over: Partial<AssistantPanelProps> = {}): AssistantPanelProps => ({
   connection: { id: 'c1', name: 'shop' },
@@ -28,39 +42,214 @@ const props = (over: Partial<AssistantPanelProps> = {}): AssistantPanelProps => 
   ...over,
 });
 const id = (testId: string) => screen.getByTestId(testId);
-const answer = { answer: 'Here it is.', sql: 'SELECT 2', changes: false, tables: ['t'], tablesLeftOut: 0 };
+const gone = (testId: string) => expect(screen.queryByTestId(testId)).toBeNull();
+const disabled = (testId: string) => (id(testId) as HTMLButtonElement).disabled;
+const type = (value: string) => fireEvent.change(id('sql-ai-question'), { target: { value } });
+const USED = { model: 'Claude Haiku 5.5', provider: 'Anthropic', input: 0, cached: 0, output: 0, seconds: 0 };
+const reply = (...items: AssistantItem[]) => ({ chatId: 'chat1', items, used: USED });
+const text = (t: string): AssistantItem => ({ kind: 'text', text: t });
+const draft = (sql: string, changes = false): AssistantItem => ({ kind: 'sql', sql, changes });
+const request: AssistantItem = { kind: 'request', requestId: 'r1', sql: 'SELECT count(*) FROM t', reason: 'To count.', maxRows: 50, databaseReadOnly: true, sendsTo: 'Anthropic' };
+const say = async (words: string) => {
+  type(words);
+  await act(async () => void fireEvent.click(id('sql-ai-send')));
+};
 
 beforeEach(() => {
-  askAssistant.mockReset();
-  useAssistant.setState({ status: { enabled: true, connectionIds: ['c1'] }, open: true, failed: null });
+  send.mockReset();
+  answer.mockReset();
+  useChat.getState().reset();
+  useChat.getState().choose('auto');
+  useAssistant.setState({ status: { enabled: true, connectionIds: ['c1'], ...AIS }, open: true, failed: null });
 });
 
 describe('AssistantPanel', () => {
-  it('writes a query and leaves it to the person to insert it', async () => {
-    askAssistant.mockResolvedValue({ ...answer, changes: true });
+  it('drafts a query and leaves it to the person to insert it', async () => {
+    send.mockResolvedValue(reply(text('Here.'), draft('SELECT 2', true)));
     const p = props();
     render(<AssistantPanel {...p} />);
-    expect((id('sql-ai-ask') as HTMLButtonElement).disabled).toBe(true);
-    fireEvent.change(id('sql-ai-question'), { target: { value: ' top customers ' } });
-    fireEvent.click(id('sql-ai-ask'));
-    await screen.findByTestId('sql-ai-draft');
-    // The editor's SQL is not on screen in Write, so it is not sent.
-    expect(askAssistant.mock.calls[0]![0]).toEqual({ task: 'write', connectionId: 'c1', question: 'top customers' });
+    expect(disabled('sql-ai-send')).toBe(true);
+    await say(' top customers ');
+    // The editor's SQL is not on screen in the chat, so it is not sent.
+    expect(send.mock.calls[0]![0]).toEqual({ connectionId: 'c1', choice: 'auto', text: 'top customers' });
     expect(id('sql-ai-changes')).toBeTruthy();
     expect(p.onInsert).not.toHaveBeenCalled();
     fireEvent.click(id('sql-ai-insert'));
     expect(p.onInsert).toHaveBeenCalledWith('SELECT 2');
   });
 
-  it('will not ask about a connection the admin did not allow', () => {
-    render(<AssistantPanel {...props({ connection: { id: 'c2', name: 'payroll' } })} />);
-    fireEvent.change(id('sql-ai-question'), { target: { value: 'x' } });
-    expect((id('sql-ai-ask') as HTMLButtonElement).disabled).toBe(true);
+  it('goes on with the same chat, keeps it when closed, and forgets it on New chat', async () => {
+    send.mockResolvedValue(reply(text('Yes.')));
+    const { unmount } = render(<AssistantPanel {...props()} />);
+    await say('one');
+    unmount();
+    render(<AssistantPanel {...props()} />);
+    expect(id('sql-ai-mine').textContent).toBe('one');
+    await say('two');
+    expect(send.mock.calls[1]![0]).toEqual({ chatId: 'chat1', connectionId: 'c1', choice: 'auto', text: 'two' });
+    fireEvent.click(id('sql-ai-new-chat'));
+    gone('sql-ai-mine');
+    await say('three');
+    expect(send.mock.calls[2]![0]).toEqual({ connectionId: 'c1', choice: 'auto', text: 'three' });
+  });
+
+  it('sends on Enter, but not on Shift+Enter or while a word is being composed', async () => {
+    send.mockResolvedValue(reply(text('ok')));
+    render(<AssistantPanel {...props()} />);
+    type('x');
+    fireEvent.keyDown(id('sql-ai-question'), { key: 'Enter', shiftKey: true });
+    fireEvent.keyDown(id('sql-ai-question'), { key: 'Enter', isComposing: true });
+    expect(send).not.toHaveBeenCalled();
+    await act(async () => void fireEvent.keyDown(id('sql-ai-question'), { key: 'Enter' }));
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows a query in full and runs nothing until the person says so', async () => {
+    send.mockResolvedValue(reply(request));
+    answer.mockResolvedValue(reply({ kind: 'rows', columns: ['n'], rows: [['7']], more: false, sentTo: 'Anthropic' }, text('Seven.')));
+    render(<AssistantPanel {...props()} />);
+    await say('how many?');
+    expect(id('sql-ai-request-sql').textContent).toBe('SELECT count(*) FROM t');
+    expect(answer).not.toHaveBeenCalled();
+    await act(async () => void fireEvent.click(id('sql-ai-allow')));
+    // The request's name, never the SQL: the server runs what it kept.
+    expect(answer.mock.calls).toEqual([[{ chatId: 'chat1', requestId: 'r1', approve: true }, expect.any(String), expect.anything()]]);
+    expect(id('sql-ai-rows').textContent).toContain('Sent 1 row to Anthropic');
+    gone('sql-ai-allow');
+  });
+
+  it('takes no for an answer, said with the button or by writing on', async () => {
+    send.mockResolvedValue(reply(request));
+    answer.mockResolvedValue(reply(text('Fine.')));
+    render(<AssistantPanel {...props()} />);
+    await say('how many?');
+    await act(async () => void fireEvent.click(id('sql-ai-decline')));
+    expect(answer.mock.calls[0]![0]).toEqual({ chatId: 'chat1', requestId: 'r1', approve: false });
+    expect(id('sql-ai-request-answer').textContent).toContain('did not run');
+
+    fireEvent.click(id('sql-ai-new-chat'));
+    await say('how many?');
+    send.mockResolvedValue(reply(text('Fine.')));
+    await say('never mind');
+    gone('sql-ai-allow');
+    expect(answer).toHaveBeenCalledTimes(1);
+  });
+
+  it('says when only Fox, and not the database, keeps the query from writing', async () => {
+    send.mockResolvedValue(reply({ ...request, databaseReadOnly: false } as AssistantItem));
+    render(<AssistantPanel {...props()} />);
+    await say('x');
+    expect(id('sql-ai-request').textContent).toContain('no read-only mode');
+  });
+
+  it('tells the person when Fox blocked a query', async () => {
+    send.mockResolvedValue(reply({ kind: 'blocked', why: 'Only a SELECT may run.' }, text('Sorry.')));
+    render(<AssistantPanel {...props()} />);
+    await say('x');
+    expect(id('sql-ai-blocked').textContent).toContain('Only a SELECT may run.');
+    gone('sql-ai-allow');
+  });
+
+  it('says so when a question was not about databases', async () => {
+    send.mockResolvedValue(reply({ kind: 'off_topic' }));
+    render(<AssistantPanel {...props()} />);
+    await say('x');
+    expect(id('sql-ai-off-topic')).toBeTruthy();
+  });
+
+  it('keeps the key of a message whose reply got lost, and takes a new one after an answer', async () => {
+    const { ApiError } = await import('@/shared/api/client');
+    send
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockRejectedValueOnce(new ApiError('busy', 503))
+      .mockResolvedValue(reply(text('ok')));
+    render(<AssistantPanel {...props()} />);
+    await say('x');
+    await say('x');
+    await say('x');
+    const [first, second, third] = send.mock.calls.map((c) => c[1]);
+    expect(second).toBe(first);
+    expect(third).not.toBe(first);
+  });
+
+  it('shows the tokens of each answer and of the chat, and the model that gave it', async () => {
+    send.mockResolvedValue({ ...reply(text('ok')), used: { ...USED, input: 1200, cached: 900, output: 34, seconds: 2.5 } });
+    render(<AssistantPanel {...props()} />);
+    await say('a');
+    expect(id('sql-ai-used').textContent).toBe(`Claude Haiku 5.5 · ${(1200).toLocaleString()} tokens read · 34 written · 2.5 s`);
+    expect(id('sql-ai-used').title).toContain('900');
+    await say('b');
+    expect(id('sql-ai-total').textContent).toBe(`${(2468).toLocaleString()} tokens`);
+  });
+
+  it('says who gets the message for each choice, sends it, and remembers it', async () => {
+    send.mockResolvedValue(reply(text('ok')));
+    render(<AssistantPanel {...props()} />);
+    expect(id('sql-ai-sends').textContent).toContain('to Anthropic. Rows');
+    fireEvent.change(id('sql-ai-choice'), { target: { value: 'x1/small' } });
+    expect(id('sql-ai-sends').textContent).toContain('to Local AI. Rows');
+    await say('a');
+    expect(send.mock.calls[0]![0]).toMatchObject({ choice: 'x1/small' });
+    expect(localStorage.getItem('foxschema-ai-choice')).toBe('x1/small');
+    // That answer came from Anthropic: this chat cannot go on with another AI.
+    expect(id('sql-ai-other-ai').textContent).toContain('This chat is with Anthropic');
+    fireEvent.change(id('sql-ai-question'), { target: { value: 'b' } });
+    expect(disabled('sql-ai-send')).toBe(true);
+    fireEvent.click(id('sql-ai-new-chat'));
+    gone('sql-ai-other-ai');
+  });
+
+  it('goes back to Auto when the remembered model is gone', () => {
+    useChat.setState({ choice: 'x9/removed' });
+    render(<AssistantPanel {...props()} />);
+    expect((id('sql-ai-choice') as HTMLSelectElement).value).toBe('auto');
+  });
+
+  it('puts a quick question about the editor SQL in the box, and sends nothing', () => {
+    render(<AssistantPanel {...props()} sql="SELECT 1" />);
+    fireEvent.click(id('sql-ai-quick-explain'));
+    expect(id('sql-ai-attached-sql').textContent).toBe('SELECT 1');
+    expect((id('sql-ai-question') as HTMLTextAreaElement).value).toContain('Explain');
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it('makes no link, image or markup of an answer', async () => {
+    send.mockResolvedValue(reply(text('![x](https://evil.test/?d=1) <img src=x> [a](https://evil.test)')));
+    const { container } = render(<AssistantPanel {...props()} />);
+    await say('x');
+    expect(id('sql-ai-answer').textContent).toContain('![x]');
+    expect(container.querySelectorAll('a, img, iframe')).toHaveLength(0);
+  });
+
+  it('will not ask about a connection the admin did not allow, and says when a chat is about another', async () => {
+    const { rerender } = render(<AssistantPanel {...props({ connection: { id: 'c2', name: 'payroll' } })} />);
+    type('x');
+    expect(disabled('sql-ai-send')).toBe(true);
     expect(id('sql-ai-not-allowed').textContent).toContain('payroll');
+    rerender(<AssistantPanel {...props()} />);
+    send.mockResolvedValue(reply(text('ok')));
+    await say('x');
+    rerender(<AssistantPanel {...props({ connection: { id: 'c2', name: 'payroll' } })} />);
+    expect(id('sql-ai-elsewhere').textContent).toContain('about shop');
+    await say('y');
+    expect(send.mock.calls[1]![0]).toMatchObject({ connectionId: 'c1' });
+  });
+
+  it('sends SQL from the editor only when it was added', async () => {
+    send.mockResolvedValue(reply(text('ok')));
+    render(<AssistantPanel {...props()} />);
+    fireEvent.click(id('sql-ai-attach'));
+    expect(id('sql-ai-attached-sql').textContent).toBe('SELECT 1');
+    fireEvent.click(id('sql-ai-detach'));
+    gone('sql-ai-attached');
+    fireEvent.click(id('sql-ai-attach'));
+    await say('explain');
+    expect(send.mock.calls[0]![0]).toEqual({ connectionId: 'c1', choice: 'auto', text: 'explain', sql: 'SELECT 1' });
+    gone('sql-ai-attached');
   });
 
   it('shows a failed statement and its error first, and sends the error as edited', async () => {
-    askAssistant.mockResolvedValue(answer);
+    send.mockResolvedValue(reply(draft('SELECT 2')));
     const put = vi.fn();
     render(
       <>
@@ -69,87 +258,68 @@ describe('AssistantPanel', () => {
       </>
     );
     fireEvent.click(id('sql-error-fix-ai'));
-    expect(id('sql-ai-subject').textContent).toBe('SELEC 2');
-    expect(askAssistant).not.toHaveBeenCalled();
+    expect(id('sql-ai-attached-sql').textContent).toBe('SELEC 2');
+    expect(send).not.toHaveBeenCalled();
     fireEvent.change(id('sql-ai-error'), { target: { value: 'bad value' } });
-    fireEvent.click(id('sql-ai-ask'));
-    fireEvent.click(await screen.findByTestId('sql-ai-replace'));
-    expect(askAssistant.mock.calls[0]![0]).toEqual({ task: 'fix', connectionId: 'c1', sql: 'SELEC 2', error: 'bad value' });
+    await act(async () => void fireEvent.click(id('sql-ai-send')));
+    expect(send.mock.calls[0]![0]).toEqual({ connectionId: 'c1', choice: 'auto', sql: 'SELEC 2', error: 'bad value' });
+    fireEvent.click(id('sql-ai-replace'));
     expect(put).toHaveBeenCalledWith('SELECT 2');
   });
 
-  it('keeps a question with its own task, and drops an old note when another statement fails', async () => {
-    askAssistant.mockResolvedValue(answer);
+  it('starts a new chat for a statement that failed on another connection', async () => {
+    useAssistant.setState({ status: { enabled: true, connectionIds: ['c1', 'c2'], ...AIS } });
+    send.mockResolvedValue(reply(text('ok')));
     render(<AssistantPanel {...props()} />);
-    const box = () => id('sql-ai-question') as HTMLTextAreaElement;
-    fireEvent.change(box(), { target: { value: 'top customers' } });
-    fireEvent.click(id('sql-ai-task-explain'));
-    expect(box().value).toBe('');
-    fireEvent.click(id('sql-ai-ask'));
-    await screen.findByTestId('sql-ai-answer');
-    expect(askAssistant.mock.calls[0]![0]).toEqual({ task: 'explain', connectionId: 'c1', sql: 'SELECT 1' });
-    fireEvent.click(id('sql-ai-task-write'));
-    expect(box().value).toBe('top customers');
-
-    act(() => useAssistant.getState().fix({ connectionId: 'c1', sql: 'SELEC 1', error: 'syntax' }));
-    fireEvent.change(box(), { target: { value: 'keep the alias' } });
-    act(() => useAssistant.getState().fix({ connectionId: 'c1', sql: 'SELEC 2', error: 'syntax' }));
-    expect(box().value).toBe('');
+    await say('about shop');
+    act(() => useAssistant.getState().fix({ connectionId: 'c2', sql: 'SELEC 2', error: 'syntax' }));
+    gone('sql-ai-mine');
+    await act(async () => void fireEvent.click(id('sql-ai-send')));
+    expect(send.mock.calls[1]![0]).toEqual({ connectionId: 'c2', choice: 'auto', sql: 'SELEC 2', error: 'syntax' });
   });
 
-  it('lays out a long one-line draft, and leaves one the AI laid out alone', async () => {
+  it('lays out a long one-line draft, and shows it as it came when it cannot', async () => {
     const long = `SELECT ${'a_long_column, '.repeat(8)}b FROM t`;
     const layOut = vi.fn(async (sql: string) => sql.replace(' FROM', '\nFROM'));
+    send.mockResolvedValue(reply(draft(long)));
     render(<AssistantPanel {...props({ layOut })} />);
-    fireEvent.change(id('sql-ai-question'), { target: { value: 'x' } });
-    askAssistant.mockResolvedValue({ ...answer, sql: long });
-    fireEvent.click(id('sql-ai-ask'));
-    expect((await screen.findByTestId('sql-ai-draft')).textContent).toBe(long.replace(' FROM', '\nFROM'));
-    expect(layOut).toHaveBeenCalledWith(long, 'c1');
-
-    askAssistant.mockResolvedValue({ ...answer, sql: `${long}\nWHERE a = 1` });
-    fireEvent.click(id('sql-ai-ask'));
-    await waitFor(() => expect(id('sql-ai-draft').textContent).toBe(`${long}\nWHERE a = 1`));
-    expect(layOut).toHaveBeenCalledTimes(1);
+    await say('x');
+    await waitFor(() => expect(id('sql-ai-draft').textContent).toBe(long.replace(' FROM', '\nFROM')));
+    fireEvent.click(id('sql-ai-new-chat'));
+    layOut.mockRejectedValue(new Error('offline'));
+    await say('x');
+    expect(id('sql-ai-draft').textContent).toBe(long);
   });
 
-  it('shows the draft as it came when it cannot be laid out', async () => {
-    const long = `SELECT ${'a_long_column, '.repeat(8)}b FROM t`;
-    askAssistant.mockResolvedValue({ ...answer, sql: long });
-    render(<AssistantPanel {...props({ layOut: () => Promise.reject(new Error('offline')) })} />);
-    fireEvent.change(id('sql-ai-question'), { target: { value: 'x' } });
-    fireEvent.click(id('sql-ai-ask'));
-    expect((await screen.findByTestId('sql-ai-draft')).textContent).toBe(long);
-  });
-
-  it('Stop cancels the request and drops a late answer', async () => {
+  it('Stop cancels the message, puts it back, and drops a late answer', async () => {
     let finish = (_: unknown) => {};
-    askAssistant.mockReturnValue(new Promise((resolve) => (finish = resolve)));
+    send.mockReturnValue(new Promise((resolve) => (finish = resolve)));
     render(<AssistantPanel {...props()} />);
-    fireEvent.click(id('sql-ai-task-explain'));
-    fireEvent.click(id('sql-ai-ask'));
-    fireEvent.click(await screen.findByTestId('sql-ai-stop'));
-    expect((askAssistant.mock.calls[0]![1] as AbortSignal).aborted).toBe(true);
-    await act(async () => finish(answer));
-    expect(screen.queryByTestId('sql-ai-answer')).toBeNull();
+    await say('slow one');
+    fireEvent.click(id('sql-ai-stop'));
+    expect((send.mock.calls[0]![2] as AbortSignal).aborted).toBe(true);
+    await act(async () => finish(reply(text('late'))));
+    gone('sql-ai-answer');
+    expect((id('sql-ai-question') as HTMLTextAreaElement).value).toBe('slow one');
   });
 
-  it('says why when there is no answer', async () => {
-    askAssistant.mockRejectedValue(new Error('The AI key has reached its limit.'));
+  it('says why when there is no answer, and keeps the message to send again', async () => {
+    send.mockRejectedValue(new Error('The AI key has reached its limit.'));
     render(<AssistantPanel {...props()} />);
-    fireEvent.click(id('sql-ai-task-explain'));
-    fireEvent.click(id('sql-ai-ask'));
-    await waitFor(() => expect(id('sql-ai-problem').textContent).toContain('limit'));
+    await say('hello');
+    expect(id('sql-ai-problem').textContent).toContain('limit');
+    expect((id('sql-ai-question') as HTMLTextAreaElement).value).toBe('hello');
+    gone('sql-ai-mine');
   });
 });
 
 describe('FixWithAiButton', () => {
   it('is absent while the assistant is off or may not use the connection', () => {
     const button = <FixWithAiButton connectionId="c1" error="e" sql={() => 's'} />;
-    useAssistant.setState({ status: { enabled: true, connectionIds: [] } });
+    useAssistant.setState({ status: { enabled: true, connectionIds: [], ...AIS } });
     const { rerender } = render(button);
     expect(screen.queryByTestId('sql-error-fix-ai')).toBeNull();
-    act(() => useAssistant.setState({ status: { enabled: false, connectionIds: ['c1'] } }));
+    act(() => useAssistant.setState({ status: { enabled: false, connectionIds: ['c1'], ...AIS } }));
     rerender(button);
     expect(screen.queryByTestId('sql-error-fix-ai')).toBeNull();
   });

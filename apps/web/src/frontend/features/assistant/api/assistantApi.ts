@@ -7,18 +7,33 @@
  */
 import { api } from '@/shared/api/client';
 import type {
-  AssistantAnswer,
-  AssistantAsk,
+  AssistantActivity,
+  AssistantDecision,
+  AssistantMessage,
+  AssistantProviderInput,
+  AssistantReply,
   AssistantSettings,
   AssistantSettingsInput,
   AssistantStatus,
 } from '@foxschema/shared';
 
 export const fetchAssistantStatus = (): Promise<AssistantStatus> => api.get<AssistantStatus>('/assistant');
-export const askAssistant = (ask: AssistantAsk, signal?: AbortSignal): Promise<AssistantAnswer> =>
-  api.post<AssistantAnswer>('/assistant/ask', ask, { signal });
+/** Sent again with the same key, a message is answered from memory, not asked twice. */
+const once = (key: string) => ({ 'Idempotency-Key': key });
+export const sendToAssistant = (message: AssistantMessage, key: string, signal?: AbortSignal): Promise<AssistantReply> =>
+  api.post<AssistantReply>('/assistant/chat', message, { signal, headers: once(key) });
+export const answerAssistant = (decision: AssistantDecision, key: string, signal?: AbortSignal): Promise<AssistantReply> =>
+  api.post<AssistantReply>('/assistant/chat/decide', decision, { signal, headers: once(key) });
 
 export const fetchAssistantSettings = (): Promise<AssistantSettings> => api.get<AssistantSettings>('/assistant/settings');
 export const saveAssistantSettings = (input: AssistantSettingsInput): Promise<AssistantSettings> =>
   api.put<AssistantSettings>('/assistant/settings', input);
+export const findAssistantModels = async (target: Pick<AssistantProviderInput, 'baseUrl' | 'apiKey'>): Promise<string[]> =>
+  (await api.post<{ models: string[] }>('/assistant/settings/providers/models', target)).models;
+export const addAssistantProvider = (input: AssistantProviderInput): Promise<AssistantSettings> =>
+  api.post<AssistantSettings>('/assistant/settings/providers', input);
+export const removeAssistantProvider = (id: string): Promise<AssistantSettings> =>
+  api.delete<AssistantSettings>(`/assistant/settings/providers/${encodeURIComponent(id)}`);
 export const testAssistantKey = (): Promise<unknown> => api.post('/assistant/settings/test', {});
+export const fetchAssistantActivity = async (): Promise<AssistantActivity[]> =>
+  (await api.get<{ activity: AssistantActivity[] }>('/assistant/activity')).activity;

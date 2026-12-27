@@ -1,0 +1,108 @@
+/**
+ * Fox Schema (foxschema)
+ * Copyright 2024-2026 Huy Phan <huyplb@gmail.com>
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * Chats in progress: what was said, and the one query that waits for an answer.
+ *
+ * They live in memory only, so a question and the rows it brought are gone
+ * when the chat ends or the server stops. The browser never sends history
+ * back: it holds a chat's id, which works only for the person who started it.
+ */
+import { randomUUID } from 'node:crypto';
+import type { TableSchema } from '@foxschema/db';
+import type { WorkspaceScope } from '../../platform/http/scope';
+import type { Block, Effort, Turn } from './ai-http';
+import type { Level } from './assistant-models';
+
+const KEEP_MS = 60 * 60_000;
+const PER_PERSON = 5;
+const IN_ALL = 200;
+
+/** A query the AI asked to run. Fox keeps the SQL; the person answers by its id. */
+export interface Waiting {
+  requestId: string;
+  toolUseId: string;
+  sql: string;
+}
+
+export interface Chat {
+  readonly id: string;
+  readonly userId: string;
+  readonly workspaceId: string;
+  readonly connection: { id: string; name: string };
+  /** Which database the connection pointed at when the chat began. */
+  readonly target: string;
+  /** Whose AI this is. It never changes: another one would be handed this chat's rows. */
+  readonly provider: string;
+  /** Asked last, and what Auto made of the messages so far. */
+  model: string;
+  effort: Effort;
+  level?: Level;
+  /** Instructions and tools stay as they began: history is tied to them. */
+  readonly system: string;
+  readonly tools: readonly object[];
+  readonly messages: Turn[];
+  /** SQL the person sent, to tell their editor commands from the AI's. */
+  ownSql: string;
+  tables: TableSchema[];
+  tablesAt: number;
+  waiting: Waiting | null;
+  busy: boolean;
+  usedAt: number;
+}
+
+export type NewChat = Pick<Chat, 'connection' | 'target' | 'provider' | 'model' | 'effort' | 'system' | 'tools' | 'tables'>;
+
+export class ChatStore {
+  private readonly chats = new Map<string, Chat>();
+
+  constructor(private readonly now: () => number = Date.now) {}
+
+  start(scope: WorkspaceScope, chat: NewChat): Chat {
+    this.sweep();
+    const oldestFirst = [...this.chats.values()].sort((a, b) => a.usedAt - b.usedAt);
+    const mine = oldestFirst.filter((c) => c.userId === scope.userId);
+    if (mine.length >= PER_PERSON) this.chats.delete(mine[0]!.id);
+    if (this.chats.size >= IN_ALL) this.chats.delete(oldestFirst[0]!.id);
+    const now = this.now();
+    const started: Chat = {
+      ...chat,
+      id: randomUUID(),
+      userId: scope.userId,
+      workspaceId: scope.workspaceId,
+      messages: [],
+      ownSql: '',
+      tablesAt: now,
+      waiting: null,
+      busy: false,
+      usedAt: now,
+    };
+    this.chats.set(started.id, started);
+    return started;
+  }
+
+  /** Someone else's chat is as absent as one that ended. */
+  find(scope: WorkspaceScope, id: string): Chat | undefined {
+    this.sweep();
+    const chat = this.chats.get(id);
+    return chat && chat.userId === scope.userId && chat.workspaceId === scope.workspaceId ? chat : undefined;
+  }
+
+  end(chat: Chat): void {
+    this.chats.delete(chat.id);
+  }
+
+  private sweep(): void {
+    for (const chat of this.chats.values()) {
+      if (!chat.busy && this.now() - chat.usedAt > KEEP_MS) this.chats.delete(chat.id);
+    }
+  }
+}
+
+export const toolResult = (toolUseId: string, content: string, isError = false): Block => ({
+  type: 'tool_result',
+  tool_use_id: toolUseId,
+  content,
+  ...(isError ? { is_error: true } : {}),
+});

@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: Apache-2.0
  *
  * Under a failed statement: opens the assistant with that statement and its
- * error. Nothing is sent until the person presses Ask there.
+ * error. Nothing is sent until the person presses Send there.
  */
 import React from 'react';
 import { Sparkles } from 'lucide-react';

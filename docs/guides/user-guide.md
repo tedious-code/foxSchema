@@ -986,33 +986,101 @@ Switch back to **Compare** anytime to compare and migrate schemas.
 
 ### Ask AI
 
-**Ask AI** in the toolbar opens a panel with three tasks:
+**Ask AI** in the toolbar opens a chat next to the editor. Ask for a query, or about
+your tables. **Add SQL from editor** sends the selected SQL with your message, to have
+it explained, fixed or improved. **Fix with AI** under a failed statement puts the
+statement and its error in the message box; nothing is sent until you press **Send**.
 
-- **Write**: say what the query should find.
-- **Explain**: what the selected SQL does, and any problem in it.
-- **Fix**: why a statement failed, and a corrected one. **Fix with AI** under a
-  failed statement opens it filled in.
+A chat is about one connection. **New chat** starts over. Chats are kept in the
+server's memory only: one ends an hour after its last message, or when Fox restarts.
+With SQL in the editor, an empty chat also offers **Explain**, **Find problems**,
+**Make it faster** and **Sample data**. They fill the message box; you still press
+**Send**.
 
-It drafts, you run. **Insert in editor**, **Replace in editor** or **Open in new
-tab** puts a draft where you can read it; your permissions and Safe mode apply when
-you run it. AI can be wrong, so check a draft before you use it.
+**Choose the AI** under the message box. Fox remembers your choice in this browser.
 
-**What is sent.** Fox sends Anthropic your question, the SQL, the error message and
-the names, types, keys and indexes of the tables in that connection's schema. It
-never sends rows, column defaults, or view and routine bodies. SQL and error messages can
-contain a value, so the panel shows both first, and you can edit the error.
-`${{variables}}` are sent as their names. In a large schema the tables you name go
-first, and the panel says how many did not fit.
+| | |
+| --- | --- |
+| Auto | Fox picks by fixed rules: the Save model for a simple question, the standard one for SQL and errors, Deep think for slow queries and design. In a chat it only goes up |
+| Fastest | Thinks least |
+| Save | The low-cost model |
+| Deep think | Thinks longest and uses the most tokens |
+| A model | Any model of an AI your admin added |
 
-**Turn it on** (admin): **Access control → AI**.
+How long it thinks can be set for Claude only; for other AIs a mode just picks the model.
+A chat stays with one company's AI, so rows you allowed for one never go to another:
+start a new chat to change. Under each answer Fox shows the model, the tokens read and
+written, and the seconds it took; the top of the chat shows the total.
 
-1. Paste an API key from the [Claude Console](https://platform.claude.com/settings/keys)
-   and save it. Fox stores it encrypted and never shows it again. Anthropic bills its
-   owner for everyone's questions, so set a spend limit there.
+The AI answers about databases and SQL only. After 5 other questions in 10 minutes
+it makes that person wait.
+
+**What the AI can do**
+
+| | |
+| --- | --- |
+| Look up table structure | By itself, on connections an admin allowed |
+| Read rows | Off until an admin allows it. Then it asks you, one query at a time |
+| Change or delete anything | Never. It drafts SQL; you put it in the editor and run it |
+
+A draft reaches the editor only through **Insert in editor**, **Replace in editor** or
+**Open in new tab**. Your permissions and Safe mode apply when you run it. AI can be
+wrong, so check a draft before you use it.
+
+**When the AI asks to read rows**, the chat shows the whole query and waits.
+**Run once and send rows** runs that exact query one time and sends at most 50 rows
+(300 characters a cell) to the AI it names. **Don't run**, or writing another message,
+refuses it. There is no "always allow". Fox enforces this on the server, whatever the
+AI says or is told by text in your data:
+
+- Before you see a query, Fox checks it: one plain `SELECT` on tables of that
+  connection's schema, with common functions only. No writes, files, network
+  functions, other schemas, comments or hidden characters. The chat says when Fox
+  blocked one.
+- It runs on its own connection, stopped after 30 seconds where the database has a time limit.
+  PostgreSQL, CockroachDB, YugabyteDB, MySQL, MariaDB and Oracle also refuse writes
+  there themselves. On other engines Fox's check is the only one, and the chat says so.
+- Read the query before you allow it. It can still select personal data.
+
+For the strongest limit, give the AI a connection whose database user can only read
+the tables it needs.
+
+**What is sent.** Fox sends the AI you chose, named under the message box, your messages, the SQL and errors you add, and
+the names, types, keys and indexes of the tables in that connection's schema. Rows go
+only when you allow a query. Column defaults and view and routine bodies are never
+sent. SQL and errors can contain a value, so the panel shows both first, and you can
+edit the error. In a large schema the tables you name go first; the AI can look up
+the rest.
+
+**Turn it on** (admin): your account button at the bottom left → **App users & roles** → **AI**.
+
+1. Add at least one AI. Fox stores its key encrypted and never shows it again. The key's
+   owner pays for everyone's questions, so set a spend limit there.
+   - **Claude**: paste a key from the [Claude Console](https://platform.claude.com/settings/keys).
+   - **Other AIs**: any that speaks the OpenAI chat API, such as OpenAI, Gemini, Mistral,
+     Groq, DeepSeek, xAI, OpenRouter, or Ollama on your own machine. Pick the service,
+     paste its key, press **Find models** or type their names. The model must be able
+     to use tools. To change a key or address, remove the AI and add it again.
 2. Turn the assistant on.
 3. Tick the connections it may use, in each workspace. New connections stay off.
+4. Only if you want it, turn on **Let the AI ask to read rows**.
 
-People need the rights to run queries and browse the schema. The Demo role cannot use it. Each person can ask 10 questions a minute. Claude Opus 5.6, the default
+**Model for each mode**, on the same screen, sets what Standard, Fastest, Save and Deep
+think use.
+
+**Limits.** In any 24 hours: 100 messages for one person, 500 messages and 5,000,000
+tokens for everyone. An admin can change each, and sees the tokens used by model. Fixed: 10
+messages a minute and 2 at once for one person, 10 at once for everyone, 2 at once
+on one database. When an AI stops answering, Fox pauses it for a while instead of
+making everyone wait. A message sent twice by a bad network is answered once. These
+limits are for people signed in to one Fox server. Against a flood from the
+internet, put a proxy or a service such as Cloudflare in front of Fox.
+
+**What it was asked and allowed**, on the same screen, lists who sent a message, each
+query the AI wanted, and who allowed or refused it. Fox does not record the messages
+or the rows. A query that cannot be recorded does not run.
+
+People need the rights to run queries and browse the schema. The Demo role cannot use it. Claude Opus 5.6, the default
 model, needs an Anthropic account that allows 30-day data retention; choose another
 model if yours does not. To reach Anthropic through your own gateway, set
 `FOX_ANTHROPIC_URL` on the server.

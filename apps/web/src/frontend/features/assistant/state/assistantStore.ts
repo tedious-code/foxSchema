@@ -18,17 +18,19 @@ export interface FailedStatement {
   error: string;
 }
 
-const OFF: AssistantStatus = { enabled: false, connectionIds: [] };
+const OFF: AssistantStatus = { enabled: false, connectionIds: [], models: [], modes: { fast: '', save: '', deep: '', standard: '' } };
 
 interface AssistantState {
   status: AssistantStatus;
   open: boolean;
-  /** What "Fix with AI" was clicked on; each click is a new object. */
+  /** What "Fix with AI" was clicked on, until the panel takes it. */
   failed: FailedStatement | null;
   load: () => Promise<void>;
   toggle: () => void;
   close: () => void;
   fix: (failed: FailedStatement) => void;
+  /** The panel has put the failed statement in its box. */
+  taken: () => void;
 }
 
 export const useAssistant = create<AssistantState>((set) => ({
@@ -46,4 +48,5 @@ export const useAssistant = create<AssistantState>((set) => ({
   toggle: () => set((s) => ({ open: !s.open, failed: null })),
   close: () => set({ open: false, failed: null }),
   fix: (failed) => set({ open: true, failed }),
+  taken: () => set({ failed: null }),
 }));

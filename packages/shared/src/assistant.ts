@@ -5,16 +5,20 @@
  *
  * The AI assistant's contract between the server and the web app.
  *
- * It drafts and explains; nothing here runs SQL.
+ * It talks and drafts. To read rows it has to ask, each time, and the server
+ * runs only the query the person approved.
  */
-
-/** `write` a query from a question, `explain` a statement, `fix` one that failed. */
-export const ASSISTANT_TASKS = ['write', 'explain', 'fix'] as const;
-export type AssistantTask = (typeof ASSISTANT_TASKS)[number];
 
 export const ASSISTANT_MAX_QUESTION = 4_000;
 export const ASSISTANT_MAX_SQL = 50_000;
 export const ASSISTANT_MAX_ERROR = 4_000;
+/** Messages and answers in any 24 hours, until an admin sets other numbers. */
+export const ASSISTANT_DAILY_PER_PERSON = 100;
+export const ASSISTANT_DAILY_TOTAL = 500;
+export const ASSISTANT_DAILY_MAX = 100_000;
+export const ASSISTANT_DAILY_TOKENS = 5_000_000;
+export const ASSISTANT_DAILY_TOKENS_MAX = 1_000_000_000;
+export const CLAUDE_PROVIDER = 'Anthropic';
 
 export interface AssistantModel {
   id: string;
@@ -22,7 +26,7 @@ export interface AssistantModel {
   note: string;
 }
 
-/** The first is the default. */
+/** Claude's models. The first is the default. */
 export const ASSISTANT_MODELS: readonly AssistantModel[] = [
   {
     id: 'claude-opus-5-6',
@@ -33,32 +37,131 @@ export const ASSISTANT_MODELS: readonly AssistantModel[] = [
   { id: 'claude-haiku-5-5', label: 'Claude Haiku 5.5', note: 'Lowest price. Best for short, simple queries.' },
 ];
 
-/** What the editor needs to know: on, and for which of this workspace's connections. */
+/** A model of any connected AI. `id` is Claude's own, or `<AI's id>/<model>`. */
+export interface AssistantModelChoice {
+  id: string;
+  label: string;
+  /** Who receives what is sent to it. */
+  provider: string;
+}
+
+/** The model behind each mode. */
+export interface AssistantModes {
+  fast: string;
+  save: string;
+  deep: string;
+}
+
+export const ASSISTANT_MODES = [
+  { id: 'auto', label: 'Auto', note: 'Fox picks: the Save model for a simple question, the standard one for SQL and errors, Deep think for slow queries and design.' },
+  { id: 'fast', label: 'Fastest', note: 'Thinks least. For quick, simple queries.' },
+  { id: 'save', label: 'Save', note: 'The low-cost model.' },
+  { id: 'deep', label: 'Deep think', note: 'Thinks longest. For hard queries, tuning and design. Uses the most tokens.' },
+] as const;
+
+/** What the editor needs to know: on, for which of this workspace's connections, and which AIs. */
 export interface AssistantStatus {
   enabled: boolean;
   connectionIds: string[];
+  models: AssistantModelChoice[];
+  modes: AssistantModes & { standard: string };
 }
 
-export interface AssistantAsk {
-  task: AssistantTask;
+/** One message from the person. Without `chatId` it starts a chat. */
+export interface AssistantMessage {
+  chatId?: string;
   connectionId: string;
   /** Session password of a connection saved without one. */
   password?: string;
-  question?: string;
+  text?: string;
+  /** SQL from the editor, and the error it failed with. */
   sql?: string;
   error?: string;
+  /** A mode or a model's id; `auto` when left out. */
+  choice?: string;
 }
 
-export interface AssistantAnswer {
-  answer: string;
-  /** The drafted SQL, or null when there is none to offer. */
+/** The person's answer to a query the AI asked to run. Names it; cannot change it. */
+export interface AssistantDecision {
+  chatId: string;
+  requestId: string;
+  approve: boolean;
+  password?: string;
+}
+
+export type AssistantItem =
+  | { kind: 'text'; text: string }
+  /** Drafted SQL. `changes`: it would change data, structure or privileges. */
+  | { kind: 'sql'; sql: string; changes: boolean }
+  /** The structure of these tables was sent. */
+  | { kind: 'looked'; tables: string[]; leftOut: number }
+  /** The AI asks to run this and read the rows. Nothing has run. */
+  | {
+      kind: 'request';
+      requestId: string;
+      sql: string;
+      reason: string;
+      maxRows: number;
+      /** The database itself also refuses a write in this session. */
+      databaseReadOnly: boolean;
+      /** Whose AI gets the rows. */
+      sendsTo: string;
+    }
+  /** Fox refused a query the AI wanted, so nobody was asked. */
+  | { kind: 'blocked'; why: string }
+  /** The question was not about databases or SQL, so it was not answered. */
+  | { kind: 'off_topic' }
+  /** What was sent after the person allowed it. */
+  | { kind: 'rows'; columns: string[]; rows: string[][]; more: boolean; sentTo: string }
+  /** An allowed query failed. */
+  | { kind: 'failed'; error: string };
+
+/** What one answer took. `input` includes `cached`, which costs less. */
+export interface AssistantUsed {
+  model: string;
+  provider: string;
+  input: number;
+  cached: number;
+  output: number;
+  seconds: number;
+}
+
+export interface AssistantReply {
+  chatId: string;
+  items: AssistantItem[];
+  used: AssistantUsed;
+}
+
+/** One line of the record an admin can read. */
+export interface AssistantActivity {
+  id: string;
+  at: string;
+  userEmail: string | null;
+  connectionName: string;
+  /** `asked`: a message was sent. `blocked`: Fox refused a query the AI wanted. */
+  action: 'asked' | 'approved' | 'declined' | 'blocked' | 'off_topic';
   sql: string | null;
-  /** The draft would change data, structure or privileges. */
-  changes: boolean;
-  /** Tables and views whose structure was sent. */
-  tables: string[];
-  /** Tables and views left out because the schema is large. */
-  tablesLeftOut: number;
+  /** Rows sent, or why it was blocked or failed. */
+  detail: string | null;
+  model: string | null;
+  inputTokens: number | null;
+  outputTokens: number | null;
+}
+
+/** An AI that speaks the OpenAI chat API. */
+export interface AssistantProvider {
+  id: string;
+  name: string;
+  baseUrl: string;
+  models: string[];
+}
+
+export interface AssistantProviderInput {
+  name: string;
+  baseUrl: string;
+  /** Empty for a local AI that takes none. */
+  apiKey: string;
+  models: string[];
 }
 
 /** The admin screen. The key itself is never returned. */
@@ -66,6 +169,22 @@ export interface AssistantSettings {
   enabled: boolean;
   hasKey: boolean;
   model: string;
+  /** The AI may ask a person to run a query and read its rows. Off by default. */
+  mayAskForRows: boolean;
+  /** Messages and answers in any 24 hours, for one person and for this whole install. */
+  dailyPerPerson: number;
+  dailyTotal: number;
+  /** Of `dailyTotal`, in the last 24 hours. */
+  usedToday: number;
+  /** Read and written by the AIs in any 24 hours, for this whole install. */
+  dailyTokens: number;
+  /** The last 24 hours, by model, most first. */
+  tokensToday: Array<{ model: string; messages: number; input: number; output: number }>;
+  /** AIs besides Claude. Their keys are never returned either. */
+  others: AssistantProvider[];
+  /** Every model that can be chosen now. */
+  models: AssistantModelChoice[];
+  modes: AssistantModes;
   /** This workspace's connections, and whether the assistant may use each. */
   connections: Array<{ id: string; name: string; dialect: string; allowed: boolean }>;
 }
@@ -75,5 +194,10 @@ export interface AssistantSettingsInput {
   /** A new key replaces the stored one; an empty string removes it. */
   apiKey?: string;
   model?: string;
+  mayAskForRows?: boolean;
+  dailyPerPerson?: number;
+  dailyTotal?: number;
+  dailyTokens?: number;
+  modes?: Partial<AssistantModes>;
   connectionIds?: string[];
 }

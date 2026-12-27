@@ -8,9 +8,11 @@
  */
 import React, { useEffect, useState } from 'react';
 import { Loader2 } from 'lucide-react';
-import { ASSISTANT_MODELS, type AssistantSettings, type AssistantSettingsInput } from '@foxschema/shared';
+import { ASSISTANT_DAILY_MAX, ASSISTANT_DAILY_TOKENS_MAX, ASSISTANT_MODELS, ASSISTANT_MODES, type AssistantSettings, type AssistantSettingsInput } from '@foxschema/shared';
 import { PasswordInput } from '@/shared/components/PasswordInput';
-import { fetchAssistantSettings, saveAssistantSettings, testAssistantKey } from '../api/assistantApi';
+import { AssistantActivityList } from './AssistantActivityList';
+import { OtherAis } from './OtherAis';
+import { addAssistantProvider, fetchAssistantSettings, removeAssistantProvider, saveAssistantSettings, testAssistantKey } from '../api/assistantApi';
 import { useAssistant } from '../state/assistantStore';
 
 const inputCls =
@@ -23,6 +25,8 @@ const cardCls = 'rounded-lg border border-slate-800 bg-slate-950/40 px-3 py-2.5 
 export const AssistantSettingsPanel: React.FC = () => {
   const [settings, setSettings] = useState<AssistantSettings | null>(null);
   const [apiKey, setApiKey] = useState('');
+  /** Limits being typed; saved on leaving the box. */
+  const [typed, setTyped] = useState<{ dailyPerPerson?: string; dailyTotal?: string; dailyTokens?: string }>({});
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -33,23 +37,30 @@ export const AssistantSettingsPanel: React.FC = () => {
       .catch((e: unknown) => setError(e instanceof Error ? e.message : 'Could not load the AI settings'));
   }, []);
 
-  const run = async (action: () => Promise<void>, done: string) => {
+  const run = async (action: () => Promise<void>, done: string): Promise<boolean> => {
     setBusy(true);
     setError(null);
     setNotice(null);
     try {
       await action();
       setNotice(done);
+      return true;
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : 'Could not save');
+      return false;
     } finally {
       setBusy(false);
     }
   };
   const save = (input: AssistantSettingsInput, done: string) =>
-    run(async () => {
-      setSettings(await saveAssistantSettings(input));
+    store(async () => {
+      const saved = await saveAssistantSettings(input);
       if (input.apiKey !== undefined) setApiKey('');
+      return saved;
+    }, done);
+  const store = (change: () => Promise<AssistantSettings>, done: string) =>
+    run(async () => {
+      setSettings(await change());
       // The editor's button follows at once.
       void useAssistant.getState().load();
     }, done);
@@ -72,6 +83,38 @@ export const AssistantSettingsPanel: React.FC = () => {
       { connectionIds: on ? [...allowedIds, id] : allowedIds.filter((x) => x !== id) },
       on ? `The AI may now use ${name}.` : `The AI may no longer use ${name}.`
     );
+  const limitBox = (name: 'dailyPerPerson' | 'dailyTotal' | 'dailyTokens', label: string, testId: string) => (
+    <label className="flex items-center justify-between gap-3 text-xs text-slate-200">
+      {label}
+      <input
+        type="number"
+        min={1}
+        max={name === 'dailyTokens' ? ASSISTANT_DAILY_TOKENS_MAX : ASSISTANT_DAILY_MAX}
+        data-testid={testId}
+        value={typed[name] ?? settings[name]}
+        disabled={busy}
+        onChange={(e) => setTyped({ ...typed, [name]: e.target.value })}
+        onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+        onBlur={(e) => {
+          setTyped({ ...typed, [name]: undefined });
+          if (e.target.value && Number(e.target.value) !== settings[name]) void save({ [name]: Number(e.target.value) }, 'Limit saved.');
+        }}
+        className={`${inputCls} !w-28`}
+      />
+    </label>
+  );
+  const modelBox = (label: string, testId: string, value: string, input: (id: string) => AssistantSettingsInput) => (
+    <label className="flex items-center justify-between gap-3 text-xs text-slate-200">
+      {label}
+      <select data-testid={testId} value={value} disabled={busy} onChange={(e) => void save(input(e.target.value), 'Model saved.')} className={`${inputCls} !w-64`}>
+        {settings.models.map((m) => (
+          <option key={m.id} value={m.id}>
+            {m.label} ({m.provider})
+          </option>
+        ))}
+      </select>
+    </label>
+  );
   const model = ASSISTANT_MODELS.find((m) => m.id === settings.model);
 
   return (
@@ -96,17 +139,39 @@ export const AssistantSettingsPanel: React.FC = () => {
             type="checkbox"
             data-testid="admin-ai-enabled"
             checked={settings.enabled}
-            disabled={busy || !settings.hasKey}
+            disabled={busy || settings.models.length === 0}
             onChange={(e) => void save({ enabled: e.target.checked }, e.target.checked ? 'The AI assistant is on.' : 'The AI assistant is off.')}
           />
           AI assistant in the SQL Editor
         </label>
         <p className="text-[11px] leading-snug text-slate-400">
-          It writes, explains and fixes SQL. It cannot run anything: a person reviews each draft and runs it. Fox sends
-          Anthropic the question, the SQL, any error message, and the names, types and keys of the tables. It never sends
-          rows from your tables.
+          A chat that writes, explains and fixes SQL. It cannot change your data: a person reviews each draft and runs it.
+          Fox sends the AI the messages, the SQL and errors people add, and the names, types and keys of the tables.
         </p>
-        {!settings.hasKey && <p className="text-[11px] text-amber-300">Add an API key below to turn it on.</p>}
+        {settings.models.length === 0 && <p className="text-[11px] text-amber-300">Add an API key below to turn it on.</p>}
+      </section>
+
+      <section className={cardCls}>
+        <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-bold text-slate-200">
+          <input
+            type="checkbox"
+            data-testid="admin-ai-rows"
+            checked={settings.mayAskForRows}
+            disabled={busy}
+            onChange={(e) =>
+              void save(
+                { mayAskForRows: e.target.checked },
+                e.target.checked ? 'The AI may now ask to read rows.' : 'The AI may no longer ask to read rows.'
+              )
+            }
+          />
+          Let the AI ask to read rows
+        </label>
+        <p className="text-[11px] leading-snug text-slate-400">
+          Off, no row ever goes to an AI. On, the AI may show a person one SELECT at a time and ask to run it. Each one
+          needs that person&apos;s click, runs once, and sends at most 50 rows. A chat keeps the setting it began with, but
+          turning this off stops new queries at once.
+        </p>
       </section>
 
       <section className={cardCls}>
@@ -150,7 +215,7 @@ export const AssistantSettingsPanel: React.FC = () => {
                 data-testid="admin-ai-key-remove"
                 className={buttonCls}
                 disabled={busy}
-                onClick={() => void save({ apiKey: '' }, 'Key removed. The AI assistant is off.')}
+                onClick={() => void save({ apiKey: '' }, settings.others.length ? 'Key removed.' : 'Key removed. The AI assistant is off.')}
               >
                 Remove
               </button>
@@ -173,24 +238,64 @@ export const AssistantSettingsPanel: React.FC = () => {
       </section>
 
       <section className={cardCls}>
-        <label htmlFor="admin-ai-model" className={labelCls}>
-          Model
-        </label>
-        <select
-          id="admin-ai-model"
-          data-testid="admin-ai-model"
-          value={settings.model}
-          disabled={busy}
-          onChange={(e) => void save({ model: e.target.value }, 'Model saved.')}
-          className={inputCls}
-        >
-          {ASSISTANT_MODELS.map((m) => (
-            <option key={m.id} value={m.id}>
-              {m.label}
-            </option>
-          ))}
-        </select>
-        {model && <p className="text-[11px] text-slate-500">{model.note}</p>}
+        <h3 className={labelCls}>Other AIs</h3>
+        <OtherAis
+          others={settings.others}
+          busy={busy}
+          inputCls={inputCls}
+          buttonCls={buttonCls}
+          onAdd={(input) => store(() => addAssistantProvider(input), `${input.name.trim()} added.`)}
+          onRemove={(id, name) => void store(() => removeAssistantProvider(id), `${name} removed, with its key.`)}
+        />
+      </section>
+
+      {settings.models.length > 0 && (
+        <section className={cardCls}>
+          <h3 className={labelCls}>Model for each mode</h3>
+          {modelBox('Standard', 'admin-ai-model', settings.model, (id) => ({ model: id }))}
+          {ASSISTANT_MODES.map((m) =>
+            m.id === 'auto' ? null : (
+              <React.Fragment key={m.id}>{modelBox(m.label, `admin-ai-mode-${m.id}`, settings.modes[m.id], (id) => ({ modes: { [m.id]: id } }))}</React.Fragment>
+            )
+          )}
+          <p className="text-[11px] text-slate-500">
+            Auto uses Save, Standard or Deep think, by the message. People can also pick one model themselves.
+            {model && ` ${model.label}: ${model.note}`}
+          </p>
+        </section>
+      )}
+
+      <section className={cardCls}>
+        <h3 className={labelCls}>Limits in 24 hours</h3>
+        {limitBox('dailyPerPerson', 'Messages of one person', 'admin-ai-limit-person')}
+        {limitBox('dailyTotal', 'Messages of everyone together', 'admin-ai-limit-total')}
+        {limitBox('dailyTokens', 'Tokens of everyone together', 'admin-ai-limit-tokens')}
+        <p data-testid="admin-ai-used" className="text-[11px] text-slate-500">
+          {settings.usedToday.toLocaleString()} messages used by everyone in the last 24 hours. Allowing or refusing a query counts too. Also set a
+          spend limit where you get the key.
+        </p>
+        {settings.tokensToday.length > 0 && (
+          <table data-testid="admin-ai-tokens" className="w-full text-left text-[11px] tabular-nums text-slate-300">
+            <thead className="text-slate-500">
+              <tr>
+                <th className="py-0.5 font-normal">Model</th>
+                <th className="py-0.5 text-right font-normal">Messages</th>
+                <th className="py-0.5 text-right font-normal">Tokens read</th>
+                <th className="py-0.5 text-right font-normal">Written</th>
+              </tr>
+            </thead>
+            <tbody>
+              {settings.tokensToday.map((t) => (
+                <tr key={t.model}>
+                  <td className="py-0.5">{t.model}</td>
+                  <td className="py-0.5 text-right">{t.messages.toLocaleString()}</td>
+                  <td className="py-0.5 text-right">{t.input.toLocaleString()}</td>
+                  <td className="py-0.5 text-right">{t.output.toLocaleString()}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
       </section>
 
       <section className={cardCls}>
@@ -219,6 +324,11 @@ export const AssistantSettingsPanel: React.FC = () => {
         <p className="text-[11px] text-slate-500">
           For the workspace you are in. A new connection stays off until you allow it.
         </p>
+      </section>
+
+      <section className={cardCls}>
+        <h3 className={labelCls}>What it was asked and allowed</h3>
+        <AssistantActivityList />
       </section>
     </div>
   );

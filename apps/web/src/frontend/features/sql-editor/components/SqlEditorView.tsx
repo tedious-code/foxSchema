@@ -1129,7 +1129,7 @@ export const SqlEditorView: React.FC = () => {
               data-testid="sql-ai-btn"
               aria-pressed={aiOpen}
               onClick={toggleAi}
-              title="Write, explain or fix SQL with AI. It drafts; you run."
+              title="Chat with AI about your SQL and tables. It drafts; you run."
               className={`flex shrink-0 items-center gap-1 whitespace-nowrap px-2.5 py-1.5 rounded text-[11px] font-semibold transition ${
                 aiOpen
                   ? 'bg-slate-800 text-violet-300'

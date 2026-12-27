@@ -12,7 +12,12 @@
  * SQL text. Explicit opt-in `{ analyze: true }` is only permitted for
  * validated read-only queries on engines that support `EXPLAIN ANALYZE`.
  */
-import { dialectFamily } from '@foxschema/ui-shared';
+import {
+  dialectFamily,
+  extractTableAliases,
+  qualifiedNameParts,
+  quoteSqlIdentifier,
+} from '@foxschema/ui-shared';
 import type { SqlStatementResult } from '@/shared/api/sqlApi';
 import { firstKeyword, isTransactionControl, isWriteStatement } from '@/shared/lib/sql-splitter';
 
@@ -28,9 +33,22 @@ export type ExplainNodeCategory = 'join' | 'subquery' | 'scan' | 'sort' | 'aggre
 
 export type ExplainHeat = 'hot' | 'warm' | 'normal';
 
+export interface ExplainIndexSuggestion {
+  id: string;
+  table: string;
+  columns: string[];
+  includeColumns?: string[];
+  impactPct?: number;
+  reason: string;
+  createIndexSql: string;
+  dialect: string;
+}
+
 export interface ExplainPlanNode {
   id: string;
   label: string;
+  friendlyTitle?: string;
+  friendlyDescription?: string;
   relation?: string;
   indexName?: string;
   cost?: string;
@@ -79,6 +97,7 @@ export interface ParsedExplainPlan {
   rawText: string;
   analyzed?: boolean;
   hotspots: ExplainHotspot[];
+  suggestedIndexes: ExplainIndexSuggestion[];
   summary: {
     totalCost?: string;
     estRows?: number;
@@ -95,8 +114,20 @@ const EXPLAIN_ANALYZE_ERROR =
   'EXPLAIN ANALYZE is not allowed in 1-click Explain because it executes the query.';
 
 /**
+ * Return true when the dialect executes EXPLAIN via the dedicated server
+ * XML-showplan endpoint (SQL Server & Azure SQL) instead of wrapping SQL with
+ * a single `EXPLAIN ...` statement.
+ */
+export function usesServerExplainEndpoint(dialect: string): boolean {
+  const normalized = (dialect || '').trim().toLowerCase();
+  if (!normalized) return false;
+  return dialectFamily(normalized) === 'sqlserver';
+}
+
+/**
  * Return true when the dialect supports safe read-only `EXPLAIN ANALYZE`
- * with actual execution timing.
+ * (or actual XML execution statistics on SQL Server / Azure SQL) with actual
+ * execution timing.
  */
 export function supportsExplainAnalyze(dialect: string): boolean {
   const normalized = (dialect || '').trim().toLowerCase();
@@ -106,7 +137,7 @@ export function supportsExplainAnalyze(dialect: string): boolean {
   // parser can time (no FORMAT JSON).
   if (['redshift', 'tidb', 'mariadb', 'cockroachdb'].includes(normalized)) return false;
   const family = dialectFamily(normalized);
-  return family === 'postgres' || family === 'mysql';
+  return family === 'postgres' || family === 'mysql' || family === 'sqlserver';
 }
 
 /**
@@ -207,6 +238,10 @@ export function buildExplainSql(
   }
 
   const family = dialectFamily(normalized);
+
+  if (family === 'sqlserver') {
+    return { sql: clean };
+  }
 
   if (opts?.analyze) {
     if (!supportsExplainAnalyze(normalized)) {
@@ -499,7 +534,11 @@ function parsePgPlanNode(
   };
 }
 
-function tryParsePostgresJson(dialect: string, rows: readonly unknown[][]): ParsedExplainPlan | null {
+function tryParsePostgresJson(
+  dialect: string,
+  rows: readonly unknown[][],
+  sql?: string
+): ParsedExplainPlan | null {
   const payload = extractJsonPayload(rows);
   if (!payload) return null;
 
@@ -527,6 +566,7 @@ function tryParsePostgresJson(dialect: string, rows: readonly unknown[][]): Pars
     totalCostNum: root.totalCostNum,
     estRows: root.rows,
     actualTotalMs: executionTimeMs,
+    sql,
   });
 }
 
@@ -782,7 +822,11 @@ function parseMysqlQueryBlockChildren(
   return children;
 }
 
-function tryParseMysqlJson(dialect: string, rows: readonly unknown[][]): ParsedExplainPlan | null {
+function tryParseMysqlJson(
+  dialect: string,
+  rows: readonly unknown[][],
+  sql?: string
+): ParsedExplainPlan | null {
   const payload = extractJsonPayload(rows);
   const root = asRecord(payload);
   const queryBlock = root ? asRecord(root['query_block']) : null;
@@ -803,6 +847,7 @@ function tryParseMysqlJson(dialect: string, rows: readonly unknown[][]): ParsedE
     totalCostStr: queryCost,
     totalCostNum: queryCostNum,
     estRows: firstRows,
+    sql,
   });
 }
 
@@ -971,7 +1016,8 @@ function parseMysqlTreeLine(line: string, id: string): { indent: number; node: E
 
 function tryParseMysqlAnalyzeTree(
   dialect: string,
-  rows: readonly unknown[][]
+  rows: readonly unknown[][],
+  sql?: string
 ): ParsedExplainPlan | null {
   const lines: string[] = [];
   for (const row of rows) {
@@ -1011,6 +1057,7 @@ function tryParseMysqlAnalyzeTree(
     totalCostNum: root.totalCostNum,
     estRows: root.rows,
     actualTotalMs: root.actualMs,
+    sql,
   });
 }
 
@@ -1143,7 +1190,8 @@ function classifySqliteJoins(nodes: ExplainPlanNode[], underScan: boolean): void
 function parseSqliteExplain(
   dialect: string,
   columns: readonly string[],
-  rows: readonly unknown[][]
+  rows: readonly unknown[][],
+  sql?: string
 ): ParsedExplainPlan {
   const lowerCols = columns.map((c) => c.toLowerCase());
   const idIdx = lowerCols.indexOf('id');
@@ -1181,14 +1229,18 @@ function parseSqliteExplain(
 
   classifySqliteJoins(roots, false);
 
-  return finalizeExplainPlan(dialect, roots, rawLines.join('\n'), {});
+  return finalizeExplainPlan(dialect, roots, rawLines.join('\n'), { sql });
 }
 
 /* -------------------------------------------------------------------------- */
 /* Generic text fallback (DuckDB / Redshift / ClickHouse / unparseable)       */
 /* -------------------------------------------------------------------------- */
 
-function parseTextFallback(dialect: string, rows: readonly unknown[][]): ParsedExplainPlan {
+function parseTextFallback(
+  dialect: string,
+  rows: readonly unknown[][],
+  sql?: string
+): ParsedExplainPlan {
   const lines: string[] = [];
   for (const whole of rows) {
     // DuckDB names each plan in the first column ("physical_plan") and draws it in the second.
@@ -1215,7 +1267,1156 @@ function parseTextFallback(dialect: string, rows: readonly unknown[][]): ParsedE
     children: [],
   }));
 
-  return finalizeExplainPlan(dialect, nodes, lines.join('\n'), {});
+  return finalizeExplainPlan(dialect, nodes, lines.join('\n'), { sql });
+}
+
+/* -------------------------------------------------------------------------- */
+/* SQL Server / Azure SQL XML Showplan parser (linear-time, zero ReDoS)       */
+/* -------------------------------------------------------------------------- */
+
+interface XmlElement {
+  tag: string;
+  attrs: Map<string, string>;
+  children: XmlElement[];
+}
+
+function decodeXmlEntities(raw: string): string {
+  if (!raw.includes('&')) return raw;
+  return raw
+    .replaceAll('&quot;', '"')
+    .replaceAll('&apos;', "'")
+    .replaceAll('&lt;', '<')
+    .replaceAll('&gt;', '>')
+    .replaceAll('&amp;', '&');
+}
+
+/**
+ * Minimal, linear-time O(n) XML element tree parser with zero regexes.
+ * Works identically in Node and browser environments without DOMParser.
+ */
+function parseXmlTree(xml: string): XmlElement | null {
+  const n = xml.length;
+  const root: XmlElement = { tag: '#root', attrs: new Map(), children: [] };
+  const stack: XmlElement[] = [root];
+  let i = 0;
+
+  while (i < n) {
+    const lt = xml.indexOf('<', i);
+    if (lt === -1) break;
+    i = lt;
+
+    if (xml.startsWith('<!--', i)) {
+      const end = xml.indexOf('-->', i + 4);
+      i = end === -1 ? n : end + 3;
+      continue;
+    }
+    if (xml.startsWith('<![CDATA[', i)) {
+      const end = xml.indexOf(']]>', i + 9);
+      i = end === -1 ? n : end + 3;
+      continue;
+    }
+    if (xml.startsWith('<?', i)) {
+      const end = xml.indexOf('?>', i + 2);
+      i = end === -1 ? n : end + 2;
+      continue;
+    }
+    if (xml.startsWith('<!', i)) {
+      const end = xml.indexOf('>', i + 2);
+      i = end === -1 ? n : end + 1;
+      continue;
+    }
+
+    // Closing tag `</Tag>`
+    if (xml[i + 1] === '/') {
+      const end = xml.indexOf('>', i + 2);
+      if (end === -1) break;
+      const rawName = xml.slice(i + 2, end).trim();
+      const colonIdx = rawName.indexOf(':');
+      const localName = colonIdx === -1 ? rawName : rawName.slice(colonIdx + 1);
+      // Pop until matching tag (bounded to keep stack valid on malformed XML)
+      for (let s = stack.length - 1; s >= 1; s--) {
+        if (stack[s]!.tag === localName) {
+          stack.length = s;
+          break;
+        }
+      }
+      i = end + 1;
+      continue;
+    }
+
+    // Opening tag `<Tag attr="val" ...>` or `<Tag ... />`
+    let pos = i + 1;
+    while (
+      pos < n &&
+      !isWhitespaceChar(xml[pos]) &&
+      xml[pos] !== '>' &&
+      xml[pos] !== '/'
+    ) {
+      pos++;
+    }
+    const rawTag = xml.slice(i + 1, pos);
+    if (!rawTag) {
+      i = pos + 1;
+      continue;
+    }
+    const colonIdx = rawTag.indexOf(':');
+    const tag = colonIdx === -1 ? rawTag : rawTag.slice(colonIdx + 1);
+    const attrs = new Map<string, string>();
+    let selfClosing = false;
+
+    while (pos < n) {
+      while (pos < n && isWhitespaceChar(xml[pos])) pos++;
+      if (pos >= n) break;
+      if (xml[pos] === '>') {
+        pos++;
+        break;
+      }
+      if (xml[pos] === '/' && xml[pos + 1] === '>') {
+        selfClosing = true;
+        pos += 2;
+        break;
+      }
+
+      // Attribute name
+      const attrStart = pos;
+      while (
+        pos < n &&
+        !isWhitespaceChar(xml[pos]) &&
+        xml[pos] !== '=' &&
+        xml[pos] !== '>' &&
+        xml[pos] !== '/'
+      ) {
+        pos++;
+      }
+      const rawAttrName = xml.slice(attrStart, pos);
+      while (pos < n && isWhitespaceChar(xml[pos])) pos++;
+      if (xml[pos] === '=') {
+        pos++;
+        while (pos < n && isWhitespaceChar(xml[pos])) pos++;
+        const quote = xml[pos];
+        if (quote === '"' || quote === "'") {
+          pos++;
+          const valStart = pos;
+          const valEnd = xml.indexOf(quote, pos);
+          if (valEnd === -1) {
+            pos = n;
+            break;
+          }
+          if (rawAttrName) {
+            attrs.set(rawAttrName, decodeXmlEntities(xml.slice(valStart, valEnd)));
+          }
+          pos = valEnd + 1;
+        } else {
+          const valStart = pos;
+          while (pos < n && !isWhitespaceChar(xml[pos]) && xml[pos] !== '>' && xml[pos] !== '/') {
+            pos++;
+          }
+          if (rawAttrName) {
+            attrs.set(rawAttrName, decodeXmlEntities(xml.slice(valStart, pos)));
+          }
+        }
+      } else if (pos === attrStart) {
+        // Guard against unexpected char to guarantee strict forward progress
+        pos++;
+      }
+    }
+
+    const elem: XmlElement = { tag, attrs, children: [] };
+    stack[stack.length - 1]!.children.push(elem);
+    if (!selfClosing) {
+      stack.push(elem);
+    }
+    i = pos;
+  }
+
+  return root.children[0] ?? null;
+}
+
+function findXmlElementsByTag(el: XmlElement, tag: string, out: XmlElement[] = []): XmlElement[] {
+  if (el.tag === tag) out.push(el);
+  for (const child of el.children) {
+    findXmlElementsByTag(child, tag, out);
+  }
+  return out;
+}
+
+function collectDirectChildRelOps(el: XmlElement, out: XmlElement[] = []): XmlElement[] {
+  for (const child of el.children) {
+    if (child.tag === 'RelOp') {
+      out.push(child);
+    } else {
+      collectDirectChildRelOps(child, out);
+    }
+  }
+  return out;
+}
+
+function findFirstDescendantBeforeRelOp(el: XmlElement, tag: string): XmlElement | null {
+  for (const child of el.children) {
+    if (child.tag === 'RelOp') continue;
+    if (child.tag === tag) return child;
+    const found = findFirstDescendantBeforeRelOp(child, tag);
+    if (found) return found;
+  }
+  return null;
+}
+
+function collectDescendantsBeforeRelOp(
+  el: XmlElement,
+  tag: string,
+  out: XmlElement[] = []
+): XmlElement[] {
+  for (const child of el.children) {
+    if (child.tag === 'RelOp') continue;
+    if (child.tag === tag) out.push(child);
+    collectDescendantsBeforeRelOp(child, tag, out);
+  }
+  return out;
+}
+
+function sanitizeIndexNamePart(raw: string): string {
+  const cleaned = raw.replace(/[^A-Za-z0-9_]+/g, '_').replace(/^_+|_+$/g, '');
+  return cleaned || 'col';
+}
+
+function parseSqlServerRelOp(el: XmlElement, fallbackId: string): ExplainPlanNode {
+  const nodeId = el.attrs.get('NodeId');
+  const id = nodeId !== undefined ? `mssql-${nodeId}` : fallbackId;
+  const physicalOp = el.attrs.get('PhysicalOp') ?? 'Plan Node';
+  const logicalOp = el.attrs.get('LogicalOp');
+  const estimateRows = asFiniteNumber(el.attrs.get('EstimateRows'));
+  const totalCostNum = asFiniteNumber(el.attrs.get('EstimatedTotalSubtreeCost'));
+  const estCpu = asFiniteNumber(el.attrs.get('EstimatedCPU'));
+  const estIo = asFiniteNumber(el.attrs.get('EstimatedIO'));
+
+  // Extract <Object Database="..." Schema="..." Table="..." Index="..." />
+  const objEl = findFirstDescendantBeforeRelOp(el, 'Object');
+  const rawSchema = objEl?.attrs.get('Schema');
+  const rawTable = objEl?.attrs.get('Table');
+  const rawIndex = objEl?.attrs.get('Index');
+  const schema = rawSchema ? stripSqlQuotes(rawSchema) : undefined;
+  const relation = rawTable ? stripSqlQuotes(rawTable) : undefined;
+  const indexName = rawIndex ? stripSqlQuotes(rawIndex) : undefined;
+
+  // Detect Lookup="1" / Lookup="true" on <IndexScan> (Clustered Index Seek acting as Key Lookup)
+  const indexScanEl = findFirstDescendantBeforeRelOp(el, 'IndexScan');
+  const lookupAttr = indexScanEl?.attrs.get('Lookup')?.toLowerCase();
+  const isLookup = lookupAttr === '1' || lookupAttr === 'true';
+
+  // Extract runtime counters if actual execution plan XML was returned
+  const counters = collectDescendantsBeforeRelOp(el, 'RunTimeCountersPerThread');
+  let actualRows: number | undefined;
+  let actualMs: number | undefined;
+  let actualLoops: number | undefined;
+  for (const counter of counters) {
+    const r = asFiniteNumber(counter.attrs.get('ActualRows'));
+    const ms = asFiniteNumber(counter.attrs.get('ActualElapsedms'));
+    const execs = asFiniteNumber(counter.attrs.get('ActualExecutions'));
+    if (r !== undefined) actualRows = (actualRows ?? 0) + r;
+    if (ms !== undefined) actualMs = actualMs === undefined ? ms : Math.max(actualMs, ms);
+    if (execs !== undefined) actualLoops = (actualLoops ?? 0) + execs;
+  }
+
+  const physLower = physicalOp.toLowerCase();
+  const logLower = (logicalOp ?? '').toLowerCase();
+
+  let label = physicalOp;
+  let category: ExplainNodeCategory = 'other';
+  let warning: ExplainWarningKind | undefined;
+  let warningText: string | undefined;
+  let tuningTip: string | undefined;
+  let isIndexScan: boolean | undefined;
+
+  if (physLower.includes('key lookup') || physLower.includes('rid lookup') || isLookup) {
+    label = isLookup && !physLower.includes('lookup') ? 'Key Lookup' : physicalOp;
+    category = 'scan';
+    warning = 'costly-join';
+    warningText = relation ? `${label} on ${relation}` : label;
+    tuningTip =
+      'Key Lookup fetches extra columns from the base table — add them as INCLUDE columns on the index.';
+  } else if (physLower === 'table scan' || physLower === 'clustered index scan') {
+    category = 'scan';
+    warning = 'full-scan';
+    warningText = relation ? `${physicalOp} on ${relation}` : physicalOp;
+  } else if (physLower === 'index seek' || physLower === 'clustered index seek') {
+    category = 'scan';
+    isIndexScan = true;
+  } else if (physLower.includes('index scan')) {
+    category = 'scan';
+    warning = 'full-scan';
+    warningText = relation ? `${physicalOp} on ${relation}` : physicalOp;
+  } else if (
+    physLower === 'hash match' &&
+    (logLower.includes('aggregate') || logLower.includes('distinct'))
+  ) {
+    label = 'Hash Match (Aggregate)';
+    category = 'aggregate';
+  } else if (
+    physLower === 'nested loops' ||
+    physLower === 'hash match' ||
+    physLower === 'merge join'
+  ) {
+    category = 'join';
+  } else if (physLower === 'sort') {
+    category = 'sort';
+    warning = 'temp-sort';
+    warningText = 'Requires sorting rows';
+  } else if (physLower === 'stream aggregate' || physLower.includes('aggregate')) {
+    category = 'aggregate';
+  }
+
+  const detailParts: string[] = [];
+  if (logicalOp && logicalOp !== physicalOp) detailParts.push(`Logical: ${logicalOp}`);
+  if (schema && relation) detailParts.push(`Object: ${schema}.${relation}`);
+  if (estCpu !== undefined) detailParts.push(`CPU: ${estCpu}`);
+  if (estIo !== undefined) detailParts.push(`IO: ${estIo}`);
+
+  const childRelOps = collectDirectChildRelOps(el);
+  const children = childRelOps.map((childEl, idx) =>
+    parseSqlServerRelOp(childEl, `${id}-${idx}`)
+  );
+
+  return {
+    id,
+    label,
+    category,
+    ...(relation ? { relation } : {}),
+    ...(indexName ? { indexName } : {}),
+    ...(totalCostNum !== undefined ? { cost: totalCostNum.toFixed(4), totalCostNum } : {}),
+    ...(estimateRows !== undefined ? { rows: Math.round(estimateRows) } : {}),
+    ...(actualMs !== undefined ? { actualMs: round2(actualMs) } : {}),
+    ...(actualRows !== undefined ? { actualRows } : {}),
+    ...(actualLoops !== undefined ? { actualLoops } : {}),
+    ...(warning ? { warning, warningText } : {}),
+    ...(tuningTip ? { tuningTip } : {}),
+    ...(isIndexScan ? { isIndexScan } : {}),
+    ...(detailParts.length > 0 ? { details: detailParts.join(' · ') } : {}),
+    children,
+  };
+}
+
+function parseSqlServerMissingIndexes(
+  root: XmlElement,
+  dialect: string
+): ExplainIndexSuggestion[] {
+  const suggestions: ExplainIndexSuggestion[] = [];
+  const groups = findXmlElementsByTag(root, 'MissingIndexGroup');
+
+  groups.forEach((group, gIdx) => {
+    const rawImpact = asFiniteNumber(group.attrs.get('Impact'));
+    const impactPct = rawImpact !== undefined ? round1(rawImpact) : undefined;
+
+    const missingIndexes = findXmlElementsByTag(group, 'MissingIndex');
+    missingIndexes.forEach((mi, mIdx) => {
+      const schema = stripSqlQuotes(mi.attrs.get('Schema') ?? '');
+      const table = stripSqlQuotes(mi.attrs.get('Table') ?? '');
+      if (!table) return;
+
+      const eqCols: string[] = [];
+      const ineqCols: string[] = [];
+      const incCols: string[] = [];
+
+      const colGroups = findXmlElementsByTag(mi, 'ColumnGroup');
+      for (const cg of colGroups) {
+        const usage = (cg.attrs.get('Usage') ?? '').toUpperCase();
+        const cols = findXmlElementsByTag(cg, 'Column');
+        for (const col of cols) {
+          const colName = stripSqlQuotes(col.attrs.get('Name') ?? '');
+          if (!colName) continue;
+          if (usage === 'EQUALITY') eqCols.push(colName);
+          else if (usage === 'INEQUALITY') ineqCols.push(colName);
+          else if (usage === 'INCLUDE') incCols.push(colName);
+        }
+      }
+
+      const keyCols: string[] = [];
+      const seenKeys = new Set<string>();
+      for (const c of [...eqCols, ...ineqCols]) {
+        const low = c.toLowerCase();
+        if (!seenKeys.has(low)) {
+          seenKeys.add(low);
+          keyCols.push(c);
+        }
+      }
+      if (keyCols.length === 0) return;
+
+      const includeCols: string[] = [];
+      const seenInc = new Set<string>(seenKeys);
+      for (const c of incCols) {
+        const low = c.toLowerCase();
+        if (!seenInc.has(low)) {
+          seenInc.add(low);
+          includeCols.push(c);
+        }
+      }
+
+      const idxName = `IX_${sanitizeIndexNamePart(table)}_${keyCols
+        .slice(0, 3)
+        .map(sanitizeIndexNamePart)
+        .join('_')}`;
+      const tableRef = schema
+        ? `${quoteSqlIdentifier(schema, dialect)}.${quoteSqlIdentifier(table, dialect)}`
+        : quoteSqlIdentifier(table, dialect);
+      const quotedKeys = keyCols.map((c) => quoteSqlIdentifier(c, dialect)).join(', ');
+      const includeClause =
+        includeCols.length > 0
+          ? ` INCLUDE (${includeCols.map((c) => quoteSqlIdentifier(c, dialect)).join(', ')})`
+          : '';
+      const createIndexSql = `CREATE NONCLUSTERED INDEX ${quoteSqlIdentifier(idxName, dialect)} ON ${tableRef} (${quotedKeys})${includeClause};`;
+
+      const displayTable = schema ? `${schema}.${table}` : table;
+      const reason =
+        impactPct !== undefined
+          ? `SQL Server estimates this index could reduce query cost by ~${impactPct}% on ${displayTable} (${keyCols.join(', ')}${includeCols.length > 0 ? ` + INCLUDE ${includeCols.join(', ')}` : ''}).`
+          : `SQL Server recommends indexing ${displayTable} on (${keyCols.join(', ')}) to avoid scanning the table.`;
+
+      suggestions.push({
+        id: `mssql-mi-${gIdx}-${mIdx}`,
+        table: displayTable,
+        columns: keyCols,
+        ...(includeCols.length > 0 ? { includeColumns: includeCols } : {}),
+        ...(impactPct !== undefined ? { impactPct } : {}),
+        reason,
+        createIndexSql,
+        dialect,
+      });
+    });
+  });
+
+  return suggestions;
+}
+
+/**
+ * Parse a SQL Server / Azure SQL XML Showplan (`<ShowPlanXML>`) result into a
+ * normalized `ParsedExplainPlan` with `<RelOp>` tree, runtime counters, and
+ * native `<MissingIndexes>` recommendations.
+ */
+export function parseSqlServerXmlPlan(
+  dialect: string,
+  rows: readonly unknown[][],
+  sql?: string
+): ParsedExplainPlan | null {
+  const xmlParts: string[] = [];
+  for (const row of rows) {
+    for (const cell of row) {
+      if (cell !== null && cell !== undefined) {
+        xmlParts.push(String(cell));
+      }
+    }
+  }
+  const xml = xmlParts.join('').trim();
+  if (!xml.includes('<ShowPlanXML')) return null;
+
+  const root = parseXmlTree(xml);
+  if (!root) return null;
+
+  const queryPlans = findXmlElementsByTag(root, 'QueryPlan');
+  const nodes: ExplainPlanNode[] = [];
+  queryPlans.forEach((qp, qIdx) => {
+    const topRelOps = collectDirectChildRelOps(qp);
+    topRelOps.forEach((relOp, rIdx) => {
+      nodes.push(parseSqlServerRelOp(relOp, `mssql-${qIdx}-${rIdx}`));
+    });
+  });
+
+  if (nodes.length === 0) {
+    const directRelOps = collectDirectChildRelOps(root);
+    directRelOps.forEach((relOp, idx) => {
+      nodes.push(parseSqlServerRelOp(relOp, `mssql-${idx}`));
+    });
+  }
+
+  if (nodes.length === 0) return null;
+
+  const nativeSuggestions = parseSqlServerMissingIndexes(root, dialect);
+
+  let effectiveSql = sql;
+  if (!effectiveSql) {
+    const stmtSimple = findXmlElementsByTag(root, 'StmtSimple')[0];
+    const stmtText = stmtSimple?.attrs.get('StatementText');
+    if (stmtText) effectiveSql = stmtText;
+  }
+
+  const firstNode = nodes[0]!;
+  return finalizeExplainPlan(dialect, nodes, xml, {
+    totalCostStr: firstNode.cost,
+    totalCostNum: firstNode.totalCostNum,
+    estRows: firstNode.rows,
+    actualTotalMs: firstNode.actualMs,
+    sql: effectiveSql,
+    nativeSuggestions,
+  });
+}
+
+/* -------------------------------------------------------------------------- */
+/* Cross-Dialect Missing Index Advisor                                        */
+/* -------------------------------------------------------------------------- */
+
+const SQL_CLAUSE_STOP_WORDS = new Set([
+  'where',
+  'on',
+  'and',
+  'or',
+  'not',
+  'in',
+  'is',
+  'null',
+  'true',
+  'false',
+  'like',
+  'ilike',
+  'between',
+  'case',
+  'when',
+  'then',
+  'else',
+  'end',
+  'cast',
+  'as',
+  'any',
+  'all',
+  'some',
+  'exists',
+  'select',
+  'from',
+  'join',
+  'inner',
+  'left',
+  'right',
+  'full',
+  'outer',
+  'cross',
+  'group',
+  'order',
+  'by',
+  'having',
+  'limit',
+  'offset',
+  'union',
+  'except',
+  'intersect',
+  'asc',
+  'desc',
+]);
+
+const COMPARISON_TOKENS = new Set(['=', '<', '>', '<=', '>=', '<>', '!=', 'in', 'like', 'ilike', 'between', 'is']);
+
+function bareTableName(table: string): string {
+  const parts = qualifiedNameParts(table);
+  return parts.length > 0 ? parts[parts.length - 1]! : stripSqlQuotes(table);
+}
+
+function formatQualifiedTable(table: string, dialect: string): string {
+  const parts = qualifiedNameParts(table);
+  if (parts.length === 0) return quoteSqlIdentifier(table, dialect);
+  return parts.map((p) => quoteSqlIdentifier(p, dialect)).join('.');
+}
+
+function buildCreateIndexSql(dialect: string, table: string, columns: readonly string[]): string {
+  const normalized = (dialect || '').trim().toLowerCase();
+  const family = dialectFamily(normalized);
+  const bare = bareTableName(table);
+  const colSuffix = columns.slice(0, 3).map(sanitizeIndexNamePart).join('_');
+  const tableRef = formatQualifiedTable(table, normalized);
+  const quotedCols = columns.map((c) => quoteSqlIdentifier(c, normalized)).join(', ');
+
+  if (family === 'sqlserver') {
+    const idxName = quoteSqlIdentifier(`IX_${sanitizeIndexNamePart(bare)}_${colSuffix}`, normalized);
+    return `CREATE NONCLUSTERED INDEX ${idxName} ON ${tableRef} (${quotedCols});`;
+  }
+
+  const idxName = quoteSqlIdentifier(`idx_${sanitizeIndexNamePart(bare)}_${colSuffix}`, normalized);
+
+  if (family === 'postgres' && normalized !== 'cockroachdb' && normalized !== 'redshift') {
+    return `CREATE INDEX CONCURRENTLY IF NOT EXISTS ${idxName} ON ${tableRef} (${quotedCols});`;
+  }
+  if (family === 'mysql') {
+    return `CREATE INDEX ${idxName} ON ${tableRef} (${quotedCols});`;
+  }
+  return `CREATE INDEX IF NOT EXISTS ${idxName} ON ${tableRef} (${quotedCols});`;
+}
+
+interface SqlToken {
+  text: string;
+  lower: string;
+  isIdent: boolean;
+}
+
+/**
+ * Tokenize a SQL/filter fragment into identifiers, operators, and punctuation
+ * in linear O(n) time, ignoring comments and string literals.
+ */
+function tokenizeConditionText(text: string): SqlToken[] {
+  const mask = buildIgnoredMask(text);
+  const tokens: SqlToken[] = [];
+  const n = text.length;
+  let i = 0;
+
+  while (i < n) {
+    if (mask[i] === 1 || isWhitespaceChar(text[i])) {
+      i++;
+      continue;
+    }
+    const ch = text[i]!;
+
+    // Quoted identifier
+    if (ch === '"' || ch === '`' || ch === '[') {
+      const close = ch === '[' ? ']' : ch;
+      const end = text.indexOf(close, i + 1);
+      if (end === -1) break;
+      const ident = text.slice(i + 1, end);
+      tokens.push({ text: ident, lower: ident.toLowerCase(), isIdent: true });
+      i = end + 1;
+      continue;
+    }
+
+    // Bare word / identifier
+    if (isWordChar(ch)) {
+      let end = i + 1;
+      while (end < n && isWordChar(text[end]) && mask[end] === 0) end++;
+      const word = text.slice(i, end);
+      const isNum = word.charCodeAt(0) >= 48 && word.charCodeAt(0) <= 57;
+      tokens.push({ text: word, lower: word.toLowerCase(), isIdent: !isNum });
+      i = end;
+      continue;
+    }
+
+    // Two-character comparison operators
+    const two = text.slice(i, i + 2);
+    if (two === '<=' || two === '>=' || two === '<>' || two === '!=') {
+      tokens.push({ text: two, lower: two, isIdent: false });
+      i += 2;
+      continue;
+    }
+
+    tokens.push({ text: ch, lower: ch, isIdent: false });
+    i++;
+  }
+
+  return tokens;
+}
+
+function isComparisonToken(tok: SqlToken | undefined): boolean {
+  if (!tok) return false;
+  return COMPARISON_TOKENS.has(tok.lower);
+}
+
+/**
+ * Extract columns referenced in comparisons (`prefix.col = ...`, `... = prefix.col`,
+ * or optionally unqualified `col = ...`) from tokenized SQL/filter text.
+ */
+function extractColumnsFromTokens(
+  tokens: readonly SqlToken[],
+  matchingPrefixes: ReadonlySet<string>,
+  allowUnqualified: boolean,
+  out: string[],
+  seenLower: Set<string>
+): void {
+  const pushCol = (name: string): void => {
+    const low = name.toLowerCase();
+    if (!low || SQL_CLAUSE_STOP_WORDS.has(low) || seenLower.has(low)) return;
+    seenLower.add(low);
+    out.push(name);
+  };
+
+  for (let i = 0; i < tokens.length; i++) {
+    const tok = tokens[i]!;
+
+    // Pattern 1: qualified `prefix . col` next to a comparison operator
+    if (
+      tok.isIdent &&
+      tokens[i + 1]?.text === '.' &&
+      tokens[i + 2]?.isIdent
+    ) {
+      const prefix = tok.lower;
+      const col = tokens[i + 2]!;
+      const prev = tokens[i - 1];
+      const next = tokens[i + 3];
+      // Skip function calls like `fn(...)`
+      if (next?.text !== '(') {
+        const nearComparison =
+          isComparisonToken(next) ||
+          isComparisonToken(prev) ||
+          (next?.lower === 'not' && isComparisonToken(tokens[i + 4]));
+        if (nearComparison && matchingPrefixes.has(prefix)) {
+          pushCol(col.text);
+        }
+      }
+      i += 2;
+      continue;
+    }
+
+    // Pattern 2: unqualified `col <op> ...` (only inside node's own Filter or single-table scope)
+    if (allowUnqualified && tok.isIdent && !SQL_CLAUSE_STOP_WORDS.has(tok.lower)) {
+      const prev = tokens[i - 1];
+      const next = tokens[i + 1];
+      if (prev?.text === '.' || next?.text === '.' || next?.text === '(') continue;
+      if (
+        isComparisonToken(next) ||
+        (next?.lower === 'not' && isComparisonToken(tokens[i + 2]))
+      ) {
+        pushCol(tok.text);
+      }
+    }
+  }
+}
+
+/**
+ * Slice out `WHERE ...` and `ON ...` condition segments from a SQL fragment
+ * (stopping at clause boundaries like `GROUP BY`, `ORDER BY`, `HAVING`, `LIMIT`,
+ * `UNION`, `JOIN`, `FROM`, `SELECT`).
+ */
+function extractWhereAndOnSegments(sqlFragment: string): string[] {
+  const mask = buildIgnoredMask(sqlFragment);
+  const lower = sqlFragment.toLowerCase();
+  const segments: string[] = [];
+  const n = sqlFragment.length;
+
+  const stopKeywords = new Set([
+    'group',
+    'order',
+    'having',
+    'limit',
+    'offset',
+    'union',
+    'except',
+    'intersect',
+    'join',
+    'inner',
+    'left',
+    'right',
+    'full',
+    'cross',
+    'from',
+    'where',
+    'on',
+  ]);
+
+  let i = 0;
+  while (i < n) {
+    if (mask[i] === 1) {
+      i++;
+      continue;
+    }
+    if (isWordChar(sqlFragment[i])) {
+      let end = i + 1;
+      while (end < n && isWordChar(sqlFragment[end]) && mask[end] === 0) end++;
+      const word = lower.slice(i, end);
+      if (word === 'where' || word === 'on') {
+        const segStart = end;
+        let depth = 0;
+        let j = segStart;
+        while (j < n) {
+          if (mask[j] === 1) {
+            j++;
+            continue;
+          }
+          const ch = sqlFragment[j];
+          if (ch === '(') {
+            depth++;
+            j++;
+            continue;
+          }
+          if (ch === ')') {
+            if (depth === 0) break;
+            depth--;
+            j++;
+            continue;
+          }
+          if (ch === ';' && depth === 0) break;
+          if (depth === 0 && isWordChar(ch)) {
+            let kwEnd = j + 1;
+            while (kwEnd < n && isWordChar(sqlFragment[kwEnd]) && mask[kwEnd] === 0) kwEnd++;
+            const kw = lower.slice(j, kwEnd);
+            if (stopKeywords.has(kw)) break;
+            j = kwEnd;
+            continue;
+          }
+          j++;
+        }
+        const seg = sqlFragment.slice(segStart, j).trim();
+        if (seg) segments.push(seg);
+        i = j;
+        continue;
+      }
+      i = end;
+      continue;
+    }
+    i++;
+  }
+
+  return segments;
+}
+
+interface SqlScopeInfo {
+  sql: string;
+  tables: Set<string>;
+  segments: string[];
+}
+
+function buildSqlScopes(sql: string): SqlScopeInfo[] {
+  const mask = buildIgnoredMask(sql);
+  const subSpans = findSubquerySpans(sql, mask);
+  const scopes: SqlScopeInfo[] = [];
+
+  // Build outer SQL with subqueries blanked out so single-table detection is accurate
+  const outerChars = sql.split('');
+  for (const sp of subSpans) {
+    const inner = sql.slice(sp.start + 1, sp.end - 1);
+    const aliases = extractTableAliases(inner);
+    const tables = new Set<string>(Object.values(aliases).map((t) => bareTableName(t).toLowerCase()));
+    scopes.push({
+      sql: inner,
+      tables,
+      segments: extractWhereAndOnSegments(inner),
+    });
+    for (let k = sp.start; k < sp.end; k++) {
+      outerChars[k] = ' ';
+    }
+  }
+
+  const outerSql = outerChars.join('');
+  const outerAliases = extractTableAliases(outerSql);
+  const outerTables = new Set<string>(
+    Object.values(outerAliases).map((t) => bareTableName(t).toLowerCase())
+  );
+  scopes.push({
+    sql: outerSql,
+    tables: outerTables,
+    segments: extractWhereAndOnSegments(outerSql),
+  });
+
+  return scopes;
+}
+
+interface CandidateSuggestion {
+  suggestion: ExplainIndexSuggestion;
+  severity: number;
+  score: number;
+}
+
+/**
+ * Infer copyable, dialect-quoted `CREATE INDEX` recommendations from flagged
+ * plan nodes (`seq-scan`, `full-scan`, `costly-join`, `correlated-subquery`)
+ * combined with `node.details` and the query's `WHERE` / `ON` clauses.
+ */
+export function inferSuggestedIndexes(
+  dialect: string,
+  sql: string | undefined,
+  nodes: readonly ExplainPlanNode[]
+): ExplainIndexSuggestion[] {
+  const normalized = (dialect || '').trim().toLowerCase();
+  const aliasRecord = sql ? extractTableAliases(sql) : {};
+  const aliasMap = new Map<string, string>();
+  for (const [k, v] of Object.entries(aliasRecord)) {
+    aliasMap.set(k.toLowerCase(), v);
+  }
+  const sqlScopes = sql ? buildSqlScopes(sql) : [];
+
+  const candidates: CandidateSuggestion[] = [];
+
+  const resolveTableAndPrefixes = (relation: string): { fullTable: string; prefixes: Set<string> } => {
+    const relLower = relation.toLowerCase();
+    const relBare = bareTableName(relation).toLowerCase();
+    const fullTable = aliasMap.get(relLower) ?? aliasMap.get(relBare) ?? relation;
+    const fullLower = fullTable.toLowerCase();
+    const fullBare = bareTableName(fullTable).toLowerCase();
+
+    const prefixes = new Set<string>([relLower, relBare, fullLower, fullBare]);
+    for (const [aliasKey, mappedTable] of aliasMap.entries()) {
+      const mappedLower = mappedTable.toLowerCase();
+      if (mappedLower === fullLower || bareTableName(mappedTable).toLowerCase() === fullBare) {
+        prefixes.add(aliasKey);
+      }
+    }
+    return { fullTable, prefixes };
+  };
+
+  const extractColumnsForNode = (
+    node: ExplainPlanNode,
+    parentDetails: string | undefined,
+    fullTable: string,
+    prefixes: ReadonlySet<string>
+  ): string[] => {
+    const cols: string[] = [];
+    const seen = new Set<string>();
+    const bareLower = bareTableName(fullTable).toLowerCase();
+
+    // 1. Node's own details (e.g. `Filter: (status = 'pending')`, `Condition: ...`)
+    if (node.details) {
+      for (const part of node.details.split(' · ')) {
+        const lowerPart = part.toLowerCase();
+        const isOwnFilter =
+          lowerPart.startsWith('filter:') ||
+          lowerPart.startsWith('condition:') ||
+          lowerPart.startsWith('index cond:');
+        const isJoinCond =
+          lowerPart.startsWith('hash cond:') || lowerPart.startsWith('merge cond:');
+        if (isOwnFilter || isJoinCond) {
+          const colonIdx = part.indexOf(':');
+          const expr = colonIdx === -1 ? part : part.slice(colonIdx + 1);
+          extractColumnsFromTokens(tokenizeConditionText(expr), prefixes, isOwnFilter, cols, seen);
+        }
+      }
+    }
+
+    // 2. Parent join's condition details (e.g. `Hash Cond: (o.customer_id = c.id)`)
+    if (parentDetails) {
+      for (const part of parentDetails.split(' · ')) {
+        const lowerPart = part.toLowerCase();
+        if (lowerPart.startsWith('hash cond:') || lowerPart.startsWith('merge cond:')) {
+          const colonIdx = part.indexOf(':');
+          const expr = colonIdx === -1 ? part : part.slice(colonIdx + 1);
+          extractColumnsFromTokens(tokenizeConditionText(expr), prefixes, false, cols, seen);
+        }
+      }
+    }
+
+    // 3. Original SQL WHERE / ON clauses (only in scopes that actually FROM/JOIN this table,
+    // so outer correlation references like `WHERE order_id = o.id` do not pollute `orders`)
+    for (const scope of sqlScopes) {
+      if (!scope.tables.has(bareLower)) continue;
+      const isSingleTableScope = scope.tables.size === 1;
+      for (const seg of scope.segments) {
+        extractColumnsFromTokens(
+          tokenizeConditionText(seg),
+          prefixes,
+          isSingleTableScope,
+          cols,
+          seen
+        );
+      }
+    }
+
+    return cols.slice(0, 3);
+  };
+
+  let idxCounter = 0;
+
+  const walk = (
+    node: ExplainPlanNode,
+    inCorrelatedSubquery: boolean,
+    parentJoinDetails?: string
+  ): void => {
+    const isCorrelated = inCorrelatedSubquery || node.warning === 'correlated-subquery';
+    const isFlagged =
+      node.warning === 'seq-scan' ||
+      node.warning === 'full-scan' ||
+      node.warning === 'costly-join' ||
+      node.warning === 'correlated-subquery';
+
+    if (isFlagged && node.relation) {
+      const { fullTable, prefixes } = resolveTableAndPrefixes(node.relation);
+      const cols = extractColumnsForNode(node, parentJoinDetails, fullTable, prefixes);
+
+      if (cols.length > 0) {
+        const bare = bareTableName(fullTable);
+        const colsList = cols.join(', ');
+        let reason: string;
+        let severity: number;
+
+        if (isCorrelated) {
+          reason = `${bare} is scanned inside a correlated subquery on ${colsList} — indexing it avoids scanning the whole table for every outer row.`;
+          severity = 5;
+        } else if (node.warning === 'costly-join') {
+          reason = `${bare} is joined without a supporting index on ${colsList} — adding this index speeds up the join.`;
+          severity = 4;
+        } else {
+          reason = `${bare} is read with a full table scan filtering on ${colsList} — adding this index lets the database jump directly to matching rows.`;
+          severity = 3;
+        }
+
+        const createIndexSql = buildCreateIndexSql(normalized, fullTable, cols);
+        candidates.push({
+          suggestion: {
+            id: `idx-sug-${idxCounter++}`,
+            table: fullTable,
+            columns: cols,
+            reason,
+            createIndexSql,
+            dialect: normalized,
+          },
+          severity,
+          score: node.timePct ?? node.costPct ?? (node.rows ?? 0) / 1000,
+        });
+      }
+    }
+
+    const nextJoinDetails = node.category === 'join' ? node.details : parentJoinDetails;
+    for (const child of node.children) {
+      walk(child, isCorrelated, nextJoinDetails);
+    }
+  };
+
+  for (const node of nodes) {
+    walk(node, false, undefined);
+  }
+
+  return deduplicateAndRankSuggestions(candidates);
+}
+
+function deduplicateAndRankSuggestions(
+  candidates: CandidateSuggestion[]
+): ExplainIndexSuggestion[] {
+  candidates.sort((a, b) => {
+    const impactDiff = (b.suggestion.impactPct ?? -1) - (a.suggestion.impactPct ?? -1);
+    if (impactDiff !== 0) return impactDiff;
+    const sevDiff = b.severity - a.severity;
+    if (sevDiff !== 0) return sevDiff;
+    return b.score - a.score;
+  });
+
+  const seen = new Set<string>();
+  const out: ExplainIndexSuggestion[] = [];
+  for (const item of candidates) {
+    const key = `${bareTableName(item.suggestion.table).toLowerCase()}::${item.suggestion.columns
+      .map((c) => c.toLowerCase())
+      .join(',')}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(item.suggestion);
+    if (out.length >= 5) break;
+  }
+  return out;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Fresher-Friendly Plain-English Node Summaries                              */
+/* -------------------------------------------------------------------------- */
+
+function collectChildRelations(node: ExplainPlanNode): string[] {
+  const rels: string[] = [];
+  const seen = new Set<string>();
+  const visit = (n: ExplainPlanNode): void => {
+    if (n.relation) {
+      const low = n.relation.toLowerCase();
+      if (!seen.has(low)) {
+        seen.add(low);
+        rels.push(n.relation);
+      }
+    }
+    for (const child of n.children) {
+      if (rels.length >= 2) break;
+      visit(child);
+    }
+  };
+  for (const child of node.children) {
+    if (rels.length >= 2) break;
+    visit(child);
+  }
+  return rels;
+}
+
+function buildFriendlyNodeSummary(node: ExplainPlanNode): {
+  friendlyTitle: string;
+  friendlyDescription: string;
+} {
+  const lower = node.label.toLowerCase();
+
+  if (node.warning === 'correlated-subquery') {
+    const loopsText =
+      node.actualLoops !== undefined && node.actualLoops > 1
+        ? ` (${node.actualLoops.toLocaleString()} times)`
+        : '';
+    return {
+      friendlyTitle: 'Runs subquery once per row',
+      friendlyDescription: `Slow — re-runs an inner query for every outer row${loopsText}. Rewriting as a JOIN or indexing the inner key usually makes this much faster.`,
+    };
+  }
+
+  if (node.category === 'subquery') {
+    return {
+      friendlyTitle: 'Runs sub-query or temporary step',
+      friendlyDescription:
+        'Builds an intermediate result before continuing. Usually fine for small results, but can slow down if many rows are materialized.',
+    };
+  }
+
+  if (lower.includes('key lookup') || lower.includes('rid lookup')) {
+    return {
+      friendlyTitle: node.relation
+        ? `Extra table lookup on ${node.relation}`
+        : 'Extra table lookup',
+      friendlyDescription:
+        'Fetches extra columns from the main table one row at a time after an index seek — can be slow on large results unless covered by INCLUDE columns.',
+    };
+  }
+
+  if (node.isIndexScan) {
+    return {
+      friendlyTitle: node.relation ? `Fast index lookup on ${node.relation}` : 'Fast index lookup',
+      friendlyDescription: `Fast — uses index${node.indexName ? ` "${node.indexName}"` : ''} to jump directly to matching rows instead of scanning the entire table.`,
+    };
+  }
+
+  if (node.warning === 'seq-scan' || node.warning === 'full-scan') {
+    const rowsHint = node.rows !== undefined ? ` (~${node.rows.toLocaleString()} rows)` : '';
+    return {
+      friendlyTitle: node.relation
+        ? `Reads every row in ${node.relation}`
+        : 'Reads every row in the table',
+      friendlyDescription: `${node.heat === 'hot' ? 'Slow — scans' : 'Scans'} the entire table from start to finish${rowsHint}. Fine on tiny tables, but slow on large tables without an index.`,
+    };
+  }
+
+  if (node.category === 'join') {
+    let method = '';
+    if (lower.includes('nested loop')) method = 'Nested Loop';
+    else if (lower.includes('hash')) method = 'Hash Join';
+    else if (lower.includes('merge')) method = 'Merge Join';
+
+    const childRels = collectChildRelations(node);
+    const methodSuffix = method ? ` (${method})` : '';
+    const friendlyTitle =
+      childRels.length >= 2
+        ? `Joins ${childRels[0]} with ${childRels[1]}${methodSuffix}`
+        : node.relation
+          ? `Joins ${node.relation}${methodSuffix}`
+          : `Combines matching rows${methodSuffix}`;
+
+    const isSlow = node.warning === 'costly-join' || node.heat === 'hot';
+    const friendlyDescription = isSlow
+      ? `Slow join step — combines rows across tables${method === 'Nested Loop' ? ' in a repeated loop' : ''}. Indexing the join keys or filtering rows earlier speeds this up.`
+      : `Combines matching rows across tables${method ? ` using a ${method}` : ''}. Fast when join columns are indexed and row counts stay reasonable.`;
+
+    return { friendlyTitle, friendlyDescription };
+  }
+
+  if (node.category === 'sort') {
+    return {
+      friendlyTitle: 'Sorts rows in memory/temp',
+      friendlyDescription:
+        'Orders rows for ORDER BY or GROUP BY. Fast for small sets, but can slow down or spill to disk on large results without a matching index.',
+    };
+  }
+
+  if (node.category === 'aggregate') {
+    return {
+      friendlyTitle: 'Groups and summarizes rows',
+      friendlyDescription:
+        'Computes totals, counts, or distinct values across matching rows. Speed depends on how many rows feed into this step.',
+    };
+  }
+
+  if (lower.startsWith('filter')) {
+    return {
+      friendlyTitle: 'Filters rows by condition',
+      friendlyDescription:
+        'Checks each incoming row against a WHERE condition and keeps only the matching rows.',
+    };
+  }
+
+  if (lower.includes('limit') || lower.includes('top')) {
+    return {
+      friendlyTitle: 'Limits returned rows',
+      friendlyDescription: 'Fast — stops reading once the requested number of rows is reached.',
+    };
+  }
+
+  return {
+    friendlyTitle: node.relation ? `${node.label} on ${node.relation}` : node.label,
+    friendlyDescription: `Executes the "${node.label}" step in the query plan${node.heat === 'hot' ? ' — accounts for a large share of query work.' : '.'}`,
+  };
 }
 
 /* -------------------------------------------------------------------------- */
@@ -1227,6 +2428,8 @@ interface FinalizeMeta {
   totalCostNum?: number;
   estRows?: number;
   actualTotalMs?: number;
+  sql?: string;
+  nativeSuggestions?: ExplainIndexSuggestion[];
 }
 
 function defaultTuningTip(node: ExplainPlanNode): string | undefined {
@@ -1362,7 +2565,10 @@ function finalizeExplainPlan(
     if (node.category === 'join' && !node.warning) {
       const labelLower = node.label.toLowerCase();
       const isNestedLoop = labelLower.includes('nested loop');
-      const isHashOrMerge = labelLower.includes('hash join') || labelLower.includes('merge join');
+      const isHashOrMerge =
+        labelLower.includes('hash join') ||
+        labelLower.includes('hash match') ||
+        labelLower.includes('merge join');
 
       if (
         isNestedLoop &&
@@ -1372,7 +2578,10 @@ function finalizeExplainPlan(
         node.warningText = 'High-cost Nested Loop join';
         node.tuningTip =
           'High-cost Nested Loop join — verify join keys are indexed or reduce outer rows.';
-      } else if (isHashOrMerge && ((node.costPct ?? 0) >= 40 || (node.timePct ?? 0) >= 40)) {
+      } else if (
+        isHashOrMerge &&
+        ((node.costPct ?? 0) >= 30 || (node.timePct ?? 0) >= 40 || (node.actualLoops ?? 0) >= 10)
+      ) {
         node.warning = 'costly-join';
         node.warningText = `High-cost ${node.label}`;
         node.tuningTip =
@@ -1402,6 +2611,10 @@ function finalizeExplainPlan(
           : 'normal';
 
     node.heat = heat;
+
+    const friendly = buildFriendlyNodeSummary(node);
+    node.friendlyTitle = friendly.friendlyTitle;
+    node.friendlyDescription = friendly.friendlyDescription;
 
     if (node.warning) warningCount++;
     if (node.isIndexScan) indexScanCount++;
@@ -1477,12 +2690,26 @@ function finalizeExplainPlan(
 
   const hotspots = hotspotCandidates.slice(0, 5).map((c) => c.hotspot);
 
+  // Use native engine suggestions (e.g. SQL Server <MissingIndexes>) when present,
+  // otherwise infer copyable CREATE INDEX suggestions across dialects.
+  const suggestedIndexes =
+    meta.nativeSuggestions && meta.nativeSuggestions.length > 0
+      ? deduplicateAndRankSuggestions(
+          meta.nativeSuggestions.map((s) => ({
+            suggestion: s,
+            severity: 6,
+            score: s.impactPct ?? 0,
+          }))
+        )
+      : inferSuggestedIndexes(dialect, meta.sql, nodes);
+
   return {
     dialect,
     nodes,
     rawText,
     ...(analyzed ? { analyzed: true } : {}),
     hotspots,
+    suggestedIndexes,
     summary: {
       ...(meta.totalCostStr ? { totalCost: meta.totalCostStr } : {}),
       ...(meta.estRows !== undefined ? { estRows: meta.estRows } : {}),
@@ -1495,14 +2722,27 @@ function finalizeExplainPlan(
   };
 }
 
+function rowsContainShowPlanXml(rows: readonly unknown[][]): boolean {
+  for (const row of rows) {
+    for (const cell of row) {
+      if (typeof cell === 'string' && cell.includes('<ShowPlanXML')) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
 /**
  * Parse a `SqlStatementResult` returned from an EXPLAIN / EXPLAIN ANALYZE
  * execution into a normalized `ParsedExplainPlan` tree with cost/time heat,
- * join/subquery classification, ranked hotspots, and raw text fallback.
+ * join/subquery classification, ranked hotspots, suggested indexes, and raw
+ * text fallback.
  */
 export function parseExplainResult(
   dialect: string,
-  result: SqlStatementResult
+  result: SqlStatementResult,
+  sql?: string
 ): ParsedExplainPlan {
   const normalized = (dialect || '').trim().toLowerCase();
 
@@ -1512,6 +2752,7 @@ export function parseExplainResult(
       nodes: [],
       rawText: result.error,
       hotspots: [],
+      suggestedIndexes: [],
       summary: { warningCount: 0, indexScanCount: 0, joinCount: 0, subqueryCount: 0 },
     };
   }
@@ -1522,29 +2763,39 @@ export function parseExplainResult(
       nodes: [],
       rawText: '',
       hotspots: [],
+      suggestedIndexes: [],
       summary: { warningCount: 0, indexScanCount: 0, joinCount: 0, subqueryCount: 0 },
     };
   }
 
-  if (normalized === 'sqlite') {
-    return parseSqliteExplain(normalized, result.columns, result.rows);
+  const family = dialectFamily(normalized);
+  if (family === 'sqlserver' || rowsContainShowPlanXml(result.rows)) {
+    const xmlParsed = parseSqlServerXmlPlan(
+      family === 'sqlserver' ? normalized : 'sqlserver',
+      result.rows,
+      sql
+    );
+    if (xmlParsed) return xmlParsed;
   }
 
-  const family = dialectFamily(normalized);
+  if (normalized === 'sqlite') {
+    return parseSqliteExplain(normalized, result.columns, result.rows, sql);
+  }
+
   if (family === 'postgres' && normalized !== 'redshift') {
-    const parsed = tryParsePostgresJson(normalized, result.rows);
+    const parsed = tryParsePostgresJson(normalized, result.rows, sql);
     if (parsed) return parsed;
   }
 
   if (family === 'mysql') {
-    const jsonParsed = tryParseMysqlJson(normalized, result.rows);
+    const jsonParsed = tryParseMysqlJson(normalized, result.rows, sql);
     if (jsonParsed) return jsonParsed;
 
-    const treeParsed = tryParseMysqlAnalyzeTree(normalized, result.rows);
+    const treeParsed = tryParseMysqlAnalyzeTree(normalized, result.rows, sql);
     if (treeParsed) return treeParsed;
   }
 
-  return parseTextFallback(normalized, result.rows);
+  return parseTextFallback(normalized, result.rows, sql);
 }
 
 /* -------------------------------------------------------------------------- */

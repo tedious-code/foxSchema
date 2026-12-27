@@ -200,6 +200,7 @@ const ROUTES: RouteExpectation[] = [
   { method: 'POST', path: '/api/sql/code-cell', status: 400 },
   { method: 'POST', path: '/api/sql/code-cell/transpile', status: 400 },
   { method: 'POST', path: '/api/sql/execute', status: 400 },
+  { method: 'POST', path: '/api/sql/explain', status: 400 },
   { method: 'POST', path: '/api/sql/session/release', status: 400 },
   { method: 'POST', path: '/api/updates/apply', status: 403 },
   { method: 'GET', path: '/api/updates/check', status: 200 },

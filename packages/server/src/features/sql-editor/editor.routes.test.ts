@@ -16,6 +16,8 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { request as httpRequest } from 'node:http';
 import { createEditorRoutes } from './editor.routes';
+import { SHOWPLAN_XML_COLUMN } from './sql-explain.service';
+import { ConnectionFactory } from '@foxschema/db';
 import { liveCodeCellSandboxCount } from './code-cell-sandbox.service';
 import { bindRoutes } from '../../platform/http/fastify-bind';
 import type { AuthedRequest } from '../../platform/http/types';
@@ -197,4 +199,74 @@ describe('a Node code cell whose request goes away', () => {
     // The cell's own deadline is 30 s away; the close must end it now.
     expect(await until(() => liveCodeCellSandboxCount() === before, 5_000)).toBe(true);
   }, 40_000);
+});
+
+describe('POST /sql/explain', () => {
+  const explain = (body: unknown) =>
+    app!.inject({ method: 'POST', url: '/sql/explain', payload: body as object });
+
+  it('refuses callers without editor.run permission', async () => {
+    await serve({}, { appRole: 'viewer', permissions: new Set() });
+    const res = await explain({ connectionId: 'c1', sql: 'SELECT 1' });
+    expect(res.statusCode).toBe(403);
+  });
+
+  it('validates sql and analyze types', async () => {
+    await serve({
+      isRunnableStatement: (s) => typeof s === 'string' && s.trim().length > 0,
+    });
+    expect((await explain({})).statusCode).toBe(400);
+    expect((await explain({ sql: '   ' })).statusCode).toBe(400);
+    expect((await explain({ sql: 'SELECT 1', analyze: 'yes' })).statusCode).toBe(400);
+  });
+
+  it('refuses non-SQL Server dialects and non-read-only statements', async () => {
+    await serve({
+      resolveRef: vi.fn().mockResolvedValue({ ...RESOLVED, dialect: 'postgres' }),
+    });
+    const pgRes = await explain({ connectionId: 'c1', sql: 'SELECT 1' });
+    expect(pgRes.statusCode).toBe(400);
+
+    await app!.close();
+    await serve({
+      resolveRef: vi.fn().mockResolvedValue({ ...RESOLVED, dialect: 'sqlserver', schema: 'dbo' }),
+    });
+    const delRes = await explain({ connectionId: 'c1', sql: 'DELETE FROM dbo.orders' });
+    expect(delRes.statusCode).toBe(400);
+    const multiRes = await explain({ connectionId: 'c1', sql: 'SELECT 1; SELECT 2' });
+    expect(multiRes.statusCode).toBe(400);
+  });
+
+  it('executes SQL Server EXPLAIN and returns { results: [result] }', async () => {
+    const xml = '<ShowPlanXML xmlns="http://schemas.microsoft.com/sqlserver/2004/07/showplan" />';
+    const fakeConn = { _type: 'pool', dedicated: true };
+    const createSpy = vi.spyOn(ConnectionFactory, 'create').mockResolvedValue(fakeConn);
+    const execSpy = vi
+      .spyOn(ConnectionFactory, 'executeOnConnection')
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([{ [SHOWPLAN_XML_COLUMN]: xml }])
+      .mockResolvedValueOnce([]);
+    const closeSpy = vi.spyOn(ConnectionFactory, 'close').mockResolvedValue(undefined);
+
+    try {
+      await serve({
+        resolveRef: vi.fn().mockResolvedValue({ ...RESOLVED, dialect: 'sqlserver', schema: 'dbo' }),
+      });
+      const res = await explain({ connectionId: 'c1', sql: 'SELECT * FROM dbo.orders' });
+      expect(res.statusCode).toBe(200);
+      const body = res.json() as { results: Array<{ ok: boolean; columns?: string[]; rows?: unknown[][] }> };
+      expect(body.results).toHaveLength(1);
+      expect(body.results[0]).toMatchObject({
+        ok: true,
+        columns: [SHOWPLAN_XML_COLUMN],
+        rows: [[xml]],
+      });
+      expect(createSpy).toHaveBeenCalledWith('sqlserver', expect.objectContaining({ schema: 'dbo' }), { pooled: false });
+      expect(closeSpy).toHaveBeenCalledWith('sqlserver', fakeConn);
+    } finally {
+      createSpy.mockRestore();
+      execSpy.mockRestore();
+      closeSpy.mockRestore();
+    }
+  });
 });

@@ -21,11 +21,15 @@ import {
   Lightbulb,
   Loader2,
   Play,
+  Sparkles,
   Timer,
+  Workflow,
   X,
   Zap,
 } from 'lucide-react';
 import { SQL_ICON_STROKE } from '@/shared/lib/iconStyle';
+import { writeClipboard } from '@/shared/utils/clipboard';
+import { ExplainDiagramView } from './ExplainDiagramView';
 
 export type ExplainWarningKindLike =
   | 'seq-scan'
@@ -59,7 +63,20 @@ export interface ExplainPlanNodeLike {
   actualLoops?: number;
   rowEstimateMismatch?: boolean;
   tuningTip?: string;
+  friendlyTitle?: string;
+  friendlyDescription?: string;
   children: ExplainPlanNodeLike[];
+}
+
+export interface ExplainIndexSuggestionLike {
+  id: string;
+  table: string;
+  columns: string[];
+  includeColumns?: string[];
+  impactPct?: number;
+  reason: string;
+  createIndexSql: string;
+  dialect: string;
 }
 
 export interface ExplainHotspotLike {
@@ -88,6 +105,7 @@ export interface ExplainPlanLike {
   rawText: string;
   analyzed?: boolean;
   hotspots?: ExplainHotspotLike[];
+  suggestedIndexes?: ExplainIndexSuggestionLike[];
   summary: {
     totalCost?: string;
     estRows?: number;
@@ -111,6 +129,7 @@ export interface ExplainPlanModalProps {
   onRunAnalyze?: () => void;
   onClose: () => void;
   onCopyRaw?: (text: string) => void;
+  onCopyIndexSql?: (sql: string) => void;
 }
 
 const WARNING_LABELS: Record<ExplainWarningKindLike, string> = {
@@ -225,7 +244,7 @@ interface PlanTreeNodeProps {
   depth: number;
   analyzed: boolean;
   focusedNodeId: string | null;
-  registerNodeEl: (nodeId: string, el: HTMLDivElement | null) => void;
+  registerNodeEl: (nodeId: string, el: HTMLElement | null) => void;
 }
 
 const PlanTreeNode: React.FC<PlanTreeNodeProps> = ({
@@ -494,13 +513,16 @@ export const ExplainPlanModal: React.FC<ExplainPlanModalProps> = ({
   onRunAnalyze,
   onClose,
   onCopyRaw,
+  onCopyIndexSql,
 }) => {
   const titleId = useId();
-  const [mode, setMode] = useState<'tree' | 'raw'>('tree');
+  const [mode, setMode] = useState<'diagram' | 'tree' | 'raw'>('diagram');
   const [copied, setCopied] = useState(false);
+  const [copiedIndexId, setCopiedIndexId] = useState<string | null>(null);
   const [focusedNodeId, setFocusedNodeId] = useState<string | null>(null);
   const copyTimerRef = useRef<number | null>(null);
-  const nodeElementsRef = useRef<Map<string, HTMLDivElement>>(new Map());
+  const copyIndexTimerRef = useRef<number | null>(null);
+  const nodeElementsRef = useRef<Map<string, HTMLElement>>(new Map());
 
   useEffect(() => {
     if (!open) return;
@@ -519,14 +541,26 @@ export const ExplainPlanModal: React.FC<ExplainPlanModalProps> = ({
       if (copyTimerRef.current !== null) {
         window.clearTimeout(copyTimerRef.current);
       }
+      if (copyIndexTimerRef.current !== null) {
+        window.clearTimeout(copyIndexTimerRef.current);
+      }
     };
   }, []);
 
   useEffect(() => {
     setFocusedNodeId(null);
+    setCopiedIndexId(null);
   }, [plan, open]);
 
-  const registerNodeEl = useCallback((nodeId: string, el: HTMLDivElement | null) => {
+  useEffect(() => {
+    if (!focusedNodeId || mode === 'raw') return;
+    const targetEl = nodeElementsRef.current.get(focusedNodeId);
+    if (targetEl && typeof targetEl.scrollIntoView === 'function') {
+      targetEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+  }, [focusedNodeId, mode]);
+
+  const registerNodeEl = useCallback((nodeId: string, el: HTMLElement | null) => {
     if (el) {
       nodeElementsRef.current.set(nodeId, el);
     } else {
@@ -535,13 +569,39 @@ export const ExplainPlanModal: React.FC<ExplainPlanModalProps> = ({
   }, []);
 
   const handleFocusNode = useCallback((nodeId: string) => {
-    setMode('tree');
+    setMode((prev) => (prev === 'raw' ? 'diagram' : prev));
     setFocusedNodeId(nodeId);
     const targetEl = nodeElementsRef.current.get(nodeId);
     if (targetEl && typeof targetEl.scrollIntoView === 'function') {
       targetEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     }
   }, []);
+
+  const markIndexCopied = useCallback((indexId: string) => {
+    setCopiedIndexId(indexId);
+    if (copyIndexTimerRef.current !== null) {
+      window.clearTimeout(copyIndexTimerRef.current);
+    }
+    copyIndexTimerRef.current = window.setTimeout(() => {
+      setCopiedIndexId(null);
+      copyIndexTimerRef.current = null;
+    }, 1500);
+  }, []);
+
+  const handleCopyIndexSql = useCallback(
+    (suggestion: ExplainIndexSuggestionLike) => {
+      if (!suggestion.createIndexSql) return;
+      if (onCopyIndexSql) {
+        onCopyIndexSql(suggestion.createIndexSql);
+        markIndexCopied(suggestion.id);
+        return;
+      }
+      void writeClipboard(suggestion.createIndexSql).then((ok) => {
+        if (ok) markIndexCopied(suggestion.id);
+      });
+    },
+    [onCopyIndexSql, markIndexCopied]
+  );
 
   const handleCopy = useCallback(() => {
     const raw = plan?.rawText ?? '';
@@ -575,6 +635,7 @@ export const ExplainPlanModal: React.FC<ExplainPlanModalProps> = ({
   const joinCount = summary?.joinCount ?? 0;
   const subqueryCount = summary?.subqueryCount ?? 0;
   const hotspots = plan?.hotspots ?? [];
+  const suggestedIndexes = plan?.suggestedIndexes ?? [];
   const hasHotspotAlert = hotspots.some((h) => h.heat === 'hot');
   const isAnalyzed = Boolean(plan?.analyzed);
   const canCopy = Boolean(plan?.rawText && !loading);
@@ -750,6 +811,20 @@ export const ExplainPlanModal: React.FC<ExplainPlanModalProps> = ({
             >
               <button
                 type="button"
+                data-testid="sql-explain-mode-diagram"
+                aria-pressed={mode === 'diagram'}
+                onClick={() => setMode('diagram')}
+                className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium transition-colors accent-focus ${
+                  mode === 'diagram'
+                    ? 'bg-cyan-500 on-accent-fg'
+                    : 'text-slate-300 hover:bg-slate-800 hover:text-slate-100'
+                }`}
+              >
+                <Workflow className="h-3.5 w-3.5" strokeWidth={SQL_ICON_STROKE} aria-hidden="true" />
+                <span>Diagram</span>
+              </button>
+              <button
+                type="button"
                 data-testid="sql-explain-mode-tree"
                 aria-pressed={mode === 'tree'}
                 onClick={() => setMode('tree')}
@@ -883,7 +958,7 @@ export const ExplainPlanModal: React.FC<ExplainPlanModalProps> = ({
             <div className="flex flex-col items-center justify-center py-12 text-center text-xs text-slate-400">
               <p>No execution plan available for this query.</p>
             </div>
-          ) : mode === 'tree' ? (
+          ) : mode === 'diagram' || mode === 'tree' ? (
             plan.nodes.length > 0 ? (
               <div className="space-y-4">
                 {/* Top Bottlenecks Strip */}
@@ -1023,19 +1098,135 @@ export const ExplainPlanModal: React.FC<ExplainPlanModalProps> = ({
                   </section>
                 )}
 
-                {/* Plan Tree */}
-                <div>
-                  {plan.nodes.map((node) => (
-                    <PlanTreeNode
-                      key={node.id}
-                      node={node}
-                      depth={0}
-                      analyzed={isAnalyzed}
-                      focusedNodeId={focusedNodeId}
-                      registerNodeEl={registerNodeEl}
-                    />
-                  ))}
-                </div>
+                {/* Visual Execution Plan: Diagram or Tree */}
+                {mode === 'diagram' ? (
+                  <ExplainDiagramView
+                    nodes={plan.nodes}
+                    analyzed={isAnalyzed}
+                    focusedNodeId={focusedNodeId}
+                    onSelectNode={handleFocusNode}
+                    registerNodeEl={registerNodeEl}
+                  />
+                ) : (
+                  <div>
+                    {plan.nodes.map((node) => (
+                      <PlanTreeNode
+                        key={node.id}
+                        node={node}
+                        depth={0}
+                        analyzed={isAnalyzed}
+                        focusedNodeId={focusedNodeId}
+                        registerNodeEl={registerNodeEl}
+                      />
+                    ))}
+                  </div>
+                )}
+
+                {/* Suggested Indexes — Copy SQL */}
+                {suggestedIndexes.length > 0 && (
+                  <section
+                    data-testid="sql-explain-suggested-indexes"
+                    aria-label="Suggested indexes"
+                    className="rounded-xl border border-emerald-500/35 bg-emerald-950/15 p-3.5"
+                  >
+                    <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5">
+                        <Sparkles
+                          className="h-3.5 w-3.5 text-emerald-400"
+                          strokeWidth={SQL_ICON_STROKE}
+                          aria-hidden="true"
+                        />
+                        <h3 className="text-xs font-semibold text-slate-100">
+                          Suggested Indexes — Copy SQL
+                        </h3>
+                        <span className="text-[11px] text-slate-400">
+                          Review &amp; run in a migration or SQL tab to speed up slow scans
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="space-y-2.5">
+                      {suggestedIndexes.map((suggestion, idx) => {
+                        const isIndexCopied = copiedIndexId === suggestion.id;
+                        return (
+                          <div
+                            key={suggestion.id}
+                            data-testid={`sql-explain-index-${idx}`}
+                            className="rounded-lg border border-slate-700/80 bg-slate-900/85 p-3"
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                                <span className="rounded-md border border-slate-700/80 bg-slate-800 px-2 py-0.5 font-mono text-[11px] font-semibold text-slate-100">
+                                  {suggestion.table}
+                                </span>
+                                <span className="font-mono text-[11px] text-cyan-200">
+                                  ({suggestion.columns.join(', ')})
+                                </span>
+                                {suggestion.includeColumns &&
+                                  suggestion.includeColumns.length > 0 && (
+                                    <span className="rounded border border-slate-700/70 bg-slate-800/70 px-1.5 py-0.5 font-mono text-[10px] text-slate-300">
+                                      INCLUDE ({suggestion.includeColumns.join(', ')})
+                                    </span>
+                                  )}
+                                {suggestion.impactPct !== undefined &&
+                                  Number.isFinite(suggestion.impactPct) && (
+                                    <span className="inline-flex items-center gap-1 rounded-md border border-emerald-500/45 bg-emerald-500/15 px-2 py-0.5 text-[11px] font-medium tabular-nums text-emerald-200">
+                                      <Zap
+                                        className="h-3 w-3 shrink-0 text-emerald-300"
+                                        strokeWidth={SQL_ICON_STROKE}
+                                        aria-hidden="true"
+                                      />
+                                      <span>Est. impact ~{Math.round(suggestion.impactPct)}%</span>
+                                    </span>
+                                  )}
+                              </div>
+
+                              <button
+                                type="button"
+                                data-testid={`sql-explain-copy-index-${idx}`}
+                                onClick={() => handleCopyIndexSql(suggestion)}
+                                className="inline-flex items-center gap-1.5 rounded-md border border-emerald-500/45 bg-emerald-500/15 px-2.5 py-1 text-xs font-medium text-emerald-200 transition-colors hover:border-emerald-400/70 hover:bg-emerald-500/25 accent-focus"
+                              >
+                                {isIndexCopied ? (
+                                  <>
+                                    <Check
+                                      className="h-3.5 w-3.5 text-emerald-300"
+                                      strokeWidth={SQL_ICON_STROKE}
+                                      aria-hidden="true"
+                                    />
+                                    <span>Copied!</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <Copy
+                                      className="h-3.5 w-3.5 text-emerald-300"
+                                      strokeWidth={SQL_ICON_STROKE}
+                                      aria-hidden="true"
+                                    />
+                                    <span>Copy SQL</span>
+                                  </>
+                                )}
+                              </button>
+                            </div>
+
+                            {suggestion.reason && (
+                              <p className="mt-1.5 text-xs leading-relaxed text-slate-300">
+                                {suggestion.reason}
+                              </p>
+                            )}
+
+                            <pre
+                              data-testid={`sql-explain-index-sql-${idx}`}
+                              className="mt-2 overflow-x-auto rounded-md border border-slate-800 bg-slate-950/90 px-2.5 py-2 font-mono text-[11px] leading-relaxed text-emerald-100"
+                            >
+                              {suggestion.createIndexSql}
+                            </pre>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </section>
+                )}
               </div>
             ) : (
               <div className="flex flex-col items-center justify-center gap-3 py-10 text-center text-xs text-slate-400">

@@ -2576,6 +2576,12 @@ export const TestIds = {
       /** li */
       blueprintIndexRow: (name: string | number) => `blueprint-index-row-${name}`,
     },
+    ExplainDiagramView: {
+      /** div */
+      sqlExplainDiagram: 'sql-explain-diagram',
+      /** button */
+      sqlExplainDiagramNode: (id: string | number) => `sql-explain-diagram-node-${id}`,
+    },
     ExplainPlanModal: {
       /** button · Clear focus */
       sqlExplainClearFocus: 'sql-explain-clear-focus',
@@ -2583,6 +2589,8 @@ export const TestIds = {
       sqlExplainClose: 'sql-explain-close',
       /** button */
       sqlExplainCopy: 'sql-explain-copy',
+      /** button */
+      sqlExplainCopyIndex: (idx: string | number) => `sql-explain-copy-index-${idx}`,
       /** div */
       sqlExplainError: 'sql-explain-error',
       /** button · Close */
@@ -2591,8 +2599,14 @@ export const TestIds = {
       sqlExplainHotspot: (idx: string | number) => `sql-explain-hotspot-${idx}`,
       /** section · Top bottlenecks */
       sqlExplainHotspots: 'sql-explain-hotspots',
+      /** div */
+      sqlExplainIndex: (idx: string | number) => `sql-explain-index-${idx}`,
+      /** pre */
+      sqlExplainIndexSql: (idx: string | number) => `sql-explain-index-sql-${idx}`,
       /** div · Execution Plan */
       sqlExplainModal: 'sql-explain-modal',
+      /** button · Diagram */
+      sqlExplainModeDiagram: 'sql-explain-mode-diagram',
       /** button · Raw */
       sqlExplainModeRaw: 'sql-explain-mode-raw',
       /** button · Tree */
@@ -2609,6 +2623,8 @@ export const TestIds = {
       sqlExplainSqlPreview: 'sql-explain-sql-preview',
       /** button */
       sqlExplainSqlSpan: (spanIndex: string | number) => `sql-explain-sql-span-${spanIndex}`,
+      /** section · Suggested indexes */
+      sqlExplainSuggestedIndexes: 'sql-explain-suggested-indexes',
       /** button · View raw plan */
       sqlExplainSwitchRaw: 'sql-explain-switch-raw',
     },
@@ -6892,11 +6908,17 @@ export type TestId =
   | 'sql-explain-clear-focus'
   | 'sql-explain-close'
   | 'sql-explain-copy'
+  | `sql-explain-copy-index-${string}`
+  | 'sql-explain-diagram'
+  | `sql-explain-diagram-node-${string}`
   | 'sql-explain-error'
   | 'sql-explain-footer-close'
   | `sql-explain-hotspot-${string}`
   | 'sql-explain-hotspots'
+  | `sql-explain-index-${string}`
+  | `sql-explain-index-sql-${string}`
   | 'sql-explain-modal'
+  | 'sql-explain-mode-diagram'
   | 'sql-explain-mode-raw'
   | 'sql-explain-mode-tree'
   | `sql-explain-node-${string}`
@@ -6905,6 +6927,7 @@ export type TestId =
   | 'sql-explain-run-analyze'
   | 'sql-explain-sql-preview'
   | `sql-explain-sql-span-${string}`
+  | 'sql-explain-suggested-indexes'
   | 'sql-explain-switch-raw'
   | `sql-explorer-col-insert-${string}-${string}`
   | `sql-explorer-col-select-${string}-${string}`

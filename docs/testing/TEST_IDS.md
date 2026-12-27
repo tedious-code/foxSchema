@@ -8,7 +8,7 @@ or `TestIds` for the same tree with autocomplete. `{name}` marks a part filled i
 time; "in FilterPicker" marks an ID a shared component draws from the prop written here.
 How to write a test with them: [WRITING_E2E.md](WRITING_E2E.md).
 
-Every control has a test ID: **1361** buttons, text boxes, selects and textareas.
+Every control has a test ID: **1364** buttons, text boxes, selects and textareas.
 
 ## access
 
@@ -1374,15 +1374,22 @@ Every control has a test ID: **1361** buttons, text boxes, selects and textareas
   - `blueprint-index-edit-{name}` · button · Edit index
   - `blueprint-index-frag-{name}` · div
   - `blueprint-index-row-{name}` · li
+- **ExplainDiagramView** · `features/sql-editor/components/grid/ExplainDiagramView.tsx`
+  - `sql-explain-diagram` · div
+  - `sql-explain-diagram-node-{id}` · button
 - **ExplainPlanModal** · `features/sql-editor/components/grid/ExplainPlanModal.tsx`
   - `sql-explain-clear-focus` · button · Clear focus
   - `sql-explain-close` · button · Close execution plan
   - `sql-explain-copy` · button
+  - `sql-explain-copy-index-{idx}` · button
   - `sql-explain-error` · div
   - `sql-explain-footer-close` · button · Close
   - `sql-explain-hotspot-{idx}` · button
   - `sql-explain-hotspots` · section · Top bottlenecks
+  - `sql-explain-index-{idx}` · div
+  - `sql-explain-index-sql-{idx}` · pre
   - `sql-explain-modal` · div · Execution Plan
+  - `sql-explain-mode-diagram` · button · Diagram
   - `sql-explain-mode-raw` · button · Raw
   - `sql-explain-mode-tree` · button · Tree
   - `sql-explain-node-{id}` · div
@@ -1391,6 +1398,7 @@ Every control has a test ID: **1361** buttons, text boxes, selects and textareas
   - `sql-explain-run-analyze` · button · Executes this read-only SELECT query to measure real execution time and row counts
   - `sql-explain-sql-preview` · pre
   - `sql-explain-sql-span-{spanIndex}` · button
+  - `sql-explain-suggested-indexes` · section · Suggested indexes
   - `sql-explain-switch-raw` · button · View raw plan
 - **FileImportsPanel** · `features/sql-editor/components/FileImportsPanel.tsx`
   - `file-import-{id}` · div

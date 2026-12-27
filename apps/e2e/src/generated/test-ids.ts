@@ -1667,6 +1667,10 @@ export const TestIds = {
       connSslCaInput: 'conn-ssl-ca-input',
       /** input */
       connSslEnabled: 'conn-ssl-enabled',
+      /** input */
+      connSslVerify: 'conn-ssl-verify',
+      /** p */
+      connSslVerifyHint: 'conn-ssl-verify-hint',
       /** div */
       connTest: (status: string | number) => `conn-test-${status}`,
       /** button · Test Connection */
@@ -1683,6 +1687,8 @@ export const TestIds = {
     CredentialManager: {
       /** button · Add Credential */
       credAddBtn: 'cred-add-btn',
+      /** span · SSL is on, but Fox does not check that this is really your database. Edit the connection and turn on “Check the server's certificate”. */
+      credCertUnchecked: (id: string | number) => `cred-cert-unchecked-${id}`,
       /** button · Clear filters */
       credClearFilters: 'cred-clear-filters',
       /** button · Close saved credentials */
@@ -6237,6 +6243,8 @@ export type TestId =
   | 'conn-schema-input-toggle'
   | 'conn-ssl-ca-input'
   | 'conn-ssl-enabled'
+  | 'conn-ssl-verify'
+  | 'conn-ssl-verify-hint'
   | `conn-test-${string}`
   | 'conn-test-btn'
   | 'conn-url-apply'
@@ -6246,6 +6254,7 @@ export type TestId =
   | `connection-chip-${string}`
   | 'continue-on-error-checkbox'
   | 'cred-add-btn'
+  | `cred-cert-unchecked-${string}`
   | 'cred-clear-filters'
   | 'cred-close-btn'
   | `cred-delete-${string}`

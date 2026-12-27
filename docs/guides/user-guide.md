@@ -311,6 +311,16 @@ admin**) or several. `FOX_ADMIN_POLICY` on the server overrides the switch.
    browser; an edit keeps them unless it supplies new ones, and they do not
    follow the connection to a different server.
 
+   With **Enable SSL Connection** on, MySQL, MariaDB, TiDB and Redshift show
+   **Check the server's certificate**, on for new connections. Fox then
+   connects only if a trusted authority signed the certificate and it names the
+   host you typed (a name, not an IP address). Turn it off only for a
+   self-signed certificate on a network you trust. For a private authority,
+   start Fox with `NODE_EXTRA_CA_CERTS=/path/to/ca.pem`. A connection saved
+   before this option existed is not checked, and the list says **Certificate
+   not checked** until you tick the box. PostgreSQL, CockroachDB and YugabyteDB
+   always check.
+
 Who may enter connection details directly (host, port, file path) is who may
 save a connection in the workspace: an admin, the workspace's owners and
 editors, and a viewer account in its own personal workspace. Everyone else —

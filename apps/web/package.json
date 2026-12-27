@@ -1,7 +1,7 @@
 {
   "name": "@foxschema/web",
   "private": true,
-  "version": "0.3.114",
+  "version": "0.3.115",
   "type": "module",
   "exports": {
     "./package.json": "./package.json"

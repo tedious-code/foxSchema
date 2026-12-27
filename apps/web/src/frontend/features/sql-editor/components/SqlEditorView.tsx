@@ -1361,6 +1361,7 @@ export const SqlEditorView: React.FC = () => {
             connectionName={connectionName}
             passwordFor={(id) => getSessionPassword(id) || useSqlEditorStore.getState().sessionPasswords[id] || undefined}
             sql={runStatements.join('\n\n')}
+            layOut={(sql, id) => formatEditorSql(sql, connections.find((c) => c.id === id)?.dialect ?? 'sql')}
             onInsert={(sql) => void insertAtCursor(sql)}
             replaceIn={(original) =>
               replaceStatement(tab.sql, original, '') === null

@@ -20,6 +20,7 @@ const props = (over: Partial<AssistantPanelProps> = {}): AssistantPanelProps => 
   connectionName: (id) => (id === 'c1' ? 'shop' : 'payroll'),
   passwordFor: () => undefined,
   sql: 'SELECT 1',
+  layOut: async (sql) => sql,
   onInsert: vi.fn(),
   replaceIn: () => null,
   onNewTab: vi.fn(),
@@ -75,6 +76,50 @@ describe('AssistantPanel', () => {
     fireEvent.click(await screen.findByTestId('sql-ai-replace'));
     expect(askAssistant.mock.calls[0]![0]).toEqual({ task: 'fix', connectionId: 'c1', sql: 'SELEC 2', error: 'bad value' });
     expect(put).toHaveBeenCalledWith('SELECT 2');
+  });
+
+  it('keeps a question with its own task, and drops an old note when another statement fails', async () => {
+    askAssistant.mockResolvedValue(answer);
+    render(<AssistantPanel {...props()} />);
+    const box = () => id('sql-ai-question') as HTMLTextAreaElement;
+    fireEvent.change(box(), { target: { value: 'top customers' } });
+    fireEvent.click(id('sql-ai-task-explain'));
+    expect(box().value).toBe('');
+    fireEvent.click(id('sql-ai-ask'));
+    await screen.findByTestId('sql-ai-answer');
+    expect(askAssistant.mock.calls[0]![0]).toEqual({ task: 'explain', connectionId: 'c1', sql: 'SELECT 1' });
+    fireEvent.click(id('sql-ai-task-write'));
+    expect(box().value).toBe('top customers');
+
+    act(() => useAssistant.getState().fix({ connectionId: 'c1', sql: 'SELEC 1', error: 'syntax' }));
+    fireEvent.change(box(), { target: { value: 'keep the alias' } });
+    act(() => useAssistant.getState().fix({ connectionId: 'c1', sql: 'SELEC 2', error: 'syntax' }));
+    expect(box().value).toBe('');
+  });
+
+  it('lays out a long one-line draft, and leaves one the AI laid out alone', async () => {
+    const long = `SELECT ${'a_long_column, '.repeat(8)}b FROM t`;
+    const layOut = vi.fn(async (sql: string) => sql.replace(' FROM', '\nFROM'));
+    render(<AssistantPanel {...props({ layOut })} />);
+    fireEvent.change(id('sql-ai-question'), { target: { value: 'x' } });
+    askAssistant.mockResolvedValue({ ...answer, sql: long });
+    fireEvent.click(id('sql-ai-ask'));
+    expect((await screen.findByTestId('sql-ai-draft')).textContent).toBe(long.replace(' FROM', '\nFROM'));
+    expect(layOut).toHaveBeenCalledWith(long, 'c1');
+
+    askAssistant.mockResolvedValue({ ...answer, sql: `${long}\nWHERE a = 1` });
+    fireEvent.click(id('sql-ai-ask'));
+    await waitFor(() => expect(id('sql-ai-draft').textContent).toBe(`${long}\nWHERE a = 1`));
+    expect(layOut).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows the draft as it came when it cannot be laid out', async () => {
+    const long = `SELECT ${'a_long_column, '.repeat(8)}b FROM t`;
+    askAssistant.mockResolvedValue({ ...answer, sql: long });
+    render(<AssistantPanel {...props({ layOut: () => Promise.reject(new Error('offline')) })} />);
+    fireEvent.change(id('sql-ai-question'), { target: { value: 'x' } });
+    fireEvent.click(id('sql-ai-ask'));
+    expect((await screen.findByTestId('sql-ai-draft')).textContent).toBe(long);
   });
 
   it('Stop cancels the request and drops a late answer', async () => {

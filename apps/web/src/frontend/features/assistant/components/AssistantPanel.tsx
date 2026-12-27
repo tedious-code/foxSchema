@@ -38,6 +38,8 @@ export interface AssistantPanelProps {
   passwordFor: (connectionId: string) => string | undefined;
   /** The selected SQL, or the statement Run would take. */
   sql: string;
+  /** The SQL over several lines, as the Format button would write it. */
+  layOut: (sql: string, connectionId: string) => Promise<string>;
   onInsert: (sql: string) => void;
   /** Swap the statement for its fix; null when it is no longer in the tab. */
   replaceIn: (original: string) => ((sql: string) => void) | null;
@@ -52,11 +54,17 @@ interface Asked {
   answer: AssistantAnswer;
 }
 
+const NO_QUESTIONS: Record<AssistantTask, string> = { write: '', explain: '', fix: '' };
+
+/** Longer than this on one line is hard to read in the panel and the editor. */
+const LONG_LINE = 80;
+
 export const AssistantPanel: React.FC<AssistantPanelProps> = ({
   connection,
   connectionName,
   passwordFor,
   sql,
+  layOut,
   onInsert,
   replaceIn,
   onNewTab,
@@ -66,7 +74,9 @@ export const AssistantPanel: React.FC<AssistantPanelProps> = ({
   const failed = useAssistant((s) => s.failed);
   const close = useAssistant((s) => s.close);
   const [task, setTask] = useState<AssistantTask>(failed ? 'fix' : 'write');
-  const [question, setQuestion] = useState('');
+  // One text per task: a question for Write says nothing about the SQL being explained or fixed.
+  const [questions, setQuestions] = useState(NO_QUESTIONS);
+  const question = questions[task];
   const [errorText, setErrorText] = useState(failed?.error ?? '');
   const [asked, setAsked] = useState<Asked | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -84,6 +94,7 @@ export const AssistantPanel: React.FC<AssistantPanelProps> = ({
     stop();
     setTask('fix');
     setErrorText(failed.error);
+    setQuestions((q) => ({ ...q, fix: '' }));
     setAsked(null);
     setProblem(null);
   }, [failed]);
@@ -124,7 +135,9 @@ export const AssistantPanel: React.FC<AssistantPanelProps> = ({
         },
         controller.signal
       );
-      if (running.current === controller) setAsked({ task, connectionId, sql: subject, answer });
+      const oneLongLine = answer.sql && answer.sql.length > LONG_LINE && !answer.sql.includes('\n');
+      const drafted = oneLongLine ? await layOut(answer.sql!, connectionId).catch(() => answer.sql) : answer.sql;
+      if (running.current === controller) setAsked({ task, connectionId, sql: subject, answer: { ...answer, sql: drafted } });
     } catch (e: unknown) {
       if (running.current === controller) setProblem(e instanceof Error ? e.message : 'The AI could not answer.');
     } finally {
@@ -216,7 +229,7 @@ export const AssistantPanel: React.FC<AssistantPanelProps> = ({
             rows={task === 'write' ? 4 : 2}
             maxLength={ASSISTANT_MAX_QUESTION}
             value={question}
-            onChange={(e) => setQuestion(e.target.value)}
+            onChange={(e) => setQuestions({ ...questions, [task]: e.target.value })}
             onKeyDown={(e) => {
               if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
                 e.preventDefault();

@@ -36,10 +36,12 @@ Rules for the SQL:
 - Quote identifiers only where the engine needs it, with the exact spelling given.
 - Prefer a statement that only reads. Write one that changes data or structure only when the person asked for that, and say what it changes.
 - Keep placeholders such as \${{name}} as they are.
+- Start each clause on its own line. When you fix SQL, keep the person's line breaks and indentation.
 - Plain SQL only. Never write a comment line that starts with "-- @".
 
 Rules for the answer:
 - Plain text in short sentences, without Markdown. Use the language the person wrote in, or English if they wrote none.
+- Be brief: at most four points of one or two short sentences, each on its own line. The panel that shows them is narrow.
 - Say what matters: what the query does, what was wrong, or what to check. Do not repeat the SQL.
 - If you are guessing at what the person meant, say what you assumed.
 
@@ -57,7 +59,7 @@ const ANSWER_SCHEMA = {
 
 const TASKS: Record<AssistantAsk['task'], string> = {
   write: 'Write a query that answers the question.',
-  explain: 'Explain what this SQL does and point out real problems in it, such as a missing condition or a join that repeats rows. Set sql to null.',
+  explain: 'Say in one line what this SQL returns or changes. Then give at most three real problems, one a line, such as a missing condition or a join that repeats rows. If there are none, say so in a few words; do not list what is right. Set sql to null.',
   fix: 'This SQL failed with the error given. Say why, and give the corrected SQL, changing as little as possible.',
 };
 

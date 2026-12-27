@@ -256,6 +256,11 @@ const ROUTES: RouteExpectation[] = [
   { method: 'GET', path: '/api/drift/monitors/:id/alerts', status: 404 },
   { method: 'POST', path: '/api/drift/monitors/:id/check', status: 404 },
   { method: 'PUT', path: '/api/drift/monitors/:id/enabled', status: 400 },
+  { method: 'GET', path: '/api/assistant', status: 200 },
+  { method: 'POST', path: '/api/assistant/ask', status: 400 },
+  { method: 'GET', path: '/api/assistant/settings', status: 200 },
+  { method: 'PUT', path: '/api/assistant/settings', status: 200 },
+  { method: 'POST', path: '/api/assistant/settings/test', status: 400 },
 ];
 
 const KEY = '0'.repeat(64);

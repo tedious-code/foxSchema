@@ -15,6 +15,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { getProviderSettings } from '@foxschema/db';
 import { hasSqlDialect, sqlStatementCategories } from '@foxschema/sql';
+import { aiOf, askAi, pickModel, type Block, type ModelAnswer, type ModelRequest, type Tokens } from '@foxschema/ai';
 import {
   ASSISTANT_MAX_ERROR,
   ASSISTANT_MAX_QUESTION,
@@ -32,15 +33,11 @@ import { ServiceError } from '../../platform/contracts/actor';
 import { redactCredentials } from '../../platform/http/redact';
 import type { WorkspaceScope } from '../../platform/http/scope';
 import { databaseKeepsReadOnly, runAgentQuery } from '../sql-editor';
-import { askClaude } from './anthropic.client';
-import type { Block, ModelAnswer, ModelRequest, Tokens } from './ai-http';
 import type { AssistantActivityStore } from './assistant-activity.store';
 import { ChatStore, toolResult, type Chat } from './assistant-chats';
 import type { AssistantGuards } from './assistant-guards';
 import { describeSchema } from './assistant-schema';
-import { aiOf, pickModel } from './assistant-models';
 import type { AssistantSettingsStore } from './assistant-settings.service';
-import { askCompatible } from './compatible.client';
 import { hidesText, unsafeSelectReason } from './safe-select';
 import { buildWorkflow, workflowGuide, type DraftConnection } from './workflow-draft';
 
@@ -415,7 +412,7 @@ export class AssistantService {
         detail: `From a workflow. ${sent.length} ${sent.length === 1 ? 'record' : 'records'} sent.`,
       });
       const text = redactCredentials(`${section('records', `[${sent.join(',\n')}]`)}\n\n${total} records in all, ${sent.length} of them here.\n\n${section('instruction', instruction)}`);
-      const ask = this.deps.ask ?? (target.baseUrl ? askCompatible : askClaude);
+      const ask = this.deps.ask ?? askAi;
       const { content, tokens } = await this.deps.guards.call(target.provider, () =>
         ask({
           ...target,
@@ -427,7 +424,7 @@ export class AssistantService {
           signal,
         })
       );
-      await this.deps.activity.spent(line, `${label} (${target.provider})`, tokens.input, tokens.output);
+      await this.deps.activity.spent(line, `${label} (${target.provider})`, tokens);
       const answer = content.flatMap((b) => (b.type === 'text' && typeof b.text === 'string' ? [b.text] : [])).join('\n').trim();
       if (!answer) throw new ServiceError('unavailable', 'The AI answer was empty. Try again.');
       return { answer, model: label, recordsSent: sent.length, recordsTotal: total };
@@ -537,7 +534,7 @@ export class AssistantService {
       return { items, used: { model: label, provider: chat.provider, ...spent, seconds: Math.round((Date.now() - began) / 100) / 10 } };
     } finally {
       // An answer that failed half way was paid for too.
-      if (spent.input + spent.output > 0) await this.deps.activity.spent(line, `${label} (${chat.provider})`, spent.input, spent.output);
+      if (spent.input + spent.output > 0) await this.deps.activity.spent(line, `${label} (${chat.provider})`, spent);
     }
   }
 
@@ -550,7 +547,7 @@ export class AssistantService {
       // Turning the assistant off stops a chat between two steps, not at its next message.
       if (round > 0) await this.requireAllowed(scope, chat.connection.id);
       const { label: _label, ...target } = await this.deps.settings.access(chat.model);
-      const ask = this.deps.ask ?? (target.baseUrl ? askCompatible : askClaude);
+      const ask = this.deps.ask ?? askAi;
       const { content, tokens } = await this.deps.guards.call(chat.provider, () =>
         ask({
           ...target,

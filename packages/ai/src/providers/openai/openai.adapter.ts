@@ -10,8 +10,9 @@
  * blocks; this translates both ways.
  */
 import { randomUUID } from 'node:crypto';
-import { ServiceError } from '../../platform/contracts/actor';
-import { callAi, count, type AiTarget, type Block, type ModelAnswer, type ModelRequest, type Turn } from './ai-http';
+import { AiError } from '../../core/ai-error';
+import { callAi, count } from '../../core/ai-http';
+import type { AiAdapter, AiTarget, Block, ModelAnswer, ModelRequest, Turn } from '../../core/types';
 
 interface ToolCall {
   id?: string;
@@ -31,7 +32,7 @@ interface Completion {
 /** An answer as the AI wrote it. Gemini refuses a tool call that comes back without its signature. */
 const ORIGINAL = 'original_message';
 
-const invalid = (message: string): ServiceError => new ServiceError('invalid_input', message);
+const invalid = (message: string): AiError => new AiError('invalid_input', message);
 
 /** http only where the key and the question stay on your own network. */
 const isOwnNetwork = (host: string): boolean =>
@@ -63,7 +64,7 @@ const headers = (apiKey: string): Record<string, string> => ({
 });
 
 /** The models this key may use. Costs nothing: no question is asked. */
-export async function listModels({ provider, baseUrl, apiKey }: AiTarget): Promise<string[]> {
+async function listModels({ provider, baseUrl, apiKey }: AiTarget): Promise<string[]> {
   const answer = await callAi<{ data?: Array<{ id?: unknown }> }>(provider, `${baseUrl}/models`, { headers: headers(apiKey) });
   const ids = Array.isArray(answer?.data) ? answer.data.map((m) => m?.id) : [];
   const names = ids.filter((id): id is string => typeof id === 'string' && isModelName(id));
@@ -92,7 +93,7 @@ function inputOf(call: ToolCall): unknown {
   }
 }
 
-export async function askCompatible(request: ModelRequest): Promise<ModelAnswer> {
+async function ask(request: ModelRequest): Promise<ModelAnswer> {
   const { provider, baseUrl, apiKey, model, system, tools, messages, mustAnswer, signal } = request;
   const answer = await callAi<Completion>(
     provider,
@@ -117,15 +118,15 @@ export async function askCompatible(request: ModelRequest): Promise<ModelAnswer>
     signal
   );
   const choice = answer?.choices?.[0];
-  if (!choice?.message) throw new ServiceError('unavailable', 'The AI answer was empty. Try again.');
-  if (choice.finish_reason === 'content_filter') throw new ServiceError('unavailable', 'The AI declined to answer this one. Try asking in another way.');
-  if (choice.finish_reason === 'length') throw new ServiceError('unavailable', 'The AI answer was too long. Ask about a smaller piece.');
+  if (!choice?.message) throw new AiError('unavailable', 'The AI answer was empty. Try again.');
+  if (choice.finish_reason === 'content_filter') throw new AiError('unavailable', 'The AI declined to answer this one. Try asking in another way.');
+  if (choice.finish_reason === 'length') throw new AiError('unavailable', 'The AI answer was too long. Ask about a smaller piece.');
 
   const { message } = choice;
   const calls = (Array.isArray(message.tool_calls) ? message.tool_calls : []).map((c) => ({ ...c, id: c.id || `call_${randomUUID()}` }));
   // Some local models print their thinking first.
   const text = typeof message.content === 'string' ? message.content.replace(/^\s*<think>[\s\S]*?<\/think>/, '').trim() : '';
-  if (!text && calls.length === 0) throw new ServiceError('unavailable', 'The AI answer was empty. Try again.');
+  if (!text && calls.length === 0) throw new AiError('unavailable', 'The AI answer was empty. Try again.');
   const content: Block[] = [
     {
       type: ORIGINAL,
@@ -145,3 +146,5 @@ export async function askCompatible(request: ModelRequest): Promise<ModelAnswer>
     tokens: { input: count(usage?.prompt_tokens), cached: count(usage?.prompt_tokens_details?.cached_tokens), output: count(usage?.completion_tokens) },
   };
 }
+
+export const openAiAdapter: AiAdapter = { ask, listModels };

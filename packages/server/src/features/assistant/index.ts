@@ -18,6 +18,7 @@ interface Assistant {
   settings: AssistantSettingsStore;
   activity: AssistantActivityStore;
   service: AssistantService;
+  guards: AssistantGuards;
 }
 const made = new WeakMap<FeatureContext, Assistant>();
 
@@ -29,7 +30,7 @@ export function assistantFor(ctx: FeatureContext): Assistant {
   const activity = new AssistantActivityStore();
   const guards = new AssistantGuards({ settings, activity });
   const service = new AssistantService({ settings, activity, guards, connections: ctx.connectionStore, resolver: ctx.resolver });
-  const assistant = { settings, activity, service };
+  const assistant = { settings, activity, service, guards };
   made.set(ctx, assistant);
   return assistant;
 }
@@ -44,8 +45,8 @@ export const assistantFeature: ServerFeatureModule = {
       access: 'user',
       rateLimited: true,
       routes: (ctx) => {
-        const { service, settings, activity } = assistantFor(ctx);
-        return createAssistantRoutes(service, settings, activity);
+        const { service, settings, activity, guards } = assistantFor(ctx);
+        return createAssistantRoutes(service, settings, activity, guards);
       },
     },
   ],

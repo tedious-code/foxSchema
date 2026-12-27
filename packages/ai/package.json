@@ -1,0 +1,21 @@
+{
+  "name": "@foxschema/ai",
+  "version": "0.1.0",
+  "description": "Fox Schema's AI providers: one adapter for each API, the list of known services, the router that picks a model, and what tokens cost. No dependencies.",
+  "type": "module",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/tedious-code/foxschema.git",
+    "directory": "packages/ai"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "sideEffects": false,
+  "private": true,
+  "//": "`private` and the TS-source `exports` follow packages/sql — see the note there. It depends on nothing, not even other Fox packages; src/purity.test.ts enforces that.",
+  "exports": {
+    ".": "./src/index.ts"
+  }
+}

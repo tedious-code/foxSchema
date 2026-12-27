@@ -1085,7 +1085,7 @@ the rest.
 
 **Turn it on** (admin): your account button at the bottom left → **App users & roles** → **AI**.
 
-1. Add at least one AI. Fox stores its key encrypted and never shows it again. The key's
+1. Under **Providers**, add at least one AI. Fox stores its key encrypted and never shows it again. The key's
    owner pays for everyone's questions, so set a spend limit there.
    - **Claude**: paste a key from the [Claude Console](https://platform.claude.com/settings/keys).
    - **Other AIs**: any that speaks the OpenAI chat API, such as OpenAI, Gemini, Mistral,
@@ -1093,23 +1093,34 @@ the rest.
      paste its key, press **Find models** or type their names. The model must be able
      to use tools. To change a key or address, remove the AI and add it again.
 2. Turn the assistant on.
-3. Tick the connections it may use, in each workspace. New connections stay off.
+3. Under **Permissions**, tick the connections it may use, in each workspace. New connections stay off.
 4. Only if you want it, turn on **Let the AI ask to read rows**.
 5. Only if you want it, turn on **Let workflows send records to the AI**, for the
    [Ask AI step](workflow.md#ask-ai). No one is asked while a workflow runs.
 
-**Model for each mode**, on the same screen, sets what Standard, Fastest, Save and Deep
-think use.
+**Providers** shows each AI with the state of its key, its models and the modes that use
+it. **Test** checks that the AI answers, takes the key and lists your models. It asks no
+question, so it costs nothing. Some AIs list their models to anyone; Fox then says that
+the test cannot tell whether the key is right. **Model for each mode** sets what Standard,
+Fastest, Save and Deep think use. Fox never moves a chat to another company's AI, also
+not when its own is not answering.
+
+**Usage and cost** adds up messages and tokens by day (UTC), person and model, for the
+last 7, 30 or 90 days and everyone on this Fox. To see a cost, type in what each model
+costs for a million tokens, from the AI company's price list. Fox does not know prices or
+when they change. The cost is an estimate from the prices you typed last, also for
+earlier days, and leaves out models without one. The part read from the AI's cache is
+known from this version on; before it, all tokens read count at the full price.
 
 **Limits.** In any 24 hours: 100 messages for one person, 500 messages and 5,000,000
-tokens for everyone. An admin can change each, and sees the tokens used by model. Fixed: 10
+tokens for everyone. An admin can change each under **Usage and cost**. Fixed: 10
 messages a minute and 2 at once for one person, 10 at once for everyone, 2 at once
 on one database. When an AI stops answering, Fox pauses it for a while instead of
 making everyone wait. A message sent twice by a bad network is answered once. These
 limits are for people signed in to one Fox server. Against a flood from the
 internet, put a proxy or a service such as Cloudflare in front of Fox.
 
-**What it was asked and allowed**, on the same screen, lists who sent a message, each
+**Activity** lists who sent a message, each
 query the AI wanted, and who allowed or refused it. Fox does not record the messages
 or the rows. A query that cannot be recorded does not run.
 

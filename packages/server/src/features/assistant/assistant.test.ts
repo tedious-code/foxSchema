@@ -14,7 +14,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type { TableSchema } from '@foxschema/db';
-import type { AssistantActivity, AssistantItem, AssistantReply, AssistantSettings, AssistantStatus } from '@foxschema/shared';
+import type { AssistantActivity, AssistantItem, AssistantReply, AssistantSettings, AssistantStatus, AssistantUsage } from '@foxschema/shared';
 import { describeSchema } from './assistant-schema';
 
 process.env.APP_DB_PATH = ':memory:';
@@ -384,13 +384,20 @@ describe('reading rows', () => {
     expect((await chat({ chatId, text: 'go on' })).json.items).toEqual([{ kind: 'text', text: 'Back.' }]);
   });
 
+  it('keeps the rows and says why when the AI fails after an allowed query', async () => {
+    const { chatId, request } = await asking(COUNT);
+    script(new Response('', { status: 401 }));
+    const { items } = (await decide(chatId, request.requestId, true)).json;
+    expect(items).toEqual([expect.objectContaining({ kind: 'rows' }), { kind: 'failed', error: expect.stringContaining('did not accept the AI key') }]);
+  });
+
   it('does not run a query it cannot record', async () => {
     const { AssistantService } = await import('./assistant.service');
     const run = vi.fn();
     const service = new AssistantService({
       settings: {
         status: async () => ({ enabled: true, connectionIds: ['c'], models: [], modes: { fast: 'm', save: 'm', deep: 'm', standard: 'm' } }),
-        access: async () => ({ provider: 'Anthropic', label: 'M', apiKey: 'k', model: 'm' }),
+        access: async () => ({ adapter: 'anthropic', provider: 'Anthropic', label: 'M', apiKey: 'k', model: 'm' }),
         mayAskForRows: async () => true,
         workflowsMaySend: async () => false,
       },
@@ -732,6 +739,7 @@ describe('limits', () => {
     expect(paused.json).toMatchObject({ error: expect.stringContaining('paused'), retryAfterSec: 30 });
     expect(claude).toHaveBeenCalledTimes(3);
     expect(await used()).toBe(before);
+    expect((await call<AssistantSettings>('GET', '/assistant/settings')).json.claude).toEqual({ key: 'saved', pausedSec: 30 });
     clock += 31_000;
     const probe = hanging();
     const trying = chat({ text: 'orders' });
@@ -756,7 +764,7 @@ describe('several AIs', () => {
   it('adds one, never returns its key, and offers its models', async () => {
     const res = await add();
     const [other] = res.json.others;
-    expect(other).toEqual({ id: other!.id, name: 'Local AI', baseUrl: 'http://localhost:11434/v1', models: ['small', 'big/one'] });
+    expect(other).toEqual({ id: other!.id, name: 'Local AI', baseUrl: 'http://localhost:11434/v1', models: ['small', 'big/one'], key: 'saved' });
     expect(res.text).not.toContain('other-key-0002');
     const status = await call<AssistantStatus>('GET', '/assistant');
     expect(status.text).not.toContain('localhost');
@@ -874,6 +882,85 @@ describe('several AIs', () => {
     expect(failed.text).not.toContain('is bad');
   });
 
+  it('tests any AI for free, and says what the test could not tell', async () => {
+    const { id } = (await add()).json.others[0]!;
+    const test = (body: object = {}) => call('POST', '/assistant/settings/test', body);
+    const list = (...ids: string[]) => new Response(JSON.stringify({ data: ids.map((x) => ({ id: x })) }));
+    script(list('small:latest'), new Response('', { status: 401 }));
+    expect((await test({ id })).json).toEqual({ ok: true, notListed: ['big/one'], keyChecked: true });
+    expect(claude.mock.calls.map(([url, init]) => [url, init.method, init.headers.authorization])).toEqual([
+      ['http://localhost:11434/v1/models', undefined, 'Bearer other-key-0002'],
+      ['http://localhost:11434/v1/models', undefined, undefined],
+    ]);
+    script(list('small', 'big/one'), list('small'));
+    expect((await test({ id })).json).toEqual({ ok: true, notListed: [], keyChecked: false });
+    script(new Response(`bad ${KEY}`, { status: 401 }));
+    const bad = await test();
+    expect([bad.status, bad.json.error]).toEqual([503, expect.stringContaining('Anthropic did not accept')]);
+    expect(bad.text).not.toContain(KEY);
+    expect((await test({ id: 'gone' })).status).toBe(404);
+    expect((await test({ id: 5 })).status).toBe(400);
+  });
+
+  it('adds up usage by day, person and model, with a cost only where there is a price', async () => {
+    clock += 200 * 24 * 60 * 60_000; // nothing earlier counts
+    const login = await realFetch(`${base}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ email: 'owner@example.com', password: 'blue-lantern-42' }),
+    });
+    cookie = (login.headers.get('set-cookie') ?? '').split(';')[0]!;
+    const { id } = (await add()).json.others[0]!;
+    for (const model of ['small', 'big/one']) {
+      script(completion({ content: 'ok' }));
+      expect((await chat({ text: 'orders', choice: `${id}/${model}` })).status).toBe(200);
+    }
+    const priced = await configure({ prices: { [`${id}/small`]: { input: 1_000, cached: 100, output: 2_000 } } });
+    expect(priced.json.prices).toEqual({ [`${id}/small`]: { input: 1_000, cached: 100, output: 2_000 } });
+    // Taken away, the AI's past use and its price stay.
+    await remove();
+    const { json } = await call<AssistantUsage>('GET', '/assistant/usage?days=7');
+    const cost = expect.closeTo((40 * 1_000 + 60 * 100 + 20 * 2_000) / 1_000_000, 9);
+    const both = { messages: 2, input: 200, cached: 120, output: 40, cost };
+    expect(json).toEqual({
+      days: 7,
+      total: { name: 'Total', ...both },
+      byDay: [{ name: new Date(clock).toISOString().slice(0, 10), ...both }],
+      byPerson: [{ name: 'owner@example.com', ...both }],
+      byModel: expect.arrayContaining([
+        { name: 'small (Local AI)', messages: 1, input: 100, cached: 60, output: 20, cost },
+        { name: 'big/one (Local AI)', messages: 1, input: 100, cached: 60, output: 20, cost: null },
+      ]),
+      unpriced: ['big/one (Local AI)'],
+    });
+    expect((await call('GET', '/assistant/usage?days=9999')).status).toBe(400);
+  });
+
+  it.each([{ input: -1, output: 1 }, { input: 1 }, { input: '1', output: 1 }, { input: 1, output: 1e9 }, 'free'])('refuses the price %j', async (price) => {
+    expect((await configure({ prices: { 'claude-haiku-5-5': price } })).status).toBe(400);
+    expect((await configure({ prices: { 'no-such-model': { input: 1, output: 1 } } })).status).toBe(400);
+  });
+
+  it('removes a price', async () => {
+    const id = 'claude-haiku-5-5';
+    expect((await configure({ prices: { [id]: { input: 1, output: 1 } } })).json.prices).toHaveProperty([id]);
+    expect((await configure({ prices: { [id]: null } })).json.prices).not.toHaveProperty([id]);
+  });
+
+  it('shows an AI whose key it can no longer read, without offering its models', async () => {
+    const { id } = (await add()).json.others[0]!;
+    const { AppSettingsStore } = await import('../../platform/settings/app-settings.service');
+    const store = new AppSettingsStore();
+    const config = JSON.parse((await store.get('assistant.config'))!) as { others: Array<{ apiKey: string }> };
+    config.others[0]!.apiKey = 'not-ours';
+    await store.set('assistant.config', JSON.stringify(config));
+    const read = (await call<AssistantSettings>('GET', '/assistant/settings')).json;
+    expect(read.others).toEqual([expect.objectContaining({ id, key: 'unreadable' })]);
+    expect(read.models.some((m) => m.provider === 'Local AI')).toBe(false);
+    expect((await call('POST', '/assistant/settings/test', { id })).status).toBe(400);
+    expect(claude).not.toHaveBeenCalled();
+  });
+
   it('stops everyone at the token limit, counting an answer that failed half way', async () => {
     script(new Response(JSON.stringify({ stop_reason: 'tool_use', usage: { input_tokens: 900, output_tokens: 50 }, content: [{ type: 'tool_use', id: 'z', name: 'find_tables', input: { words: 'orders' } }] })), new Response('', { status: 400 }));
     expect((await chat({ text: 'orders' })).status).toBe(503);
@@ -899,19 +986,19 @@ describe('AssistantGuards', () => {
 
   it('is not paused by people pressing Stop or by a bad key', async () => {
     const { ServiceError } = await import('../../platform/contracts/actor');
-    const { askClaude } = await import('./anthropic.client');
+    const { askAi } = await import('@foxschema/ai');
     const g = await guards();
     claude.mockImplementation(async (_url, init: RequestInit) => {
       init.signal!.throwIfAborted();
     });
-    const stopped = () => askClaude({ provider: 'Anthropic', apiKey: KEY, model: 'm', effort: 'low', system: '', tools: [], messages: [], mustAnswer: false, signal: AbortSignal.abort() });
+    const stopped = () => askAi({ adapter: 'anthropic', provider: 'Anthropic', apiKey: KEY, model: 'm', effort: 'low', system: '', tools: [], messages: [], mustAnswer: false, signal: AbortSignal.abort() });
     for (let i = 0; i < 5; i += 1) await expect(g.call('A', stopped)).rejects.toThrow('Stopped');
     for (let i = 0; i < 5; i += 1) await expect(g.call('A', () => Promise.reject(new ServiceError('unavailable', 'bad key')))).rejects.toThrow('bad key');
     expect(await g.call('A', async () => 'ok')).toBe('ok');
   });
 
   it('waits as long as Anthropic asks, up to ten minutes', async () => {
-    const { AiDown } = await import('./ai-http');
+    const { AiDown } = await import('@foxschema/ai');
     const g = await guards();
     const down = () => g.call('A', () => Promise.reject(new AiDown('unavailable', 'limit', { retryAfterSec: 86_400 })));
     for (let i = 0; i < 3; i += 1) await expect(down()).rejects.toThrow('limit');
@@ -927,51 +1014,6 @@ describe('AssistantGuards', () => {
     expect(await g.database('b', async () => 'ok')).toBe('ok');
     for (let i = 0; i < 10; i += 1) void g.admit({ userId: `u${i}`, workspaceId: 'w' }, never);
     await expect(g.admit({ userId: 'late', workspaceId: 'w' }, never)).rejects.toThrow('Too many people');
-  });
-});
-
-describe('Anthropic', () => {
-  const request = { provider: 'Anthropic', apiKey: KEY, model: 'claude-haiku-5-5', effort: 'low' as const, system: 's', tools: [], messages: [], mustAnswer: false };
-  const failure = async (answer: Response | Error) => {
-    const { askClaude } = await import('./anthropic.client');
-    if (answer instanceof Error) claude.mockRejectedValue(answer);
-    else claude.mockResolvedValue(answer);
-    return askClaude(request).then(
-      () => '',
-      (e: Error) => e.message
-    );
-  };
-
-  it('says what to do about each failure, without the key or its words', async () => {
-    const quoted = (status: number) => new Response(`key ${KEY} is bad`, { status });
-    expect(await failure(quoted(401))).toMatch(/did not accept the AI key/);
-    expect(await failure(quoted(402))).toMatch(/billing/);
-    expect(await failure(quoted(429))).toMatch(/limit/);
-    expect(await failure(quoted(529))).toMatch(/busy/);
-    expect(await failure(new TypeError(`fetch failed ${KEY}`))).toMatch(/could not reach/);
-    expect(await failure(quoted(400))).not.toContain(KEY);
-  });
-
-  it('gives no answer when the model declined, ran out of room or did not finish', async () => {
-    const text = [{ type: 'text', text: 'x' }];
-    expect(await failure(message(text, 'refusal'))).toMatch(/declined/);
-    expect(await failure(message(text, 'max_tokens'))).toMatch(/too long/);
-    expect(await failure(message(text, 'pause_turn'))).toMatch(/did not finish/);
-    expect(await failure(message([]))).toMatch(/empty/);
-    expect(await failure(new Response('{'))).toMatch(/cut off/);
-  });
-
-  it('asks Haiku without the fallback it does not have', async () => {
-    await failure(says('ok'));
-    expect(sent().body).not.toHaveProperty('fallbacks');
-    expect(sent().headers).not.toHaveProperty('anthropic-beta');
-  });
-
-  it('drops the tool calls and thinking of a model that was replaced midway', async () => {
-    const { askClaude } = await import('./anthropic.client');
-    const took = { type: 'fallback', from: { model: 'a' }, to: { model: 'b' } };
-    script(message([{ type: 'thinking' }, { type: 'text', text: 'x' }, { type: 'tool_use', id: '1' }, took, { type: 'text', text: 'y' }]));
-    expect((await askClaude(request)).content).toEqual([{ type: 'text', text: 'x' }, took, { type: 'text', text: 'y' }]);
   });
 });
 

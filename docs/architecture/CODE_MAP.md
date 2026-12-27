@@ -58,6 +58,13 @@ packages/workflow-engine    The workflow engine: definitions, compiler, runtime,
                             sql, shared and db — db loaded on first use.
                             `src/definitions.ts` is the browser-safe subset.
 
+packages/ai                 The AIs Fox can ask. One folder per API in `providers/`
+                            and one entry each in `providers/registry.ts`, which
+                            also lists the services known by name; `router/` picks
+                            the model for a mode or Auto; `usage/` counts cost.
+                            Depends on nothing. Keys, limits and permission are
+                            the server's.
+
 packages/server             The backend: HTTP layer, feature modules, metadata store.
 
 apps/web                    The frontend, plus the entry point that serves it.
@@ -77,10 +84,11 @@ sql, features, db, db-db2  ←  server  ←  web (serving entry only), cli
 sql, features  ←  ui-shared  ←  web (frontend)
 sql, features  ←  shared     ←  server, web, cli, workflow-engine
 sql, shared, db  ←  workflow-engine  ←  server
+ai  ←  server
 ```
 
 `packages/sql/src/purity.test.ts`, `packages/features/src/purity.test.ts`,
-`packages/shared/src/purity.test.ts`,
+`packages/shared/src/purity.test.ts`, `packages/ai/src/purity.test.ts`,
 `packages/ui-shared/src/ui-shared.test.ts` and
 `apps/web/src/frontend/architecture.test.ts` enforce this. The frontend must
 never import `@foxschema/db` or `@foxschema/server`, and takes dialect code
@@ -216,7 +224,7 @@ database/    The metadata store and its migrations.
 | `data-migrate` | Moving data between databases. The route and the editor share `DATA_MIGRATE_MAX_OPS` (2,000) from `@foxschema/shared`. After commit, `sequence-resync.ts` advances PostgreSQL / YugabyteDB / CockroachDB sequences past explicit ids (never backwards). ClickHouse plans are add-only. |
 | `drift` | Scheduled drift alerts. `drift-reader` reads both sides and refuses a read it cannot trust, `drift-changes` turns a comparison into named, hashed changes, `drift.service` decides what is news (`known_changes`) and what failed, `drift-scheduler` polls for due monitors once the server listens and claims each one in the metadata database. Snapshot baselines are Lokee versions (`tablesAtVersion`, `comparableWithVersion`). Its own feature, not a workflow: workflows are install-wide and keep nothing between runs. |
 | `feedback` | Reports from the toolbar's bug button (`POST /api/feedback`), checked and handed to the Fox mail service, which emails them to the team. The recipient is set at the service (`packaging/wordpress/foxschema-mail.php`), never in a request |
-| `assistant` | The AI chat, and the question a workflow's Ask AI step asks (`assistantFor(ctx).service.askForWorkflow`: one instance per server, so both share the limits). `workflow-draft` turns a workflow the AI drafted into a checked document, from an allow-list of steps. `anthropic.client` and `compatible.client` (the OpenAI chat API) are one `fetch` per turn; `ai-http` holds what they share. `assistant-models` picks the model for a mode or Auto. `assistant-guards` holds the daily limits, the limits on work at once and the breaker per AI. `assistant.service` runs the chat: the AI may look up structure (`assistant-schema`, an allow-list of names, types and keys) and ask to run a query, which only the person's answer runs. `safe-select` is the allow-list such a query must pass. `assistant-chats` keeps chats in memory, `assistant-activity.store` the record of who allowed what, `assistant-settings.service` the keys, AIs, modes, limits and allowed connections |
+| `assistant` | The AI chat, and the question a workflow's Ask AI step asks (`assistantFor(ctx).service.askForWorkflow`: one instance per server, so both share the limits). `workflow-draft` turns a workflow the AI drafted into a checked document, from an allow-list of steps. The AIs themselves are in `packages/ai`; `assistant-guards` turns its errors into the API's. `assistant-usage` adds up tokens and cost by day, person and model. `assistant-guards` holds the daily limits, the limits on work at once and the breaker per AI. `assistant.service` runs the chat: the AI may look up structure (`assistant-schema`, an allow-list of names, types and keys) and ask to run a query, which only the person's answer runs. `safe-select` is the allow-list such a query must pass. `assistant-chats` keeps chats in memory, `assistant-activity.store` the record of who allowed what, `assistant-settings.service` the keys, AIs, modes, limits and allowed connections |
 | `files` | File uploads, querying an uploaded file, the import machinery (parsers, column detection, the parse worker pool) and the database-file picker (`file-browse.ts` refuses another install's metadata / workflow SQLite by table content, immutable read-only, fail-closed) |
 | `git` | Git repositories migrations are committed to: bare local copies through isomorphic-git, branches, fetch / pull / push, and the guarded HTTP client that refuses private addresses. Plan: [plans/2026-10-02-migrations-in-git.md](../plans/2026-10-02-migrations-in-git.md) |
 | `history` | Schema history and revert (Lokee Weave) |
@@ -321,7 +329,7 @@ the page-epoch guard, bookmarks and recents, SQL variables.
 | `compare` | The Compare workspace: its store (connection pair, compare result, deploy selections), toolbar, schema tree, object detail panel, browse bar, deploy dialogs and migration progress. `lib/executeGate.ts` decides whether Execute may run and what a click opens (missing-FK / narrowing review vs confirm). |
 | `connections` | Connection modal (login method: password / Windows / LDAP), credential manager with cloud provider credentials, database settings |
 | `drift` | Drift monitors and their alerts. `index.ts` is only the email link (`useDriftLink`), which the first screen loads |
-| `assistant` | The AI chat and the admin AI tab, both loaded on demand. The SQL Editor mounts the chat with its own SQL; `app/shell/AssistantDrawer` mounts it beside every other screen. `index.ts` holds the store and `AskAiButton`, which any screen can put beside its SQL or report |
+| `assistant` | The AI chat and the admin AI tab (providers, usage and cost, permissions, activity), both loaded on demand. The SQL Editor mounts the chat with its own SQL; `app/shell/AssistantDrawer` mounts it beside every other screen. `index.ts` holds the store and `AskAiButton`, which any screen can put beside its SQL or report |
 | `lokee-weave` | Schema history graph and version compare (Snapshots workspace) |
 | `migrations` | Migration run history (Applies on the rail): search, status filter, open script in the SQL Editor, bulk delete |
 | `schema-diff` | Diff rendering shared by compare and history |
@@ -351,6 +359,8 @@ the page-epoch guard, bookmarks and recents, SQL variables.
 | Drop Type SQL for an engine | `packages/features/src/providers/<dialect>/*.type-drop.ts` registered in `modules/utilities/type-drop.registry.ts`. The facade (`planTypeDrop`) finds the columns, types and dependents; the dialect gives `kindOf`, `suggestReplacement`, `convertColumnSteps` (throw to refuse a column) and `dropStep` (never CASCADE). Omit the engine to answer "no user-defined types". The panel is `apps/web/.../TypeDropPanel.tsx`. |
 | Home Services / engine reachability | `packages/server/src/features/system/service-status.ts` (`GET /api/system/services`). Types in `packages/shared/src/service-status.ts`. The card is `apps/web/.../app/shell/ServiceStatusCard.tsx`. |
 | Home Drivers inventory | `packages/server/src/features/system/drivers.service.ts` (`GET /api/system/drivers`, install/update/remove). Types in `packages/shared/src/driver-inventory.ts`. The card is `apps/web/.../app/shell/DriverInventoryCard.tsx`. |
+| Another AI service that speaks a known API | One entry in `SERVICES`, `packages/ai/src/providers/registry.ts` |
+| Another AI API | A folder in `packages/ai/src/providers/` with an `AiAdapter`, and one entry in `ADAPTERS` in `registry.ts` |
 | A dialect capability the app must branch on | `packages/features/src/modules/capabilities/` (`dialect-features.ts`) and `packages/sql/src/modules/dialect/` |
 | Guard or cross-cutting HTTP concern | `packages/server/src/platform/` |
 | How a dialect lexes SQL (permission gates, splitter) | `packages/sql/src/modules/sql-text/sql-readings.ts` + `sql-tokens.ts`. T-SQL batches: `tsql-batch.ts`. Implicit commit / One transaction: `implicit-commit.ts`. Side-effect reads (`pg_terminate_backend`, `COPY … PROGRAM`, …): `side-effects.ts`. Do not add a second scanner. |

@@ -901,6 +901,12 @@ const MIGRATIONS: Migration[] = [
       ];
     },
   },
+  {
+    id: 38,
+    name: 'assistant_activity_cached_tokens',
+    // Of input_tokens, those the AI read from its cache: they cost less.
+    statements: (d) => [`ALTER TABLE assistant_activity ADD COLUMN cached_tokens ${types(d).int}`],
+  },
 ];
 
 const SIGNUP_WIZARD_SHOWN_KEY = 'signup.wizard_shown';

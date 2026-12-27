@@ -7,8 +7,9 @@
  *
  * Plain `fetch`, no SDK: it is one endpoint.
  */
-import { ServiceError } from '../../platform/contracts/actor';
-import { callAi, count, type Block, type ModelAnswer, type ModelRequest, type Tokens } from './ai-http';
+import { AiError } from '../../core/ai-error';
+import { callAi, count } from '../../core/ai-http';
+import type { AiAdapter, Block, ModelAnswer, ModelRequest, Tokens } from '../../core/types';
 
 const API_VERSION = '2026-10-21';
 const FALLBACK_BETA = 'server-side-fallback-2026-07-01';
@@ -25,9 +26,9 @@ const headers = (apiKey: string): Record<string, string> => ({
   'content-type': 'application/json',
 });
 
-/** Whether the key works and may use the model. Costs nothing: no question is asked. */
-export async function checkKey(apiKey: string, model: string): Promise<void> {
-  await callAi('Anthropic', endpoint(`/v1/models/${encodeURIComponent(model)}`), { headers: headers(apiKey) });
+async function listModels({ provider, apiKey }: { provider: string; apiKey: string }): Promise<string[]> {
+  const answer = await callAi<{ data?: Array<{ id?: unknown }> }>(provider, endpoint('/v1/models?limit=1000'), { headers: headers(apiKey) });
+  return (Array.isArray(answer?.data) ? answer.data : []).flatMap((m) => (typeof m?.id === 'string' ? [m.id] : []));
 }
 
 /**
@@ -60,7 +61,7 @@ function tokensOf(usage: Usage | undefined): Tokens {
   return total;
 }
 
-export async function askClaude(request: ModelRequest): Promise<ModelAnswer> {
+async function ask(request: ModelRequest): Promise<ModelAnswer> {
   const { apiKey, model, effort, system, tools, messages, mustAnswer, signal } = request;
   // Haiku has no fallback model. It still has to read a chat another model's fallback is part of.
   const fallback = !model.startsWith('claude-haiku');
@@ -86,12 +87,14 @@ export async function askClaude(request: ModelRequest): Promise<ModelAnswer> {
     },
     signal
   );
-  if (message.stop_reason === 'refusal') throw new ServiceError('unavailable', 'The AI declined to answer this one. Try asking in another way.');
-  if (message.stop_reason === 'max_tokens') throw new ServiceError('unavailable', 'The AI answer was too long. Ask about a smaller piece.');
-  if (message.stop_reason === 'model_context_window_exceeded') throw new ServiceError('unavailable', 'This chat is too long for the AI. Start a new one.');
+  if (message.stop_reason === 'refusal') throw new AiError('unavailable', 'The AI declined to answer this one. Try asking in another way.');
+  if (message.stop_reason === 'max_tokens') throw new AiError('unavailable', 'The AI answer was too long. Ask about a smaller piece.');
+  if (message.stop_reason === 'model_context_window_exceeded') throw new AiError('unavailable', 'This chat is too long for the AI. Start a new one.');
   if (message.stop_reason !== 'end_turn' && message.stop_reason !== 'tool_use') {
-    throw new ServiceError('unavailable', 'The AI did not finish its answer. Try again.');
+    throw new AiError('unavailable', 'The AI did not finish its answer. Try again.');
   }
-  if (!Array.isArray(message.content) || message.content.length === 0) throw new ServiceError('unavailable', 'The AI answer was empty. Try again.');
+  if (!Array.isArray(message.content) || message.content.length === 0) throw new AiError('unavailable', 'The AI answer was empty. Try again.');
   return { content: returnable(message.content), tokens: tokensOf(message.usage) };
 }
+
+export const anthropicAdapter: AiAdapter = { ask, listModels };

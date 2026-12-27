@@ -497,6 +497,15 @@ const PeekGrid: React.FC<{
     [table, entry.result]
   );
 
+  const columnTypes = useMemo(() => {
+    if (!table?.columns?.length) return undefined;
+    const map: Record<string, string> = {};
+    for (const col of table.columns) {
+      if (col.type) map[col.name.toLowerCase()] = col.type;
+    }
+    return Object.keys(map).length > 0 ? map : undefined;
+  }, [table]);
+
   const linkColumns = useMemo(() => {
     const map = new Map<number, string>();
     for (const l of links) map.set(l.columnIndex, fkDrillTableName(l.fk));
@@ -765,6 +774,9 @@ const PeekGrid: React.FC<{
           <DataGrid
             result={entry.result}
             exportName={entry.tableName}
+            dialect={dialect}
+            columnTypes={columnTypes}
+            tableName={table?.name ?? entry.tableName}
             pageIndex={entry.pageIndex}
             pageSize={entry.limit}
             pageLoading={entry.status === 'loading'}

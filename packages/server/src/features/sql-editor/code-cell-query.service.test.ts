@@ -18,6 +18,7 @@ vi.mock('@foxschema/db', async (importOriginal) => {
       close: vi.fn(async () => {}),
       // Default: no positional — fall back to name-keyed rows (SQLite-like).
       executePositional: vi.fn(() => null),
+      transactionState: vi.fn(() => 'unknown'),
       executeOnConnection: vi.fn(async () => [{ ok: 1 }]),
     },
   };
@@ -446,7 +447,7 @@ describe('code cells of a caller who may only read run in a read-only session (s
 
   it('sets the session read-only around the cell’s statement and puts it back', async () => {
     await readOnlyRunner()('SELECT 1', []);
-    expect(sent()).toEqual(['SET default_transaction_read_only = on', 'SELECT 1', 'RESET default_transaction_read_only']);
+    expect(sent()).toEqual(['SET default_transaction_read_only = on', `SELECT 1\nLIMIT ${MAX_CELL_QUERY_ROWS + 1}`, 'RESET default_transaction_read_only']);
     expect(ConnectionFactory.close).toHaveBeenCalledTimes(1);
   });
 
@@ -464,6 +465,35 @@ describe('code cells of a caller who may only read run in a read-only session (s
 
   it('sends nothing extra for a caller who may write', async () => {
     await runnerFor(editor)('SELECT 1', []);
-    expect(sent()).toEqual(['SELECT 1']);
+    expect(sent()).toEqual([`SELECT 1\nLIMIT ${MAX_CELL_QUERY_ROWS + 1}`]);
+  });
+});
+
+describe('a forgotten LIMIT', () => {
+  const sent = () => vi.mocked(ConnectionFactory.executeOnConnection).mock.calls.map((c) => c[2]);
+  const read = (dialect: string) => makeCellQueryRunner({ dialect, option: {} as never }, { allowWrites: false, can: () => false });
+  const max = MAX_CELL_QUERY_ROWS + 1;
+
+  it.each([
+    ['postgres', 'SELECT id FROM t -- all', `SELECT id FROM t -- all\nLIMIT ${max}`],
+    ['oracle', 'SELECT id FROM t;', `SELECT id FROM t\nFETCH FIRST ${max} ROWS ONLY`],
+    ['sqlserver', 'SELECT id FROM t', `SELECT id FROM t\nORDER BY (SELECT NULL) OFFSET 0 ROWS FETCH NEXT ${max} ROWS ONLY`],
+    ['sqlserver', 'SELECT id FROM t ORDER BY id', `SELECT id FROM t ORDER BY id\nOFFSET 0 ROWS FETCH NEXT ${max} ROWS ONLY`],
+    ['mysql', 'SELECT id FROM t LIMIT 5', 'SELECT id FROM t LIMIT 5'],
+  ])('on %s the database stops at the cap: %s', async (dialect, sql, expected) => {
+    await read(dialect)(sql, []);
+    expect(sent()).toEqual([expected]);
+  });
+
+  it('is not read a second time, without a limit, once it is refused', async () => {
+    vi.mocked(ConnectionFactory.executeOnConnection).mockResolvedValue(Array.from({ length: max }, () => ({ id: 1 })) as never);
+    await expect(read('postgres')('SELECT id FROM t', [])).rejects.toThrow(/too many rows/);
+    expect(sent()).toHaveLength(1);
+  });
+
+  it('runs a statement that takes no limit as it was written', async () => {
+    vi.mocked(ConnectionFactory.executeOnConnection).mockRejectedValueOnce(new Error('syntax error near OFFSET'));
+    await expect(read('sqlserver')('SELECT 1 AS a UNION SELECT 2', [])).resolves.toEqual([{ ok: 1 }]);
+    expect(sent()[1]).toBe('SELECT 1 AS a UNION SELECT 2');
   });
 });

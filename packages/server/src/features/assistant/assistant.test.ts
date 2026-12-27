@@ -328,10 +328,26 @@ describe('reading rows', () => {
     expect((await decide(chatId, request.requestId, true, '')).status).toBe(401);
     const { ChatStore } = await import('./assistant-chats');
     const store = new ChatStore();
-    const own = store.start({ userId: 'a', workspaceId: 'w' }, {} as never);
+    const own = store.start({ userId: 'a', workspaceId: 'w' }, { tables: [] } as never);
     expect(store.find({ userId: 'a', workspaceId: 'w' }, own.id)).toBe(own);
     expect(store.find({ userId: 'b', workspaceId: 'w' }, own.id)).toBeUndefined();
     expect(store.find({ userId: 'a', workspaceId: 'v' }, own.id)).toBeUndefined();
+  });
+
+  it('lets go of the structure after a minute and of the chat after an hour, used or not', async () => {
+    const { ChatStore } = await import('./assistant-chats');
+    let now = 0;
+    const store = new ChatStore(() => now);
+    const own = store.start({ userId: 'a', workspaceId: 'w' }, { tables: [{ name: 'Orders' }] } as never);
+    store.tidy();
+    expect(store.freshTables(own)).toHaveLength(1);
+    now = 61_000;
+    store.tidy();
+    expect(own.tables).toBeNull();
+    expect([...own.tableNames]).toEqual(['orders']);
+    now = 3_601_000;
+    store.tidy();
+    expect((store as unknown as { chats: Map<string, unknown> }).chats.size).toBe(0);
   });
 
   it('never shows the person a query that writes or leaves the schema', async () => {

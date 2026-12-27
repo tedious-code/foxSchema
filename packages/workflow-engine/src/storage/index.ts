@@ -247,6 +247,11 @@ const migrations = [
     CREATE INDEX IF NOT EXISTS workflow_runs_started_at ON workflow_runs(started_at);
     CREATE INDEX IF NOT EXISTS workflow_runs_status ON workflow_runs(status, workflow_id);
   `,
+  `
+    -- How often a run was started again after Fox stopped under it. A run that
+    -- exhausts memory would otherwise bring the engine down again every time.
+    ALTER TABLE workflow_runs ADD COLUMN recoveries INTEGER NOT NULL DEFAULT 0;
+  `,
 ] as const;
 
 function migrate(db: DatabaseSync, encryptionKey: Buffer): void {
@@ -855,7 +860,7 @@ class SqliteRunStore implements RunStore {
       // Another instance's run is only taken once its lease lapses.
       this.db
         .prepare(
-          `UPDATE workflow_runs SET status = 'interrupted'
+          `UPDATE workflow_runs SET status = 'interrupted', recoveries = recoveries + 1
            WHERE status = 'running'
              AND (lease_expires_at IS NULL
                   OR lease_expires_at < ?
@@ -865,7 +870,7 @@ class SqliteRunStore implements RunStore {
     } else {
       this.db
         .prepare(
-          `UPDATE workflow_runs SET status = 'interrupted'
+          `UPDATE workflow_runs SET status = 'interrupted', recoveries = recoveries + 1
            WHERE status = 'running'`,
         )
         .run();
@@ -1554,6 +1559,7 @@ function workflowRun(row: Row): WorkflowRunRecord {
         }
       : {}),
     ...(Number(row.debug) === 1 ? { debug: true } : {}),
+    ...(Number(row.recoveries) > 0 ? { recoveries: Number(row.recoveries) } : {}),
   };
 }
 

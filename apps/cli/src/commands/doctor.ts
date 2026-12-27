@@ -2,20 +2,13 @@ import chalk from 'chalk';
 import { createRequire } from 'node:module';
 import { CompareModule, SqlGeneratorModule } from '@foxschema/db';
 import { readConfig, CONFIG_DIR, CONFIG_FILE } from '../runtime/config';
-import { getDek } from '../runtime/keyring';
+import { findKey } from '../runtime/bootstrap';
+import { installKey } from '../runtime/keyring';
 import { friendlyError } from '../format/friendlyError';
 import { DEFAULT_UI_PORT, LOCAL_KEY_FILE, PID_FILE, DATA_DIR } from '../runtime/paths';
-import { existsSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 
 const require = createRequire(import.meta.url);
-
-function safe<T>(fn: () => T): T | null {
-  try {
-    return fn();
-  } catch {
-    return null;
-  }
-}
 
 /**
  * Resolve-only, and labelled that way.
@@ -46,6 +39,30 @@ async function uiServerStatus(port: number): Promise<string> {
   }
 }
 
+/** Where the key is, why not in the keychain, and whether the old key file can go. */
+export async function keyLines(): Promise<string[]> {
+  const line = (label: string, value: string, more = '') => `  ${label.padEnd(16)} ${value}${more && ` ${chalk.dim(more)}`}`;
+  try {
+    const found = await findKey();
+    if (!found) return [line('encryption key', chalk.dim('none yet; the first start makes one'))];
+    if (found.from === 'env') return [line('encryption key', chalk.green('from FOXSCHEMA_KEY'))];
+    if (found.from === 'file') {
+      const more = found.why ? `keep this file: ${found.why}` : 'anyone who copies this folder can read saved passwords';
+      return [line('encryption key', chalk.yellow('in a file'), `${LOCAL_KEY_FILE} · ${more}`)];
+    }
+    const lines = [line('encryption key', chalk.green('in the system keychain'))];
+    const left = installKey().leftover(found.key);
+    if (left === 'same') {
+      lines.push(line('old key file', chalk.yellow('can be deleted'), `${LOCAL_KEY_FILE} · the keychain holds the same key; it is your only spare copy, so consider a password manager`));
+    } else if (left) {
+      lines.push(line('old key file', chalk.yellow('keep it'), `${LOCAL_KEY_FILE} · it holds another key, made by an older Fox`));
+    }
+    return lines;
+  } catch (e) {
+    return [line('encryption key', chalk.red('not reachable'), friendlyError(e))];
+  }
+}
+
 /** Environment + engine-wiring + setup + UI/driver diagnostics. */
 export async function runDoctor(): Promise<void> {
   const c = readConfig();
@@ -58,13 +75,8 @@ export async function runDoctor(): Promise<void> {
   console.log(
     `  setup complete   ${c.setupComplete ? chalk.green('yes') : chalk.yellow('no — run `foxschema setup` or `foxschema open`')}`
   );
-  if (c.email) {
-    const hasKey = process.env.FOXSCHEMA_KEY ? true : !!safe(() => getDek(c.email));
-    console.log(`  bound email      ${c.email}`);
-    console.log(`  key reachable    ${hasKey ? chalk.green('yes') : chalk.red('no')}`);
-  } else if (existsSync(LOCAL_KEY_FILE)) {
-    console.log(`  local key file   ${chalk.green('yes')} ${chalk.dim(LOCAL_KEY_FILE)}`);
-  }
+  if (c.email) console.log(`  bound email      ${c.email}`);
+  for (const line of await keyLines()) console.log(line);
   console.log(
     `  db engine        ${c.dbEngine}${c.dbEngine === 'sqlite' ? ` · ${c.dbPath || '(default)'}` : c.dbUrl ? ' · (url set)' : ''}`
   );

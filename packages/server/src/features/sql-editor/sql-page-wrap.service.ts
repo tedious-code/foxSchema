@@ -236,6 +236,26 @@ export function wrapSqlForPage(
   return `SELECT * FROM (${inner}) AS ${PAGE_ALIAS} LIMIT ${fetchLimit} OFFSET ${offset}`;
 }
 
+/**
+ * The statement with a row limit added at its end, or null when it is not one
+ * SELECT or limits itself. Unlike a page wrap it leaves the column names alone.
+ * A few statements refuse it (a T-SQL UNION, a trailing OPTION): run those as
+ * they were written.
+ */
+export function withRowLimit(sql: string, dialect: string, limit: number): string | null {
+  if (!isPageableStatement(sql, dialect) || /\b(limit|fetch|top)\b/i.test(sql)) return null;
+  const d = dialect.toLowerCase();
+  const statement = sql.trim().replace(/;+\s*$/, '');
+  if (isSubsetDialect(d)) return pageSubsetSelect(statement, 0, limit);
+  // On a new line, so a trailing comment cannot swallow it.
+  if (isTsqlDialect(d)) {
+    const order = hasTopLevelOrderBy(statement) ? '' : 'ORDER BY (SELECT NULL) ';
+    return `${statement}\n${order}OFFSET 0 ROWS FETCH NEXT ${limit} ROWS ONLY`;
+  }
+  if (d === 'oracle' || d === 'db2') return `${statement}\nFETCH FIRST ${limit} ROWS ONLY`;
+  return `${statement}\nLIMIT ${limit}`;
+}
+
 /** Longest key a compare run orders by: more columns than this is not a key. */
 const MAX_ORDER_COLUMNS = 8;
 

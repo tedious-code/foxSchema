@@ -100,7 +100,7 @@ export async function runServe(opts: ServeOptions = {}): Promise<void> {
   }
 
   const { port } = await resolveListenPort(preferred, opts.port == null);
-  ensureUiEnv();
+  await ensureUiEnv();
   prepareWorkflowData(DATA_DIR);
   for (const [key, value] of Object.entries(uiServerEnv(port, resolveStaticDir(), version))) {
     // Assigning undefined to process.env stores the text "undefined".

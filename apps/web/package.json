@@ -30,6 +30,7 @@
     "@foxschema/server": "*",
     "@foxschema/shared": "*",
     "@foxschema/ui-shared": "*",
+    "@foxschema/vault": "*",
     "@foxschema/workflow-engine": "*",
     "@monaco-editor/react": "4.7.0",
     "@sentry/browser": "11.29.0",

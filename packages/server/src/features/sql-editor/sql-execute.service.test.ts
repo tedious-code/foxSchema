@@ -39,10 +39,10 @@ describe('shapeRows', () => {
 
   it('serializes BigInt, Date, binary, and nested objects to JSON-safe cells', () => {
     const shaped = shapeRows(
-      [{ big: 9007199254740993n, when: new Date('2026-01-02T03:04:05.000Z'), bin: new Uint8Array([0xde, 0xad]), obj: { x: 1 } }],
+      [{ big: 9007199254740993n, when: new Date('2026-01-02T03:04:05.000Z'), bin: new Uint8Array([0xde, 0xad]), file: Buffer.alloc(100, 0xab), obj: { x: 1 } }],
       500
     );
-    expect(shaped.rows[0]).toEqual(['9007199254740993', '2026-01-02T03:04:05.000Z', '0xdead', '{"x":1}']);
+    expect(shaped.rows[0]).toEqual(['9007199254740993', '2026-01-02T03:04:05.000Z', '0xdead', `0x${'ab'.repeat(32)}…`, '{"x":1}']);
     expect(() => JSON.stringify(shaped)).not.toThrow();
   });
 

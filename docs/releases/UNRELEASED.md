@@ -31,6 +31,19 @@ review and run, and Safe mode still asks before a write.
 
 See the [user guide](../guides/user-guide.md#ask-ai).
 
+## Safer: the encryption key moves to your system keychain
+
+On your own computer, Fox now keeps the key that protects saved passwords in the system
+keychain. Your saved passwords keep working. The old key file stays until you delete it;
+`foxschema doctor` says when you can. Docker and servers are unchanged.
+
+- Fox no longer starts with a new key when it cannot reach the old one. It says so instead.
+- `foxschema setup` refuses a second email. It used to make a new key, which left every
+  saved password unreadable.
+- `FOXSCHEMA_KEYCHAIN=off` keeps the key in a file.
+
+See the [user guide](../guides/user-guide.md).
+
 ## New: drift alerts
 
 **Drift** on the left rail watches a database on a schedule and alerts you when its
@@ -368,3 +381,15 @@ provider list has loaded.
   names (Oracle and Db2 `ID`, PostgreSQL `id`), and copies true/false to SQLite.
 - **`ORDER BY` works in paged results on MariaDB, TiDB and CockroachDB.** Data
   Peek and the SQL editor showed the rows unsorted.
+
+## Steadier: less memory, and a quick return after a crash
+
+- A code cell that forgets its `LIMIT` no longer loads a whole table into Fox's memory:
+  the database stops just past 10,000 rows, and the cell gets the same error as before.
+- Large files in a result no longer take twice their size to show their first bytes.
+- After a crash, workflows are back in seconds. A long run used to hold them back, and
+  could keep them from coming back at all.
+- A run during which Fox stops more than five times is marked as failed instead of being
+  started again without end. Its failure workflow runs as usual.
+- The AI chat lets go of a database's structure after a minute, and of old chats even when
+  nobody uses it.

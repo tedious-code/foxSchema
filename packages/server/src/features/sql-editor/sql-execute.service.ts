@@ -107,8 +107,9 @@ function serializeCell(v: unknown): unknown {
     // Display-only hex. Long values are truncated for payload size — Peek / result
     // grid CRUD refuses tables with binary columns so this string is never written
     // back (see assessPeekEditability / columnTypeIsBinary).
-    const hex = Buffer.from(v).toString('hex');
-    return `0x${hex.length > 64 ? hex.slice(0, 64) + '…' : hex}`;
+    // Cut before converting: the hex of a large file would take twice its size.
+    const head = Buffer.from(v.buffer, v.byteOffset, Math.min(v.byteLength, 32)).toString('hex');
+    return `0x${head}${v.byteLength > 32 ? '…' : ''}`;
   }
   if (typeof v === 'object' && v !== null) {
     try {

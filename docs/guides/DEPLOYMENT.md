@@ -280,7 +280,11 @@ openssl rand -hex 32
   decrypted and must be re-entered.
 - Bare Node deploys (`serve.ts`) also auto-load or auto-generate `.app_encryption_key`
   (under `APP_ENCRYPTION_KEY_FILE`, alongside `APP_DB_PATH`, or `/data/.app_encryption_key`)
-  and share it with `FOXFLOW_ENCRYPTION_KEY` when unset.
+  and share it with `FOXFLOW_ENCRYPTION_KEY` when unset. A key file that is there but
+  cannot be read stops the start, so a new key never replaces it.
+- The npm package (`foxschema`) keeps the key in the system keychain, or in a file where
+  there is none. On a server, set `FOXSCHEMA_KEY`, or `FOXSCHEMA_KEYCHAIN=off` to use the
+  file. See the [user guide](user-guide.md).
 
 ## Choosing a port
 

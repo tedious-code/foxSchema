@@ -1,15 +1,10 @@
-import { chmodSync, mkdirSync, writeFileSync, existsSync } from 'node:fs';
+import { chmodSync, mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
-import { randomBytes } from 'node:crypto';
+import type { FoundKey } from '@foxschema/vault';
 import { readConfig, writeConfig, DEFAULT_DB_PATH } from './config';
-import { getDek, readLocalKeyFile } from './keyring';
+import { installKey } from './keyring';
 import { applyEnv } from './bootstrap';
-import { DATA_DIR, LOCAL_KEY_FILE } from './paths';
-
-function writeLocalKeyFile(hex: string): void {
-  mkdirSync(dirname(LOCAL_KEY_FILE), { recursive: true });
-  writeFileSync(LOCAL_KEY_FILE, hex + '\n', { mode: 0o600 });
-}
+import { DATA_DIR } from './paths';
 
 /**
  * Fox's databases hold accounts, sign-ins and query history, and SQLite makes
@@ -27,48 +22,38 @@ export function makePrivateDir(dir: string): void {
 
 /**
  * Ensure encryption + metadata DB env is ready for the browser UI launcher.
- * Preference order:
- *   1. Existing CLI setup (keychain / FOXSCHEMA_KEY) via applyEnv()
- *   2. File-backed key under XDG data (Docker-like, no interactive setup)
- *   3. Generate a new file-backed v1 key and mark setup complete
+ *
+ * The key is the one `findKey` finds. A first start makes it, and an older
+ * install's key file is copied to the keychain (see `MasterKey`). Without any
+ * of those, APP_ENCRYPTION_KEY from the environment is used as it is.
+ *
+ * Answers with that install key, or null for a key from `fox setup` or the environment.
  */
-export function ensureUiEnv(): { source: 'keychain' | 'env' | 'file' | 'generated' } {
+export async function ensureUiEnv(): Promise<FoundKey | null> {
   makePrivateDir(DATA_DIR);
 
   if (process.env.FOXSCHEMA_KEY || process.env.APP_ENCRYPTION_KEY) {
-    applyEnv();
-    if (!process.env.APP_ENCRYPTION_KEY && process.env.FOXSCHEMA_KEY) {
-      process.env.APP_ENCRYPTION_KEY = process.env.FOXSCHEMA_KEY;
-    }
-    if (!process.env.FOXFLOW_ENCRYPTION_KEY && process.env.APP_ENCRYPTION_KEY) {
-      process.env.FOXFLOW_ENCRYPTION_KEY = process.env.APP_ENCRYPTION_KEY;
-    }
-    process.env.EDITION = process.env.EDITION || 'community';
-    return { source: process.env.FOXSCHEMA_KEY ? 'env' : 'keychain' };
+    // Out of reach is no reason to stop here: there is a key.
+    await applyEnv().catch(() => undefined);
+    return null;
   }
 
   const c = readConfig();
+  let found: FoundKey | null;
   if (c.setupComplete && c.email) {
-    const dek = getDek(c.email);
-    if (dek) {
-      applyEnv();
-      if (!process.env.FOXFLOW_ENCRYPTION_KEY && process.env.APP_ENCRYPTION_KEY) {
-        process.env.FOXFLOW_ENCRYPTION_KEY = process.env.APP_ENCRYPTION_KEY;
-      }
-      return { source: 'keychain' };
+    try {
+      await applyEnv();
+      return null;
+    } catch (err) {
+      // Use what the app already worked with here, but never make another key beside it.
+      found = await installKey().find().catch(() => null);
+      if (!found) throw err;
     }
+  } else {
+    found = await installKey().open();
   }
 
-  let key = readLocalKeyFile();
-  let source: 'file' | 'generated' = 'file';
-  if (!key) {
-    key = randomBytes(32).toString('hex');
-    writeLocalKeyFile(key);
-    source = 'generated';
-  }
-
-  process.env.APP_ENCRYPTION_KEY = key;
-  process.env.FOXFLOW_ENCRYPTION_KEY ||= key;
+  process.env.APP_ENCRYPTION_KEY = found.key;
   process.env.APP_KEY_SCHEME = 'v1';
   process.env.APP_DB_ENGINE = c.dbEngine || 'sqlite';
   const dbPath = c.dbPath || DEFAULT_DB_PATH;
@@ -77,7 +62,7 @@ export function ensureUiEnv(): { source: 'keychain' | 'env' | 'file' | 'generate
   process.env.EDITION = process.env.EDITION || 'community';
   process.env.LOCAL_SINGLE_USER = 'true';
 
-  if (!c.setupComplete || !existsSync(LOCAL_KEY_FILE)) {
+  if (!c.setupComplete) {
     writeConfig({
       setupComplete: true,
       email: c.email || '',
@@ -88,5 +73,5 @@ export function ensureUiEnv(): { source: 'keychain' | 'env' | 'file' | 'generate
     });
   }
 
-  return { source };
+  return found;
 }

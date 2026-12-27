@@ -232,12 +232,48 @@ describe('local workflow runtime', () => {
       workflow,
     );
     await scheduler.recover();
+    await scheduler.idle();
 
     expect(await db.runs.get('abandoned')).toMatchObject({ status: 'succeeded' });
     expect(await db.runs.get('queued-after-crash')).toMatchObject({
       status: 'succeeded',
     });
     expect(executions).toBe(3);
+    db.close();
+  });
+
+  it('is ready before the runs it takes up again are done, and gives up on one that keeps stopping Fox', async () => {
+    const db = await stores();
+    const workflow = parseWorkflow({ id: 'heavy', name: 'heavy', pipelines: [onePipe('main')], errorHandler: { workflowId: 'alert' } });
+    await db.runs.create(
+      { id: 'r', workflowId: 'heavy', workflowVersion: 1, status: 'running', trigger: 'manual', startedAt: new Date().toISOString(), instanceId: 'fox' },
+      workflow,
+    );
+    let started = 0;
+    const alerts: unknown[] = [];
+    // Every start is a new process, and the run never gets to its end in one.
+    const restart = async () => {
+      const runner = new WorkflowRunner({
+        runs: db.runs,
+        events: db.events,
+        pipelineExecutor: { execute: () => (started++, new Promise<void>(() => undefined)) },
+        dispatchErrorHandler: async ({ failure }) => void alerts.push(failure.error),
+      });
+      const scheduler = new LocalRunScheduler({ runs: db.runs, events: db.events, runner, instanceId: 'fox' });
+      await scheduler.recover();
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      scheduler.stopLeases();
+    };
+    for (let i = 0; i < 5; i++) await restart();
+    expect(started).toBe(5);
+    expect(alerts).toEqual([]);
+    await restart();
+    expect(started).toBe(5);
+    expect(await db.runs.get('r')).toMatchObject({ status: 'failed', error: expect.stringMatching(/not started again/) });
+    expect((await db.runs.listPipelines('r')).map((p) => p.status)).toEqual(['failed']);
+    expect(alerts).toEqual([expect.stringMatching(/not started again/)]);
+    await restart();
+    expect(started).toBe(5);
     db.close();
   });
 });

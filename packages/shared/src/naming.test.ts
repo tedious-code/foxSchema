@@ -61,6 +61,7 @@ const isPascal = (name: string) => /^[A-Z]/.test(name);
 const PACKAGE_ROOTS = [
   'packages/sql/src',
   'packages/ai/src',
+  'packages/vault/src',
   'packages/features/src',
   'packages/db/src',
   'packages/db-db2/src',

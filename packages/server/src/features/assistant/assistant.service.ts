@@ -12,6 +12,7 @@
  * no tool that writes; a draft goes to the editor or the workflow designer,
  * where the person runs it through the usual permission and Safe mode checks.
  */
+import type { TableSchema } from '@foxschema/db';
 import { createHash, randomUUID } from 'node:crypto';
 import { getProviderSettings } from '@foxschema/db';
 import { hasSqlDialect, sqlStatementCategories } from '@foxschema/sql';
@@ -51,7 +52,6 @@ const MAX_ROUNDS = 5;
 const MAX_WORKFLOW_ROUNDS = 9;
 const MAX_CHAT_TEXT = 600_000;
 const FOUND_BUDGET = 20_000;
-const TABLES_FRESH_MS = 60_000;
 
 const system = (engine: string, mayAskForRows: boolean, mayDesign: boolean): string => `You help a developer with a ${engine} database inside Fox Schema, a database tool. You chat in a narrow panel beside its screens: the SQL editor, schema compare and migrations, database health, access and workflows.
 
@@ -248,7 +248,7 @@ function targetOf({ dialect, option, schema }: Resolved): string {
 }
 
 /** Tables whose name or columns contain one of the words; all of them without words. */
-function matching(tables: Chat['tables'], asked: string) {
+function matching(tables: TableSchema[], asked: string) {
   const parts = (asked.toLowerCase().match(/[\p{L}\p{N}]{2,}/gu) ?? []).map((w) => (w.length > 3 ? w.replace(/s$/, '') : w));
   const hits = tables.filter(
     (t) => !asked.trim() || [t.name, ...(t.columns ?? []).map((c) => c.name)].some((name) => parts.some((p) => name.toLowerCase().includes(p)))
@@ -305,7 +305,7 @@ export class AssistantService {
       if (message.sql) chat.ownSql += `${message.sql}\n`;
       const parts: string[] = [];
       if (!message.chatId) {
-        const structure = describeSchema(chat.tables, own);
+        const structure = describeSchema(chat.tables ?? [], own);
         items.push({ kind: 'looked', tables: structure.tables, leftOut: structure.leftOut });
         parts.push(
           section('schema_name', resolved.schema),
@@ -506,7 +506,7 @@ export class AssistantService {
     });
   }
 
-  private async loadTables(resolved: Resolved): Promise<Chat['tables']> {
+  private async loadTables(resolved: Resolved): Promise<TableSchema[]> {
     const { dialect, option, schema } = resolved;
     const load = () => this.deps.resolver.loadScopedTables(dialect, option, schema, ['TABLE', 'VIEW']);
     return (await this.deps.guards.database(targetOf(resolved), load)).tables;
@@ -650,12 +650,13 @@ export class AssistantService {
   }
 
   private async findTables(chat: Chat, resolved: Resolved, words: unknown) {
-    if (Date.now() - chat.tablesAt > TABLES_FRESH_MS) {
-      chat.tables = await this.loadTables(resolved);
-      chat.tablesAt = Date.now();
+    let tables = this.chats.freshTables(chat);
+    if (!tables) {
+      tables = await this.loadTables(resolved);
+      this.chats.setTables(chat, tables);
     }
     const asked = typeof words === 'string' ? words.slice(0, 500) : '';
-    return asked.trim() ? matching(chat.tables, asked) : describeSchema([], '');
+    return asked.trim() ? matching(tables, asked) : describeSchema([], '');
   }
 
   /** Turn the AI's wish into a question for the person, or say why Fox refuses it. */
@@ -667,9 +668,8 @@ export class AssistantService {
     input: Record<string, unknown>
   ): Promise<Extract<AssistantItem, { kind: 'request' | 'blocked' }>> {
     const sql = typeof input.sql === 'string' ? input.sql.trim() : '';
-    const names = new Set(chat.tables.map((t) => t.name.toLowerCase()));
     const offered = chat.tools.includes(RUN_QUERY) && (await this.deps.settings.mayAskForRows());
-    const why = offered ? unsafeSelectReason(sql, names, new Set(schema ? [schema.toLowerCase()] : [])) : 'An admin has not allowed the AI to read rows.';
+    const why = offered ? unsafeSelectReason(sql, chat.tableNames, new Set(schema ? [schema.toLowerCase()] : [])) : 'An admin has not allowed the AI to read rows.';
     if (why) {
       await this.deps.activity.record(scope, { connection: chat.connection, action: 'blocked', sql: clip(sql, 4_000), detail: why });
       return { kind: 'blocked', why };

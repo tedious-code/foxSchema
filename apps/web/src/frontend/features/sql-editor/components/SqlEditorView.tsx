@@ -17,7 +17,9 @@ import {
   PanelLeftOpen,
   Plus,
   History,
+  Sparkles,
 } from 'lucide-react';
+import { loadAssistantPanel, useAssistant } from '@/features/assistant';
 import { useSyncStore } from '@/features/compare';
 import { SCHEMA_ROUTINE_SCOPE, useSqlEditorStore } from '@/features/sql-editor/state/useSqlEditorStore';
 import { useAuthStore } from '@/platform/authStore';
@@ -34,8 +36,9 @@ import {
   indicesToRun,
   resolveRunStatements,
 } from '@/features/sql-editor/state/sqlEditorTabLogic';
-import { getSelectedSql, setCompletionContextGetter, setSqlMutator } from '../lib/sqlEditorBridge';
+import { getSelectedSql, insertAtCursor, setCompletionContextGetter, setSqlMutator } from '../lib/sqlEditorBridge';
 import { fillVariablesForExplain } from '../lib/explainVariables';
+import { replaceStatement } from '../lib/failedStatementSource';
 import {
   buildExplainSql,
   findSqlHighlightRanges,
@@ -75,6 +78,7 @@ const NO_RUNS: never[] = [];
 const NO_STATEMENTS: string[] = [];
 
 const SqlEditorPane = lazy(() => import('../viewPane'));
+const AssistantPanel = lazy(loadAssistantPanel);
 
 const EditorFallback: React.FC = () => (
   <div
@@ -220,6 +224,12 @@ export const SqlEditorView: React.FC = () => {
   const [explorerCanCreateTable, setExplorerCanCreateTable] = useState(true);
   const [secretsRefreshing, setSecretsRefreshing] = useState(false);
   const [runsOpen, setRunsOpen] = useState(false);
+  const aiEnabled = useAssistant((s) => s.status.enabled);
+  const aiOpen = useAssistant((s) => s.open);
+  const toggleAi = useAssistant((s) => s.toggle);
+  useEffect(() => {
+    void useAssistant.getState().load();
+  }, []);
 
   const cursorPosition = useMemo(() => {
     if (caretOffset == null || caretOffset < 0) return { line: 1, col: 1 };
@@ -1113,6 +1123,22 @@ export const SqlEditorView: React.FC = () => {
           >
             <History className="w-3.5 h-3.5 text-cyan-400" strokeWidth={SQL_ICON_STROKE} /> Runs
           </button>
+          {aiEnabled && (
+            <button
+              type="button"
+              data-testid="sql-ai-btn"
+              aria-pressed={aiOpen}
+              onClick={toggleAi}
+              title="Write, explain or fix SQL with AI. It drafts; you run."
+              className={`flex shrink-0 items-center gap-1 whitespace-nowrap px-2.5 py-1.5 rounded text-[11px] font-semibold transition ${
+                aiOpen
+                  ? 'bg-slate-800 text-violet-300'
+                  : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/60'
+              }`}
+            >
+              <Sparkles className="w-3.5 h-3.5 text-violet-400" strokeWidth={SQL_ICON_STROKE} /> Ask AI
+            </button>
+          )}
 
           {/* Inline Safety & Transaction policy group */}
           <div
@@ -1328,6 +1354,29 @@ export const SqlEditorView: React.FC = () => {
         </div>
       </section>
       <SqlRunsDrawer open={runsOpen} onClose={() => setRunsOpen(false)} />
+      {aiEnabled && aiOpen && (
+        <Suspense fallback={null}>
+          <AssistantPanel
+            connection={firstSelected ?? null}
+            connectionName={connectionName}
+            passwordFor={(id) => getSessionPassword(id) || useSqlEditorStore.getState().sessionPasswords[id] || undefined}
+            sql={runStatements.join('\n\n')}
+            layOut={(sql, id) => formatEditorSql(sql, connections.find((c) => c.id === id)?.dialect ?? 'sql')}
+            onInsert={(sql) => void insertAtCursor(sql)}
+            replaceIn={(original) =>
+              replaceStatement(tab.sql, original, '') === null
+                ? null
+                : (sql) => setSql(replaceStatement(tab.sql, original, sql) ?? tab.sql)
+            }
+            onNewTab={(sql, connectionId) => useSqlEditorStore.getState().openSqlInNewTab(sql, { connectionId })}
+            onCopy={(text) => {
+              void writeClipboard(text).then((ok) =>
+                toast({ tone: ok ? 'success' : 'warning', title: ok ? 'Copied SQL' : 'Copy failed', durationMs: 2_000 })
+              );
+            }}
+          />
+        </Suspense>
+      )}
 
       {pendingWriteConfirm && pendingWriteConfirm.tabId === tab.id && (
         <WriteConfirmDialog

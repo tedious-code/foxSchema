@@ -3,6 +3,20 @@
 Notes for the next release. At ship time, rename this file to that version's
 `RELEASE_<version>.md` and use it as the GitHub Release body.
 
+## New: an AI assistant in the SQL Editor
+
+**Ask AI** writes a query from a question, explains one, or fixes one that failed.
+It drafts; you review and run. It cannot run anything, and Safe mode still asks
+before a write.
+
+- Off until an admin adds their own Claude API key in **Access control → AI**,
+  turns it on and allows each connection. Anthropic bills the key's owner; Fox
+  adds nothing.
+- It gets your question, the SQL, the error message and the names, types and keys
+  of the tables. Never rows, and you see the SQL and error before they are sent.
+
+See the [user guide](../guides/user-guide.md#ask-ai).
+
 ## New: drift alerts
 
 **Drift** on the left rail watches a database on a schedule and alerts you when its

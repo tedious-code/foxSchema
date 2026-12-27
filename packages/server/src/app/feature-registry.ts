@@ -45,6 +45,7 @@ import { sqlEditorFeature } from '../features/sql-editor';
 import { historyFeature } from '../features/history';
 import { sqlTraceFeature } from '../features/sql-trace';
 import { driftFeature } from '../features/drift';
+import { assistantFeature } from '../features/assistant';
 
 export const FEATURES: readonly ServerFeatureModule[] = [
   systemFeature,
@@ -67,6 +68,7 @@ export const FEATURES: readonly ServerFeatureModule[] = [
   historyFeature,
   sqlTraceFeature,
   driftFeature,
+  assistantFeature,
 ];
 
 /** The shared instances features receive: one of each per process. */

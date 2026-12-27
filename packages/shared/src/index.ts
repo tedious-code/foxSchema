@@ -27,3 +27,4 @@ export * from './workflow-types';
 export * from './workflow-constants';
 export * from './ui-bundle';
 export * from './drift';
+export * from './assistant';

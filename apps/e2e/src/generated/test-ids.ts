@@ -597,6 +597,8 @@ export const TestIds = {
       adminSaveRolePerms: 'admin-save-role-perms',
       /** span */
       adminSaveStatus: 'admin-save-status',
+      /** button · AI */
+      adminTabAi: 'admin-tab-ai',
       /** button · Git */
       adminTabGit: 'admin-tab-git',
       /** button · App roles */
@@ -975,6 +977,72 @@ export const TestIds = {
       errorBanner: 'error-banner',
       /** div */
       warningBanner: 'warning-banner',
+    },
+  },
+  assistant: {
+    AssistantPanel: {
+      /** section */
+      sqlAiAnswer: 'sql-ai-answer',
+      /** button · Cmd/Ctrl+Enter */
+      sqlAiAsk: 'sql-ai-ask',
+      /** p */
+      sqlAiChanges: 'sql-ai-changes',
+      /** button · Close AI assistant */
+      sqlAiClose: 'sql-ai-close',
+      /** button · Copy */
+      sqlAiCopy: 'sql-ai-copy',
+      /** pre */
+      sqlAiDraft: 'sql-ai-draft',
+      /** textarea */
+      sqlAiError: 'sql-ai-error',
+      /** button · Insert in editor */
+      sqlAiInsert: 'sql-ai-insert',
+      /** button · Open in new tab */
+      sqlAiNewTab: 'sql-ai-new-tab',
+      /** p */
+      sqlAiNotAllowed: 'sql-ai-not-allowed',
+      /** aside · AI assistant */
+      sqlAiPanel: 'sql-ai-panel',
+      /** div */
+      sqlAiProblem: 'sql-ai-problem',
+      /** textarea */
+      sqlAiQuestion: 'sql-ai-question',
+      /** button · Replace in editor */
+      sqlAiReplace: 'sql-ai-replace',
+      /** p */
+      sqlAiSends: 'sql-ai-sends',
+      /** button · Thinking… Stop */
+      sqlAiStop: 'sql-ai-stop',
+      /** pre */
+      sqlAiSubject: 'sql-ai-subject',
+      /** button */
+      sqlAiTask: (id: string | number) => `sql-ai-task-${id}`,
+    },
+    AssistantSettingsPanel: {
+      /** input */
+      adminAiConnection: (id: string | number) => `admin-ai-connection-${id}`,
+      /** input */
+      adminAiEnabled: 'admin-ai-enabled',
+      /** input · Claude API key */
+      adminAiKey: 'admin-ai-key',
+      /** a */
+      adminAiKeyLink: 'admin-ai-key-link',
+      /** button · Remove */
+      adminAiKeyRemove: 'admin-ai-key-remove',
+      /** button · Hold to show password */
+      adminAiKeyReveal: 'admin-ai-key-reveal',
+      /** button · Save */
+      adminAiKeySave: 'admin-ai-key-save',
+      /** button · Test */
+      adminAiKeyTest: 'admin-ai-key-test',
+      /** select · Model */
+      adminAiModel: 'admin-ai-model',
+      /** div · Connections it may use */
+      adminAiSettings: 'admin-ai-settings',
+    },
+    FixWithAiButton: {
+      /** button · Fix with AI */
+      sqlErrorFixAi: 'sql-error-fix-ai',
     },
   },
   auth: {
@@ -3117,6 +3185,8 @@ export const TestIds = {
       sqlWorkspaceScriptsTab: 'sql-workspace-scripts-tab',
     },
     SqlEditorView: {
+      /** button · Write, explain or fix SQL with AI. It drafts; you run. */
+      sqlAiBtn: 'sql-ai-btn',
       /** button · Save current query as a bookmark (uses the tab title) */
       sqlBookmarkSave: 'sql-bookmark-save',
       /** button · Bookmark this query (uses the tab title) (Cmd/Ctrl+S) */
@@ -5519,6 +5589,16 @@ export type TestId =
   | 'admin-access-panel'
   | `admin-active-${string}`
   | 'admin-add-user'
+  | `admin-ai-connection-${string}`
+  | 'admin-ai-enabled'
+  | 'admin-ai-key'
+  | 'admin-ai-key-link'
+  | 'admin-ai-key-remove'
+  | 'admin-ai-key-reveal'
+  | 'admin-ai-key-save'
+  | 'admin-ai-key-test'
+  | 'admin-ai-model'
+  | 'admin-ai-settings'
   | `admin-change-password-${string}`
   | 'admin-change-password-modal'
   | 'admin-confirm-password'
@@ -5569,6 +5649,7 @@ export type TestId =
   | 'admin-save-role-perms'
   | 'admin-save-status'
   | 'admin-sign-in-settings'
+  | 'admin-tab-ai'
   | 'admin-tab-git'
   | 'admin-tab-roles'
   | 'admin-tab-sign-in'
@@ -6852,6 +6933,25 @@ export type TestId =
   | `source-saved-select-option-${string}`
   | 'source-saved-select-trigger'
   | 'sql-add-connection-btn'
+  | 'sql-ai-answer'
+  | 'sql-ai-ask'
+  | 'sql-ai-btn'
+  | 'sql-ai-changes'
+  | 'sql-ai-close'
+  | 'sql-ai-copy'
+  | 'sql-ai-draft'
+  | 'sql-ai-error'
+  | 'sql-ai-insert'
+  | 'sql-ai-new-tab'
+  | 'sql-ai-not-allowed'
+  | 'sql-ai-panel'
+  | 'sql-ai-problem'
+  | 'sql-ai-question'
+  | 'sql-ai-replace'
+  | 'sql-ai-sends'
+  | 'sql-ai-stop'
+  | 'sql-ai-subject'
+  | `sql-ai-task-${string}`
   | `sql-bookmark-delete-${string}`
   | 'sql-bookmark-install-samples'
   | `sql-bookmark-open-${string}`
@@ -6922,6 +7022,7 @@ export type TestId =
   | 'sql-editor-tabs'
   | 'sql-editor-tx-mode'
   | 'sql-editor-view'
+  | 'sql-error-fix-ai'
   | 'sql-explain-btn'
   | 'sql-explain-clear-focus'
   | 'sql-explain-close'

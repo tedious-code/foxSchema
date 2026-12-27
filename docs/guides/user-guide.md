@@ -984,6 +984,39 @@ passwords are masked in it (`PASSWORD '***'`, `IDENTIFIED BY '***'`, Redis
 
 Switch back to **Compare** anytime to compare and migrate schemas.
 
+### Ask AI
+
+**Ask AI** in the toolbar opens a panel with three tasks:
+
+- **Write**: say what the query should find.
+- **Explain**: what the selected SQL does, and any problem in it.
+- **Fix**: why a statement failed, and a corrected one. **Fix with AI** under a
+  failed statement opens it filled in.
+
+It drafts, you run. **Insert in editor**, **Replace in editor** or **Open in new
+tab** puts a draft where you can read it; your permissions and Safe mode apply when
+you run it. AI can be wrong, so check a draft before you use it.
+
+**What is sent.** Fox sends Anthropic your question, the SQL, the error message and
+the names, types, keys and indexes of the tables in that connection's schema. It
+never sends rows, column defaults, or view and routine bodies. SQL and error messages can
+contain a value, so the panel shows both first, and you can edit the error.
+`${{variables}}` are sent as their names. In a large schema the tables you name go
+first, and the panel says how many did not fit.
+
+**Turn it on** (admin): **Access control → AI**.
+
+1. Paste an API key from the [Claude Console](https://platform.claude.com/settings/keys)
+   and save it. Fox stores it encrypted and never shows it again. Anthropic bills its
+   owner for everyone's questions, so set a spend limit there.
+2. Turn the assistant on.
+3. Tick the connections it may use, in each workspace. New connections stay off.
+
+People need the rights to run queries and browse the schema. The Demo role cannot use it. Each person can ask 10 questions a minute. Claude Opus 5.6, the default
+model, needs an Anthropic account that allows 30-day data retention; choose another
+model if yours does not. To reach Anthropic through your own gateway, set
+`FOX_ANTHROPIC_URL` on the server.
+
 ## Utilities
 
 Left rail **Utils** — a workspace of its own, not a SQL Editor sidebar. Pick one

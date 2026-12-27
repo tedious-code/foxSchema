@@ -85,11 +85,9 @@ describe('listDialectDataTypes', () => {
     expect(varchar?.integerLike).toBe(false);
   });
 
-  it('defaultDialectColumnType prefers varchar(255) (and nvarchar(255) on SQL Server family)', () => {
+  it('defaultDialectColumnType prefers varchar(255)', () => {
     expect(defaultDialectColumnType('postgres')).toBe('varchar(255)');
     expect(defaultDialectColumnType('mysql')).toBe('varchar(255)');
-    expect(defaultDialectColumnType('sqlserver')).toBe('nvarchar(255)');
-    expect(defaultDialectColumnType('azuresql')).toBe('nvarchar(255)');
   });
 
   it.each(['sqlserver', 'azuresql'])('offers both VARCHAR and NVARCHAR on %s, and starts with varchar(255)', (dialect) => {

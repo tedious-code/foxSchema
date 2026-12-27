@@ -40,6 +40,25 @@ export function markPasswordlessSession(connectionId: string): void {
   passwordlessSessions.add(connectionId);
 }
 
+/**
+ * Forget the confirmed blank password, so the prompt comes back: the database
+ * refused it, or the connection was edited. Without this a wrong blank stuck
+ * until the page was reloaded.
+ */
+export function forgetPasswordlessSession(connectionId: string): void {
+  passwordlessSessions.delete(connectionId);
+}
+
+/** What the engines say when a sign-in is refused. */
+const SIGN_IN_REFUSED =
+  /password|authentication|access denied|login failed|not authenticated|\b28P01\b|\bNOAUTH\b|\bWRONGPASS\b|ORA-01017|SQL30082N/i;
+
+/** A request on a connection failed; if the sign-in was refused, stop assuming it needs no password. */
+export function noteConnectionError(connectionId: unknown, message: string): void {
+  if (typeof connectionId !== 'string' || !passwordlessSessions.has(connectionId)) return;
+  if (SIGN_IN_REFUSED.test(message)) forgetPasswordlessSession(connectionId);
+}
+
 /** True when the user explicitly chose to connect without a password this session. */
 export function isPasswordlessSession(connectionId: string): boolean {
   if (!connectionId) return false;

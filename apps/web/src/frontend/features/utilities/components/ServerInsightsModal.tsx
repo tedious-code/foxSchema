@@ -51,7 +51,8 @@ import {
 import { useSyncStore } from '@/features/compare';
 import { useSqlEditorStore } from '@/features/sql-editor/state';
 import { useAuthStore } from '@/platform/authStore';
-import { PROVIDER_SETTINGS, needsSessionPassword } from '@/shared/lib/provider-settings';
+import { PROVIDER_SETTINGS } from '@/shared/lib/provider-settings';
+import { needsSessionPassword } from '@/shared/lib/passwordPrompt';
 import { IndexManagementModal } from './IndexManagementModal';
 import { LockBlockingTree } from './LockBlockingTree';
 import { sectionLabelCls } from '@/shared/components/surfaces';

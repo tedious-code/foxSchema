@@ -300,6 +300,14 @@ export const DataMigrateBar: React.FC<Props> = ({
     [selected.ops, selectedSyncKeys]
   );
 
+  /** Key columns the destination will number itself: the copy is then a new row, not the same one. */
+  const renumberedKeys =
+    !includeIdentity && filtered.ops.some((o) => o.op === 'insert')
+      ? [...editability.identityColumns].filter((c) =>
+          keyNames.some((k) => k.toLowerCase() === c.toLowerCase())
+        )
+      : [];
+
   const syncAll = () => {
     if (!onSelectedSyncKeysChange) return;
     onSelectedSyncKeysChange(new Set(diffKeyLabelsForOps(classification, opsEnabled)));
@@ -509,8 +517,7 @@ export const DataMigrateBar: React.FC<Props> = ({
       }
 
       // Where a sequence backs the column, writing an id explicitly does not
-      // advance it. That is handled below for every insert, not only here:
-      // a Postgres SERIAL id is written with Include identity off too.
+      // advance it. That is handled below, from the columns really written.
     }
 
     // Sequence-backed columns the inserts write. The server advances their
@@ -1181,6 +1188,16 @@ export const DataMigrateBar: React.FC<Props> = ({
           />
           Include identity / IDs
         </label>
+        {renumberedKeys.length > 0 && (
+          <span
+            role="note"
+            data-testid={`sql-data-migrate-renumber-${statementIndex}`}
+            className="text-amber-300"
+          >
+            Added rows get a new {renumberedKeys.join(', ')} here. Rows that point at the old value will not match,
+            and running this again adds them again. Turn on Include identity / IDs to keep the source values.
+          </span>
+        )}
       </div>
 
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-semibold text-slate-400">

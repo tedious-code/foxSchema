@@ -2429,6 +2429,8 @@ export const TestIds = {
       sqlDataMigrateProgress: 'sql-data-migrate-progress',
       /** button */
       sqlDataMigrateProgressClose: 'sql-data-migrate-progress-close',
+      /** span */
+      sqlDataMigrateRenumber: (statementIndex: string | number) => `sql-data-migrate-renumber-${statementIndex}`,
       /** button · Reverse successful ops from the last Backup snapshot */
       sqlDataMigrateRestore: (statementIndex: string | number) => `sql-data-migrate-restore-${statementIndex}`,
       /** span */
@@ -6709,6 +6711,7 @@ export type TestId =
   | 'sql-data-migrate-preview-modal'
   | 'sql-data-migrate-progress'
   | 'sql-data-migrate-progress-close'
+  | `sql-data-migrate-renumber-${string}`
   | `sql-data-migrate-restore-${string}`
   | `sql-data-migrate-route-${string}`
   | `sql-data-migrate-row-edit-off-${string}`

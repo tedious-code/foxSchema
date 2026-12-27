@@ -1301,6 +1301,7 @@ Every control has a test ID: **1312** buttons, text boxes, selects and textareas
   - `sql-data-migrate-preview-modal` · div · Preview migrate SQL
   - `sql-data-migrate-progress` · div
   - `sql-data-migrate-progress-close` · button
+  - `sql-data-migrate-renumber-{statementIndex}` · span
   - `sql-data-migrate-restore-{statementIndex}` · button · Reverse successful ops from the last Backup snapshot
   - `sql-data-migrate-route-{statementIndex}` · span
   - `sql-data-migrate-row-edit-off-{statementIndex}` · p

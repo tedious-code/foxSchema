@@ -70,7 +70,6 @@ import {
 import type { InboundForeignKey } from '@/shared/lib/tablePreview';
 import {
   getSessionPassword,
-  isPasswordlessSession,
   markPasswordlessSession,
   sessionPasswordMap,
   setSessionPassword,
@@ -82,14 +81,6 @@ function sessionPasswordFor(
   map: Record<string, string>
 ): string | undefined {
   return getSessionPassword(connectionId) || map[connectionId] || undefined;
-}
-
-function connectionNeedsPassword(
-  conn: { id: string; hasPassword?: boolean; dialect: string; authMethod?: string; username?: string },
-  map: Record<string, string>
-): boolean {
-  if (isPasswordlessSession(conn.id)) return false;
-  return needsSessionPassword(conn, sessionPasswordFor(conn.id, map));
 }
 import { mergeVaultSecretsIntoVariables } from '@/features/sql-editor/lib/mergeVaultSecrets';
 import {
@@ -110,7 +101,7 @@ import {
   type SqlVariableKind,
   type VariableOverride,
 } from '@/shared/lib/sql-variables';
-import { needsSessionPassword } from '@/shared/lib/provider-settings';
+import { needsSessionPassword } from '@/shared/lib/passwordPrompt';
 import { useSyncStore } from '@/features/compare';
 import { SQL_EDITOR_PERSIST_KEY, SQL_EDITOR_PERSIST_VERSION, useRecentQueries } from './recentQueries';
 import { workspaceEditorStorage } from '@/shared/lib/editorWorkspaceStorage';
@@ -758,7 +749,7 @@ export const useSqlEditorStore = create<SqlEditorState>()(
         // A file database has no password to be missing. Prompting for one
         // left the destination checkbox refusing to tick, so SQLite could not
         // be run against at all.
-        if (conn && connectionNeedsPassword(conn, sessionPasswords)) {
+        if (conn && needsSessionPassword(conn, sessionPasswordFor(conn.id, sessionPasswords))) {
           set({
             pendingPassword: {
               id,
@@ -779,7 +770,7 @@ export const useSqlEditorStore = create<SqlEditorState>()(
         const tab = tabs.find((t) => t.id === activeTabId);
         if (!tab || !id) return;
         const conn = useSyncStore.getState().connections.find((c) => c.id === id);
-        if (conn && connectionNeedsPassword(conn, sessionPasswords)) {
+        if (conn && needsSessionPassword(conn, sessionPasswordFor(conn.id, sessionPasswords))) {
           set({
             pendingPassword: {
               id,
@@ -1043,7 +1034,7 @@ export const useSqlEditorStore = create<SqlEditorState>()(
         }
 
         const { sessionPasswords } = get();
-        if (connectionNeedsPassword(conn, sessionPasswords)) {
+        if (needsSessionPassword(conn, sessionPasswordFor(conn.id, sessionPasswords))) {
           set({
             pendingPassword: {
               id: connectionId,
@@ -1208,7 +1199,7 @@ export const useSqlEditorStore = create<SqlEditorState>()(
           connections = [LOCAL_CODE_RUN_TARGET];
         }
 
-        const needingPassword = connections.find((c) => connectionNeedsPassword(c, sessionPasswords));
+        const needingPassword = connections.find((c) => needsSessionPassword(c, sessionPasswordFor(c.id, sessionPasswords)));
         if (needingPassword) {
           set({
             pendingPassword: {

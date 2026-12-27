@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { needsSessionPassword } from '@/shared/lib/provider-settings';
+import { needsSessionPassword } from '@/shared/lib/passwordPrompt';
 
 /**
  * Whether a saved connection can be silently re-tested after a credential

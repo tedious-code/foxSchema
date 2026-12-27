@@ -21,14 +21,13 @@ import { toast } from '@/platform/toastStore';
 import { loadConnectionModal } from '@/features/connections';
 import { captureSchema } from '@/features/lokee-weave';
 import { DiffBriefingChips, TYPE_META, TYPE_ORDER, diffBriefing } from '@/features/schema-diff';
-import { needsSessionPassword } from '@/shared/lib/provider-settings';
+import { needsSessionPassword } from '@/shared/lib/passwordPrompt';
 import { schemaCompareBlocker } from '@/shared/lib/dialect-features';
 import { MountWhenOpened } from '@/shared/components/MountWhenOpened';
 import { PasswordInput } from '@/shared/components/PasswordInput';
 import { COMPARE_PAIRS_KEY, userStorageKey } from '@/shared/lib/editorWorkspaceStorage';
 import {
   getSessionPassword,
-  isPasswordlessSession,
   markPasswordlessSession,
   setSessionPassword,
 } from '@/shared/lib/sessionPasswords';
@@ -161,10 +160,6 @@ export const CompareToolbarStart: React.FC = () => {
         (cfg.connectionId === id && cfg.option?.password ? cfg.option.password : undefined);
       if (existing) {
         applySavedConnection(side, id, existing);
-        return;
-      }
-      if (isPasswordlessSession(id)) {
-        applySavedConnection(side, id);
         return;
       }
       setPendingPassword({ side, id, name: conn.name });

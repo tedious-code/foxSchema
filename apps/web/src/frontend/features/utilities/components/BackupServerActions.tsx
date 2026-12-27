@@ -25,7 +25,7 @@ import { useAuthStore } from '@/platform/authStore';
 import { useSqlEditorStore } from '@/features/sql-editor/state';
 import type { useSyncStore } from '@/features/compare';
 import { executeSql } from '@/shared/api/sqlApi';
-import { needsSessionPassword } from '@/shared/lib/provider-settings';
+import { needsSessionPassword } from '@/shared/lib/passwordPrompt';
 import { dialectLabel } from '@/shared/lib/dialectLabel';
 
 type Connection = ReturnType<typeof useSyncStore.getState>['connections'][number];

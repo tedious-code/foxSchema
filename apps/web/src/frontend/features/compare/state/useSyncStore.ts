@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { buildBrowseResult } from '@/shared/lib/browse';
-import { needsSessionPassword } from '@/shared/lib/provider-settings';
+import { needsSessionPassword } from '@/shared/lib/passwordPrompt';
 import { schemaCompareBlocker } from '@/shared/lib/dialect-features';
 import {
   testConnection as apiTestConnection,
@@ -26,7 +26,7 @@ import { useUiStore } from '@/platform/uiStore';
 import {
   clearSessionPassword,
   getSessionPassword,
-  isPasswordlessSession,
+  forgetPasswordlessSession,
   sessionPasswordMap,
   setSessionPassword,
 } from '@/shared/lib/sessionPasswords';
@@ -324,7 +324,7 @@ export const useSyncStore = create<SyncState>()(
         // connected to disconnected on every credential reload — saving any
         // other connection knocked the source offline with no way back but
         // reconnecting by hand.
-        const canRetest = isPasswordlessSession(id) || !needsSessionPassword(conn, sessionPassword);
+        const canRetest = !needsSessionPassword(conn, sessionPassword);
         if (side === 'source') {
           patch.selectedSourceConnectionId = id;
           patch.sourceConfig = config;
@@ -358,6 +358,7 @@ export const useSyncStore = create<SyncState>()(
 
   updateConnection: async (id, input) => {
     const updated = await apiUpdateConnection(id, input);
+    forgetPasswordlessSession(id);
     await get().loadConnections();
     return updated;
   },

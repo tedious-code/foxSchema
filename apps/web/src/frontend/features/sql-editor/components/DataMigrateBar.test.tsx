@@ -420,6 +420,14 @@ describe('Data migrate sequence resync', () => {
     );
   });
 
+  it('says when the destination will renumber a key, until Include identity is on', () => {
+    editorState.schemaCache = { dest: { status: 'ready', tables: [serialUsers] } };
+    render(<Harness destDialect="postgres" />);
+    expect(screen.getByTestId('sql-data-migrate-renumber-0').textContent).toContain('new id');
+    fireEvent.click(screen.getByTestId('sql-data-migrate-identity-0'));
+    expect(screen.queryByTestId('sql-data-migrate-renumber-0')).toBeNull();
+  });
+
   it('sends nothing when no insert writes a sequence-backed column', async () => {
     editorState.schemaCache = { dest: { status: 'ready', tables: [users] } };
     apiExecuteDataMigrate.mockReset();

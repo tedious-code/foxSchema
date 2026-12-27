@@ -27,6 +27,7 @@
 import { WORKSPACE_UNAVAILABLE_HEADER, type ErrorCode } from '@foxschema/shared';
 import { getApiBase, parseJsonBody } from './apiBase';
 import { activeEditorWorkspaceId } from '../lib/editorWorkspaceStorage';
+import { noteConnectionError } from '../lib/sessionPasswords';
 
 /** A request that reached the server and came back as a failure. */
 export class ApiError extends Error {
@@ -153,8 +154,10 @@ async function request<T>(
   );
   if (!res.ok) {
     const payload = data as { error?: string; code?: ErrorCode; fields?: never };
+    const message = payload.error || res.statusText || `Request failed (${res.status})`;
+    noteConnectionError((body as { connectionId?: unknown } | undefined)?.connectionId, message);
     throw new ApiError(
-      payload.error || res.statusText || `Request failed (${res.status})`,
+      message,
       res.status,
       payload.code,
       payload.fields

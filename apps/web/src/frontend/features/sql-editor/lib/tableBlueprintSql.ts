@@ -649,12 +649,12 @@ export function listDialectDataTypes(dialectName: string): DialectDataTypeOption
   return out;
 }
 
-/** Default column type for a new column in this dialect (varchar(255) / nvarchar(255) or closest). */
+/** Default column type for a new column in this dialect (varchar(255) or closest). */
 export function defaultDialectColumnType(dialectName: string): string {
   const types = listDialectDataTypes(dialectName);
   const varchar =
-    types.find((t) => /^n?varchar\(255\)$/i.test(t.value)) ||
-    types.find((t) => /^n?varchar/i.test(t.value)) ||
+    types.find((t) => /^varchar\(255\)$/i.test(t.value)) ||
+    types.find((t) => /^varchar/i.test(t.value)) ||
     types.find((t) => t.group === 'Text');
   return varchar?.value ?? 'varchar(255)';
 }

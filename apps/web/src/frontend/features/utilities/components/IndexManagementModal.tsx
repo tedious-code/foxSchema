@@ -53,7 +53,8 @@ import { useAuthStore } from '@/platform/authStore';
 import { toast } from '@/platform/toastStore';
 import { writeClipboard } from '@/shared/utils/clipboard';
 import type { IndexInfo, TableSchema } from '@/shared/lib/types';
-import { PROVIDER_SETTINGS, needsSessionPassword } from '@/shared/lib/provider-settings';
+import { PROVIDER_SETTINGS } from '@/shared/lib/provider-settings';
+import { needsSessionPassword } from '@/shared/lib/passwordPrompt';
 import {
   DEFAULT_INDEX_MGMT_SORT,
   averageFragmentation,

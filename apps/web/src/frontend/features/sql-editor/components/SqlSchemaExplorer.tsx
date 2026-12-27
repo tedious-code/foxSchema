@@ -31,8 +31,7 @@ import { TableBlueprintModal, type BlueprintMode } from './TableBlueprintModal';
 import { MissingDriverBanner } from './MissingDriverBanner';
 import { isScriptableObject, objectSourceScript } from '../lib/objectSourceScript';
 import { fetchDbaUtility } from '@/shared/api/schemaApi';
-import { needsSessionPassword } from '@/shared/lib/provider-settings';
-import { isPasswordlessSession } from '@/shared/lib/sessionPasswords';
+import { needsSessionPassword } from '@/shared/lib/passwordPrompt';
 import {
   dialectSupportsDbaUtility,
   formatBytes,
@@ -259,7 +258,7 @@ export const SqlSchemaExplorer = forwardRef<
       return;
     }
     // File dialects carry no password; waiting for one never resolved.
-    if (!isPasswordlessSession(conn.id) && needsSessionPassword(conn, sessionPassword)) return;
+    if (needsSessionPassword(conn, sessionPassword)) return;
     let cancelled = false;
     void fetchDbaUtility(
       { connectionId: explorerId, password: sessionPassword },

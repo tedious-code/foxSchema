@@ -2577,6 +2577,8 @@ export const TestIds = {
       blueprintIndexRow: (name: string | number) => `blueprint-index-row-${name}`,
     },
     ExplainPlanModal: {
+      /** button · Clear focus */
+      sqlExplainClearFocus: 'sql-explain-clear-focus',
       /** button · Close execution plan */
       sqlExplainClose: 'sql-explain-close',
       /** button */
@@ -2585,6 +2587,10 @@ export const TestIds = {
       sqlExplainError: 'sql-explain-error',
       /** button · Close */
       sqlExplainFooterClose: 'sql-explain-footer-close',
+      /** button */
+      sqlExplainHotspot: (idx: string | number) => `sql-explain-hotspot-${idx}`,
+      /** section · Top bottlenecks */
+      sqlExplainHotspots: 'sql-explain-hotspots',
       /** div · Execution Plan */
       sqlExplainModal: 'sql-explain-modal',
       /** button · Raw */
@@ -2593,8 +2599,16 @@ export const TestIds = {
       sqlExplainModeTree: 'sql-explain-mode-tree',
       /** div */
       sqlExplainNode: (id: string | number) => `sql-explain-node-${id}`,
+      /** span */
+      sqlExplainPlanBadge: 'sql-explain-plan-badge',
       /** pre */
       sqlExplainRaw: 'sql-explain-raw',
+      /** button · Executes this read-only SELECT query to measure real execution time and row counts */
+      sqlExplainRunAnalyze: 'sql-explain-run-analyze',
+      /** pre */
+      sqlExplainSqlPreview: 'sql-explain-sql-preview',
+      /** button */
+      sqlExplainSqlSpan: (spanIndex: string | number) => `sql-explain-sql-span-${spanIndex}`,
       /** button · View raw plan */
       sqlExplainSwitchRaw: 'sql-explain-switch-raw',
     },
@@ -6875,15 +6889,22 @@ export type TestId =
   | 'sql-editor-tx-mode'
   | 'sql-editor-view'
   | 'sql-explain-btn'
+  | 'sql-explain-clear-focus'
   | 'sql-explain-close'
   | 'sql-explain-copy'
   | 'sql-explain-error'
   | 'sql-explain-footer-close'
+  | `sql-explain-hotspot-${string}`
+  | 'sql-explain-hotspots'
   | 'sql-explain-modal'
   | 'sql-explain-mode-raw'
   | 'sql-explain-mode-tree'
   | `sql-explain-node-${string}`
+  | 'sql-explain-plan-badge'
   | 'sql-explain-raw'
+  | 'sql-explain-run-analyze'
+  | 'sql-explain-sql-preview'
+  | `sql-explain-sql-span-${string}`
   | 'sql-explain-switch-raw'
   | `sql-explorer-col-insert-${string}-${string}`
   | `sql-explorer-col-select-${string}-${string}`

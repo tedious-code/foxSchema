@@ -56,7 +56,7 @@ export function ForeignKeysSection({
         )}
       </div>
       <div className="bg-violet-950/20 border border-violet-400/25 rounded-xl overflow-hidden">
-        {existing.length === 0 && pending.length === 0 && !adding ? (
+        {existing.length === 0 && droppedNames.size === 0 && pending.length === 0 && !adding ? (
           <p className="px-3 py-3 text-[12px] text-slate-500">
             {support.createInline || support.alterAdd
               ? 'No foreign keys — link one or more columns to another table’s key.'

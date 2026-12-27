@@ -220,7 +220,7 @@ export function createEditorRoutes(deps: EditorRouteDeps): Router {
   // called next(), so the request hung with no error and no response.
   const writeIdempotency = idempotency();
   router.post('/sql/execute', reads, sqlExecuteLimiter, writeIdempotency, async (req: AppRequest, res: FastifyReply) => {
-    const { statements, maxRows, offset, params, datagridAction, seek, orderBy, stopOnError, transaction, session, ...ref } = req.body as ConnectionRef & {
+    const { statements, maxRows, offset, params, datagridAction, seek, orderBy, stopOnError, transaction, session, cancelOnClose, ...ref } = req.body as ConnectionRef & {
       /**
        * The editor tab's session: every statement sent with the same id runs
        * on one dedicated connection, so a BEGIN, the statements after it and
@@ -241,6 +241,11 @@ export function createEditorRoutes(deps: EditorRouteDeps): Router {
       transaction?: unknown;
       /** Data Peek / query-result grid CRUD — requires editor.datagrid.*. */
       datagridAction?: unknown;
+      /**
+       * The caller has a Stop button: closing the request cancels what runs.
+       * Opt-in, so a dropped connection does not cut short anyone else's write.
+       */
+      cancelOnClose?: unknown;
     };
     if (!Array.isArray(statements) || statements.length === 0) {
       sendError(res, 'invalid_input', 'statements[] is required.');
@@ -375,6 +380,15 @@ export function createEditorRoutes(deps: EditorRouteDeps): Router {
       sendError(res, 'unavailable', 'Editor sessions are not available on this server. Nothing was run.');
       return;
     }
+    // `close` also fires after a normal reply; only an unfinished one is a Stop.
+    const stop = new AbortController();
+    const onClose = () => {
+      if (!res.raw.writableFinished) stop.abort();
+    };
+    if (cancelOnClose === true) {
+      if (res.raw.destroyed) stop.abort();
+      else res.raw.once('close', onClose);
+    }
     try {
       // Apply the saved connection's schema (CURRENT SCHEMA / search_path) so
       // unqualified names like ORDERS resolve to DEMO.ORDERS, not USER.ORDERS.
@@ -393,6 +407,7 @@ export function createEditorRoutes(deps: EditorRouteDeps): Router {
         transaction: transaction === true,
         orderBy: parsedOrder.value,
         readOnly: mayOnlyRead(authed),
+        ...(cancelOnClose === true ? { signal: stop.signal } : {}),
       });
       reportActivity(deps.sqlActivity, ref.connectionId, resolved.option, statements as string[], outcome.results);
       res.send(outcome.session ? { results: outcome.results, session: outcome.session } : { results: outcome.results });
@@ -402,6 +417,8 @@ export function createEditorRoutes(deps: EditorRouteDeps): Router {
         return;
       }
       sendThrown(res, error, 'Query execution failed');
+    } finally {
+      if (cancelOnClose === true) res.raw.off('close', onClose);
     }
   });
 

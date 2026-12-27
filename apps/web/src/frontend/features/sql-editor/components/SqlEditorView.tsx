@@ -35,6 +35,7 @@ import {
   resolveRunStatements,
 } from '@/features/sql-editor/state/sqlEditorTabLogic';
 import { getSelectedSql, setCompletionContextGetter, setSqlMutator } from '../lib/sqlEditorBridge';
+import { fillVariablesForExplain } from '../lib/explainVariables';
 import {
   buildExplainSql,
   findSqlHighlightRanges,
@@ -454,19 +455,6 @@ export const SqlEditorView: React.FC = () => {
       const primaryConn = firstSelected;
       if (!primaryConn) return;
       const stmt = (overrideSql ?? runStatements[0] ?? statements[0] ?? tab.sql).trim();
-      const built = buildExplainSql(stmt, primaryConn.dialect, { analyze });
-      if ('error' in built) {
-        setExplainState({
-          open: true,
-          loading: false,
-          analyzing: false,
-          error: built.error,
-          plan: null,
-          sql: stmt,
-        });
-        return;
-      }
-
       if (explainAbortRef.current) {
         explainAbortRef.current.abort();
       }
@@ -489,6 +477,26 @@ export const SqlEditorView: React.FC = () => {
 
       void (async () => {
         try {
+          const filled = await fillVariablesForExplain({
+            statement: stmt,
+            connectionId: primaryConn.id,
+            variables: useSqlEditorStore.getState().variables,
+            canReadSecrets: useAuthStore.getState().can('secrets.view'),
+          });
+          if (controller.signal.aborted) return;
+          const built =
+            'error' in filled ? filled : buildExplainSql(filled.sql, primaryConn.dialect, { analyze });
+          if ('error' in built) {
+            setExplainState({
+              open: true,
+              loading: false,
+              analyzing: false,
+              error: built.error,
+              plan: null,
+              sql: stmt,
+            });
+            return;
+          }
           const execRes = usesServerExplainEndpoint(primaryConn.dialect)
             ? await explainSql(
                 { connectionId: primaryConn.id, password },

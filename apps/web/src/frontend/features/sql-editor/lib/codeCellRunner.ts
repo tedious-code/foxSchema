@@ -57,6 +57,8 @@ export type RunCodeCellArgs = {
   beam?: BeamEndpointPayload[];
   /** Mirrors Safe mode; the server rejects writes from `sql` when false. */
   allowWrites?: boolean;
+  /** Stop: ends a server cell. Browser cells end at their own time limit. */
+  signal?: AbortSignal;
 };
 
 /**
@@ -245,7 +247,7 @@ export async function runCodeCell(
         ref: args.ref,
         beam: args.beam,
         allowWrites: args.allowWrites,
-      });
+      }, args.signal);
       return { result, directives: prepared.directives };
     } catch (error: unknown) {
       return {

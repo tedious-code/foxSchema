@@ -129,9 +129,6 @@ FOX_IT_DB=1 npx vitest run --project unit packages/server/src/features/migration
 
 - Engines that are down are skipped by name. Start about five at a time.
 - `FOX_IT_PAIRS=postgres:mysql,sqlite:*` runs only those pairs.
-- A step skipped with `known gap: ...` hit a fault in Fox listed in `KNOWN_GAPS`
-  in that file. It is not a pass. When you fix one, the last test fails until
-  you remove its entry.
 - ClickHouse, DuckDB, Redshift, Azure SQL, Redis and MongoDB are not covered.
 
 ## Containers that make a pass meaningless

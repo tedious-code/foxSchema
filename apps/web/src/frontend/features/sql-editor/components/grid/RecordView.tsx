@@ -300,7 +300,7 @@ export const RecordView: React.FC<RecordViewProps> = ({
             aria-label="Filter columns"
             data-testid="sql-record-search"
             disabled={!hasRows}
-            className="w-full rounded-lg border border-slate-800 bg-slate-950 py-1 pl-8 pr-7 text-[11px] text-slate-200 placeholder:text-slate-500 focus:border-cyan-500/60 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50 accent-focus"
+            className="w-full rounded-lg border border-slate-800 bg-slate-950 py-1 pl-8 pr-7 text-[11px] text-slate-200 placeholder:text-slate-500 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50 accent-focus"
           />
           {searchQuery.length > 0 && (
             <button

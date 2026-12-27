@@ -39,6 +39,8 @@ const storeState = vi.hoisted(() => ({
 }));
 
 vi.mock('@/features/sql-editor/state/useSqlEditorStore', () => ({
+  // Two per request, so a three-row save takes two of them.
+  SQL_EXECUTE_BATCH_STATEMENTS: 2,
   useSqlEditorStore: Object.assign(
     (selector: (state: typeof storeState) => unknown) => selector(storeState),
     {
@@ -330,5 +332,87 @@ describe('DataGrid Phase 2 — Record View & Staged Inline Editing', () => {
     // Discard all clears staged edits and hides the bar
     fireEvent.click(screen.getByTestId('sql-grid-pending-discard'));
     expect(screen.queryByTestId('sql-grid-pending-bar')).toBeNull();
+  });
+
+  const editCell = (row: number, col: number, value: string) => {
+    fireEvent.doubleClick(screen.getByTestId(`sql-row-${row}`).querySelectorAll('td')[col]!);
+    const input = screen.getByTestId('sql-grid-inline-input');
+    fireEvent.change(input, { target: { value } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+  };
+  const OK = { ok: true, columns: [], rows: [], rowCount: 1, truncated: false, durationMs: 1 };
+
+  it('stages nothing when a NULL cell is opened and left alone', () => {
+    render(<EditableGridHarness />);
+    fireEvent.doubleClick(screen.getByTestId('sql-row-2').querySelectorAll('td')[3]!);
+    fireEvent.blur(screen.getByTestId('sql-grid-inline-input'));
+    expect(screen.queryByTestId('sql-grid-inline-input')).toBeNull();
+    expect(screen.queryByTestId('sql-grid-pending-bar')).toBeNull();
+  });
+
+  it('writes a cleared cell as NULL, and refuses it on a NOT NULL column', async () => {
+    storeState.safeMode = false;
+    render(<EditableGridHarness />);
+    editCell(0, 2, '');
+    fireEvent.click(screen.getByTestId('sql-grid-pending-commit'));
+    await waitFor(() => expect(screen.getByTestId('sql-grid-pending-error').textContent).toContain('NOT NULL'));
+    expect(executeSqlMock).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId('sql-grid-pending-discard'));
+
+    editCell(0, 3, '');
+    fireEvent.click(screen.getByTestId('sql-grid-pending-commit'));
+    await waitFor(() => expect(executeSqlMock).toHaveBeenCalledTimes(1));
+    expect(executeSqlMock.mock.calls[0]![4]).toEqual([[null, 1]]);
+  });
+
+  it('saves several rows in one transaction, and keeps every edit when one fails', async () => {
+    storeState.safeMode = false;
+    const onAfterWrite = vi.fn();
+    executeSqlMock.mockResolvedValueOnce({ results: [OK, { ok: false, error: 'value too long', durationMs: 1 }] });
+    render(<EditableGridHarness onAfterWrite={onAfterWrite} />);
+    editCell(0, 2, 'A');
+    editCell(1, 2, 'B');
+    fireEvent.click(screen.getByTestId('sql-grid-pending-commit'));
+    await waitFor(() =>
+      expect(screen.getByTestId('sql-grid-pending-error').textContent).toBe('Nothing was saved. Row 2: value too long')
+    );
+    expect(executeSqlMock).toHaveBeenCalledTimes(1);
+    expect(executeSqlMock.mock.calls[0]![5]).toEqual({ datagridAction: 'update', transaction: true, stopOnError: true });
+    expect(onAfterWrite).not.toHaveBeenCalled();
+    expect(screen.getByTestId('sql-grid-pending-bar').textContent).toContain('2 pending edits across 2 rows');
+  });
+
+  it('keeps the unsaved edits and the error when a save stops partway and the grid refreshes', async () => {
+    storeState.safeMode = false;
+    executeSqlMock
+      .mockResolvedValueOnce({ results: [OK, OK] })
+      .mockResolvedValueOnce({ results: [{ ok: false, error: 'value too long', durationMs: 1 }] });
+    // The refreshed page comes back in another order: edits follow the row's key, not its place.
+    const refreshed = {
+      ...SAMPLE_RESULT,
+      rows: [
+        [3, 'Cara', null, 'std'],
+        [1, 'A', 'ada@example.com', 'vip'],
+        [2, 'B', 'bob@example.com', 'std'],
+      ],
+    };
+    function Refreshing() {
+      const [result, setResult] = React.useState(SAMPLE_RESULT);
+      return <EditableGridHarness result={result} onAfterWrite={() => setResult(refreshed)} />;
+    }
+    render(<Refreshing />);
+    editCell(0, 2, 'A');
+    editCell(1, 2, 'B');
+    editCell(2, 2, 'C');
+    fireEvent.click(screen.getByTestId('sql-grid-pending-commit'));
+    await waitFor(() => expect(screen.getByTestId('sql-row-0').textContent).toContain('3'));
+    await waitFor(() =>
+      expect(screen.getByTestId('sql-grid-pending-error').textContent).toContain('Saved 2 rows, then stopped')
+    );
+    expect(screen.getByTestId('sql-grid-pending-error').textContent).toContain('value too long');
+    expect(screen.getByTestId('sql-grid-pending-bar').textContent).toContain('1 pending edit across 1 row');
+    const cell = screen.getByTestId('sql-row-0').querySelectorAll('td')[2]!;
+    expect(cell.getAttribute('data-dirty')).toBe('true');
+    expect(cell.textContent).toBe('C');
   });
 });

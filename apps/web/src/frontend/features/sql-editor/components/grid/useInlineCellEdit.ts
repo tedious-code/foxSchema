@@ -9,9 +9,11 @@
  */
 
 import { useCallback, useMemo, useState } from 'react';
+import { buildPeekFields, validatePeekField } from '@/features/sql-editor/lib/peekRowValidation';
 import {
   buildPeekUpdate,
   columnTypeIsBinary,
+  draftToArray,
   type PeekEditability,
   type PeekWritePlan,
 } from '@/features/sql-editor/lib/rowDml';
@@ -44,6 +46,11 @@ export interface UseInlineCellEditResult {
 }
 
 const EMPTY_EDITS: ReadonlyMap<string, PendingCellEdit> = new Map();
+
+/** A typed cell as the row editor would write it: blank is NULL, digits in a number column a number. */
+export function draftToCellValue(draft: string, originalValue: unknown): unknown {
+  return draftToArray(['cell'], { cell: draft }, [originalValue])[0];
+}
 
 /** Canonical map key for a staged cell edit at `(rowIdx, colIdx)`. */
 export function cellEditKey(rowIdx: number, colIdx: number): string {
@@ -96,6 +103,7 @@ export function valuesEqual(a: unknown, b: unknown): boolean {
  * - table/result is editable (`editability.editable`)
  * - `colName` appears in `editability.editableColumns` (case-insensitive)
  * - `colName` is NOT a key column (`editability.keyColumns`)
+ * - `colName` is NOT an identity column (the engine assigns it)
  * - `colName` is NOT a binary column (`columnTypeIsBinary`)
  */
 export function isCellInlineEditable(args: {
@@ -117,6 +125,8 @@ export function isCellInlineEditable(args: {
     (k) => k.name.toLowerCase() === needle
   );
   if (isKeyCol) return false;
+
+  if ([...editability.identityColumns].some((c) => c.toLowerCase() === needle)) return false;
 
   const colSchema = table?.columns.find((c) => c.name.toLowerCase() === needle);
   if (colSchema && columnTypeIsBinary(colSchema.type)) return false;
@@ -162,6 +172,18 @@ export function buildStagedUpdatePlans(args: {
   const colIndexByLower = new Map<string, number>();
   columns.forEach((c, idx) => colIndexByLower.set(c.toLowerCase(), idx));
 
+  // The row editor's own rules, so a value it refuses is refused here too.
+  const fields = table
+    ? buildPeekFields({
+        mode: 'edit',
+        columns,
+        table,
+        keyNames: editability.keyColumns.map((k) => k.name),
+        identityColumns: editability.identityColumns,
+        dialect,
+      })
+    : [];
+
   const sortedRowIndices = [...byRow.keys()].sort((a, b) => a - b);
   const updates: StagedRowUpdate[] = [];
   const errors: string[] = [];
@@ -202,6 +224,15 @@ export function buildStagedUpdatePlans(args: {
       }
 
       if (valuesEqual(originalRow[resolvedColIdx], edit.nextValue)) {
+        continue;
+      }
+
+      const field = fields[resolvedColIdx];
+      const invalid = field
+        ? validatePeekField(field, edit.nextValue == null ? '' : String(edit.nextValue))
+        : null;
+      if (invalid) {
+        errors.push(`Row ${rowIdx + 1}, ${canonicalColName}: ${invalid}`);
         continue;
       }
 

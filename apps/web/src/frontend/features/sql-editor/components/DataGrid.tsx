@@ -40,7 +40,7 @@ import { GridStatusBar } from './grid/GridStatusBar';
 import { RecordView } from './grid/RecordView';
 import { ValueInspectorDrawer, type InspectedCell } from './grid/ValueInspectorDrawer';
 import { useGridKeyboard, type GridCellCoord } from './grid/useGridKeyboard';
-import type { PendingCellEdit } from './grid/useInlineCellEdit';
+import { draftToCellValue, type PendingCellEdit } from './grid/useInlineCellEdit';
 import { writeClipboard } from '@/shared/utils/clipboard';
 import { isWriteStatement } from '@/shared/lib/sql-splitter';
 import {
@@ -703,6 +703,8 @@ export const DataGrid: React.FC<{
     colIdx: number;
     colName: string;
     originalValue: unknown;
+    /** What the input opened with: leaving it as it was is not an edit. */
+    openedWith: string;
     draft: string;
   } | null>(null);
   const inlineEditInputRef = useRef<HTMLInputElement>(null);
@@ -952,6 +954,7 @@ export const DataGrid: React.FC<{
         colIdx,
         colName,
         originalValue,
+        openedWith: draft,
         draft,
       });
     },
@@ -975,6 +978,18 @@ export const DataGrid: React.FC<{
     },
     [editingCell, inlineEdit]
   );
+
+  /**
+   * Enter or blur. An untouched input stages nothing: a NULL cell opens as an
+   * empty input, and clicking away from it must not turn NULL into ''.
+   */
+  const commitInlineDraft = useCallback(() => {
+    if (!editingCell || editingCell.draft === editingCell.openedWith) {
+      setEditingCell(null);
+      return;
+    }
+    commitInlineEdit(draftToCellValue(editingCell.draft, editingCell.originalValue));
+  }, [editingCell, commitInlineEdit]);
 
   const cancelInlineEdit = useCallback(() => {
     suppressBlurCommitRef.current = true;
@@ -1164,6 +1179,7 @@ export const DataGrid: React.FC<{
     rowCount: viewRows.length,
     colCount: order.length,
     active: activeCell,
+    canClear: activeCell !== null || cellSel.length > 0 || inspected !== null,
     enabled:
       result.ok &&
       sourceColumns.length > 0 &&
@@ -2249,7 +2265,7 @@ export const DataGrid: React.FC<{
                                   if (e.key === 'Enter') {
                                     e.preventDefault();
                                     suppressBlurCommitRef.current = true;
-                                    commitInlineEdit(editingCell.draft);
+                                    commitInlineDraft();
                                   } else if (e.key === 'Escape') {
                                     e.preventDefault();
                                     cancelInlineEdit();
@@ -2264,7 +2280,7 @@ export const DataGrid: React.FC<{
                                   if (related?.getAttribute('data-testid') === 'sql-grid-inline-null') {
                                     return;
                                   }
-                                  commitInlineEdit(editingCell.draft);
+                                  commitInlineDraft();
                                 }}
                                 className="min-w-0 flex-1 bg-slate-950 border border-cyan-400 rounded px-1.5 py-0.5 text-xs font-mono text-slate-100 outline-none"
                               />

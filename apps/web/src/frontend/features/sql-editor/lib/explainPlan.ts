@@ -133,7 +133,9 @@ export function supportsExplainAnalyze(dialect: string): boolean {
   const normalized = (dialect || '').trim().toLowerCase();
   if (!normalized) return false;
   if (normalized === 'duckdb') return true;
-  if (normalized === 'redshift' || normalized === 'tidb') return false;
+  // MariaDB spells it ANALYZE <stmt>; CockroachDB and TiDB have no plan this
+  // parser can time (no FORMAT JSON).
+  if (['redshift', 'tidb', 'mariadb', 'cockroachdb'].includes(normalized)) return false;
   const family = dialectFamily(normalized);
   return family === 'postgres' || family === 'mysql' || family === 'sqlserver';
 }
@@ -255,13 +257,14 @@ export function buildExplainSql(
     }
   }
 
-  if (normalized === 'redshift') {
+  // Plain text plans: DuckDB has no QUERY PLAN form, CockroachDB and TiDB no FORMAT JSON.
+  if (['redshift', 'duckdb', 'cockroachdb', 'tidb'].includes(normalized)) {
     return { sql: `EXPLAIN ${clean}` };
   }
   if (normalized === 'clickhouse') {
     return { sql: `EXPLAIN PLAN ${clean}` };
   }
-  if (normalized === 'sqlite' || normalized === 'duckdb') {
+  if (normalized === 'sqlite') {
     return { sql: `EXPLAIN QUERY PLAN ${clean}` };
   }
 
@@ -397,7 +400,27 @@ function classifyPgNode(nodeType: string, parentRel?: string): ExplainNodeCatego
   return 'other';
 }
 
-function parsePgPlanNode(raw: Record<string, unknown>, id: string): ExplainPlanNode {
+/**
+ * A SubPlan runs once per outer row, unless PostgreSQL hashes it (`NOT IN
+ * (SELECT …)`): then it runs once, and the parent's condition says "hashed".
+ */
+function runsPerOuterRow(
+  subplanName: string | undefined,
+  loops: number | undefined,
+  parent: Record<string, unknown> | undefined
+): boolean {
+  if (loops !== undefined) return loops > 1;
+  if (!subplanName || !parent) return true;
+  return !Object.values(parent).some(
+    (value) => typeof value === 'string' && value.includes(`hashed ${subplanName}`)
+  );
+}
+
+function parsePgPlanNode(
+  raw: Record<string, unknown>,
+  id: string,
+  parent?: Record<string, unknown>
+): ExplainPlanNode {
   const nodeType = asNonEmptyString(raw['Node Type']) ?? 'Plan Node';
   const parentRel = asNonEmptyString(raw['Parent Relationship']);
   const subplanName = asNonEmptyString(raw['Subplan Name']);
@@ -429,7 +452,7 @@ function parsePgPlanNode(raw: Record<string, unknown>, id: string): ExplainPlanN
   let tuningTip: string | undefined;
 
   if (
-    parentRel === 'SubPlan' ||
+    (parentRel === 'SubPlan' && runsPerOuterRow(subplanName, actualLoops, parent)) ||
     (nodeType === 'SubPlan' && (Boolean(filter) || (actualLoops !== undefined && actualLoops > 1)))
   ) {
     warning = 'correlated-subquery';
@@ -441,6 +464,7 @@ function parsePgPlanNode(raw: Record<string, unknown>, id: string): ExplainPlanN
   } else if (
     nodeType === 'SubPlan' ||
     nodeType === 'InitPlan' ||
+    parentRel === 'SubPlan' ||
     parentRel === 'InitPlan' ||
     nodeType === 'Subquery Scan' ||
     nodeType === 'CTE Scan' ||
@@ -487,7 +511,7 @@ function parsePgPlanNode(raw: Record<string, unknown>, id: string): ExplainPlanN
   const children: ExplainPlanNode[] = [];
   rawPlans.forEach((child, idx) => {
     const childRec = asRecord(child);
-    if (childRec) children.push(parsePgPlanNode(childRec, `${id}-${idx}`));
+    if (childRec) children.push(parsePgPlanNode(childRec, `${id}-${idx}`, raw));
   });
 
   return {
@@ -1218,7 +1242,9 @@ function parseTextFallback(
   sql?: string
 ): ParsedExplainPlan {
   const lines: string[] = [];
-  for (const row of rows) {
+  for (const whole of rows) {
+    // DuckDB names each plan in the first column ("physical_plan") and draws it in the second.
+    const row = dialect === 'duckdb' && whole.length === 2 ? whole.slice(1) : whole;
     const joined = row
       .filter((cell) => cell !== null && cell !== undefined && String(cell).trim() !== '')
       .map((cell) => (typeof cell === 'object' ? JSON.stringify(cell) : String(cell)))
@@ -1233,6 +1259,11 @@ function parseTextFallback(
     id: `line-${idx}`,
     label: line.trim(),
     category: 'other',
+    // CockroachDB and TiDB name a whole-table read.
+    ...((dialect === 'cockroachdb' && line.includes('spans: FULL SCAN')) ||
+    (dialect === 'tidb' && line.includes('TableFullScan'))
+      ? { warning: 'full-scan' as const, warningText: 'Full table scan' }
+      : {}),
     children: [],
   }));
 

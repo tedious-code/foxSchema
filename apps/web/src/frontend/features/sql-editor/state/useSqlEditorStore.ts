@@ -48,13 +48,14 @@ import { loadSchema } from '@/shared/api/schemaApi';
 import {
   collectMultiTableWriteWarnings,
   isPageableStatement,
+  isTransactionControl,
   isWriteStatement,
   splitSqlStatements,
 } from '@/shared/lib/sql-splitter';
 import type { CodeCellLast } from '@/features/sql-editor/lib/codeCellExec';
 import { detectCodeCell, runCodeCell, usesServerBeam } from '@/features/sql-editor/lib/codeCellRunner';
 import { oneTransactionVerdict } from '@/features/sql-editor/lib/oneTransaction';
-import { beamAliasesForCount, MAX_SERVERS } from '@foxschema/shared';
+import { beamAliasesForCount, canCancelStatement, MAX_SERVERS } from '@foxschema/shared';
 import { buildSampleBookmarks } from '@/features/sql-editor/lib/sqlEditorSamples';
 import {
   buildForeignKeyDrilldown,
@@ -261,7 +262,22 @@ export const SCHEMA_ROUTINE_SCOPE = ['PROCEDURE', 'FUNCTION'] as const;
 const schemaLoadInflight = new Map<string, Promise<void>>();
 /** AbortController for the currently running SQL editor tab execution. */
 let activeRunAbort: AbortController | null = null;
-const CANCELLED_QUERY_ERROR = 'Query cancelled by user.';
+/**
+ * What Stop can promise. Fox cannot see whether the running statement had
+ * already finished, so it never says that a write did not happen.
+ */
+export function stoppedMessage(
+  dialect: string,
+  { codeCell = false, mayHoldTransaction = false }: { codeCell?: boolean; mayHoldTransaction?: boolean } = {}
+): string {
+  if (codeCell) return 'Stopped waiting. What this code cell was already running may still finish.';
+  const what = canCancelStatement(dialect)
+    ? 'Stopped. Fox asked the database to cancel this query; anything it had already finished is kept.'
+    : 'Stopped waiting. Fox cannot cancel a running statement on this database, so it may still finish there.';
+  return mayHoldTransaction
+    ? `${what} If this tab has a transaction open, it is still open: COMMIT or ROLLBACK it.`
+    : what;
+}
 /** Cap persisted tab/bookmark SQL to avoid QuotaExceededError. */
 export const MAX_PERSISTED_SQL_CHARS = 256 * 1024;
 /** Cap persisted bookmark count. */
@@ -1126,6 +1142,9 @@ export const useSqlEditorStore = create<SqlEditorState>()(
         set((state) => {
           const current = state.resultsByTab[runningTabId];
           if (!current) return { runningTabId: null };
+          const ran = current.ranStatements ?? [];
+          const steers = ran.some((sql) => isTransactionControl(sql));
+          const codeCell = detectCodeCell(ran.at(-1) ?? '') !== null;
           return {
             runningTabId: null,
             resultsByTab: {
@@ -1134,7 +1153,15 @@ export const useSqlEditorStore = create<SqlEditorState>()(
                 ...current,
                 runs: current.runs.map((r) =>
                   r.status === 'running'
-                    ? { ...r, status: 'error' as const, error: CANCELLED_QUERY_ERROR }
+                    ? {
+                        ...r,
+                        status: 'error' as const,
+                        error: stoppedMessage(r.dialect, {
+                          codeCell,
+                          mayHoldTransaction:
+                            steers || state.tabSessions[runningTabId]?.[r.connectionId]?.inTransaction === true,
+                        }),
+                      }
                     : r
                 ),
               },
@@ -1691,6 +1718,7 @@ export const useSqlEditorStore = create<SqlEditorState>()(
                     },
                     beam,
                     allowWrites: !safeMode,
+                    signal: controller.signal,
                   });
                   codeDirectives = directives;
                   for (const c of beamConns) {
@@ -1731,6 +1759,7 @@ export const useSqlEditorStore = create<SqlEditorState>()(
                     // rest of the run uses, under the same Safe-mode policy.
                     ref: { connectionId: c.id, password: sessionPasswordFor(c.id, sessionPasswords) },
                     allowWrites: !safeMode,
+                    signal: controller.signal,
                   });
                   codeDirectives = directives;
                   prev.push(result);

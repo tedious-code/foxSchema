@@ -30,10 +30,8 @@ describe('supportsExplainAnalyze & usesServerExplainEndpoint', () => {
   it('returns true only for dialects with EXPLAIN ANALYZE / actual-plan support', () => {
     for (const d of [
       'postgres',
-      'cockroachdb',
       'yugabytedb',
       'mysql',
-      'mariadb',
       'duckdb',
       'sqlserver',
       'azuresql',
@@ -42,6 +40,9 @@ describe('supportsExplainAnalyze & usesServerExplainEndpoint', () => {
     }
     for (const d of [
       'sqlite',
+      // MariaDB has ANALYZE <stmt> instead; CockroachDB takes no FORMAT JSON. Both checked live.
+      'mariadb',
+      'cockroachdb',
       'tidb',
       'redshift',
       'clickhouse',
@@ -70,9 +71,11 @@ describe('buildExplainSql', () => {
     expect(buildExplainSql('SELECT * FROM users;;  ', 'postgres')).toEqual({
       sql: 'EXPLAIN (FORMAT JSON) SELECT * FROM users',
     });
+    // CockroachDB refuses FORMAT JSON, DuckDB refuses QUERY PLAN (both checked live).
     expect(buildExplainSql('SELECT 1;', 'cockroachdb')).toEqual({
-      sql: 'EXPLAIN (FORMAT JSON) SELECT 1',
+      sql: 'EXPLAIN SELECT 1',
     });
+    expect(buildExplainSql('SELECT 1', 'tidb')).toEqual({ sql: 'EXPLAIN SELECT 1' });
     expect(buildExplainSql('SELECT 1', 'yugabytedb')).toEqual({
       sql: 'EXPLAIN (FORMAT JSON) SELECT 1',
     });
@@ -82,14 +85,11 @@ describe('buildExplainSql', () => {
     expect(buildExplainSql('SELECT 1', 'mariadb')).toEqual({
       sql: 'EXPLAIN FORMAT=JSON SELECT 1',
     });
-    expect(buildExplainSql('SELECT 1', 'tidb')).toEqual({
-      sql: 'EXPLAIN FORMAT=JSON SELECT 1',
-    });
     expect(buildExplainSql('SELECT * FROM items;', 'sqlite')).toEqual({
       sql: 'EXPLAIN QUERY PLAN SELECT * FROM items',
     });
     expect(buildExplainSql('SELECT * FROM items', 'duckdb')).toEqual({
-      sql: 'EXPLAIN QUERY PLAN SELECT * FROM items',
+      sql: 'EXPLAIN SELECT * FROM items',
     });
     expect(buildExplainSql('SELECT * FROM events', 'redshift')).toEqual({
       sql: 'EXPLAIN SELECT * FROM events',
@@ -103,16 +103,10 @@ describe('buildExplainSql', () => {
     expect(buildExplainSql('SELECT * FROM users;', 'postgres', { analyze: true })).toEqual({
       sql: 'EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) SELECT * FROM users',
     });
-    expect(buildExplainSql('SELECT 1', 'cockroachdb', { analyze: true })).toEqual({
-      sql: 'EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) SELECT 1',
-    });
     expect(buildExplainSql('SELECT 1', 'yugabytedb', { analyze: true })).toEqual({
       sql: 'EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) SELECT 1',
     });
     expect(buildExplainSql('SELECT * FROM orders;', 'mysql', { analyze: true })).toEqual({
-      sql: 'EXPLAIN ANALYZE SELECT * FROM orders',
-    });
-    expect(buildExplainSql('SELECT * FROM orders', 'mariadb', { analyze: true })).toEqual({
       sql: 'EXPLAIN ANALYZE SELECT * FROM orders',
     });
     expect(buildExplainSql('SELECT * FROM items', 'duckdb', { analyze: true })).toEqual({
@@ -121,7 +115,7 @@ describe('buildExplainSql', () => {
   });
 
   it('returns a clear error when EXPLAIN ANALYZE is requested on unsupported dialects', () => {
-    for (const dialect of ['sqlite', 'tidb', 'redshift', 'clickhouse']) {
+    for (const dialect of ['sqlite', 'mariadb', 'cockroachdb', 'tidb', 'redshift', 'clickhouse']) {
       expect(buildExplainSql('SELECT 1', dialect, { analyze: true })).toEqual({
         error: `Actual execution timing (EXPLAIN ANALYZE) is not supported for ${dialect}.`,
       });
@@ -456,12 +450,33 @@ describe('parseExplainResult', () => {
         },
       },
     ];
-    const parsed = parseExplainResult('cockroachdb', okResult(['QUERY PLAN'], [[pgPlan]]));
+    const parsed = parseExplainResult('yugabytedb', okResult(['QUERY PLAN'], [[pgPlan]]));
     expect(parsed.nodes[0]!.isIndexScan).toBe(true);
     expect(parsed.summary.indexScanCount).toBe(1);
     expect(parsed.summary.warningCount).toBe(0);
     expect(parsed.summary.joinCount).toBe(0);
     expect(parsed.summary.subqueryCount).toBe(0);
+  });
+
+  it('reads the text plans of CockroachDB, TiDB and DuckDB', () => {
+    const cockroach = parseExplainResult(
+      'cockroachdb',
+      okResult(['info'], [['• filter'], ['│ filter: a = 1'], ['└── • scan'], ['      table: t@t_pkey'], ['      spans: FULL SCAN']])
+    );
+    expect(cockroach.nodes.map((n) => n.label)).toContain('table: t@t_pkey');
+    expect(cockroach.summary.warningCount).toBe(1);
+
+    const tidb = parseExplainResult(
+      'tidb',
+      okResult(['id', 'estRows', 'task', 'access object', 'operator info'], [['TableFullScan_5', '10000.00', 'cop[tikv]', 'table:t', '']])
+    );
+    expect(tidb.nodes[0]!.warning).toBe('full-scan');
+
+    const duck = parseExplainResult(
+      'duckdb',
+      okResult(['explain_key', 'explain_value'], [['physical_plan', '┌───────┐\n│SEQ_SCAN│\n└───────┘']])
+    );
+    expect(duck.rawText).toBe('┌───────┐\n│SEQ_SCAN│\n└───────┘');
   });
 
   it('parses MySQL/MariaDB/TiDB JSON plan with filesort, nested_loop join, full-scan, and dependent subquery', () => {
@@ -1081,5 +1096,30 @@ describe('Cross-Dialect Missing Index Advisor & Fresher-Friendly Summaries', () 
     expect(mysql[0]!.createIndexSql).toBe(
       'CREATE INDEX `idx_orders_customer_id` ON `orders` (`customer_id`);'
     );
+  });
+});
+
+describe('PostgreSQL SubPlan advice', () => {
+  const planWith = (filter: string, sub: Record<string, unknown>) =>
+    parseExplainResult(
+      'postgres',
+      okResult(
+        ['QUERY PLAN'],
+        [[[{ Plan: {
+          'Node Type': 'Seq Scan', 'Relation Name': 'a', Filter: filter,
+          Plans: [{ 'Node Type': 'Seq Scan', 'Parent Relationship': 'SubPlan', 'Subplan Name': 'SubPlan 1', 'Relation Name': 'b', ...sub }],
+        } }]]]
+      )
+    ).nodes[0]!.children[0]!;
+
+  it('does not call a hashed or once-run subquery correlated', () => {
+    // NOT IN (SELECT …) on PostgreSQL 16: built once, then probed.
+    expect(planWith('(NOT (hashed SubPlan 1))', {}).warning).toBe('costly-subquery');
+    expect(planWith('(SubPlan 1)', { 'Actual Loops': 1 }).warning).toBe('costly-subquery');
+  });
+
+  it('still flags one that runs per outer row', () => {
+    expect(planWith('(SubPlan 1)', {}).warning).toBe('correlated-subquery');
+    expect(planWith('(SubPlan 1)', { 'Actual Loops': 500 }).warning).toBe('correlated-subquery');
   });
 });

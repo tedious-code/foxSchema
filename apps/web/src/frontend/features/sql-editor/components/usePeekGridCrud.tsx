@@ -8,9 +8,9 @@
  * row editor's own preview step (inline, the SQL shown is the SQL that runs),
  * Delete — which has no form open — in WriteConfirmDialog.
  */
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CopyPlus, FileCode2, FileJson, Pencil, Plus, Trash2 } from 'lucide-react';
-import { useSqlEditorStore } from '@/features/sql-editor/state/useSqlEditorStore';
+import { SQL_EXECUTE_BATCH_STATEMENTS, useSqlEditorStore } from '@/features/sql-editor/state/useSqlEditorStore';
 import { useSyncStore } from '@/features/compare';
 import { useAuthStore } from '@/platform/authStore';
 import { toast } from '@/platform/toastStore';
@@ -28,6 +28,7 @@ import {
   type PeekWritePlan,
 } from '@/features/sql-editor/lib/rowDml';
 import { executeSql } from '@/shared/api/sqlApi';
+import { dialectFeatures } from '@/shared/lib/dialect-features';
 import type { TableSchema } from '@/shared/lib/types';
 import { PeekRowEditor, type PeekRowEditorMode, type PeekRowEditorSubmit } from './PeekRowEditor';
 import { WriteConfirmDialog } from './WriteConfirmDialog';
@@ -150,6 +151,12 @@ export function usePeekGridCrud(args: PeekGridCrudArgs): PeekGridCrud {
     [sessionKey, resultEpoch]
   );
   const inlineState = useInlineCellEdit(inlineSessionToken);
+  /**
+   * A save that stopped partway: its error, and the edits not saved, by row
+   * key. The refresh after it replaces the rows and drops every staged edit,
+   * so these are put back on the new rows.
+   */
+  const unsaved = useRef<{ error: string; edits: { key: string; edit: PendingCellEdit }[] } | null>(null);
 
   useEffect(() => {
     if (!pendingWrite && !pendingStagedCommit) return;
@@ -171,6 +178,7 @@ export function usePeekGridCrud(args: PeekGridCrudArgs): PeekGridCrud {
     setPendingStagedCommit(null);
     setStagedError(null);
     setWriteError(null);
+    unsaved.current = null;
   }, [sessionKey]);
 
   useEffect(() => {
@@ -263,84 +271,128 @@ export function usePeekGridCrud(args: PeekGridCrudArgs): PeekGridCrud {
     editability,
   ]);
 
+  const rowKeyOf = useCallback(
+    (row: unknown[] | undefined) =>
+      row ? JSON.stringify(editability.keyColumns.map((k) => String(row[k.resultIndex]))) : null,
+    [editability.keyColumns]
+  );
+
+  // Put the edits a stopped save left behind back on the refreshed rows.
+  useEffect(() => {
+    const left = unsaved.current;
+    if (!left) return;
+    unsaved.current = null;
+    const indexByKey = new Map(rows.map((row, i) => [rowKeyOf(row), i] as const));
+    let gone = 0;
+    for (const { key, edit } of left.edits) {
+      const rowIdx = indexByKey.get(key);
+      if (rowIdx === undefined) gone++;
+      else inlineState.stageCell({ ...edit, rowIdx, originalValue: rows[rowIdx]![edit.colIdx] });
+    }
+    const message =
+      gone > 0
+        ? `${left.error} ${gone} unsaved ${gone === 1 ? 'edit was' : 'edits were'} dropped: the row is no longer on this page.`
+        : left.error;
+    // With no edit left to stage there is no pending bar to carry the message.
+    if (gone === left.edits.length) setWriteError(message);
+    else setStagedError(message);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per refreshed result
+  }, [resultEpoch]);
+
   const runStagedUpdates = useCallback(
     async (updates: StagedRowUpdate[]) => {
       if (writing || updates.length === 0) return;
       setWriting(true);
       setStagedError(null);
       setPendingStagedCommit(null);
-      let committedCount = 0;
+      // One transaction per request, so a failed row saves none of them. More
+      // rows than one request takes, or an engine without transactions, can
+      // still stop partway; what was not saved then stays staged.
+      const atomic = dialectFeatures(dialect).transactions.supported;
+      const size = atomic ? SQL_EXECUTE_BATCH_STATEMENTS : 1;
+      const saved = new Set<number>();
+      let failure: string | null = null;
       try {
-        for (const u of updates) {
-          const { results } = await executeSql(
-            {
-              connectionId,
-              password: sessionPasswords[connectionId] || undefined,
-              schema: conn?.schema?.trim() || undefined,
-            },
-            [u.plan.sql],
-            undefined,
-            undefined,
-            u.plan.params.length ? [u.plan.params] : undefined,
-            { datagridAction: 'update' }
-          );
-          const failed = results.find((r) => !r.ok);
-          if (failed && !failed.ok) {
-            const err = failed.error || 'Update failed';
-            setStagedError(
-              committedCount > 0
-                ? `Updated ${committedCount} ${committedCount === 1 ? 'row' : 'rows'}, then failed on row ${u.rowIdx + 1}: ${err}`
-                : err
+        for (let at = 0; at < updates.length && failure === null; at += size) {
+          const chunk = updates.slice(at, at + size);
+          const record = (failed: boolean) =>
+            chunk.forEach((u) =>
+              recordPeekRun({
+                kind: 'update',
+                tableName,
+                connectionId,
+                sql: u.plan.displaySql || u.plan.sql,
+                ...(failed ? { failed } : {}),
+              })
             );
-            recordPeekRun({
-              kind: 'update',
-              tableName,
-              connectionId,
-              sql: u.plan.displaySql || u.plan.sql,
-              failed: true,
-            });
-            if (committedCount > 0) {
-              await onAfterWrite();
+          try {
+            const { results } = await executeSql(
+              {
+                connectionId,
+                password: sessionPasswords[connectionId] || undefined,
+                schema: conn?.schema?.trim() || undefined,
+              },
+              chunk.map((u) => u.plan.sql),
+              undefined,
+              undefined,
+              chunk.map((u) => u.plan.params),
+              {
+                datagridAction: 'update',
+                ...(atomic && chunk.length > 1 ? { transaction: true, stopOnError: true } : {}),
+              }
+            );
+            const failedAt = results.findIndex((r) => !r.ok);
+            const failed = results[failedAt];
+            if (failed && !failed.ok) {
+              failure = `Row ${chunk[failedAt]!.rowIdx + 1}: ${failed.error || 'Update failed'}`;
             }
-            return;
+          } catch (e) {
+            failure = e instanceof Error ? e.message : String(e);
           }
-          committedCount += 1;
-          recordPeekRun({
-            kind: 'update',
-            tableName,
-            connectionId,
-            sql: u.plan.displaySql || u.plan.sql,
-          });
+          record(failure !== null);
+          if (failure === null) chunk.forEach((u) => saved.add(u.rowIdx));
         }
-        inlineState.discardAll();
-        toast({
-          tone: 'success',
-          title: `Updated ${committedCount} ${committedCount === 1 ? 'row' : 'rows'}`,
-          durationMs: 2_500,
-        });
-        await onAfterWrite();
-      } catch (e) {
-        const err = e instanceof Error ? e.message : String(e);
-        setStagedError(
-          committedCount > 0
-            ? `Updated ${committedCount} ${committedCount === 1 ? 'row' : 'rows'}, then failed: ${err}`
-            : err
-        );
-        if (committedCount > 0) {
+
+        const rowsSaved = `${saved.size} ${saved.size === 1 ? 'row' : 'rows'}`;
+        if (failure === null) {
+          inlineState.discardAll();
+          toast({ tone: 'success', title: `Updated ${rowsSaved}`, durationMs: 2_500 });
           await onAfterWrite();
+          return;
         }
+        if (saved.size === 0) {
+          setStagedError(updates.length > 1 ? `Nothing was saved. ${failure}` : failure);
+          return;
+        }
+        const error = `Saved ${rowsSaved}, then stopped. The rest is not saved. ${failure}`;
+        const left = inlineState.editList.filter((edit) => !saved.has(edit.rowIdx));
+        for (const edit of inlineState.editList) {
+          if (saved.has(edit.rowIdx)) inlineState.revertCell(edit.rowIdx, edit.colIdx);
+        }
+        setStagedError(error);
+        unsaved.current = {
+          error,
+          edits: left.flatMap((edit) => {
+            const key = rowKeyOf(rows[edit.rowIdx]);
+            return key === null ? [] : [{ key, edit }];
+          }),
+        };
+        await onAfterWrite();
       } finally {
         setWriting(false);
       }
     },
     [
       writing,
+      dialect,
       connectionId,
       sessionPasswords,
       conn?.schema,
       tableName,
       inlineState,
       onAfterWrite,
+      rows,
+      rowKeyOf,
     ]
   );
 

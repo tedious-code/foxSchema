@@ -48,13 +48,14 @@ import { loadSchema } from '@/shared/api/schemaApi';
 import {
   collectMultiTableWriteWarnings,
   isPageableStatement,
+  isTransactionControl,
   isWriteStatement,
   splitSqlStatements,
 } from '@/shared/lib/sql-splitter';
 import type { CodeCellLast } from '@/features/sql-editor/lib/codeCellExec';
 import { detectCodeCell, runCodeCell, usesServerBeam } from '@/features/sql-editor/lib/codeCellRunner';
 import { oneTransactionVerdict } from '@/features/sql-editor/lib/oneTransaction';
-import { beamAliasesForCount, MAX_SERVERS } from '@foxschema/shared';
+import { beamAliasesForCount, canCancelStatement, MAX_SERVERS } from '@foxschema/shared';
 import { buildSampleBookmarks } from '@/features/sql-editor/lib/sqlEditorSamples';
 import {
   buildForeignKeyDrilldown,
@@ -259,6 +260,24 @@ const SCHEMA_CACHE_MAX = 8;
 export const SCHEMA_WARM_SCOPE = ['TABLE', 'VIEW', 'MQT'] as const;
 export const SCHEMA_ROUTINE_SCOPE = ['PROCEDURE', 'FUNCTION'] as const;
 const schemaLoadInflight = new Map<string, Promise<void>>();
+/** AbortController for the currently running SQL editor tab execution. */
+let activeRunAbort: AbortController | null = null;
+/**
+ * What Stop can promise. Fox cannot see whether the running statement had
+ * already finished, so it never says that a write did not happen.
+ */
+export function stoppedMessage(
+  dialect: string,
+  { codeCell = false, mayHoldTransaction = false }: { codeCell?: boolean; mayHoldTransaction?: boolean } = {}
+): string {
+  if (codeCell) return 'Stopped waiting. What this code cell was already running may still finish.';
+  const what = canCancelStatement(dialect)
+    ? 'Stopped. Fox asked the database to cancel this query; anything it had already finished is kept.'
+    : 'Stopped waiting. Fox cannot cancel a running statement on this database, so it may still finish there.';
+  return mayHoldTransaction
+    ? `${what} If this tab has a transaction open, it is still open: COMMIT or ROLLBACK it.`
+    : what;
+}
 /** Cap persisted tab/bookmark SQL to avoid QuotaExceededError. */
 export const MAX_PERSISTED_SQL_CHARS = 256 * 1024;
 /** Cap persisted bookmark count. */
@@ -533,6 +552,8 @@ interface SqlEditorState {
     pageIndex: number;
   }) => Promise<void>;
   cancelWriteConfirm: () => void;
+  /** Cancel the currently running query on the active/running tab. */
+  cancelRun: () => void;
   clearResults: () => void;
   saveBookmark: (opts?: { title?: string }) => void;
   openBookmark: (id: string) => void;
@@ -1111,6 +1132,44 @@ export const useSqlEditorStore = create<SqlEditorState>()(
 
       cancelWriteConfirm: () => set({ pendingWriteConfirm: null }),
 
+      cancelRun: () => {
+        if (activeRunAbort) {
+          activeRunAbort.abort();
+          activeRunAbort = null;
+        }
+        const { runningTabId } = get();
+        if (!runningTabId) return;
+        set((state) => {
+          const current = state.resultsByTab[runningTabId];
+          if (!current) return { runningTabId: null };
+          const ran = current.ranStatements ?? [];
+          const steers = ran.some((sql) => isTransactionControl(sql));
+          const codeCell = detectCodeCell(ran.at(-1) ?? '') !== null;
+          return {
+            runningTabId: null,
+            resultsByTab: {
+              ...state.resultsByTab,
+              [runningTabId]: {
+                ...current,
+                runs: current.runs.map((r) =>
+                  r.status === 'running'
+                    ? {
+                        ...r,
+                        status: 'error' as const,
+                        error: stoppedMessage(r.dialect, {
+                          codeCell,
+                          mayHoldTransaction:
+                            steers || state.tabSessions[runningTabId]?.[r.connectionId]?.inTransaction === true,
+                        }),
+                      }
+                    : r
+                ),
+              },
+            },
+          };
+        });
+      },
+
       clearResults: () => {
         const { activeTabId, resultsByTab } = get();
         const { [activeTabId]: _cleared, ...rest } = resultsByTab;
@@ -1285,6 +1344,10 @@ export const useSqlEditorStore = create<SqlEditorState>()(
           pageSqlByConn.set(c.id, []);
         }
 
+        const controller = new AbortController();
+        activeRunAbort = controller;
+        const isCancelled = () => controller.signal.aborted;
+
         const pageEpoch = (get().resultsByTab[tabId]?.pageEpoch ?? 0) + 1;
         set({
           pendingWriteConfirm: null,
@@ -1304,7 +1367,8 @@ export const useSqlEditorStore = create<SqlEditorState>()(
           },
         });
 
-        const patchRun = (id: string, patch: Partial<CredentialRun>) =>
+        const patchRun = (id: string, patch: Partial<CredentialRun>) => {
+          if (isCancelled()) return;
           set((state) => {
             const current = state.resultsByTab[tabId];
             if (!current) return state;
@@ -1318,8 +1382,10 @@ export const useSqlEditorStore = create<SqlEditorState>()(
               },
             };
           });
+        };
 
-        const setRanStatements = (stmts: string[], indices: number[]) =>
+        const setRanStatements = (stmts: string[], indices: number[]) => {
+          if (isCancelled()) return;
           set((state) => {
             const current = state.resultsByTab[tabId];
             if (!current) return state;
@@ -1334,8 +1400,10 @@ export const useSqlEditorStore = create<SqlEditorState>()(
               },
             };
           });
+        };
 
-        const appendWarning = (msg: string) =>
+        const appendWarning = (msg: string) => {
+          if (isCancelled()) return;
           set((state) => {
             const current = state.resultsByTab[tabId];
             if (!current) return state;
@@ -1349,6 +1417,7 @@ export const useSqlEditorStore = create<SqlEditorState>()(
               },
             };
           });
+        };
 
         // The tab's server session: every statement of this tab runs on one
         // connection per destination, so a BEGIN typed in one run and the
@@ -1419,15 +1488,18 @@ export const useSqlEditorStore = create<SqlEditorState>()(
         // "App Secrets unavailable" under every query it ran.
         let runVariables = get().variables;
         let vaultSecrets: Record<string, string> | null = null;
+        try {
         if (useAuthStore.getState().can('secrets.view')) {
           try {
             const vault = await resolveAppSecrets();
+            if (isCancelled()) return;
             for (const [name, msg] of Object.entries(vault.errors)) {
               appendWarning(`Secret "${name}": ${msg}`);
             }
             vaultSecrets = vault.secrets;
             runVariables = mergeVaultSecretsIntoVariables(get().variables, vault.secrets);
           } catch (err: unknown) {
+            if (isCancelled()) return;
             appendWarning(
               `App Secrets unavailable: ${err instanceof Error ? err.message : String(err)}`
             );
@@ -1548,8 +1620,14 @@ export const useSqlEditorStore = create<SqlEditorState>()(
                     maxRows,
                     0,
                     undefined,
-                    { transaction: true, stopOnError: true, session: sessionFor(c.id) }
+                    {
+                      transaction: true,
+                      stopOnError: true,
+                      session: sessionFor(c.id),
+                      signal: controller.signal,
+                    }
                   );
+                  if (isCancelled()) return;
                   noteSession(c, session, results);
                   const list = [...results];
                   while (list.length < sqls.length) {
@@ -1564,6 +1642,7 @@ export const useSqlEditorStore = create<SqlEditorState>()(
                     error: failed && !failed.ok ? failed.error : undefined,
                   });
                 } catch (error: unknown) {
+                  if (isCancelled()) return;
                   noteSessionError(c, error);
                   const msg = error instanceof Error ? error.message : String(error);
                   resultsByConn.set(c.id, [{ ok: false, error: msg, durationMs: 0 }]);
@@ -1581,6 +1660,7 @@ export const useSqlEditorStore = create<SqlEditorState>()(
         }
 
         for (let si = asOneTransaction ? rawStatements.length : 0; si < rawStatements.length; si++) {
+          if (isCancelled()) break;
           const raw = rawStatements[si]!;
 
           if (detectCodeCell(raw)) {
@@ -1638,6 +1718,7 @@ export const useSqlEditorStore = create<SqlEditorState>()(
                     },
                     beam,
                     allowWrites: !safeMode,
+                    signal: controller.signal,
                   });
                   codeDirectives = directives;
                   for (const c of beamConns) {
@@ -1678,6 +1759,7 @@ export const useSqlEditorStore = create<SqlEditorState>()(
                     // rest of the run uses, under the same Safe-mode policy.
                     ref: { connectionId: c.id, password: sessionPasswordFor(c.id, sessionPasswords) },
                     allowWrites: !safeMode,
+                    signal: controller.signal,
                   });
                   codeDirectives = directives;
                   prev.push(result);
@@ -1807,11 +1889,13 @@ export const useSqlEditorStore = create<SqlEditorState>()(
                     maxRows,
                     0,
                     undefined,
-                    { session: sessionFor(c.id) }
+                    { session: sessionFor(c.id), signal: controller.signal }
                   );
+                  if (isCancelled()) return;
                   noteSession(c, response.session, response.results);
                   results = response.results;
                 } catch (error: unknown) {
+                  if (isCancelled()) return;
                   if (error instanceof ApiError && error.status === 429) {
                     // Refused before any of it ran. Keep the results so far; send nothing more here.
                     rateLimited.set(c.id, sent[0]!.si);
@@ -1881,6 +1965,8 @@ export const useSqlEditorStore = create<SqlEditorState>()(
           for (const item of batch) applySetsFromFirstOk(item.directives, item.si);
           si = lastSi;
         }
+
+        if (isCancelled()) return;
 
         // Mark any still-running connections as done.
         for (const c of connections) {
@@ -1977,6 +2063,11 @@ export const useSqlEditorStore = create<SqlEditorState>()(
             runningTabId: null,
           };
         });
+        } finally {
+          if (activeRunAbort === controller) {
+            activeRunAbort = null;
+          }
+        }
       },
 
       loadResultPage: async ({ connectionId, statementIndex, pageIndex }) => {

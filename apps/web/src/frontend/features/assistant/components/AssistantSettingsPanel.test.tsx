@@ -31,6 +31,7 @@ beforeEach(() => {
     hasKey: false,
     model: 'claude-opus-5-6',
     mayAskForRows: false,
+  workflowsMaySend: false,
     dailyPerPerson: 100,
     dailyTotal: 500,
     usedToday: 12,

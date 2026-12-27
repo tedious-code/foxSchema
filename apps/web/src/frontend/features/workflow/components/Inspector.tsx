@@ -38,6 +38,7 @@ import { SqlPipeEditor, type SqlPipeType } from './SqlPipeEditor';
 import { SqlLookupEditor } from './SqlLookupEditor';
 import { DbPollEditor } from './DbPollEditor';
 import { FoxSchemaCompareEditor } from './FoxSchemaCompareEditor';
+import { FoxSchemaAskAiEditor } from './FoxSchemaAskAiEditor';
 import { FoxSchemaSnapshotEditor } from './FoxSchemaSnapshotEditor';
 import { ChatNotifyEditor } from './ChatNotifyEditor';
 import { JsonFileSinkEditor } from './JsonFileSinkEditor';
@@ -1061,6 +1062,7 @@ export function Inspector({
   const isDbPollPipe = data?.type === 'source.trigger.db-poll';
   const isFoxSchemaComparePipe = data?.type === 'source.foxschema.compare';
   const isFoxSchemaSnapshotPipe = data?.type === 'sink.foxschema.snapshot';
+  const isAskAiPipe = data?.type === 'transform.foxschema.ai';
   const isChatNotifyPipe = data?.type === 'sink.notify.chat';
   const isScriptPipe = data?.type === 'transform.script';
   const isConditionPipe = data?.type === 'transform.condition';
@@ -1103,6 +1105,7 @@ export function Inspector({
       !isDbPollPipe &&
       !isFoxSchemaComparePipe &&
       !isFoxSchemaSnapshotPipe &&
+      !isAskAiPipe &&
       !isChatNotifyPipe &&
       !isConditionPipe &&
       !isMapPipe &&
@@ -2062,6 +2065,20 @@ export function Inspector({
         <>
           <h4 className="inspector-section">Capture snapshot</h4>
           <FoxSchemaSnapshotEditor
+            key={pipeId}
+            config={config}
+            onConfigChange={(next) => {
+              onChange(pipeId, { config: JSON.stringify(next, null, 2) });
+              setConfigError(null);
+            }}
+          />
+        </>
+      )}
+
+      {isAskAiPipe && (
+        <>
+          <h4 className="inspector-section">Ask AI</h4>
+          <FoxSchemaAskAiEditor
             key={pipeId}
             config={config}
             onConfigChange={(next) => {

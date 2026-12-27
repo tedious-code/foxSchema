@@ -10,7 +10,7 @@
  * key's owner money. Settings are for whoever manages users.
  */
 import type { FastifyReply } from 'fastify';
-import { ASSISTANT_MODELS, type AssistantSettings } from '@foxschema/shared';
+import { ASSISTANT_MODELS, permissionSatisfied, type AssistantSettings } from '@foxschema/shared';
 import { requirePermissions } from '../../platform/authorization/rbac.guard';
 import { ServiceError } from '../../platform/contracts/actor';
 import { idempotency } from '../../platform/guards/idempotency';
@@ -33,6 +33,7 @@ export function createAssistantRoutes(
   const router = Router();
   const use = requirePermissions('editor.run', 'schema.browse');
   const manage = requirePermissions('admin.users');
+  const may = (req: AuthedRequest) => ({ design: !!req.permissions && permissionSatisfied(req.permissions, 'workflow.design') });
   const questions = rateLimit({
     name: 'assistant',
     windowMs: 60_000,
@@ -81,7 +82,7 @@ export function createAssistantRoutes(
     once,
     answer((scope, req, res) => {
       const message = parseMessage(req.body);
-      return whileOpen(res, (signal) => service.send(scope, message, signal));
+      return whileOpen(res, (signal) => service.send(scope, message, may(req), signal));
     })
   );
   router.post(
@@ -91,7 +92,7 @@ export function createAssistantRoutes(
     once,
     answer((scope, req, res) => {
       const decision = parseDecision(req.body);
-      return whileOpen(res, (signal) => service.decide(scope, decision, signal));
+      return whileOpen(res, (signal) => service.decide(scope, decision, may(req), signal));
     })
   );
 

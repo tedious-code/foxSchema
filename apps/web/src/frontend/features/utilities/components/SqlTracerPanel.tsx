@@ -13,6 +13,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Circle, FileCode2, Loader2, Play, Square } from 'lucide-react';
 import { dialectSupportsDbaUtility, TRACE_MAX_EVENTS, type TraceEvent, type TraceMode } from '@foxschema/ui-shared';
+import { AskAiButton } from '@/features/assistant';
 import { useSyncStore } from '@/features/compare';
 import { useSqlEditorStore } from '@/features/sql-editor/state';
 import { useUiStore } from '@/platform/uiStore';
@@ -343,6 +344,11 @@ export const SqlTracerPanel: React.FC<Props> = ({ lockedConnectionId }) => {
                 <FileCode2 className="h-3.5 w-3.5" /> Open in editor
               </button>
             </div>
+            <AskAiButton
+              data-testid="sql-tracer-explain-ai"
+              connectionId={connectionId}
+              question={() => ({ sql: detail.text, text: 'Explain what this statement does, and how to make it faster.' })}
+            />
             <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-[11px]">
               <dt className="text-slate-500">User</dt><dd className="text-slate-200">{detail.user ?? '—'}</dd>
               <dt className="text-slate-500">Database</dt><dd className="text-slate-200">{detail.database ?? '—'}</dd>

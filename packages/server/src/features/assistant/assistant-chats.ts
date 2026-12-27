@@ -31,6 +31,8 @@ export interface Chat {
   readonly userId: string;
   readonly workspaceId: string;
   readonly connection: { id: string; name: string };
+  /** Chosen for this chat; otherwise the connection's own. */
+  readonly schema?: string;
   /** Which database the connection pointed at when the chat began. */
   readonly target: string;
   /** Whose AI this is. It never changes: another one would be handed this chat's rows. */
@@ -48,11 +50,13 @@ export interface Chat {
   tables: TableSchema[];
   tablesAt: number;
   waiting: Waiting | null;
+  /** May design workflows, as of the latest message. */
+  mayDesign: boolean;
   busy: boolean;
   usedAt: number;
 }
 
-export type NewChat = Pick<Chat, 'connection' | 'target' | 'provider' | 'model' | 'effort' | 'system' | 'tools' | 'tables'>;
+export type NewChat = Pick<Chat, 'connection' | 'schema' | 'target' | 'provider' | 'model' | 'effort' | 'system' | 'tools' | 'tables'>;
 
 export class ChatStore {
   private readonly chats = new Map<string, Chat>();
@@ -75,6 +79,7 @@ export class ChatStore {
       ownSql: '',
       tablesAt: now,
       waiting: null,
+      mayDesign: false,
       busy: false,
       usedAt: now,
     };

@@ -103,6 +103,11 @@ export {
   type SqlSession,
 } from './pipes/db/index.js';
 export {
+  FoxSchemaAskAiPipe,
+  foxSchemaAskAiConfigSchema,
+  ASK_AI_MAX_INSTRUCTION,
+  ASK_AI_MAX_RECORDS,
+  type FoxSchemaAskAiConfig,
   FoxSchemaCompareSourcePipe,
   FoxSchemaSnapshotSinkPipe,
   foxSchemaCompareConfigSchema,

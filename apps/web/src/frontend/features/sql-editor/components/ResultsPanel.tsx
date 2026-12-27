@@ -31,7 +31,7 @@ import { useSyncStore } from '@/features/compare';
 import type { ResultsLayout } from '@/features/sql-editor/state/sqlEditorTabLogic';
 import { DataGrid, PANE_DEFAULT_H_PX, PANE_DEFAULT_PX, PANE_MIN_H_PX, PANE_MIN_PX } from './DataGrid';
 import { MissingDriverBanner } from './MissingDriverBanner';
-import { FixWithAiButton } from '@/features/assistant';
+import { AskAiButton } from '@/features/assistant';
 import { failedStatementSource } from '@/features/sql-editor/lib/failedStatementSource';
 import { ResultChart } from './ResultChart';
 import { chartableSeries } from '../lib/resultChart';
@@ -573,13 +573,16 @@ const ResultGridPane: React.FC<{
         inlineEdit={crud.inlineEdit}
       />
       {!item.result.ok && item.statementSql && !detectCodeCell(item.statementSql) && (
-        <FixWithAiButton
+        <AskAiButton
+          data-testid="sql-error-fix-ai"
+          label="Fix with AI"
+          className="mt-2"
           connectionId={item.connectionId}
-          error={item.result.error}
-          sql={() => {
+          question={() => {
             const { tabs, activeTabId, variables } = useSqlEditorStore.getState();
             const inTab = splitSqlStatements(tabs.find((t) => t.id === activeTabId)?.sql ?? '', [item.dialect]);
-            return failedStatementSource(item.statementSql!, inTab.map((s) => s.text), variables, item.connectionId);
+            const sql = failedStatementSource(item.statementSql!, inTab.map((s) => s.text), variables, item.connectionId);
+            return { sql, error: item.result.ok ? '' : item.result.error };
           }}
         />
       )}

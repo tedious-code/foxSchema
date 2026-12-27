@@ -991,6 +991,22 @@ your tables. **Add SQL from editor** sends the selected SQL with your message, t
 it explained, fixed or improved. **Fix with AI** under a failed statement puts the
 statement and its error in the message box; nothing is sent until you press **Send**.
 
+On every other screen, **AI** in the top toolbar opens the same chat; choose the
+connection it is about. A button beside what you see puts that in the message box:
+
+| Screen | Button | What goes in the box |
+| --- | --- | --- |
+| Compare: summary and Migration SQL | Explain with AI | The migration or rollback script |
+| Compare: a run that failed | Fix with AI | The script, each step and how it ended, the error |
+| Migration history | Explain or Fix with AI | The same, for a past run |
+| Health Scorecard | Explain with AI | The report |
+| SQL Tracer, Top SQL | Explain with AI | The statement |
+| Access: Raw SQL | Explain with AI | The account's SQL, never the password you typed |
+
+The button shows only where the AI may use the connection. A past run does not keep
+its port, so when two saved connections fit it, there is no button. A script or
+report over 50,000 characters is not sent: Fox does not cut it.
+
 A chat is about one connection. **New chat** starts over. Chats are kept in the
 server's memory only: one ends an hour after its last message, or when Fox restarts.
 With SQL in the editor, an empty chat also offers **Explain**, **Find problems**,
@@ -1015,11 +1031,23 @@ written, and the seconds it took; the top of the chat shows the total.
 The AI answers about databases and SQL only. After 5 other questions in 10 minutes
 it makes that person wait.
 
+**Draft a workflow.** Describe a job, such as "copy customers and their orders from
+shop to warehouse, safe to run twice, and check the counts". This needs the right to
+design workflows. The AI looks up the structure of the connections it may use, and
+Fox checks the draft the way it checks a workflow you save. The chat then shows each step, its
+connection and its SQL, and marks the steps that change data. **Open in designer** puts
+it on the canvas, not saved, and lets workflows use those connections. Nothing runs
+until you save it and start it. A draft starts by hand and uses only steps that read,
+change, check and write records in your databases, or write a CSV file. Add a schedule,
+messages, web requests, secrets or scripts yourself in the designer. A step
+that converts a value with a short expression shows it.
+
 **What the AI can do**
 
 | | |
 | --- | --- |
 | Look up table structure | By itself, on connections an admin allowed |
+| Save or run a workflow | Never. It drafts one; you open, save and run it |
 | Read rows | Off until an admin allows it. Then it asks you, one query at a time |
 | Change or delete anything | Never. It drafts SQL; you put it in the editor and run it |
 
@@ -1048,8 +1076,8 @@ the tables it needs.
 **What is sent.** Fox sends the AI you chose, named under the message box, your messages, the SQL and errors you add, and
 the names, types, keys and indexes of the tables in that connection's schema. Rows go
 only when you allow a query. Column defaults and view and routine bodies are never
-sent. SQL and errors can contain a value, so the panel shows both first, and you can
-edit the error. In a large schema the tables you name go first; the AI can look up
+sent. SQL, errors and reports can contain a value, so the panel shows them first, and you can
+edit the error. For a workflow, the names and structure of the other connections the AI may use can go too. In a large schema the tables you name go first; the AI can look up
 the rest.
 
 **Turn it on** (admin): your account button at the bottom left → **App users & roles** → **AI**.
@@ -1064,6 +1092,8 @@ the rest.
 2. Turn the assistant on.
 3. Tick the connections it may use, in each workspace. New connections stay off.
 4. Only if you want it, turn on **Let the AI ask to read rows**.
+5. Only if you want it, turn on **Let workflows send records to the AI**, for the
+   [Ask AI step](workflow.md#ask-ai). No one is asked while a workflow runs.
 
 **Model for each mode**, on the same screen, sets what Standard, Fastest, Save and Deep
 think use.

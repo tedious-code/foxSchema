@@ -162,6 +162,8 @@ export {
   type TriggerCondition,
 } from './definitions/conditions.js';
 export type {
+  FoxSchemaAskAiInput,
+  FoxSchemaAskAiResult,
   FoxSchemaBridge,
   FoxSchemaCompareChange,
   FoxSchemaCompareInput,

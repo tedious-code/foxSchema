@@ -6,71 +6,23 @@
  * Inspector editor for `sink.foxschema.snapshot` — capture a Lokee schema
  * snapshot for a saved FoxSchema connection, deduplicated per workflow run.
  */
-import { useEffect, useState } from 'react';
-import {
-  linkedConnectionId,
-  type WorkflowConnectionSummary,
-} from '@foxschema/shared';
-import { FilterPicker, connectionPickerOption } from '@/shared/components/FilterPicker';
-import { dialectLabel } from '@/shared/lib/dialectLabel';
-import { connectionNeedsSecret } from '@/shared/lib/provider-settings';
-import { workflowConnections } from '../api/workflowApi';
-import { invalidateEngineQueries } from '../api/engineQueries';
-import { toast } from '../lib/notify';
+import { SavedConnectionPicker, resolveRawId, useSavedConnections } from './SavedConnectionPicker';
+import { hasSecretTemplate } from '../lib/secretTemplate';
 import { Input } from './controls';
 
 const LABEL_MAX_LENGTH = 120;
 const NOTE_MAX_LENGTH = 4000;
-
-function hasSecretTemplate(value: string): boolean {
-  let cursor = 0;
-  while (cursor < value.length) {
-    const start = value.indexOf('{{', cursor);
-    if (start === -1) return false;
-    const end = value.indexOf('}}', start + 2);
-    if (end === -1) return false;
-    const inner = value.slice(start + 2, end).trim().toLowerCase();
-    if (inner === 'secrets' || inner.startsWith('secrets.')) return true;
-    cursor = end + 2;
-  }
-  return false;
-}
 
 interface Props {
   config: Record<string, unknown>;
   onConfigChange: (next: Record<string, unknown>) => void;
 }
 
-function resolveRawId(value: unknown): string {
-  if (typeof value !== 'string') return '';
-  const trimmed = value.trim();
-  if (!trimmed) return '';
-  return linkedConnectionId(trimmed) ?? trimmed;
-}
-
 export function FoxSchemaSnapshotEditor({ config, onConfigChange }: Props) {
-  const [connections, setConnections] = useState<WorkflowConnectionSummary[] | null>(null);
-  const [linking, setLinking] = useState(false);
-
-  useEffect(() => {
-    let cancelled = false;
-    workflowConnections.list().then(
-      (list) => {
-        if (!cancelled) setConnections(list);
-      },
-      (error: Error) => {
-        if (cancelled) return;
-        setConnections([]);
-        toast.error('Could not list saved connections', { description: error.message });
-      },
-    );
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+  const saved = useSavedConnections();
 
   const connectionId = resolveRawId(config.connectionId);
-  const connection = connections?.find((c) => c.id === connectionId);
+  const connection = saved.connections?.find((c) => c.id === connectionId);
   const schema = typeof config.schema === 'string' ? config.schema : '';
   const label = typeof config.label === 'string' ? config.label : '';
   const note = typeof config.note === 'string' ? config.note : '';
@@ -87,75 +39,15 @@ export function FoxSchemaSnapshotEditor({ config, onConfigChange }: Props) {
     onConfigChange(next);
   };
 
-  const selectConnection = async (id: string) => {
-    if (!id) {
-      patchConfig({ connectionId: '' });
-      return;
-    }
-    setLinking(true);
-    try {
-      await workflowConnections.grant(id);
-      invalidateEngineQueries('credentials');
-      setConnections(
-        (current) =>
-          current?.map((candidate) =>
-            candidate.id === id ? { ...candidate, granted: true } : candidate,
-          ) ?? null,
-      );
-      patchConfig({ connectionId: id });
-    } catch (error) {
-      toast.error('Could not link the connection', { description: (error as Error).message });
-    } finally {
-      setLinking(false);
-    }
-  };
-
   return (
     <div className="sql-pipe-editor">
-      <label htmlFor="foxschema-snapshot-connection">Target connection</label>
-      <FilterPicker
-        id="foxschema-snapshot-connection"
-        mode="single"
+      <SavedConnectionPicker
+        label="Target connection"
         testId="foxschema-snapshot-connection"
-        options={(connections ?? []).map((candidate) => ({
-          ...connectionPickerOption(candidate),
-          note: candidate.granted ? undefined : 'links it',
-          testId: `foxschema-snapshot-connection-option-${candidate.id}`,
-        }))}
-        selectedId={connectionId || null}
-        onSelect={(id) => {
-          if (id !== connectionId) void selectConnection(id);
-        }}
-        clearLabel={connectionId ? 'Clear' : undefined}
-        disabled={linking || connections === null}
-        placeholder="Filter by name, dialect, host…"
-        summary={
-          linking
-            ? 'Linking…'
-            : connections === null
-              ? 'Loading saved connections…'
-              : connection
-                ? [connection.name, dialectLabel(connection.dialect), connection.database]
-                    .filter(Boolean)
-                    .join(' · ')
-                : connectionId
-                  ? `Saved connection: ${connectionId}`
-                  : 'Select a saved connection…'
-        }
+        connectionId={connectionId}
+        saved={saved}
+        onSelect={(id) => patchConfig({ connectionId: id })}
       />
-      {connection &&
-        !connection.hasPassword &&
-        connectionNeedsSecret(connection.dialect, connection.authMethod, connection.username) && (
-          <div className="field-error">
-            This connection was saved without its password, so a run cannot sign in. Save the password with the
-            connection in FoxSchema first.
-          </div>
-        )}
-      {connections !== null && connections.length === 0 && (
-        <div className="hint">
-          No saved connections found. Add a database connection in FoxSchema first, then select it here.
-        </div>
-      )}
 
       <label>Schema override (optional)</label>
       <Input

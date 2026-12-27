@@ -8,9 +8,10 @@
  * background-activity indicator and the command palette.
  */
 import React, { lazy, useEffect, useState } from 'react';
-import { Bug, HelpCircle, Moon, Search, Sun } from 'lucide-react';
+import { Bug, HelpCircle, Moon, Search, Sparkles, Sun } from 'lucide-react';
 import { useUiStore, type ActiveView } from '@/platform/uiStore';
 import { WORKSPACE_VIEWS } from '@/app/features/featureRegistry';
+import { useAssistant } from '@/features/assistant';
 import { loadFeedbackDialog } from '@/features/feedback';
 import { MountWhenOpened } from '@/shared/components/MountWhenOpened';
 import { ActivityIndicator } from './ActivityIndicator';
@@ -43,6 +44,10 @@ export const TopToolbar: React.FC = () => {
   const activeView = useUiStore((s) => s.activeView);
   const resolvedMode = useUiStore((s) => s.resolvedMode);
   const setThemeMode = useUiStore((s) => s.setThemeMode);
+  // The SQL editor has its own button, in its own toolbar.
+  const hasAi = useAssistant((s) => s.status.enabled) && activeView !== 'sqlEditor';
+  const aiOpen = useAssistant((s) => s.open);
+  const toggleAi = useAssistant((s) => s.toggle);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [feedbackOpen, setFeedbackOpen] = useState(false);
   const { start: Start, end: End, below: Below } = WORKSPACE_VIEWS[activeView].toolbar ?? {};
@@ -91,6 +96,18 @@ export const TopToolbar: React.FC = () => {
                 ⌘K
               </kbd>
             </button>
+            {hasAi && (
+              <button
+                type="button"
+                data-testid="toolbar-ai-btn"
+                onClick={toggleAi}
+                aria-pressed={aiOpen}
+                title="Ask AI about your databases"
+                className="inline-flex items-center gap-1.5 rounded-full border border-slate-700 px-2.5 py-1 text-[11px] font-semibold text-slate-300 hover:border-slate-500 hover:text-slate-100 cursor-pointer transition"
+              >
+                <Sparkles className="h-3.5 w-3.5 text-violet-400" /> AI
+              </button>
+            )}
             <button
               type="button"
               data-testid="toolbar-theme-toggle"

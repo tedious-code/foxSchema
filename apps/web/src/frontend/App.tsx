@@ -15,6 +15,8 @@ import { CommandPalette } from '@/app/shell/CommandPalette';
 import { WORKSPACE_VIEWS, redirectFor } from '@/app/features/featureRegistry';
 import type { ActiveView } from '@/platform/viewIds';
 import { useDriftLink } from '@/features/drift';
+import { useAssistant } from '@/features/assistant';
+import { openWorkflowDraft } from '@/features/workflow';
 import {
   loadAccountBanners,
   loadAuthPage,
@@ -31,6 +33,8 @@ const OnboardingWizard = lazy(loadOnboardingWizard);
 const SignedInLinkNotice = lazy(loadSignedInLinkNotice);
 // Only an owner without an account yet, or an email still to verify, sees these.
 const AccountBanners = lazy(loadAccountBanners);
+// Only someone who opens the AI chat outside the SQL editor sees this.
+const AssistantDrawer = lazy(() => import('@/app/shell/AssistantDrawer').then((m) => ({ default: m.AssistantDrawer })));
 
 // Every view comes from the registry: shown directly (Home), or loaded when
 // first shown or when its rail button is reached. One lazy component per view,
@@ -60,6 +64,17 @@ const Workspace: React.FC = () => {
   useEffect(() => {
     if (redirect) setActiveView(redirect);
   }, [redirect, setActiveView]);
+
+  const aiOpen = useAssistant((s) => s.status.enabled && s.open);
+  useEffect(() => {
+    useAssistant.setState({
+      openWorkflow: async (document, connections) => {
+        await openWorkflowDraft(document, connections);
+        useUiStore.getState().setActiveView('workflow');
+      },
+    });
+    void useAssistant.getState().load();
+  }, []);
 
   const View = VIEWS[activeView];
 
@@ -120,6 +135,12 @@ const Workspace: React.FC = () => {
       <ToastHost />
       <CommandPalette />
       </div>
+      {/* The SQL editor has its own, which knows the SQL of its tab. */}
+      {aiOpen && activeView !== 'sqlEditor' && (
+        <Suspense fallback={null}>
+          <AssistantDrawer />
+        </Suspense>
+      )}
     </div>
   );
 };

@@ -14,10 +14,11 @@ import type { AssistantItem, AssistantReply, AssistantUsed } from '@foxschema/sh
 import { ApiError } from '@/shared/api/client';
 import { answerAssistant, sendToAssistant } from '../api/assistantApi';
 
-/** SQL that goes with a message, and the error it failed with. */
+/** What goes with a message: SQL, the error it failed with, a report. */
 export interface Attachment {
-  sql: string;
+  sql?: string;
   error?: string;
+  report?: string;
 }
 
 export type Entry =
@@ -31,6 +32,8 @@ interface ChatState {
   chatId: string | null;
   /** The connection this chat is about; null before the first message. */
   connectionId: string | null;
+  /** Only when it is not the connection's own. */
+  schema: string | null;
   entries: Entry[];
   text: string;
   attached: Attachment | null;
@@ -58,7 +61,7 @@ const remembered = (): string => {
   }
 };
 
-const EMPTY = { chatId: null, connectionId: null, provider: null, entries: [], text: '', attached: null, busy: false, problem: null };
+const EMPTY = { chatId: null, connectionId: null, schema: null, provider: null, entries: [], text: '', attached: null, busy: false, problem: null };
 let running: AbortController | null = null;
 
 /**
@@ -125,7 +128,7 @@ export const useChat = create<ChatState>((set, get) => {
     attach: (attached) => set({ attached }),
 
     send: async (connectionId, passwordFor) => {
-      const { busy, text, attached, choice, chatId, entries } = get();
+      const { busy, text, attached, choice, chatId, entries, schema } = get();
       if (busy || (!text.trim() && !attached)) return;
       const password = passwordFor(connectionId);
       set({
@@ -143,8 +146,10 @@ export const useChat = create<ChatState>((set, get) => {
               ...(chatId ? { chatId } : {}),
               ...(password ? { password } : {}),
               ...(text.trim() ? { text: text.trim() } : {}),
-              ...(attached ? { sql: attached.sql } : {}),
+              ...(schema && !chatId ? { schema } : {}),
+              ...(attached?.sql ? { sql: attached.sql } : {}),
               ...(attached?.error?.trim() ? { error: attached.error.trim() } : {}),
+              ...(attached?.report ? { report: attached.report } : {}),
             },
             (body, key) => sendToAssistant(body, key, signal)
           );

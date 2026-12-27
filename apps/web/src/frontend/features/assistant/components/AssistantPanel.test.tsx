@@ -10,7 +10,8 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AssistantItem } from '@foxschema/shared';
 import { AssistantPanel, type AssistantPanelProps } from './AssistantPanel';
-import { FixWithAiButton } from './FixWithAiButton';
+import { AskAiButton } from './AskAiButton';
+import { useAuthStore } from '@/platform/authStore';
 import { useAssistant } from '../state/assistantStore';
 import { useChat } from '../state/chatStore';
 
@@ -60,7 +61,8 @@ beforeEach(() => {
   answer.mockReset();
   useChat.getState().reset();
   useChat.getState().choose('auto');
-  useAssistant.setState({ status: { enabled: true, connectionIds: ['c1'], ...AIS }, open: true, failed: null });
+  useAssistant.setState({ status: { enabled: true, connectionIds: ['c1'], ...AIS }, open: true, asked: null, openWorkflow: null });
+  useAuthStore.setState({ can: () => true });
 });
 
 describe('AssistantPanel', () => {
@@ -253,7 +255,7 @@ describe('AssistantPanel', () => {
     const put = vi.fn();
     render(
       <>
-        <FixWithAiButton connectionId="c1" error="bad value 'ann@example.com'" sql={() => 'SELEC 2'} />
+        <AskAiButton data-testid="sql-error-fix-ai" connectionId="c1" question={() => ({ sql: 'SELEC 2', error: "bad value 'ann@example.com'" })} />
         <AssistantPanel {...props({ replaceIn: (original) => (original === 'SELEC 2' ? put : null) })} />
       </>
     );
@@ -272,7 +274,7 @@ describe('AssistantPanel', () => {
     send.mockResolvedValue(reply(text('ok')));
     render(<AssistantPanel {...props()} />);
     await say('about shop');
-    act(() => useAssistant.getState().fix({ connectionId: 'c2', sql: 'SELEC 2', error: 'syntax' }));
+    act(() => useAssistant.getState().ask({ connectionId: 'c2', sql: 'SELEC 2', error: 'syntax' }));
     gone('sql-ai-mine');
     await act(async () => void fireEvent.click(id('sql-ai-send')));
     expect(send.mock.calls[1]![0]).toEqual({ connectionId: 'c2', choice: 'auto', sql: 'SELEC 2', error: 'syntax' });
@@ -313,9 +315,93 @@ describe('AssistantPanel', () => {
   });
 });
 
-describe('FixWithAiButton', () => {
+describe('beside other screens', () => {
+  const elsewhere = (over: Partial<AssistantPanelProps> = {}) =>
+    props({ connection: null, choices: [{ id: 'c1', name: 'shop' }], sql: undefined, layOut: undefined, onInsert: undefined, replaceIn: undefined, ...over });
+
+  it('shows what a screen hands over, and sends it with its schema only on Send', async () => {
+    send.mockResolvedValue(reply(draft('SELECT 2')));
+    render(<AssistantPanel {...elsewhere()} />);
+    act(() => useAssistant.getState().ask({ connectionId: 'c1', schema: 'sales', sql: 'DROP TABLE a', report: 'Outcome: failed', error: 'locked', text: 'Why?' }));
+    expect(id('sql-ai-attached-report').textContent).toBe('Outcome: failed');
+    expect(id('sql-ai-attached-sql').textContent).toBe('DROP TABLE a');
+    expect(send).not.toHaveBeenCalled();
+    await act(async () => void fireEvent.click(id('sql-ai-send')));
+    expect(send.mock.calls[0]![0]).toEqual({ connectionId: 'c1', choice: 'auto', schema: 'sales', text: 'Why?', sql: 'DROP TABLE a', error: 'locked', report: 'Outcome: failed' });
+    // No editor here to put the draft in.
+    gone('sql-ai-insert');
+    gone('sql-ai-replace');
+    expect(id('sql-ai-new-tab')).toBeTruthy();
+    // The chat keeps its schema: the server knows it.
+    await say('and now?');
+    expect(send.mock.calls[1]![0]).not.toHaveProperty('schema');
+    // The same connection with another schema is another database to the AI.
+    act(() => useAssistant.getState().ask({ connectionId: 'c1', report: 'x' }));
+    gone('sql-ai-mine');
+  });
+
+  it('never cuts a long script: it says so and does not send', () => {
+    render(<AssistantPanel {...elsewhere()} />);
+    act(() => useAssistant.getState().ask({ connectionId: 'c1', sql: 'x'.repeat(50_001), text: 'Explain' }));
+    expect(id('sql-ai-too-long').textContent).toContain('50,000');
+    expect(disabled('sql-ai-send')).toBe(true);
+    fireEvent.click(id('sql-ai-detach'));
+    expect(disabled('sql-ai-send')).toBe(false);
+  });
+
+  it('asks which connection it is about, and drops what came from another', () => {
+    render(<AssistantPanel {...elsewhere({ choices: [{ id: 'c1', name: 'shop' }, { id: 'c2', name: 'payroll' }] })} />);
+    type('hello');
+    expect(disabled('sql-ai-send')).toBe(true);
+    act(() => useAssistant.getState().ask({ connectionId: 'c1', sql: 'SELECT secret' }));
+    fireEvent.change(id('sql-ai-connection'), { target: { value: 'c2' } });
+    gone('sql-ai-attached');
+    expect(useChat.getState().connectionId).toBe('c2');
+  });
+});
+
+describe('a drafted workflow', () => {
+  const workflow: AssistantItem = {
+    kind: 'workflow',
+    name: 'Copy customers',
+    document: { id: 'copy-1' },
+    connections: [{ id: 'c1', name: 'shop' }, { id: 'c2', name: 'payroll' }],
+    steps: [
+      { what: 'Read customers', type: 'source.db.sql', connection: 'shop', sql: 'SELECT id FROM customers', changes: false },
+      { what: 'Write them', type: 'sink.db.mapped-insert', connection: 'payroll', into: 'people', code: ['id = Number(value)'], changes: true },
+    ],
+  };
+
+  it('is shown in full with what opening it allows, and opens only on a click', async () => {
+    const openWorkflow = vi.fn(async () => undefined);
+    useAssistant.setState({ openWorkflow });
+    send.mockResolvedValue(reply({ kind: 'connections', names: ['shop', 'payroll'] }, workflow));
+    render(<AssistantPanel {...props()} />);
+    await say('copy customers');
+    expect(id('sql-ai-connections').textContent).toContain('shop, payroll');
+    const steps = screen.getAllByTestId('sql-ai-workflow-step').map((s) => s.textContent);
+    expect(steps[0]).toContain('SELECT id FROM customers');
+    expect(steps[1]).toContain('id = Number(value)');
+    expect(steps[1]).toContain('payroll · into people · changes data');
+    expect(id('sql-ai-workflow-links').textContent).toContain('lets workflows use shop and payroll');
+    expect(openWorkflow).not.toHaveBeenCalled();
+    await act(async () => void fireEvent.click(id('sql-ai-workflow-open')));
+    expect(openWorkflow).toHaveBeenCalledWith({ id: 'copy-1' }, workflow.kind === 'workflow' && workflow.connections);
+  });
+
+  it('is offered only to someone who may design workflows', () => {
+    const { rerender } = render(<AssistantPanel {...props()} />);
+    expect(id('sql-ai-quick-workflow')).toBeTruthy();
+    act(() => useAuthStore.setState({ can: (p) => p !== 'workflow.design' }));
+    rerender(<AssistantPanel {...props()} />);
+    gone('sql-ai-quick-workflow');
+    expect(id('sql-ai-sends').textContent).not.toContain('other connections');
+  });
+});
+
+describe('AskAiButton', () => {
   it('is absent while the assistant is off or may not use the connection', () => {
-    const button = <FixWithAiButton connectionId="c1" error="e" sql={() => 's'} />;
+    const button = <AskAiButton data-testid="sql-error-fix-ai" connectionId="c1" question={() => ({ sql: 's' })} />;
     useAssistant.setState({ status: { enabled: true, connectionIds: [], ...AIS } });
     const { rerender } = render(button);
     expect(screen.queryByTestId('sql-error-fix-ai')).toBeNull();

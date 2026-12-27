@@ -126,6 +126,7 @@ import {
   SqlSourcePipe,
 } from '../db/index.js';
 import {
+  FoxSchemaAskAiPipe,
   FoxSchemaCompareSourcePipe,
   FoxSchemaSnapshotSinkPipe,
 } from '../foxschema/index.js';
@@ -184,6 +185,7 @@ export function createDefaultPipeRegistry(): PipeRegistry {
     new PostgresSinkPipe(),
     new MysqlSinkPipe(),
     new FoxSchemaSnapshotSinkPipe(),
+    new FoxSchemaAskAiPipe(),
     new HttpSinkPipe(),
     new EmailSinkPipe(),
     new SmsSinkPipe(),

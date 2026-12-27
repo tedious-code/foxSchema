@@ -3,7 +3,7 @@
  * Copyright 2024-2026 Huy Phan <huyplb@gmail.com>
  * SPDX-License-Identifier: Apache-2.0
  *
- * The SQL Editor's AI chat.
+ * The AI chat, beside the SQL editor or any other screen.
  *
  * It shows what will be sent before it is sent. Answers are shown as plain
  * text: no link, image or markup is made of them. A draft reaches the editor
@@ -12,11 +12,13 @@
  */
 import React, { useEffect, useRef } from 'react';
 import { AlertTriangle, Database, Loader2, Plus, Send, Sparkles, Square, X } from 'lucide-react';
-import { ASSISTANT_MAX_ERROR, ASSISTANT_MAX_QUESTION, type AssistantItem, type AssistantUsed } from '@foxschema/shared';
+import { ASSISTANT_MAX_ERROR, ASSISTANT_MAX_QUESTION, ASSISTANT_MAX_REPORT, ASSISTANT_MAX_SQL, type AssistantItem, type AssistantUsed } from '@foxschema/shared';
+import { useAuthStore } from '@/platform/authStore';
 import { useAssistant } from '../state/assistantStore';
 import { useChat, type Entry } from '../state/chatStore';
 import { AiChoice, isKnown, providersFor } from './AiChoice';
 import { DraftSql } from './DraftSql';
+import { DraftWorkflow } from './DraftWorkflow';
 
 const buttonCls =
   'rounded-md border border-slate-700 bg-slate-950 px-2.5 py-1 text-xs text-slate-300 hover:border-slate-500 hover:text-white accent-focus disabled:opacity-40';
@@ -24,17 +26,18 @@ const codeCls = 'whitespace-pre-wrap break-words rounded-md border border-slate-
 const iconButtonCls = 'rounded p-1 text-slate-500 hover:bg-slate-800 hover:text-slate-200 accent-focus';
 
 export interface AssistantPanelProps {
-  /** The editor's first checked destination. */
+  /** The editor's first checked destination; null elsewhere, where the person picks one of `choices`. */
   connection: { id: string; name: string } | null;
+  choices?: ReadonlyArray<{ id: string; name: string }>;
   connectionName: (id: string) => string;
   passwordFor: (connectionId: string) => string | undefined;
-  /** The selected SQL, or the statement Run would take. */
-  sql: string;
+  /** The editor's selected SQL, or the statement Run would take. This and the next three: only beside the editor. */
+  sql?: string;
   /** The SQL over several lines, as the Format button would write it. */
-  layOut: (sql: string, connectionId: string) => Promise<string>;
-  onInsert: (sql: string) => void;
+  layOut?: (sql: string, connectionId: string) => Promise<string>;
+  onInsert?: (sql: string) => void;
   /** Swap the statement for its fix; null when it is no longer in the tab. */
-  replaceIn: (original: string) => ((sql: string) => void) | null;
+  replaceIn?: (original: string) => ((sql: string) => void) | null;
   onNewTab: (sql: string, connectionId: string) => void;
   onCopy: (text: string) => void;
 }
@@ -122,6 +125,8 @@ const QUICK = [
   { id: 'samples', label: 'Sample data', text: 'Write INSERT statements with a few realistic, made-up rows for the tables this uses, parents first.' },
 ];
 
+const DRAFT_WORKFLOW = 'Make a workflow that copies the table … from … to …. It must be safe to run twice, and check the row counts at the end.';
+
 const tokens = (n: number): string => n.toLocaleString();
 const Used: React.FC<{ used: AssistantUsed }> = ({ used }) => (
   <p
@@ -134,9 +139,11 @@ const Used: React.FC<{ used: AssistantUsed }> = ({ used }) => (
 );
 
 export const AssistantPanel: React.FC<AssistantPanelProps> = (props) => {
-  const { connection, connectionName, passwordFor, sql, layOut, onInsert, replaceIn, onNewTab, onCopy } = props;
+  const { connection, choices, connectionName, passwordFor, sql = '', layOut, onInsert, replaceIn, onNewTab, onCopy } = props;
   const status = useAssistant((s) => s.status);
-  const failed = useAssistant((s) => s.failed);
+  const asked = useAssistant((s) => s.asked);
+  const openWorkflow = useAssistant((s) => s.openWorkflow);
+  const mayDesign = useAuthStore((s) => s.can('workflow.design'));
   const taken = useAssistant((s) => s.taken);
   const close = useAssistant((s) => s.close);
   const chat = useChat();
@@ -148,23 +155,30 @@ export const AssistantPanel: React.FC<AssistantPanelProps> = (props) => {
   const end = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLTextAreaElement>(null);
 
-  // "Fix with AI": put the statement in the box. A chat about another database cannot take it.
+  // "Ask AI" on a screen: put it in the box. A chat about another database cannot take it.
   useEffect(() => {
-    if (!failed) return;
-    const { connectionId, reset, attach } = useChat.getState();
-    if (connectionId !== failed.connectionId) reset();
-    useChat.setState({ connectionId: failed.connectionId });
-    attach({ sql: failed.sql, error: failed.error.slice(0, ASSISTANT_MAX_ERROR) });
+    if (!asked) return;
+    const { connectionId, schema: about, reset, attach, write } = useChat.getState();
+    const schema = asked.schema ?? null;
+    if (connectionId !== asked.connectionId || about !== schema) reset();
+    useChat.setState({ connectionId: asked.connectionId, schema });
+    const { sql, report, error } = asked;
+    attach(
+      sql || report || error !== undefined
+        ? { ...(sql ? { sql } : {}), ...(report ? { report } : {}), ...(error === undefined ? {} : { error: error.slice(0, ASSISTANT_MAX_ERROR) }) }
+        : null
+    );
+    if (asked.text !== undefined) write(asked.text);
     taken();
     box.current?.focus();
-  }, [failed, taken]);
+  }, [asked, taken]);
   useEffect(() => {
     end.current?.scrollIntoView?.({ block: 'end' });
   }, [entries, busy, problem, attached]);
 
   // A chat keeps its own connection, whatever is checked now.
   const connectionId = chat.connectionId ?? connection?.id ?? null;
-  const target = connectionId ? connectionName(connectionId) : '';
+  const target = connectionId ? `${connectionName(connectionId)}${chat.schema ? ` (${chat.schema})` : ''}` : '';
   const elsewhere = chat.connectionId !== null && connection !== null && connection.id !== chat.connectionId;
   const allowed = connectionId !== null && status.connectionIds.includes(connectionId);
   const waiting = entries.some((e) => e.from === 'ai' && e.item.kind === 'request' && !e.answer);
@@ -172,7 +186,10 @@ export const AssistantPanel: React.FC<AssistantPanelProps> = (props) => {
   // Auto stays with the AI the chat began with.
   const otherAi = chat.provider !== null && chat.choice !== 'auto' && !providersFor(chat.choice, status).includes(chat.provider);
   const total = entries.reduce((n, e) => n + (e.from === 'fox' ? e.used.input + e.used.output : 0), 0);
-  const ready = allowed && !busy && !otherAi && (chat.text.trim() !== '' || attached !== null);
+  // Never cut: a script with its end missing would get a wrong answer.
+  const tooLong =
+    (attached?.sql?.length ?? 0) > ASSISTANT_MAX_SQL ? ASSISTANT_MAX_SQL : (attached?.report?.length ?? 0) > ASSISTANT_MAX_REPORT ? ASSISTANT_MAX_REPORT : null;
+  const ready = allowed && !busy && !otherAi && tooLong === null && (chat.text.trim() !== '' || attached !== null);
   const send = () => {
     if (ready && connectionId) void chat.send(connectionId, passwordFor);
   };
@@ -182,7 +199,8 @@ export const AssistantPanel: React.FC<AssistantPanelProps> = (props) => {
       return (
         <div key={i} data-testid="sql-ai-mine" className="ml-6 space-y-1.5 rounded-lg bg-slate-800/70 px-3 py-2">
           {entry.text && <p className="whitespace-pre-wrap break-words text-xs text-slate-100">{entry.text}</p>}
-          {entry.attached && <pre className={`${codeCls} max-h-40 overflow-auto`}>{entry.attached.sql}</pre>}
+          {entry.attached?.report && <pre className={`${codeCls} max-h-40 overflow-auto`}>{entry.attached.report}</pre>}
+          {entry.attached?.sql && <pre className={`${codeCls} max-h-40 overflow-auto`}>{entry.attached.sql}</pre>}
           {entry.attached?.error && <p className="break-words font-mono text-[11px] text-rose-300">{entry.attached.error}</p>}
         </div>
       );
@@ -197,16 +215,16 @@ export const AssistantPanel: React.FC<AssistantPanelProps> = (props) => {
           </p>
         );
       case 'sql': {
-        const asked = entries.slice(0, i).findLast((e) => e.from === 'person' && e.attached);
-        const original = asked?.from === 'person' ? asked.attached!.sql : null;
+        const asked = entries.slice(0, i).findLast((e) => e.from === 'person' && e.attached?.sql);
+        const original = asked?.from === 'person' ? asked.attached!.sql! : null;
         return (
           <DraftSql
             key={i}
             sql={item.sql}
             changes={item.changes}
-            layOut={(text) => layOut(text, connectionId!)}
+            layOut={layOut && ((text) => layOut(text, connectionId!))}
             onInsert={onInsert}
-            onReplace={original ? replaceIn(original) : null}
+            onReplace={original && replaceIn ? replaceIn(original) : null}
             onNewTab={(text) => onNewTab(text, connectionId!)}
             onCopy={onCopy}
           />
@@ -216,9 +234,18 @@ export const AssistantPanel: React.FC<AssistantPanelProps> = (props) => {
         return (
           <p key={i} data-testid="sql-ai-looked" title={item.tables.join(', ')} className="text-[11px] text-slate-500">
             Read the structure of {item.tables.length} {item.tables.length === 1 ? 'table' : 'tables'}
+            {item.connection && ` in ${item.connection}`}
             {item.leftOut > 0 && `; ${item.leftOut} more did not fit. Name a table to include it`}.
           </p>
         );
+      case 'connections':
+        return (
+          <p key={i} data-testid="sql-ai-connections" className="break-words text-[11px] text-slate-500">
+            Sent the names of the connections a workflow may use: {item.names.join(', ')}.
+          </p>
+        );
+      case 'workflow':
+        return <DraftWorkflow key={i} item={item} onOpen={openWorkflow && (() => openWorkflow(item.document, item.connections))} />;
       case 'request':
         return (
           <Request
@@ -290,7 +317,10 @@ export const AssistantPanel: React.FC<AssistantPanelProps> = (props) => {
       <div role="log" aria-live="polite" className="min-h-0 flex-1 space-y-3 overflow-y-auto px-3 py-3">
         {entries.length === 0 && (
           <p className="text-xs leading-relaxed text-slate-400">
-            Ask for a query, or about your tables. Add SQL from the editor to have it explained, fixed or improved.
+            {onInsert
+              ? 'Ask for a query, or about your tables. Add SQL from the editor to have it explained, fixed or improved.'
+              : 'Ask about your tables, or press Explain with AI beside a migration, a report or a query to have it explained.'}
+            {mayDesign && ' It can also draft a workflow, such as one that moves data.'}
           </p>
         )}
         {entries.length === 0 && !attached && sql.trim() && allowed && (
@@ -312,6 +342,19 @@ export const AssistantPanel: React.FC<AssistantPanelProps> = (props) => {
             ))}
           </div>
         )}
+        {entries.length === 0 && !attached && mayDesign && allowed && (
+          <button
+            type="button"
+            data-testid="sql-ai-quick-workflow"
+            onClick={() => {
+              chat.write(DRAFT_WORKFLOW);
+              box.current?.focus();
+            }}
+            className={buttonCls}
+          >
+            Draft a workflow
+          </button>
+        )}
         {entries.map(show)}
         {busy && (
           <p data-testid="sql-ai-busy" className="flex items-center gap-1.5 text-xs text-slate-400">
@@ -330,14 +373,26 @@ export const AssistantPanel: React.FC<AssistantPanelProps> = (props) => {
         {attached && (
           <div data-testid="sql-ai-attached" className="space-y-1.5 rounded-md border border-slate-800 p-2">
             <div className="flex items-center justify-between text-[11px] text-slate-400">
-              {attached.error === undefined ? 'SQL to send' : 'SQL that failed'}
-              <button type="button" data-testid="sql-ai-detach" aria-label="Remove SQL" onClick={() => chat.attach(null)} className={iconButtonCls}>
+              {attached.report ? 'What this screen shows, to send' : attached.error === undefined ? 'SQL to send' : attached.sql ? 'SQL that failed' : 'What failed'}
+              <button type="button" data-testid="sql-ai-detach" aria-label="Remove what is attached" onClick={() => chat.attach(null)} className={iconButtonCls}>
                 <X className="h-3 w-3" />
               </button>
             </div>
-            <pre data-testid="sql-ai-attached-sql" className={`${codeCls} max-h-28 overflow-auto`}>
-              {attached.sql}
-            </pre>
+            {attached.report && (
+              <pre data-testid="sql-ai-attached-report" className={`${codeCls} max-h-28 overflow-auto`}>
+                {attached.report}
+              </pre>
+            )}
+            {attached.sql && (
+              <pre data-testid="sql-ai-attached-sql" className={`${codeCls} max-h-28 overflow-auto`}>
+                {attached.sql}
+              </pre>
+            )}
+            {tooLong !== null && (
+              <p data-testid="sql-ai-too-long" className="text-[11px] text-amber-300">
+                This is too long for the AI: at most {tooLong.toLocaleString()} characters. Remove it, or ask about a part of it.
+              </p>
+            )}
             {attached.error !== undefined && (
               <label className="block space-y-1 text-[11px] text-slate-500">
                 <span>The error. It can quote a value from your data: remove what you do not want to send.</span>
@@ -367,11 +422,11 @@ export const AssistantPanel: React.FC<AssistantPanelProps> = (props) => {
             e.preventDefault();
             send();
           }}
-          placeholder={attached?.error !== undefined ? 'Anything to add? (optional)' : attached ? 'What should it do with this SQL?' : 'Customers with no order in the last 90 days'}
+          placeholder={attached?.error !== undefined ? 'Anything to add? (optional)' : attached ? 'What should it do with this?' : 'Customers with no order in the last 90 days'}
           className="w-full resize-none rounded-md border border-slate-700 bg-slate-900 px-2 py-1.5 text-xs text-slate-200 placeholder-slate-500 outline-none accent-focus"
         />
         <div className="flex items-center justify-between gap-2">
-          <button
+          {onInsert ? <button
             type="button"
             data-testid="sql-ai-attach"
             disabled={!sql.trim()}
@@ -383,7 +438,7 @@ export const AssistantPanel: React.FC<AssistantPanelProps> = (props) => {
             className={buttonCls}
           >
             Add SQL from editor
-          </button>
+          </button> : <span />}
           {busy ? (
             <button type="button" data-testid="sql-ai-stop" onClick={chat.stop} className={`${buttonCls} inline-flex items-center gap-1.5`}>
               <Square className="h-3 w-3" /> Stop
@@ -402,8 +457,32 @@ export const AssistantPanel: React.FC<AssistantPanelProps> = (props) => {
           )}
         </div>
         <AiChoice status={status} value={chat.choice} onChange={chat.choose} />
+        {choices && entries.length === 0 && (
+          <label className="flex items-center gap-2 text-[11px] text-slate-400">
+            About
+            <select
+              data-testid="sql-ai-connection"
+              value={connectionId ?? ''}
+              onChange={(e) => {
+                // What is attached belongs to the database it came from.
+                chat.reset();
+                useChat.setState({ connectionId: e.target.value || null });
+              }}
+              className="min-w-0 flex-1 rounded-md border border-slate-700 bg-slate-900 px-2 py-1 text-xs text-slate-200 outline-none accent-focus"
+            >
+              <option value="">Choose a connection</option>
+              {choices.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         {connectionId === null ? (
-          <p className="text-[11px] text-amber-300">Check a destination first, so the AI knows which tables to use.</p>
+          <p className="text-[11px] text-amber-300">
+            {choices ? 'Choose a connection first' : 'Check a destination first'}, so the AI knows which tables to use.
+          </p>
         ) : !allowed ? (
           <p data-testid="sql-ai-not-allowed" className="flex items-start gap-1.5 text-[11px] text-amber-300">
             <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />
@@ -417,7 +496,7 @@ export const AssistantPanel: React.FC<AssistantPanelProps> = (props) => {
           <p data-testid="sql-ai-sends" className="text-[11px] text-slate-500">
             {waiting
               ? 'Sending a message instead of answering counts as “Don’t run”.'
-              : `Sends your message and the structure of the tables in ${target} to ${receivers.join(' or ')}. Rows only when you allow a query. AI can be wrong.`}
+              : `Sends your message and the structure of the tables in ${target} to ${receivers.join(' or ')}. Rows only when you allow a query.${mayDesign ? ' For a workflow, also the names and structure of other connections the AI may use.' : ''} AI can be wrong.`}
           </p>
         )}
         {elsewhere && (

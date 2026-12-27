@@ -9,7 +9,8 @@
 import React, { useMemo, useState } from 'react';
 import { ArrowRight, Check, Copy, Download, FileCode2, Layers } from 'lucide-react';
 import type { TableDiff } from '@/shared/lib/types';
-import { useSyncStore } from '@/features/compare';
+import { AskAiButton } from '@/features/assistant';
+import { EXPLAIN_MIGRATION, hasStatement, otherSchema, useSyncStore } from '@/features/compare';
 import { openSqlInEditor } from '@/features/sql-editor';
 import { useUiStore } from '@/platform/uiStore';
 import { writeClipboard } from '@/shared/utils/clipboard';
@@ -158,6 +159,15 @@ export function DiffBriefingPanel(): React.ReactElement {
               >
                 <FileCode2 className="h-3 w-3" /> Open in SQL Editor
               </button>
+              {hasStatement(generatedSql) && <AskAiButton
+                data-testid="diff-briefing-explain-ai"
+                connectionId={selectedTargetConnectionId}
+                question={() => ({
+                  sql: generatedSql ?? '',
+                  text: EXPLAIN_MIGRATION,
+                  ...otherSchema(useSyncStore.getState().connections, selectedTargetConnectionId, targetConfig.schema),
+                })}
+              />}
             </div>
           )}
         </div>

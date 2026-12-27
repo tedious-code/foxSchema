@@ -76,6 +76,30 @@ describe('runStatements against a real SQLite file', () => {
     rmSync(dbPath, { force: true });
   });
 
+  it('reads no more rows of a RETURNING statement than the grid shows, and writes them all', async () => {
+    const read = vi.spyOn(ConnectionFactory, 'executeOnConnection');
+    try {
+      const [created, inserted, counted] = await runStatements(
+        'sqlite',
+        { connectionString: dbPath },
+        [
+          'CREATE TABLE many (i INTEGER)',
+          `INSERT INTO many WITH RECURSIVE s(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM s WHERE i < 5000)
+           SELECT i FROM s RETURNING i`,
+          'SELECT count(*) AS n FROM many',
+        ],
+        50
+      );
+      expect(created.ok).toBe(true);
+      expect(inserted).toMatchObject({ ok: true, rowCount: 50, truncated: true });
+      // 51, not 5000: one more than shown, to know the result went on.
+      expect(await read.mock.results[1]!.value).toHaveLength(51);
+      expect(counted).toMatchObject({ ok: true, rows: [[5000]] });
+    } finally {
+      read.mockRestore();
+    }
+  });
+
   it('runs statements sequentially, isolating per-statement errors', async () => {
     const results = await runStatements(
       'sqlite',

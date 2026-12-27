@@ -53,6 +53,9 @@ import {
   type SqlOpenParams,
   type SqlOpenResult,
   type SqlQueryParams,
+  type SqlReadNextParams,
+  type SqlReadParams,
+  type SqlReadResult,
   type SqlTxParams,
   type WorkflowEngineBackend,
 } from './sandbox-protocol.js';
@@ -133,6 +136,9 @@ interface ActiveSqlSession {
   dialect: string;
   handle: unknown;
   query: (sql: string, params: readonly unknown[]) => Promise<Record<string, unknown>[]>;
+  read: (params: SqlReadParams) => AsyncGenerator<Record<string, unknown>[]>;
+  /** The read whose batches the child is taking, one per session. */
+  openRead?: { batches: AsyncGenerator<Record<string, unknown>[]>; busy: boolean };
   beginTransaction: () => Promise<void>;
   commitTransaction: () => Promise<void>;
   rollbackTransaction: () => Promise<void>;
@@ -416,10 +422,24 @@ export class WorkflowSandboxClient implements WorkflowEngineBackend {
         if (session.dialect.trim().toLowerCase() === 'sqlite') {
           assertSafeSqliteSql(sql);
         }
+        await this.endSqlRead(session);
         result = await session.query(sql, sqlParams);
+      } else if (method === 'sqlRead') {
+        const read = params as SqlReadParams;
+        const session = this.touchSqlSession(read.sessionId);
+        if (session.dialect.trim().toLowerCase() === 'sqlite') {
+          assertSafeSqliteSql(read.sql);
+        }
+        await this.endSqlRead(session);
+        session.openRead = { batches: session.read(read), busy: false };
+        result = await this.nextSqlBatch(session);
+      } else if (method === 'sqlReadNext') {
+        const { sessionId } = params as SqlReadNextParams;
+        result = await this.nextSqlBatch(this.touchSqlSession(sessionId));
       } else if (method === 'sqlTx') {
         const { sessionId, action } = params as SqlTxParams;
         const session = this.touchSqlSession(sessionId);
+        await this.endSqlRead(session);
         if (action === 'begin') await session.beginTransaction();
         else if (action === 'commit') await session.commitTransaction();
         else if (action === 'rollback') await session.rollbackTransaction();
@@ -585,6 +605,8 @@ export class WorkflowSandboxClient implements WorkflowEngineBackend {
       dialect: params.dialect,
       handle,
       query: (sql, sqlParams) => gate.run(owner, () => adapter.query<Record<string, unknown>>(handle, sql, sqlParams)),
+      read: ({ sql, params: sqlParams, batchSize, maxRows }) =>
+        gate.each(owner, db.ConnectionFactory.readBatches(params.dialect, handle, sql, sqlParams, { batchSize, maxRows })),
       beginTransaction: () => gate.begin(owner, () => adapter.beginTransaction(handle)),
       commitTransaction: async () => {
         try {
@@ -620,6 +642,34 @@ export class WorkflowSandboxClient implements WorkflowEngineBackend {
     return { sessionId, canRollBack };
   }
 
+  private async nextSqlBatch(session: ActiveSqlSession): Promise<SqlReadResult> {
+    const read = session.openRead;
+    if (!read) return { rows: [], done: true };
+    read.busy = true;
+    try {
+      const next = await read.batches.next();
+      if (next.done) session.openRead = undefined;
+      return { rows: next.value ?? [], done: next.done === true };
+    } catch (error) {
+      session.openRead = undefined;
+      throw error;
+    } finally {
+      read.busy = false;
+    }
+  }
+
+  /**
+   * Let go of a read the child has stopped taking batches of. One still
+   * waiting for the database ends when that answers, and is not waited for.
+   */
+  private async endSqlRead(session: ActiveSqlSession): Promise<void> {
+    const read = session.openRead;
+    if (!read) return;
+    session.openRead = undefined;
+    const ended = read.batches.return(undefined).catch(() => undefined);
+    if (!read.busy) await ended;
+  }
+
   private touchSqlSession(sessionId: string): ActiveSqlSession {
     const session = this.sqlSessions.get(sessionId);
     if (!session) throw new Error(`Workflow SQL session not found or already closed: ${sessionId}`);
@@ -636,6 +686,7 @@ export class WorkflowSandboxClient implements WorkflowEngineBackend {
     if (!session) return;
     this.sqlSessions.delete(sessionId);
     clearTimeout(session.idleTimer);
+    await this.endSqlRead(session);
     await session.close().catch(() => undefined);
   }
 

@@ -15,10 +15,11 @@
  * (`pipes-fs-boundary.test.ts`) fails the build when anything else under
  * `pipes/` imports `node:fs`.
  */
+import { randomUUID } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { appendFile, mkdir, open, readFile, stat, writeFile } from 'node:fs/promises';
-import { dirname } from 'node:path';
-import { resolveWorkflowFile } from './file-root.js';
+import { appendFile, mkdir, open, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
+import { resolveWorkflowFile, workflowFilesRoot } from './file-root.js';
 
 /** A configured file, resolved inside the workflow files root. */
 export interface WorkflowFile {
@@ -90,6 +91,58 @@ export async function openWorkflowFile(configuredPath: string, root?: string): P
       } catch {
         return 0; // does not exist yet
       }
+    },
+  };
+  /* eslint-enable security/detect-non-literal-fs-filename */
+}
+
+/** A file of the engine's own, for data too large to hold in memory. */
+export interface ScratchFile {
+  /** Add bytes at the end; returns where they start. */
+  append(data: Buffer): Promise<number>;
+  read(at: number, length: number): Promise<Buffer>;
+  close(): Promise<void>;
+}
+
+/**
+ * Open a scratch file in the files root, the one folder the engine may always
+ * write to. Its name is removed at once, so nothing else can open it and the
+ * space is freed even when the process dies.
+ */
+export async function openScratchFile(): Promise<ScratchFile> {
+  const root = workflowFilesRoot();
+  const path = join(root, `.fox-read-${randomUUID()}`);
+  /* eslint-disable security/detect-non-literal-fs-filename -- a random name in the files root, never from a config */
+  await mkdir(root, { recursive: true });
+  const handle = await open(path, 'wx+', 0o600);
+  const unnamed = await rm(path).then(
+    () => true,
+    () => false,
+  );
+  let end = 0;
+  return {
+    async append(data) {
+      const at = end;
+      let written = 0;
+      while (written < data.length) {
+        written += (await handle.write(data, written, data.length - written, at + written)).bytesWritten;
+      }
+      end = at + data.length;
+      return at;
+    },
+    async read(at, length) {
+      const data = Buffer.allocUnsafe(length);
+      let filled = 0;
+      while (filled < length) {
+        const { bytesRead } = await handle.read(data, filled, length - filled, at + filled);
+        if (bytesRead === 0) throw new Error('a scratch file of the workflow engine ended early');
+        filled += bytesRead;
+      }
+      return data;
+    },
+    async close() {
+      await handle.close();
+      if (!unnamed) await rm(path, { force: true });
     },
   };
   /* eslint-enable security/detect-non-literal-fs-filename */

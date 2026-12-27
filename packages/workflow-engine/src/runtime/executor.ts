@@ -40,6 +40,7 @@ import {
   type TransformSession,
 } from '../registry/index.js';
 import { planExecution } from '../compiler/index.js';
+import { BatchSpool } from '../pipes/batch-spool.js';
 import { applyContract } from './contracts.js';
 import { scopeCredentialsToPipe, scopeFoxSchemaBridgeToPipe } from './credential-scope.js';
 import { errorMessage, isAbort, throwIfAborted } from './errors.js';
@@ -215,6 +216,22 @@ async function withDeadline<T>(
   }
 }
 
+/** What a source in mid-pipeline read for the batch it was given. */
+interface MidPipelineRead {
+  spool: BatchSpool;
+  records: number;
+  /** Its last batch with a cursor, without its records. */
+  last?: RecordBatch;
+}
+
+/**
+ * Tell a source that nobody reads on, so it lets go of its connection or file.
+ * Not awaited: a source that timed out answers only when its read returns.
+ */
+function endRead(batches: AsyncIterator<RecordBatch> | undefined): void {
+  void batches?.return?.()?.catch(() => undefined);
+}
+
 export class PipelineExecutor {
   private readonly now: () => string;
   private readonly sleep: (milliseconds: number) => Promise<void>;
@@ -333,6 +350,9 @@ export class PipelineExecutor {
       const connector = this.options.registry.get(pipe);
       const context = await this.connectorContext(pipeline, pipe, execution);
       await this.markPipe(context, 'running');
+      // What a source in mid-pipeline read, one per attempt: an attempt that
+      // timed out may still be reading into its own.
+      const spools: BatchSpool[] = [];
       try {
         const isTrigger =
           pipe.type !== 'source.trigger.db-poll' &&
@@ -362,7 +382,7 @@ export class PipelineExecutor {
           context,
           execution.workflowRunId,
           pipeline.id,
-          async (): Promise<TransformOutput | void> => {
+          async (): Promise<TransformOutput | MidPipelineRead | void> => {
             if (isTransform) {
               const transform = connector as TransformPipe;
               if (transform.session) {
@@ -381,7 +401,9 @@ export class PipelineExecutor {
                 usesRecordTemplate && batch.records.length > 0
                   ? batch.records
                   : [batch.records[0] ?? {}];
-              const batches: RecordBatch[] = [];
+              const spool = new BatchSpool();
+              spools.push(spool);
+              const read: MidPipelineRead = { spool, records: 0 };
               for (const record of records) {
                 const scopedContext: PipeContext =
                   record && typeof record === 'object'
@@ -396,15 +418,22 @@ export class PipelineExecutor {
                       }
                     : context;
                 const iter = (connector as SourcePipe).read(scopedContext)[Symbol.asyncIterator]();
-                while (true) {
-                  const next = await withDeadline(() => iter.next(), pipe, 'read');
-                  if (next.done) break;
-                  throwIfAborted(execution.signal);
-                  validateBatch(next.value, pipe.id);
-                  batches.push(next.value);
+                try {
+                  while (true) {
+                    const next = await withDeadline(() => iter.next(), pipe, 'read');
+                    if (next.done) break;
+                    throwIfAborted(execution.signal);
+                    validateBatch(next.value, pipe.id);
+                    await spool.add(next.value);
+                    read.records += next.value.records.length;
+                    if (next.value.cursor !== undefined) read.last = { ...next.value, records: [] };
+                  }
+                } catch (error) {
+                  endRead(iter);
+                  throw error;
                 }
               }
-              return batches;
+              return read;
             }
             return (connector as SinkPipe).write(batch, context);
           },
@@ -414,11 +443,19 @@ export class PipelineExecutor {
           return;
         }
         const edges = downstream.get(pipe.id)!;
-        if (isTransform || isSource || edges.length > 0 || result.value !== undefined) {
-          const outputValue =
-            isTransform || isSource
-              ? (result.value as TransformOutput)
-              : ((result.value as TransformOutput) ?? batch);
+        if (isSource) {
+          const read = result.value as MidPipelineRead;
+          for await (const output of read.spool.batches()) {
+            await this.routeOutput(pipes, edges, output, pipe, dispatch, execution, pipeline.id, sampledKeys);
+          }
+          if (read.last) await this.saveCheckpoint(pipeline.id, pipe.id, execution, read.last);
+          await this.markPipe(context, 'success', batch, undefined, read.records);
+          return;
+        }
+        if (isTransform || edges.length > 0 || result.value !== undefined) {
+          const outputValue = isTransform
+            ? (result.value as TransformOutput)
+            : ((result.value as TransformOutput) ?? batch);
           await this.routeOutput(
             pipes,
             edges,
@@ -431,22 +468,10 @@ export class PipelineExecutor {
           );
         }
         const completedBatch =
-          isSource && Array.isArray(result.value)
-            ? {
-                id: batch.id,
-                partitionId: batch.partitionId,
-                records: result.value.flatMap((item) => item.records),
-              }
-            : result.value && !Array.isArray(result.value) && !(result.value instanceof Map)
-              ? (result.value as RecordBatch)
-              : batch;
-        const checkpointBatch =
-          isSource && Array.isArray(result.value)
-            ? [...result.value].reverse().find((item) => item.cursor !== undefined)
+          result.value && !Array.isArray(result.value) && !(result.value instanceof Map)
+            ? (result.value as RecordBatch)
             : batch;
-        if (checkpointBatch) {
-          await this.saveCheckpoint(pipeline.id, pipe.id, execution, checkpointBatch);
-        }
+        await this.saveCheckpoint(pipeline.id, pipe.id, execution, batch);
         // A session pipe is not done until its session ends.
         await this.markPipe(context, sessions.has(pipe.id) ? 'running' : 'success', completedBatch);
       } catch (error) {
@@ -461,6 +486,8 @@ export class PipelineExecutor {
         if (status === 'failed') this.recordFailure(context, error);
         await this.markPipe(context, status, batch, error);
         throw error;
+      } finally {
+        for (const spool of spools) void spool.close().catch(() => undefined);
       }
     };
 
@@ -580,15 +607,17 @@ export class PipelineExecutor {
         await this.markPipe(context, 'running', head.batch);
       };
 
+      let batches: AsyncIterator<RecordBatch> | undefined;
       try {
         // Iterated by hand so the *wait for the next batch* can be bounded too:
         // a source hung on a request is as damaging as a hung sink, and
         // `for await` gives nowhere to put the deadline.
         let batchCount = 0;
-        const batches = connector.read(context)[Symbol.asyncIterator]();
+        const reading = connector.read(context)[Symbol.asyncIterator]();
+        batches = reading;
         while (true) {
           const next = await withDeadline(
-            () => batches.next(),
+            () => reading.next(),
             pipe,
             'read',
           );
@@ -625,6 +654,7 @@ export class PipelineExecutor {
         await this.markPipe(context, batchCount === 0 && isTrigger ? 'skipped' : 'success');
         return;
       } catch (error) {
+        endRead(batches);
         // Let whatever is still travelling finish before retrying or failing,
         // so a retry attempt never overlaps the previous one's writes.
         if (inFlight.length > 0) {
@@ -1076,13 +1106,15 @@ export class PipelineExecutor {
     status: PipeRunRecord['status'],
     batch?: RecordBatch,
     error?: unknown,
+    /** Records to count, when they are not the ones `batch` holds. */
+    recordCount?: number,
   ): Promise<void> {
     const cacheKey = `${context.workflowRunId}\0${context.pipelineId}\0${context.pipe.id}`;
     // Queue behind this pipe's previous update. The `catch` keeps one failed
     // update from poisoning the chain for the rest of the run; the caller of
     // that update still sees its own rejection through `next`.
     const next = (this.pipeUpdates.get(cacheKey) ?? Promise.resolve()).then(() =>
-      this.applyPipeUpdate(cacheKey, context, status, batch, error),
+      this.applyPipeUpdate(cacheKey, context, status, batch, error, recordCount),
     );
     this.pipeUpdates.set(
       cacheKey,
@@ -1100,6 +1132,7 @@ export class PipelineExecutor {
     status: PipeRunRecord['status'],
     batch?: RecordBatch,
     error?: unknown,
+    recordCount: number = batch?.records.length ?? 0,
   ): Promise<void> {
     if (!this.options.runs && !this.options.events) return;
     // Sources report progress per batch while 'running'; transforms and sinks
@@ -1144,7 +1177,7 @@ export class PipelineExecutor {
         (existing?.processedBatches ?? 0) + (progressBatch ? 1 : 0),
       processedRecords:
         (existing?.processedRecords ?? 0) +
-        (progressBatch?.records.length ?? 0),
+        (progressBatch ? recordCount : 0),
       startedAt: existing?.startedAt ?? this.now(),
       finishedAt: settled
         ? existing.finishedAt
@@ -1166,7 +1199,7 @@ export class PipelineExecutor {
         ? {
             status: record.status,
             batchId: progressBatch.id,
-            records: progressBatch.records.length,
+            records: recordCount,
           }
         : { status: record.status },
       message: settled ? undefined : error ? errorMessage(error) : undefined,

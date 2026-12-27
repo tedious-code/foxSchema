@@ -393,3 +393,15 @@ provider list has loaded.
   started again without end. Its failure workflow runs as usual.
 - The AI chat lets go of a database's structure after a minute, and of old chats even when
   nobody uses it.
+- **Large workflow reads no longer fill memory.** A SQL query step on SQLite,
+  DuckDB, PostgreSQL or MySQL reads in batches and keeps waiting rows in a
+  temporary file. There is no row limit. Db2, SQL Server, Oracle and the other
+  engines still read a result whole.
+- **The SQL editor stops keeping rows it will not show.** A `RETURNING` or `CALL`
+  that returns many rows still completes all its writes.
+- **A MySQL `CALL` that returns rows** works in the SQL editor; it failed with
+  "Cannot read properties of undefined".
+- **Deleted file imports free their memory and disk space** at once. SQLite and
+  DuckDB files nobody has used for ten minutes are closed.
+- **Redis, MongoDB and ClickHouse** keep at most 16 clients open. A Redis
+  server that cannot be reached is reported; the connection used to hang.

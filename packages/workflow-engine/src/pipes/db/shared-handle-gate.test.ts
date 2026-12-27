@@ -28,6 +28,38 @@ describe('SharedHandleGate', () => {
     expect(gate.holds(b)).toBe(true);
   });
 
+  it('lets a transaction in between two batches of a read, and ends the read in turn', async () => {
+    const gate = new SharedHandleGate();
+    const reader = Symbol('reader');
+    const writer = Symbol('writer');
+    const order: string[] = [];
+    async function* rows() {
+      try {
+        for (let i = 0; ; i++) {
+          order.push(`read ${i}`);
+          yield i;
+        }
+      } finally {
+        order.push('end');
+      }
+    }
+    const batches = gate.each(reader, rows());
+    await batches.next();
+    await gate.begin(writer, async () => void order.push('begin'));
+    const next = batches.next();
+    await tick();
+    expect(order).toEqual(['read 0', 'begin']);
+    gate.release(writer);
+    await next;
+    await gate.begin(writer, async () => void order.push('begin'));
+    const ended = batches.return(undefined);
+    await tick();
+    expect(order).toEqual(['read 0', 'begin', 'read 1', 'begin']);
+    gate.release(writer);
+    await ended;
+    expect(order.at(-1)).toBe('end');
+  });
+
   it('lets only one of several woken waiters take the handle', async () => {
     const gate = new SharedHandleGate();
     const owner = Symbol('owner');

@@ -64,6 +64,8 @@ export type ChildReverseRpcMethod =
   | 'runScriptSandbox'
   | 'sqlOpen'
   | 'sqlQuery'
+  | 'sqlRead'
+  | 'sqlReadNext'
   | 'sqlTx'
   | 'sqlClose'
   | 'foxschemaCompare'
@@ -92,6 +94,22 @@ export interface SqlQueryParams {
   sessionId: string;
   sql: string;
   params: readonly unknown[];
+}
+
+/** Start reading a statement's rows in batches; `sqlReadNext` asks for each further one. */
+export interface SqlReadParams extends SqlQueryParams {
+  batchSize: number;
+  maxRows?: number;
+}
+
+export interface SqlReadNextParams {
+  sessionId: string;
+}
+
+export interface SqlReadResult {
+  rows: Record<string, unknown>[];
+  /** No batch follows this one. */
+  done: boolean;
 }
 
 export interface SqlTxParams {

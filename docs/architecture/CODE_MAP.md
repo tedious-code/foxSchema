@@ -65,6 +65,13 @@ packages/ai                 The AIs Fox can ask. One folder per API in `provider
                             Depends on nothing. Keys, limits and permission are
                             the server's.
 
+packages/vault              How stored secrets are protected: the encryption, the
+                            key file, and `MasterKey`, the rules for finding,
+                            making and moving the key of a personal install.
+                            Depends on nothing; the CLI hands in the system
+                            keychain as a `CredentialVault`. The server only
+                            reads its key from the environment.
+
 packages/server             The backend: HTTP layer, feature modules, metadata store.
 
 apps/web                    The frontend, plus the entry point that serves it.
@@ -84,11 +91,13 @@ sql, features, db, db-db2  ←  server  ←  web (serving entry only), cli
 sql, features  ←  ui-shared  ←  web (frontend)
 sql, features  ←  shared     ←  server, web, cli, workflow-engine
 sql, shared, db  ←  workflow-engine  ←  server
-ai  ←  server
+ai     ←  server
+vault  ←  server, web (serving entry only), cli, workflow-engine
 ```
 
 `packages/sql/src/purity.test.ts`, `packages/features/src/purity.test.ts`,
 `packages/shared/src/purity.test.ts`, `packages/ai/src/purity.test.ts`,
+`packages/vault/src/purity.test.ts`,
 `packages/ui-shared/src/ui-shared.test.ts` and
 `apps/web/src/frontend/architecture.test.ts` enforce this. The frontend must
 never import `@foxschema/db` or `@foxschema/server`, and takes dialect code
@@ -359,6 +368,7 @@ the page-epoch guard, bookmarks and recents, SQL variables.
 | Drop Type SQL for an engine | `packages/features/src/providers/<dialect>/*.type-drop.ts` registered in `modules/utilities/type-drop.registry.ts`. The facade (`planTypeDrop`) finds the columns, types and dependents; the dialect gives `kindOf`, `suggestReplacement`, `convertColumnSteps` (throw to refuse a column) and `dropStep` (never CASCADE). Omit the engine to answer "no user-defined types". The panel is `apps/web/.../TypeDropPanel.tsx`. |
 | Home Services / engine reachability | `packages/server/src/features/system/service-status.ts` (`GET /api/system/services`). Types in `packages/shared/src/service-status.ts`. The card is `apps/web/.../app/shell/ServiceStatusCard.tsx`. |
 | Home Drivers inventory | `packages/server/src/features/system/drivers.service.ts` (`GET /api/system/drivers`, install/update/remove). Types in `packages/shared/src/driver-inventory.ts`. The card is `apps/web/.../app/shell/DriverInventoryCard.tsx`. |
+| Where the encryption key is kept, or how it is found | `packages/vault/src/master-key.ts`; the keychain itself is `apps/cli/src/runtime/keyring.ts` |
 | Another AI service that speaks a known API | One entry in `SERVICES`, `packages/ai/src/providers/registry.ts` |
 | Another AI API | A folder in `packages/ai/src/providers/` with an `AiAdapter`, and one entry in `ADAPTERS` in `registry.ts` |
 | A dialect capability the app must branch on | `packages/features/src/modules/capabilities/` (`dialect-features.ts`) and `packages/sql/src/modules/dialect/` |

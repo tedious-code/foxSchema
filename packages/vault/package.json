@@ -1,0 +1,21 @@
+{
+  "name": "@foxschema/vault",
+  "version": "0.1.0",
+  "description": "How Fox Schema protects stored secrets: the encryption, and the rules for finding, making and moving the key that unlocks them. No dependencies.",
+  "type": "module",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/tedious-code/foxschema.git",
+    "directory": "packages/vault"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "sideEffects": false,
+  "private": true,
+  "//": "`private` and the TS-source `exports` follow packages/sql — see the note there. It depends on nothing, not even other Fox packages; src/purity.test.ts enforces that. The system keychain is native code, so the app that has one hands it in as a CredentialVault.",
+  "exports": {
+    ".": "./src/index.ts"
+  }
+}

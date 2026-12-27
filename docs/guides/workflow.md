@@ -356,6 +356,10 @@ what the run actually used, not the live workflow (which may have been edited
 since). A start is still refused unless engine state is `enabled`; cancel and
 answer are not starts.
 
+**If Fox stops during a run**, the run starts again from its last checkpoint when Fox is
+back. After five such stops it is marked as failed instead, and its failure workflow runs:
+the run itself may be what stops Fox, for example by reading a whole large table at once.
+
 ## Engine settings
 
 Saved in FoxSchema (`workflow.engine_config`). The in-process engine applies

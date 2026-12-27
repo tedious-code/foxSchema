@@ -1,8 +1,7 @@
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { randomBytes } from 'node:crypto';
 import { startUiServer, getLogger, initSentryServer, flushSentry } from '@foxschema/server';
+import { MasterKey, newKey } from '@foxschema/vault';
 
 /**
  * Production web entry (Docker / self-host / CLI child process).
@@ -30,28 +29,23 @@ if (!process.env.APP_ENCRYPTION_KEY) {
     (process.env.APP_DB_PATH && process.env.APP_DB_PATH !== ':memory:'
       ? resolve(dirname(process.env.APP_DB_PATH), '.app_encryption_key')
       : '/data/.app_encryption_key');
-  try {
-    // eslint-disable-next-line security/detect-non-literal-fs-filename -- operator-configured key file path
-    const saved = readFileSync(keyFile, 'utf8').trim();
-    if (saved) process.env.APP_ENCRYPTION_KEY = saved;
-  } catch {
-    /* key file does not exist yet */
-  }
-  if (!process.env.APP_ENCRYPTION_KEY) {
-    const generated = randomBytes(32).toString('hex');
-    process.env.APP_ENCRYPTION_KEY = generated;
+  const master = new MasterKey(keyFile, null);
+  // Outside the try: a key that exists but cannot be read stops the start. A
+  // new one in its place would make every saved password unreadable.
+  let key = (await master.find())?.key;
+  if (!key) {
     try {
-      // eslint-disable-next-line security/detect-non-literal-fs-filename -- operator-configured key file path
-      mkdirSync(dirname(keyFile), { recursive: true });
-      // eslint-disable-next-line security/detect-non-literal-fs-filename -- operator-configured key file path
-      writeFileSync(keyFile, `${generated}\n`, { mode: 0o600 });
-      console.log(`[fox] Generated APP_ENCRYPTION_KEY and saved to ${keyFile}`);
-    } catch {
+      const made = await master.open();
+      key = made.key;
+      if (made.created) console.log(`[fox] Generated APP_ENCRYPTION_KEY and saved to ${keyFile}`);
+    } catch (err) {
+      key = newKey();
       console.warn(
-        `[fox] Generated an in-memory APP_ENCRYPTION_KEY (could not write ${keyFile}). Set APP_ENCRYPTION_KEY or mount /data to persist it.`
+        `[fox] Generated an in-memory APP_ENCRYPTION_KEY (could not write ${keyFile}: ${err instanceof Error ? err.message : err}). Set APP_ENCRYPTION_KEY or mount /data to persist it.`
       );
     }
   }
+  process.env.APP_ENCRYPTION_KEY = key;
 }
 if (!process.env.FOXFLOW_ENCRYPTION_KEY && process.env.APP_ENCRYPTION_KEY) {
   process.env.FOXFLOW_ENCRYPTION_KEY = process.env.APP_ENCRYPTION_KEY;

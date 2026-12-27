@@ -15,6 +15,8 @@ import type { TableSchema } from '@foxschema/db';
 import type { WorkspaceScope } from '../../platform/http/scope';
 
 const KEEP_MS = 60 * 60_000;
+const TABLES_FRESH_MS = 60_000;
+const TIDY_MS = 60_000;
 const PER_PERSON = 5;
 const IN_ALL = 200;
 
@@ -46,8 +48,11 @@ export interface Chat {
   readonly messages: Turn[];
   /** SQL the person sent, to tell their editor commands from the AI's. */
   ownSql: string;
-  tables: TableSchema[];
+  /** The structure as last read. Let go after a minute: with many tables it is megabytes. */
+  tables: TableSchema[] | null;
   tablesAt: number;
+  /** Names of those tables, in lower case. They stay. */
+  tableNames: ReadonlySet<string>;
   waiting: Waiting | null;
   /** May design workflows, as of the latest message. */
   mayDesign: boolean;
@@ -55,12 +60,28 @@ export interface Chat {
   usedAt: number;
 }
 
-export type NewChat = Pick<Chat, 'connection' | 'schema' | 'target' | 'provider' | 'model' | 'effort' | 'system' | 'tools' | 'tables'>;
+export type NewChat = Pick<Chat, 'connection' | 'schema' | 'target' | 'provider' | 'model' | 'effort' | 'system' | 'tools'> & { tables: TableSchema[] };
+
+const namesOf = (tables: TableSchema[]): ReadonlySet<string> => new Set(tables.map((t) => t.name.toLowerCase()));
 
 export class ChatStore {
   private readonly chats = new Map<string, Chat>();
 
-  constructor(private readonly now: () => number = Date.now) {}
+  constructor(private readonly now: () => number = Date.now) {
+    // Also when nobody uses the assistant: chats hold rows people let it read.
+    setInterval(() => this.tidy(), TIDY_MS).unref();
+  }
+
+  setTables(chat: Chat, tables: TableSchema[]): void {
+    chat.tables = tables;
+    chat.tablesAt = this.now();
+    chat.tableNames = namesOf(tables);
+  }
+
+  /** The chat's tables, unless they were let go or are too old to trust. */
+  freshTables(chat: Chat): TableSchema[] | null {
+    return this.now() - chat.tablesAt > TABLES_FRESH_MS ? null : chat.tables;
+  }
 
   start(scope: WorkspaceScope, chat: NewChat): Chat {
     this.sweep();
@@ -77,6 +98,7 @@ export class ChatStore {
       messages: [],
       ownSql: '',
       tablesAt: now,
+      tableNames: namesOf(chat.tables),
       waiting: null,
       mayDesign: false,
       busy: false,
@@ -95,6 +117,13 @@ export class ChatStore {
 
   end(chat: Chat): void {
     this.chats.delete(chat.id);
+  }
+
+  tidy(): void {
+    this.sweep();
+    for (const chat of this.chats.values()) {
+      if (!this.freshTables(chat)) chat.tables = null;
+    }
   }
 
   private sweep(): void {

@@ -186,6 +186,7 @@ describe('crash-resumable vertical workflow', () => {
     });
 
     await scheduler.recover();
+    await scheduler.idle();
 
     expect(await restarted.runs.get(run.id)).toMatchObject({
       status: 'succeeded',

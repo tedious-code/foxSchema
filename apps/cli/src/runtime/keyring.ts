@@ -1,37 +1,37 @@
-import { randomBytes } from 'node:crypto';
-import { readFileSync } from 'node:fs';
-import { Entry } from '@napi-rs/keyring';
+import { AsyncEntry } from '@napi-rs/keyring';
+import { MasterKey, type CredentialVault } from '@foxschema/vault';
 import { LOCAL_KEY_FILE } from './paths';
 
-// The per-install Data Encryption Key (DEK) lives in the OS keychain (macOS
-// Keychain / Windows Credential Manager / Linux Secret Service), keyed by email
-// — never written to disk. Mirrors the CLI/local-server key model.
 const SERVICE = 'com.foxschema.cli';
 
-/** 32-byte key as 64 hex chars — the shape APP_ENCRYPTION_KEY expects. */
-export function randomKeyHex(): string {
-  return randomBytes(32).toString('hex');
+/** Long enough for a person to answer the system's "allow access?" question. */
+const ANSWER_MS = 60_000;
+
+function inTime<T>(work: Promise<T>): Promise<T> {
+  let timer: NodeJS.Timeout;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error('no answer within a minute')), ANSWER_MS);
+  });
+  return Promise.race([work, late]).finally(() => clearTimeout(timer));
 }
 
-export function getDek(email: string): string | null {
-  try {
-    return new Entry(SERVICE, email).getPassword();
-  } catch {
-    // Not found, or no keychain access on this host.
-    return null;
-  }
+const keychain: CredentialVault = {
+  // `undefined` is what some platforms answer for "no such entry".
+  get: async (name) => (await inTime(new AsyncEntry(SERVICE, name).getPassword())) ?? null,
+  set: (name, value) => inTime(new AsyncEntry(SERVICE, name).setPassword(value)),
+  delete: async (name) => void (await inTime(new AsyncEntry(SERVICE, name).deleteCredential())),
+};
+
+/**
+ * The system keychain (macOS Keychain, Windows Credential Manager, Linux Secret
+ * Service). `FOXSCHEMA_KEYCHAIN=off` leaves it alone, for a script or a machine
+ * where nobody can answer its questions.
+ */
+export function systemKeychain(): CredentialVault | null {
+  return process.env.FOXSCHEMA_KEYCHAIN === 'off' ? null : keychain;
 }
 
-/** The key `foxschema open` makes for an install that never ran `fox setup`. */
-export function readLocalKeyFile(): string | null {
-  try {
-    const raw = readFileSync(LOCAL_KEY_FILE, 'utf8').trim();
-    return /^[0-9a-fA-F]{64}$/.test(raw) ? raw.toLowerCase() : null;
-  } catch {
-    return null;
-  }
-}
-
-export function setDek(email: string, dek: string): void {
-  new Entry(SERVICE, email).setPassword(dek);
+/** The key Fox makes for an install that never ran `fox setup`. */
+export function installKey(): MasterKey {
+  return new MasterKey(LOCAL_KEY_FILE, systemKeychain());
 }

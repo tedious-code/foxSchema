@@ -18,6 +18,7 @@ import {
   type ConnectionOptions,
 } from '@foxschema/db';
 import { MAX_CELL_QUERY_ROWS } from './code-cell-bridge.service';
+import { withRowLimit } from './sql-page-wrap.service';
 import { discardConnection, enterReadOnly, leaveReadOnly, readOnlySessionSql } from './read-only-session.service';
 import type { CellQueryRunner } from './code-cell-execute.service';
 import { CATEGORY_PERMISSION, type Permission } from '@foxschema/shared';
@@ -220,6 +221,18 @@ function abortInFlightConnection(
 }
 
 /**
+ * Fail closed: silently returning a prefix lets a cell treat a partial SELECT
+ * as complete (e.g. DELETE … WHERE id IN (…ids…)) and corrupt data.
+ */
+function refuseTooMany(count: number): void {
+  if (count <= MAX_CELL_QUERY_ROWS) return;
+  throw new Error(
+    `sql\`…\` returned too many rows; the bridge refuses more than ${MAX_CELL_QUERY_ROWS}. ` +
+      'Add LIMIT / chunk the query so the cell sees a complete result.'
+  );
+}
+
+/**
  * Build the bridge runner for one resolved connection.
  *
  * Both checks matter and neither replaces the other: Safe mode is the user's
@@ -324,48 +337,31 @@ export function makeCellQueryRunner(
         readOnlyOn = true;
         await enterReadOnly(resolved.dialect, connection, readOnly);
       }
-      const positional = ConnectionFactory.executePositional(
-        resolved.dialect,
-        connection,
-        sql,
-        params
-      );
-      let rows: Record<string, unknown>[];
-      if (positional) {
-        inFlightQuery = positional;
-        const shaped = await raceWithAbort(positional, signal);
-        const rawRows = Array.isArray(shaped.rows) ? shaped.rows : [];
-        if (rawRows.length > MAX_CELL_QUERY_ROWS) {
-          throw new Error(
-            `sql\`…\` returned ${rawRows.length} rows; the bridge refuses more than ` +
-              `${MAX_CELL_QUERY_ROWS}. Add LIMIT / chunk the query so the cell sees a complete result.`
-          );
-        }
-        rows = objectRowsFromPositional(
-          Array.isArray(shaped.columns) ? shaped.columns : [],
-          rawRows
-        );
-      } else {
-        const queryPromise = ConnectionFactory.executeOnConnection<Record<string, unknown>>(
-          resolved.dialect,
-          connection,
-          sql,
-          params
-        );
-        inFlightQuery = queryPromise;
-        const raw = await raceWithAbort(queryPromise, signal);
-        rows = Array.isArray(raw) ? raw : [];
-        // Fail closed: silently returning a prefix lets a cell treat a partial
-        // SELECT as complete (e.g. DELETE … WHERE id IN (…ids…)) and corrupt data.
-        // Cap stays for structured-clone / memory; callers must LIMIT or chunk.
-        if (rows.length > MAX_CELL_QUERY_ROWS) {
-          throw new Error(
-            `sql\`…\` returned ${rows.length} rows; the bridge refuses more than ` +
-              `${MAX_CELL_QUERY_ROWS}. Add LIMIT / chunk the query so the cell sees a complete result.`
-          );
-        }
+      const run = async (statement: string) => {
+        const positional = ConnectionFactory.executePositional(resolved.dialect, connection, statement, params);
+        const query =
+          positional ??
+          ConnectionFactory.executeOnConnection<Record<string, unknown>>(resolved.dialect, connection, statement, params);
+        inFlightQuery = query;
+        return raceWithAbort<unknown>(query, signal);
+      };
+      // The database stops one row past the cap: a forgotten LIMIT on a big
+      // table would otherwise fill the server's memory before it is refused.
+      const limited = withRowLimit(sql, resolved.dialect, MAX_CELL_QUERY_ROWS + 1);
+      const result = await run(limited ?? sql).catch((error: unknown) => {
+        const canRetry = limited && !signal?.aborted && ConnectionFactory.transactionState(resolved.dialect, connection) !== 'failed';
+        if (!canRetry) throw error;
+        // The limit may not fit this statement. If the statement itself is wrong, this gives its own error.
+        return run(sql);
+      });
+      if (Array.isArray(result)) {
+        refuseTooMany(result.length);
+        return result as Record<string, unknown>[];
       }
-      return rows;
+      const { columns, rows } = (result ?? {}) as { columns?: string[]; rows?: unknown[][] };
+      if (!Array.isArray(rows)) return [];
+      refuseTooMany(rows.length);
+      return objectRowsFromPositional(Array.isArray(columns) ? columns : [], rows);
     } finally {
       signal?.removeEventListener('abort', onAbort);
       await closeOnce();

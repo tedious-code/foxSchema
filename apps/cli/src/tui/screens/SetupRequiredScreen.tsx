@@ -5,38 +5,35 @@ import { performSetup, EMAIL_RE } from '../../runtime/setup';
 import { friendlyError } from '../../format/friendlyError';
 
 interface Props {
-  reason: 'not-set-up' | 'key-unreachable';
+  /** Set when this install has a key that cannot be reached. */
+  why?: string;
   onComplete: () => void;
 }
 
 /**
  * Shown instead of crashing the interactive session when checkReady() fails.
- * 'key-unreachable' isn't fixable from here (the key lives in the OS keychain
- * or FOXSCHEMA_KEY env, neither of which a TUI screen can repair) — only
- * 'not-set-up' offers the inline email-entry flow, backed by the same
+ * A key out of reach isn't fixable from here (it lives in the OS keychain or
+ * FOXSCHEMA_KEY env, neither of which a TUI screen can repair) — only an install
+ * that was never set up gets the inline email-entry flow, backed by the same
  * performSetup() the line `fox setup` command uses.
  */
-export function SetupRequiredScreen({ reason, onComplete }: Props): React.JSX.Element {
+export function SetupRequiredScreen({ why, onComplete }: Props): React.JSX.Element {
   const [email, setEmail] = useState('');
   const [error, setError] = useState<string | undefined>();
   const [busy, setBusy] = useState(false);
 
-  if (reason === 'key-unreachable') {
+  if (why) {
     return (
       <Box flexDirection="column" paddingX={1}>
         <Text color="yellow" bold>
           Encryption key unavailable
         </Text>
-        <Text>The keychain is locked, or this install moved to a different machine.</Text>
-        <Text>
-          Re-run <Text bold>fox setup</Text> outside the TUI, or set{' '}
-          <Text bold>FOXSCHEMA_KEY</Text> for headless use, then relaunch.
-        </Text>
+        <Text>{why}</Text>
       </Box>
     );
   }
 
-  const submit = (value: string) => {
+  const submit = async (value: string) => {
     const trimmed = value.trim().toLowerCase();
     if (!EMAIL_RE.test(trimmed)) {
       setError('Enter a valid email address.');
@@ -45,7 +42,7 @@ export function SetupRequiredScreen({ reason, onComplete }: Props): React.JSX.El
     setBusy(true);
     setError(undefined);
     try {
-      performSetup(trimmed);
+      await performSetup(trimmed);
       onComplete();
     } catch (e) {
       setBusy(false);

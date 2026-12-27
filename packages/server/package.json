@@ -27,6 +27,7 @@
     "@foxschema/features": "*",
     "@foxschema/shared": "*",
     "@foxschema/sql": "*",
+    "@foxschema/vault": "*",
     "@foxschema/workflow-engine": "*",
     "@sentry/node": "11.29.0",
     "esbuild": "0.28.2",

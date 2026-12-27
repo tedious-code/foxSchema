@@ -21,7 +21,7 @@ let ctx: CliContext | null = null;
  */
 export async function getContext(): Promise<CliContext> {
   if (ctx) return ctx;
-  requireReady();
+  await requireReady();
   // The CLI acts as the install owner — the same account the app's first-run
   // setup claims, so both see the same connections and history.
   const auth = new AuthModule();

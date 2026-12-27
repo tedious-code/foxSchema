@@ -290,6 +290,21 @@ export class WorkflowRunner {
     }
   }
 
+  /** Fail a run that Fox keeps stopping under, instead of starting it once more. */
+  async abandon(run: WorkflowRunRecord): Promise<void> {
+    const error = `Fox stopped ${run.recoveries} times during this run, so it is not started again. If it reads a lot of data, make it read less at a time.`;
+    const at = this.now();
+    const running = (await this.options.runs.listPipelines(run.id)).filter((pipeline) => pipeline.status === 'running');
+    for (const pipeline of running) {
+      await this.options.runs.putPipeline({ ...pipeline, status: 'failed', finishedAt: at, error });
+    }
+    Object.assign(run, { status: 'failed', finishedAt: at, error });
+    await this.options.runs.update(run);
+    await this.options.events.append({ workflowRunId: run.id, at, type: 'run.status', data: { status: 'failed' }, message: error });
+    const workflow = await this.options.runs.getSnapshot(run.id);
+    if (workflow) await this.handleFailure(workflow, run, await this.options.runs.getInvocation(run.id), running[0]?.pipelineId);
+  }
+
   /**
    * Persist the question so it outlives the process that asked it, and put it
    * in the run's event log so the timeline shows *why* the run stopped.
@@ -864,6 +879,10 @@ export class LocalRunScheduler {
     await this.startQueuedRuns();
   }
 
+  /**
+   * Start again what a stopped instance left unfinished. Does not wait for those
+   * runs: the engine is ready once they are started, however long they take.
+   */
   async recover(): Promise<void> {
     // Only reclaim what no one is working on. Without the timestamp this took
     // every running run in the installation, so a second instance booting
@@ -873,12 +892,15 @@ export class LocalRunScheduler {
       this.instanceId,
     );
     for (const run of interrupted) {
+      if ((run.recoveries ?? 0) > MAX_RECOVERIES) {
+        await this.options.runner.abandon(run);
+        continue;
+      }
       run.status = 'queued';
       run.finishedAt = undefined;
       await this.options.runs.update(run);
     }
     await this.startQueuedRuns();
-    await this.idle();
   }
 
   /**
@@ -1023,6 +1045,9 @@ export class LocalRunScheduler {
  */
 const LEASE_RENEW_MS = 5_000;
 const LEASE_TTL_MS = 30_000;
+
+/** Restarts of Fox are normal; this many during one run means the run may be the cause. */
+const MAX_RECOVERIES = 5;
 
 function pipelineRecord(
   workflowRunId: string,

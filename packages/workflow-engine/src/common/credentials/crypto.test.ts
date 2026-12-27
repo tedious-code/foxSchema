@@ -31,6 +31,12 @@ describe('credential crypto', () => {
     expect(() => decrypt(tampered, key)).toThrow(CryptoError);
   });
 
+  it('rejects a shortened auth tag, which is easier to forge', () => {
+    const [scheme, iv, tag, data] = encrypt('top secret', key).split(':');
+    const short = Buffer.from(tag!, 'base64').subarray(0, 4).toString('base64');
+    expect(() => decrypt([scheme, iv, short, data].join(':'), key)).toThrow(CryptoError);
+  });
+
   it('decodes base64 and hex 32-byte keys, rejects wrong length', () => {
     expect(decodeKey(key.toString('base64'))).toHaveLength(32);
     expect(decodeKey(key.toString('hex'))).toHaveLength(32);

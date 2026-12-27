@@ -11,6 +11,9 @@ export async function runTui(): Promise<void> {
   const { render } = await import('ink');
   const React = (await import('react')).default;
   const { default: App } = await import('./App.js');
-  const { waitUntilExit } = render(React.createElement(App));
+  const { checkReady } = await import('../runtime/bootstrap.js');
+  // Before the first screen: the keychain may ask the person something first.
+  const ready = await checkReady();
+  const { waitUntilExit } = render(React.createElement(App, { ready }));
   await waitUntilExit();
 }

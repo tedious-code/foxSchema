@@ -1,6 +1,6 @@
-import React, { useMemo, useReducer } from 'react';
+import React, { useReducer } from 'react';
 import { Box, useInput } from 'ink';
-import { checkReady } from '../runtime/bootstrap';
+import type { Ready } from '../runtime/bootstrap';
 import { appReducer, initialState } from './state/appReducer';
 import type { ConnRef, Screen } from './types';
 import { SetupRequiredScreen } from './screens/SetupRequiredScreen';
@@ -19,8 +19,7 @@ import { Header } from './components/Header';
 const HOME: Screen = { name: 'mainMenu' };
 const isHome = (s: Screen): boolean => s.name === 'mainMenu';
 
-export default function App(): React.JSX.Element {
-  const ready = useMemo(() => checkReady(), []);
+export default function App({ ready }: { ready: Ready }): React.JSX.Element {
   const [state, dispatch] = useReducer(appReducer, ready.ready ? HOME : { name: 'setupRequired' }, initialState);
   const screen = state.stack[state.stack.length - 1];
   const depth = state.stack.length;
@@ -44,7 +43,7 @@ export default function App(): React.JSX.Element {
     case 'setupRequired':
       body = (
         <SetupRequiredScreen
-          reason={ready.ready ? 'not-set-up' : ready.reason}
+          why={ready.ready ? undefined : ready.why}
           onComplete={() => dispatch({ type: 'RESET', screen: HOME })}
         />
       );

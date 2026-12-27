@@ -83,6 +83,8 @@ export interface WorkflowRunRecord {
    * I/O (per port). Opt-in so production webhook/cron runs stay lean.
    */
   debug?: boolean;
+  /** How often this run was started again after Fox stopped under it. */
+  recoveries?: number;
 }
 
 

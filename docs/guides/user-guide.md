@@ -161,8 +161,20 @@ Saved connections, snapshots, migration runs and secrets belong to a
 [Workspaces](#workspaces).
 
 Fox also sets up an **encryption key** that protects the database passwords you save.
-The CLI creates one under your user data directory; Docker auto-generates one on the
-`/data` volume (or use `APP_ENCRYPTION_KEY` in `.env`).
+On your own computer it is kept in the system keychain (macOS Keychain, Windows
+Credential Manager, or the Secret Service on Linux), so a copy of Fox's data folder does
+not open your passwords. Where there is no keychain, it is a file in that folder. Docker
+keeps it on the `/data` volume (or use `APP_ENCRYPTION_KEY` in `.env`).
+
+**Upgrading.** Older versions kept the key in a file, `.app_encryption_key`. The next
+start copies it to the keychain and leaves the file. `foxschema doctor` tells you when the
+file can be deleted; until you delete it, anyone who copies the folder can still read your
+passwords. It is also your only spare copy of the key, so consider moving it to a password
+manager instead. Do not go back to an older Fox after deleting it: it would make another key.
+
+**The keychain asks.** macOS may ask whether `node` may use `com.foxschema.cli`, for
+example after you change your Node version. Choose **Always Allow**. To keep Fox out of the
+keychain, set `FOXSCHEMA_KEYCHAIN=off` before its first start; the key then stays in a file.
 
 > Keep that key stable. If it changes, previously saved passwords can no longer be
 > read and you'll need to re-enter them.
@@ -1829,8 +1841,14 @@ Install scripts **must** run (do not set `ignore-scripts`) so the IBM clidriver
 downloads. On **linux/arm64**, `ibm_db` has no build — use Docker
 `5nickels/foxschema:latest` (linux/amd64). See [DEPLOYMENT.md](DEPLOYMENT.md#database-drivers).
 
+**"Cannot reach the key that protects saved passwords".** The keychain is locked, or the
+data folder came from another computer or account. Fox does not start with a new key,
+because that would make your saved passwords unreadable. Unlock the keychain, or set
+`FOXSCHEMA_KEY` to the key. `foxschema doctor` says where the key should be, and the message
+says how to start over.
+
 **Saved passwords stopped working.** The encryption key changed. For the CLI, keep the
-same data directory; for Docker, restore the original `APP_ENCRYPTION_KEY` / volume, or
+same data directory and computer account; for Docker, restore the original `APP_ENCRYPTION_KEY` / volume, or
 re-enter the passwords.
 
 **Desktop shortcut does nothing / browser does not open.** Run `foxschema doctor`, then

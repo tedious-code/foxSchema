@@ -5,6 +5,8 @@
  *
  * Workflow engine — moved from FoxAgent (packages/runtime/src/executor.test.ts).
  */
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
 import { describe, expect, it } from 'vitest';
 import type {
   Checkpoint,
@@ -403,6 +405,49 @@ describe('PipelineExecutor', () => {
         }),
       ).rejects.toThrow('boom: sink failed');
     });
+  });
+
+  it('lets go of what a failed run had collected', async () => {
+    let session: WeakRef<object> | undefined;
+    const registry = new PipeRegistry([
+      {
+        type: 'test.source',
+        role: 'source',
+        async *read() {
+          yield batch('a', 1);
+          throw new Error('source broke');
+        },
+      },
+      {
+        type: 'test.collect',
+        role: 'transform',
+        async transform(input: RecordBatch) {
+          return input;
+        },
+        session() {
+          const rows: RecordBatch[] = [];
+          const collecting = { push: async (input: RecordBatch) => void rows.push(input), end: async () => undefined };
+          session = new WeakRef(collecting);
+          return collecting;
+        },
+      } as never,
+    ]);
+    const executor = new PipelineExecutor({ registry });
+    await expect(
+      executor.execute(
+        pipeline([sourcePipe, { id: 'collect', role: 'transform', type: 'test.collect', config: {}, concurrency: 1 }], [{ from: 'source', to: 'collect' }]),
+        { workflowRunId: 'run-collect' },
+      ),
+    ).rejects.toThrow('source broke');
+    expect(session).toBeDefined();
+    setFlagsFromString('--expose_gc');
+    const gc = runInNewContext('gc') as () => void;
+    for (let i = 0; i < 20 && session!.deref(); i++) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      gc();
+    }
+    expect(session!.deref()).toBeUndefined();
+    expect(executor).toBeDefined();
   });
 
   it('honors connector onError skip without failing the pipeline', async () => {

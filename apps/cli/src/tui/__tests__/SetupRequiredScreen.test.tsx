@@ -16,19 +16,19 @@ describe('SetupRequiredScreen', () => {
   });
 
   it('shows a non-actionable message for key-unreachable (nothing a TUI screen can fix)', () => {
-    const { lastFrame } = render(<SetupRequiredScreen reason="key-unreachable" onComplete={() => {}} />);
+    const { lastFrame } = render(<SetupRequiredScreen why="the keychain is locked" onComplete={() => {}} />);
     expect(lastFrame()).toContain('Encryption key unavailable');
-    expect(lastFrame()).toContain('fox setup');
+    expect(lastFrame()).toContain('the keychain is locked');
   });
 
   it('runs performSetup() on a valid email and calls onComplete', async () => {
-    const performSpy = vi.spyOn(setup, 'performSetup').mockReturnValue({
+    const performSpy = vi.spyOn(setup, 'performSetup').mockResolvedValue({
       cfg: { setupComplete: true, email: 'a@b.com', dbEngine: 'sqlite', dbPath: '/tmp/x.db', dbUrl: '', keyScheme: 'v2' },
       created: true,
     });
     const onComplete = vi.fn();
 
-    const { stdin } = render(<SetupRequiredScreen reason="not-set-up" onComplete={onComplete} />);
+    const { stdin } = render(<SetupRequiredScreen onComplete={onComplete} />);
     await wait();
     stdin.write('a@b.com');
     await wait();
@@ -40,7 +40,7 @@ describe('SetupRequiredScreen', () => {
 
   it('shows an error and does not call onComplete for an invalid email', async () => {
     const onComplete = vi.fn();
-    const { stdin, lastFrame } = render(<SetupRequiredScreen reason="not-set-up" onComplete={onComplete} />);
+    const { stdin, lastFrame } = render(<SetupRequiredScreen onComplete={onComplete} />);
     await wait();
     stdin.write('not-an-email');
     await wait();

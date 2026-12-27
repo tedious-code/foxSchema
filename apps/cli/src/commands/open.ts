@@ -411,14 +411,20 @@ export async function runOpen(opts: OpenOptions = {}): Promise<void> {
     );
   }
 
-  const keySource = ensureUiEnv();
+  const key = await ensureUiEnv();
   prepareWorkflowData(DATA_DIR);
   const staticDir = resolveStaticDir();
   const { command, args } = resolveUiServerEntry();
 
   console.log(chalk.dim(`Starting Fox Schema UI on ${url}…`));
-  if (keySource.source === 'generated') {
-    console.log(chalk.dim('Generated a local encryption key (saved under your user data dir).'));
+  if (key?.created) {
+    console.log(chalk.dim(`Made an encryption key for saved passwords, kept in ${key.from === 'vault' ? 'your system keychain' : 'your user data folder'}.`));
+  }
+  if (key?.moved) {
+    console.log(chalk.dim('Copied the encryption key to your system keychain. Run `foxschema doctor` to see which file you can now delete.'));
+  }
+  if (key?.why) {
+    console.log(chalk.yellow(`The encryption key is in a file, not in the system keychain: ${key.why}. To keep it there and stop trying, set FOXSCHEMA_KEYCHAIN=off.`));
   }
 
   const child = spawn(command, args, {

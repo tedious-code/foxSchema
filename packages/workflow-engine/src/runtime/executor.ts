@@ -513,6 +513,9 @@ export class PipelineExecutor {
         }
       }
     } finally {
+      // A failed run leaves its Sort and Aggregate rows here, and the timer below
+      // would keep them alive.
+      sessions.clear();
       // Evict this execution's cached pipe records — the executor instance is
       // long-lived and must not accumulate per-run state.
       for (const map of [this.pipeRecords, this.pipeUpdates, this.logCounts, this.secretCaches]) {

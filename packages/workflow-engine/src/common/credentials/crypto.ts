@@ -5,19 +5,11 @@
  *
  * Workflow engine — moved from FoxAgent (packages/common/src/credentials/crypto.ts).
  */
-import {
-  createCipheriv,
-  createDecipheriv,
-  randomBytes,
-  timingSafeEqual,
-} from 'node:crypto';
+import { timingSafeEqual } from 'node:crypto';
+import { decryptWith, encryptWith } from '@foxschema/vault';
 
-// AES-256-GCM secret-at-rest encryption. Mirrors the scheme proven in
-// FoxSchema (cores/crypto.ts): a 32-byte data-encryption key, a random 12-byte
-// IV per message, and a 16-byte auth tag. Ciphertext is tagged `v1:` so the
-// format can evolve without ambiguity.
+// The encryption is `packages/vault`'s, always with its scheme `v1`: the key itself.
 const SCHEME = 'v1';
-const IV_BYTES = 12;
 const KEY_BYTES = 32;
 
 export class CryptoError extends Error {}
@@ -50,29 +42,16 @@ export function decodeKey(raw: string): Buffer {
 /** Encrypt UTF-8 plaintext. Returns `v1:<iv>:<tag>:<ciphertext>` (all base64). */
 export function encrypt(plaintext: string, key: Buffer): string {
   assertKey(key);
-  const iv = randomBytes(IV_BYTES);
-  const cipher = createCipheriv('aes-256-gcm', key, iv);
-  const ct = Buffer.concat([cipher.update(plaintext, 'utf8'), cipher.final()]);
-  const tag = cipher.getAuthTag();
-  return [SCHEME, b64(iv), b64(tag), b64(ct)].join(':');
+  return encryptWith({ bytes: key }, SCHEME, plaintext);
 }
 
 /** Decrypt a `v1:` payload. Throws CryptoError on a wrong key or tampering. */
 export function decrypt(payload: string, key: Buffer): string {
   assertKey(key);
-  const parts = payload.split(':');
-  if (parts.length !== 4 || parts[0] !== SCHEME) {
-    throw new CryptoError('unrecognized ciphertext format');
-  }
-  const iv = Buffer.from(parts[1]!, 'base64');
-  const tag = Buffer.from(parts[2]!, 'base64');
-  const ct = Buffer.from(parts[3]!, 'base64');
-  const decipher = createDecipheriv('aes-256-gcm', key, iv);
-  decipher.setAuthTag(tag);
+  // The vault also reads older and email-bound payloads, which this store never held.
+  if (!payload.startsWith(`${SCHEME}:`)) throw new CryptoError('unrecognized ciphertext format');
   try {
-    return Buffer.concat([decipher.update(ct), decipher.final()]).toString(
-      'utf8',
-    );
+    return decryptWith({ bytes: key }, payload);
   } catch {
     throw new CryptoError('decryption failed (wrong key or corrupted data)');
   }
@@ -90,8 +69,4 @@ function assertKey(key: Buffer): void {
   if (key.length !== KEY_BYTES) {
     throw new CryptoError(`key must be ${KEY_BYTES} bytes, got ${key.length}`);
   }
-}
-
-function b64(buf: Buffer): string {
-  return buf.toString('base64');
 }

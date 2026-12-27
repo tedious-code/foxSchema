@@ -3,17 +3,25 @@
 Notes for the next release. At ship time, rename this file to that version's
 `RELEASE_<version>.md` and use it as the GitHub Release body.
 
-## New: an AI assistant in the SQL Editor
+## New: an AI chat in the SQL Editor
 
-**Ask AI** writes a query from a question, explains one, or fixes one that failed.
-It drafts; you review and run. It cannot run anything, and Safe mode still asks
-before a write.
+**Ask AI** opens a chat next to the editor. It writes, explains and fixes SQL and
+answers questions about your tables. It cannot change your data: it drafts, you
+review and run, and Safe mode still asks before a write.
 
-- Off until an admin adds their own Claude API key in **Access control → AI**,
-  turns it on and allows each connection. Anthropic bills the key's owner; Fox
-  adds nothing.
-- It gets your question, the SQL, the error message and the names, types and keys
-  of the tables. Never rows, and you see the SQL and error before they are sent.
+- Off until an admin adds an AI in **App users & roles → AI**, turns it on and allows
+  each connection. The AI's company bills the key's owner; Fox adds nothing.
+- Works with Claude and with any AI that speaks the OpenAI chat API: OpenAI, Gemini,
+  Mistral, Groq, DeepSeek, xAI, OpenRouter, or Ollama on your own machine.
+- Pick **Auto**, **Fastest**, **Save**, **Deep think** or one model. Each answer shows
+  its model, tokens and time.
+- It answers about databases and SQL only. Limits on messages, tokens and load protect
+  your bill and your databases, and an AI that is down is paused.
+- It gets your messages, the SQL and errors you add, and the names, types and keys
+  of the tables. No rows, unless an admin lets it ask.
+- When it asks for rows, you see the exact query and allow it once or not at all.
+  The server runs only that query, only if it is a plain `SELECT` on that schema.
+- Admins see who asked, which queries the AI wanted, and who allowed them.
 
 See the [user guide](../guides/user-guide.md#ask-ai).
 

@@ -3,33 +3,25 @@
  * Copyright 2024-2026 Huy Phan <huyplb@gmail.com>
  * SPDX-License-Identifier: Apache-2.0
  *
- * The SQL Editor's AI panel: write a query, explain one, fix one that failed.
+ * The SQL Editor's AI chat.
  *
- * It shows what will be sent before it is sent, and what comes back is text.
- * A draft reaches the editor only when the person puts it there, and nothing
- * here runs it.
+ * It shows what will be sent before it is sent. Answers are shown as plain
+ * text: no link, image or markup is made of them. A draft reaches the editor
+ * only when the person puts it there. A query the AI wants to run is shown in
+ * full and waits for a click; the click names the request, not the SQL.
  */
-import React, { useEffect, useRef, useState } from 'react';
-import { AlertTriangle, Loader2, Sparkles, X } from 'lucide-react';
-import {
-  ASSISTANT_MAX_ERROR,
-  ASSISTANT_MAX_QUESTION,
-  type AssistantAnswer,
-  type AssistantTask,
-} from '@foxschema/shared';
-import { askAssistant } from '../api/assistantApi';
+import React, { useEffect, useRef } from 'react';
+import { AlertTriangle, Database, Loader2, Plus, Send, Sparkles, Square, X } from 'lucide-react';
+import { ASSISTANT_MAX_ERROR, ASSISTANT_MAX_QUESTION, type AssistantItem, type AssistantUsed } from '@foxschema/shared';
 import { useAssistant } from '../state/assistantStore';
+import { useChat, type Entry } from '../state/chatStore';
+import { AiChoice, isKnown, providersFor } from './AiChoice';
+import { DraftSql } from './DraftSql';
 
-const TASKS: Array<{ id: AssistantTask; label: string }> = [
-  { id: 'write', label: 'Write' },
-  { id: 'explain', label: 'Explain' },
-  { id: 'fix', label: 'Fix' },
-];
-const fieldCls =
-  'w-full rounded-md border border-slate-700 bg-slate-900 px-2 py-1.5 text-xs text-slate-200 placeholder-slate-500 outline-none accent-focus';
-const labelCls = 'block text-[10px] font-semibold uppercase tracking-wider text-slate-400';
 const buttonCls =
   'rounded-md border border-slate-700 bg-slate-950 px-2.5 py-1 text-xs text-slate-300 hover:border-slate-500 hover:text-white accent-focus disabled:opacity-40';
+const codeCls = 'whitespace-pre-wrap break-words rounded-md border border-slate-700 bg-slate-900 px-2 py-1.5 font-mono text-[11px] text-slate-100';
+const iconButtonCls = 'rounded p-1 text-slate-500 hover:bg-slate-800 hover:text-slate-200 accent-focus';
 
 export interface AssistantPanelProps {
   /** The editor's first checked destination. */
@@ -47,279 +39,393 @@ export interface AssistantPanelProps {
   onCopy: (text: string) => void;
 }
 
-interface Asked {
-  task: AssistantTask;
-  connectionId: string;
-  sql: string;
-  answer: AssistantAnswer;
-}
+const Request: React.FC<{
+  item: Extract<AssistantItem, { kind: 'request' }>;
+  answer?: 'yes' | 'no';
+  target: string;
+  busy: boolean;
+  onAnswer: (approve: boolean) => void;
+}> = ({ item, answer, target, busy, onAnswer }) => (
+  <section
+    data-testid="sql-ai-request"
+    aria-label="The AI asks to run a query"
+    className={`space-y-2 rounded-lg border px-3 py-2.5 ${answer ? 'border-slate-800' : 'border-amber-500/50 bg-amber-950/20'}`}
+  >
+    <p className="flex items-center gap-1.5 text-xs font-semibold text-slate-100">
+      <Database className="h-3.5 w-3.5 shrink-0 text-amber-300" /> The AI asks to run this on {target}
+    </p>
+    {/* Never cut or folded: what is approved has to be on screen in full. */}
+    <pre data-testid="sql-ai-request-sql" className={codeCls}>
+      {item.sql}
+    </pre>
+    {item.reason && <p className="break-words text-xs text-slate-300">Its reason: “{item.reason}”</p>}
+    {answer ? (
+      <p data-testid="sql-ai-request-answer" className="text-[11px] text-slate-400">
+        {answer === 'yes' ? 'You allowed this once.' : 'Not allowed. It did not run.'}
+      </p>
+    ) : (
+      <>
+        <p className="text-[11px] text-slate-300">
+          If you allow it, Fox runs it once and sends up to {item.maxRows} rows to {item.sendsTo}.
+          {!item.databaseReadOnly && ' Fox checked that it only reads; this database has no read-only mode to check it too.'}
+        </p>
+        <div className="flex flex-wrap gap-1.5">
+          <button type="button" data-testid="sql-ai-decline" disabled={busy} className={buttonCls} onClick={() => onAnswer(false)}>
+            Don&apos;t run
+          </button>
+          <button type="button" data-testid="sql-ai-allow" disabled={busy} className={buttonCls} onClick={() => onAnswer(true)}>
+            Run once and send rows
+          </button>
+        </div>
+      </>
+    )}
+  </section>
+);
 
-const NO_QUESTIONS: Record<AssistantTask, string> = { write: '', explain: '', fix: '' };
+const Rows: React.FC<{ item: Extract<AssistantItem, { kind: 'rows' }> }> = ({ item }) => (
+  <details data-testid="sql-ai-rows" className="rounded-md border border-slate-800 px-2 py-1.5 text-[11px] text-slate-400">
+    <summary className="cursor-pointer accent-focus">
+      Sent {item.rows.length} {item.rows.length === 1 ? 'row' : 'rows'} to {item.sentTo}{item.more ? '; the result has more' : ''}
+    </summary>
+    <div className="mt-1.5 max-h-60 overflow-auto">
+      <table className="font-mono text-slate-300">
+        <thead>
+          <tr>
+            {item.columns.map((c, i) => (
+              <th key={i} className="whitespace-nowrap px-1.5 py-0.5 text-left text-slate-400">
+                {c}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {item.rows.map((row, r) => (
+            <tr key={r}>
+              {row.map((cell, c) => (
+                <td key={c} className="whitespace-nowrap px-1.5 py-0.5">
+                  {cell}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  </details>
+);
 
-/** Longer than this on one line is hard to read in the panel and the editor. */
-const LONG_LINE = 80;
+/** Put a question in the box about the SQL in the editor. Nothing is sent until Send. */
+const QUICK = [
+  { id: 'explain', label: 'Explain', text: 'Explain what this does.' },
+  { id: 'problems', label: 'Find problems', text: 'Find real problems in this SQL: wrong results, missing conditions, repeated rows, unsafe changes.' },
+  { id: 'faster', label: 'Make it faster', text: 'Make this faster. Use the indexes in the structure, and say which one would help if none does.' },
+  { id: 'samples', label: 'Sample data', text: 'Write INSERT statements with a few realistic, made-up rows for the tables this uses, parents first.' },
+];
 
-export const AssistantPanel: React.FC<AssistantPanelProps> = ({
-  connection,
-  connectionName,
-  passwordFor,
-  sql,
-  layOut,
-  onInsert,
-  replaceIn,
-  onNewTab,
-  onCopy,
-}) => {
+const tokens = (n: number): string => n.toLocaleString();
+const Used: React.FC<{ used: AssistantUsed }> = ({ used }) => (
+  <p
+    data-testid="sql-ai-used"
+    title={used.cached > 0 ? `${tokens(used.cached)} of the tokens read came from the AI's cache, which costs less.` : undefined}
+    className="text-[10px] tabular-nums text-slate-500"
+  >
+    {used.model} · {tokens(used.input)} tokens read · {tokens(used.output)} written · {used.seconds.toFixed(1)} s
+  </p>
+);
+
+export const AssistantPanel: React.FC<AssistantPanelProps> = (props) => {
+  const { connection, connectionName, passwordFor, sql, layOut, onInsert, replaceIn, onNewTab, onCopy } = props;
   const status = useAssistant((s) => s.status);
   const failed = useAssistant((s) => s.failed);
+  const taken = useAssistant((s) => s.taken);
   const close = useAssistant((s) => s.close);
-  const [task, setTask] = useState<AssistantTask>(failed ? 'fix' : 'write');
-  // One text per task: a question for Write says nothing about the SQL being explained or fixed.
-  const [questions, setQuestions] = useState(NO_QUESTIONS);
-  const question = questions[task];
-  const [errorText, setErrorText] = useState(failed?.error ?? '');
-  const [asked, setAsked] = useState<Asked | null>(null);
-  const [problem, setProblem] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const running = useRef<AbortController | null>(null);
+  const chat = useChat();
+  const { entries, attached, busy, problem } = chat;
+  const gone = status.models.length > 0 && !isKnown(chat.choice, status);
+  useEffect(() => {
+    if (gone) useChat.setState({ choice: 'auto' });
+  }, [gone]);
+  const end = useRef<HTMLDivElement>(null);
+  const box = useRef<HTMLTextAreaElement>(null);
 
-  const stop = () => {
-    running.current?.abort();
-    running.current = null;
-    setBusy(false);
-  };
-  useEffect(() => () => running.current?.abort(), []);
+  // "Fix with AI": put the statement in the box. A chat about another database cannot take it.
   useEffect(() => {
     if (!failed) return;
-    stop();
-    setTask('fix');
-    setErrorText(failed.error);
-    setQuestions((q) => ({ ...q, fix: '' }));
-    setAsked(null);
-    setProblem(null);
-  }, [failed]);
+    const { connectionId, reset, attach } = useChat.getState();
+    if (connectionId !== failed.connectionId) reset();
+    useChat.setState({ connectionId: failed.connectionId });
+    attach({ sql: failed.sql, error: failed.error.slice(0, ASSISTANT_MAX_ERROR) });
+    taken();
+    box.current?.focus();
+  }, [failed, taken]);
+  useEffect(() => {
+    end.current?.scrollIntoView?.({ block: 'end' });
+  }, [entries, busy, problem, attached]);
 
-  const pick = (next: AssistantTask) => {
-    stop();
-    setTask(next);
-    setAsked(null);
-    setProblem(null);
+  // A chat keeps its own connection, whatever is checked now.
+  const connectionId = chat.connectionId ?? connection?.id ?? null;
+  const target = connectionId ? connectionName(connectionId) : '';
+  const elsewhere = chat.connectionId !== null && connection !== null && connection.id !== chat.connectionId;
+  const allowed = connectionId !== null && status.connectionIds.includes(connectionId);
+  const waiting = entries.some((e) => e.from === 'ai' && e.item.kind === 'request' && !e.answer);
+  const receivers = chat.provider ? [chat.provider] : providersFor(chat.choice, status);
+  // Auto stays with the AI the chat began with.
+  const otherAi = chat.provider !== null && chat.choice !== 'auto' && !providersFor(chat.choice, status).includes(chat.provider);
+  const total = entries.reduce((n, e) => n + (e.from === 'fox' ? e.used.input + e.used.output : 0), 0);
+  const ready = allowed && !busy && !otherAi && (chat.text.trim() !== '' || attached !== null);
+  const send = () => {
+    if (ready && connectionId) void chat.send(connectionId, passwordFor);
   };
 
-  // A failed statement keeps its own connection and text, whatever is selected now.
-  const about = task === 'fix' ? failed : null;
-  const connectionId = about?.connectionId ?? connection?.id ?? null;
-  const target = connectionId ? connectionName(connectionId) : '';
-  const allowed = connectionId !== null && status.connectionIds.includes(connectionId);
-  const subject = task === 'write' ? '' : (about?.sql ?? sql).trim();
-  const ready =
-    allowed && (task === 'write' ? question.trim() !== '' : subject !== '' && (task !== 'fix' || errorText.trim() !== ''));
-
-  const ask = async () => {
-    if (!ready || busy || !connectionId) return;
-    const controller = new AbortController();
-    running.current = controller;
-    setBusy(true);
-    setProblem(null);
-    setAsked(null);
-    try {
-      const password = passwordFor(connectionId);
-      const answer = await askAssistant(
-        {
-          task,
-          connectionId,
-          ...(password ? { password } : {}),
-          ...(question.trim() ? { question: question.trim() } : {}),
-          ...(subject ? { sql: subject } : {}),
-          ...(task === 'fix' ? { error: errorText.trim().slice(0, ASSISTANT_MAX_ERROR) } : {}),
-        },
-        controller.signal
+  const show = (entry: Entry, i: number) => {
+    if (entry.from === 'person') {
+      return (
+        <div key={i} data-testid="sql-ai-mine" className="ml-6 space-y-1.5 rounded-lg bg-slate-800/70 px-3 py-2">
+          {entry.text && <p className="whitespace-pre-wrap break-words text-xs text-slate-100">{entry.text}</p>}
+          {entry.attached && <pre className={`${codeCls} max-h-40 overflow-auto`}>{entry.attached.sql}</pre>}
+          {entry.attached?.error && <p className="break-words font-mono text-[11px] text-rose-300">{entry.attached.error}</p>}
+        </div>
       );
-      const oneLongLine = answer.sql && answer.sql.length > LONG_LINE && !answer.sql.includes('\n');
-      const drafted = oneLongLine ? await layOut(answer.sql!, connectionId).catch(() => answer.sql) : answer.sql;
-      if (running.current === controller) setAsked({ task, connectionId, sql: subject, answer: { ...answer, sql: drafted } });
-    } catch (e: unknown) {
-      if (running.current === controller) setProblem(e instanceof Error ? e.message : 'The AI could not answer.');
-    } finally {
-      if (running.current === controller) {
-        running.current = null;
-        setBusy(false);
+    }
+    if (entry.from === 'fox') return <Used key={i} used={entry.used} />;
+    const { item } = entry;
+    switch (item.kind) {
+      case 'text':
+        return (
+          <p key={i} data-testid="sql-ai-answer" className="whitespace-pre-wrap break-words text-xs leading-relaxed text-slate-200">
+            {item.text}
+          </p>
+        );
+      case 'sql': {
+        const asked = entries.slice(0, i).findLast((e) => e.from === 'person' && e.attached);
+        const original = asked?.from === 'person' ? asked.attached!.sql : null;
+        return (
+          <DraftSql
+            key={i}
+            sql={item.sql}
+            changes={item.changes}
+            layOut={(text) => layOut(text, connectionId!)}
+            onInsert={onInsert}
+            onReplace={original ? replaceIn(original) : null}
+            onNewTab={(text) => onNewTab(text, connectionId!)}
+            onCopy={onCopy}
+          />
+        );
       }
+      case 'looked':
+        return (
+          <p key={i} data-testid="sql-ai-looked" title={item.tables.join(', ')} className="text-[11px] text-slate-500">
+            Read the structure of {item.tables.length} {item.tables.length === 1 ? 'table' : 'tables'}
+            {item.leftOut > 0 && `; ${item.leftOut} more did not fit. Name a table to include it`}.
+          </p>
+        );
+      case 'request':
+        return (
+          <Request
+            key={i}
+            item={item}
+            answer={entry.answer}
+            target={target}
+            busy={busy}
+            onAnswer={(approve) => void chat.answer(item.requestId, approve, passwordFor)}
+          />
+        );
+      case 'blocked':
+        return (
+          <p key={i} data-testid="sql-ai-blocked" className="break-words text-[11px] text-amber-300">
+            Fox blocked a query the AI wanted to run: {item.why}
+          </p>
+        );
+      case 'off_topic':
+        return (
+          <p key={i} data-testid="sql-ai-off-topic" className="text-[11px] text-amber-300">
+            The AI here only helps with databases and SQL.
+          </p>
+        );
+      case 'rows':
+        return <Rows key={i} item={item} />;
+      case 'failed':
+        return (
+          <p key={i} data-testid="sql-ai-failed" className="break-words text-xs text-rose-300">
+            {item.error}
+          </p>
+        );
     }
   };
-
-  const draft = asked?.answer.sql ?? null;
-  const replace = draft && asked?.task === 'fix' ? replaceIn(asked.sql) : null;
 
   return (
     <aside
       data-testid="sql-ai-panel"
-      aria-label="AI assistant"
-      className="flex w-80 shrink-0 flex-col border-l border-slate-800 bg-slate-950"
+      aria-label="AI chat"
+      className="flex w-96 max-w-[45vw] shrink-0 flex-col border-l border-slate-800 bg-slate-950"
     >
-      <header className="flex items-center justify-between border-b border-slate-800 px-3 py-2">
-        <span className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-slate-400">
-          <Sparkles className="h-3.5 w-3.5 text-violet-400" /> AI
+      <header className="flex items-center gap-1 border-b border-slate-800 px-3 py-2">
+        <span className="flex min-w-0 flex-1 items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-slate-400">
+          <Sparkles className="h-3.5 w-3.5 shrink-0 text-violet-400" /> AI
+          {target && <span className="truncate font-normal normal-case text-slate-500">about {target}</span>}
         </span>
+        {total > 0 && (
+          <span data-testid="sql-ai-total" title="Tokens read and written in this chat" className="text-[10px] tabular-nums text-slate-500">
+            {tokens(total)} tokens
+          </span>
+        )}
         <button
           type="button"
-          data-testid="sql-ai-close"
-          aria-label="Close AI assistant"
-          onClick={close}
-          className="rounded p-1 text-slate-500 hover:bg-slate-800 hover:text-slate-200 accent-focus"
+          data-testid="sql-ai-new-chat"
+          aria-label="New chat"
+          title="New chat"
+          onClick={() => {
+            chat.reset();
+            box.current?.focus();
+          }}
+          className={iconButtonCls}
         >
+          <Plus className="h-3.5 w-3.5" />
+        </button>
+        <button type="button" data-testid="sql-ai-close" aria-label="Close AI chat" onClick={close} className={iconButtonCls}>
           <X className="h-3.5 w-3.5" />
         </button>
       </header>
 
-      <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-3 py-3">
-        <div className="flex gap-1" role="group" aria-label="What to do">
-          {TASKS.map((t) => (
-            <button
-              key={t.id}
-              type="button"
-              data-testid={`sql-ai-task-${t.id}`}
-              aria-pressed={task === t.id}
-              onClick={() => pick(t.id)}
-              className={`flex-1 rounded-md px-2 py-1 text-xs font-semibold accent-focus ${
-                task === t.id ? 'bg-slate-800 text-slate-100' : 'text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              {t.label}
-            </button>
-          ))}
-        </div>
-
-        {task !== 'write' &&
-          (subject ? (
-            <div className="space-y-1">
-              <span className={labelCls}>{about ? 'The SQL that failed' : 'Selected SQL'}</span>
-              <pre
-                data-testid="sql-ai-subject"
-                className="max-h-32 overflow-auto whitespace-pre-wrap break-words rounded-md border border-slate-800 bg-slate-900 px-2 py-1.5 font-mono text-[11px] text-slate-300"
+      <div role="log" aria-live="polite" className="min-h-0 flex-1 space-y-3 overflow-y-auto px-3 py-3">
+        {entries.length === 0 && (
+          <p className="text-xs leading-relaxed text-slate-400">
+            Ask for a query, or about your tables. Add SQL from the editor to have it explained, fixed or improved.
+          </p>
+        )}
+        {entries.length === 0 && !attached && sql.trim() && allowed && (
+          <div role="group" aria-label="About the SQL in the editor" className="flex flex-wrap gap-1.5">
+            {QUICK.map((q) => (
+              <button
+                key={q.id}
+                type="button"
+                data-testid={`sql-ai-quick-${q.id}`}
+                onClick={() => {
+                  chat.attach({ sql: sql.trim() });
+                  chat.write(q.text);
+                  box.current?.focus();
+                }}
+                className={buttonCls}
               >
-                {subject}
-              </pre>
-            </div>
-          ) : (
-            <p className="text-xs text-slate-400">Write or select some SQL in the editor first.</p>
-          ))}
-
-        {task === 'fix' && (
-          <label className="block space-y-1">
-            <span className={labelCls}>Error message</span>
-            <textarea
-              data-testid="sql-ai-error"
-              rows={4}
-              maxLength={ASSISTANT_MAX_ERROR}
-              value={errorText}
-              onChange={(e) => setErrorText(e.target.value)}
-              className={`${fieldCls} font-mono text-[11px]`}
-            />
-            <span className="block text-[11px] text-slate-500">
-              It can quote a value from your data. Remove anything you do not want to send.
-            </span>
-          </label>
+                {q.label}
+              </button>
+            ))}
+          </div>
         )}
-
-        <label className="block space-y-1">
-          <span className={labelCls}>{task === 'write' ? 'What should the query find?' : 'Anything to add? (optional)'}</span>
-          <textarea
-            data-testid="sql-ai-question"
-            rows={task === 'write' ? 4 : 2}
-            maxLength={ASSISTANT_MAX_QUESTION}
-            value={question}
-            onChange={(e) => setQuestions({ ...questions, [task]: e.target.value })}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
-                e.preventDefault();
-                void ask();
-              }
-            }}
-            placeholder={task === 'write' ? 'Customers with no order in the last 90 days' : ''}
-            className={fieldCls}
-          />
-        </label>
-
-        {connectionId === null ? (
-          <p className="text-xs text-amber-300">Check a destination first, so the AI knows which tables to use.</p>
-        ) : !allowed ? (
-          <p data-testid="sql-ai-not-allowed" className="text-xs text-amber-300">
-            The AI may not use {target}. An admin can allow it in Access control → AI.
-          </p>
-        ) : (
-          <p data-testid="sql-ai-sends" className="text-[11px] text-slate-500">
-            Sends to Anthropic: what you see above, and the names, types and keys of the tables in {target}. No rows.
+        {entries.map(show)}
+        {busy && (
+          <p data-testid="sql-ai-busy" className="flex items-center gap-1.5 text-xs text-slate-400">
+            <Loader2 className="h-3.5 w-3.5 animate-spin" /> Thinking…
           </p>
         )}
-
-        {busy ? (
-          <button type="button" data-testid="sql-ai-stop" onClick={stop} className={`${buttonCls} inline-flex items-center gap-1.5`}>
-            <Loader2 className="h-3.5 w-3.5 animate-spin" /> Thinking… Stop
-          </button>
-        ) : (
-          <button
-            type="button"
-            data-testid="sql-ai-ask"
-            disabled={!ready}
-            onClick={() => void ask()}
-            title="Cmd/Ctrl+Enter"
-            className="rounded-md accent-grad on-accent-fg px-3 py-1 text-xs font-bold disabled:opacity-60"
-          >
-            Ask
-          </button>
-        )}
-
         {problem && (
           <div role="alert" data-testid="sql-ai-problem" className="rounded-md border border-rose-500/30 bg-rose-950/30 px-3 py-2 text-xs text-rose-300">
             {problem}
           </div>
         )}
-
-        {asked && (
-          <section data-testid="sql-ai-answer" aria-live="polite" className="space-y-2 border-t border-slate-800 pt-3">
-            <p className="whitespace-pre-wrap break-words text-xs leading-relaxed text-slate-200">{asked.answer.answer}</p>
-            {draft && (
-              <>
-                <pre
-                  data-testid="sql-ai-draft"
-                  className="max-h-72 overflow-auto whitespace-pre-wrap break-words rounded-md border border-slate-700 bg-slate-900 px-2 py-1.5 font-mono text-[11px] text-slate-100"
-                >
-                  {draft}
-                </pre>
-                {asked.answer.changes && (
-                  <p data-testid="sql-ai-changes" className="flex items-start gap-1.5 text-xs text-amber-300">
-                    <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                    This would change data or structure. Read it before you run it.
-                  </p>
-                )}
-                <div className="flex flex-wrap gap-1.5">
-                  {replace ? (
-                    <button type="button" data-testid="sql-ai-replace" className={buttonCls} onClick={() => replace(draft)}>
-                      Replace in editor
-                    </button>
-                  ) : (
-                    <button type="button" data-testid="sql-ai-insert" className={buttonCls} onClick={() => onInsert(draft)}>
-                      Insert in editor
-                    </button>
-                  )}
-                  <button type="button" data-testid="sql-ai-new-tab" className={buttonCls} onClick={() => onNewTab(draft, asked.connectionId)}>
-                    Open in new tab
-                  </button>
-                  <button type="button" data-testid="sql-ai-copy" className={buttonCls} onClick={() => onCopy(draft)}>
-                    Copy
-                  </button>
-                </div>
-              </>
-            )}
-            <p className="text-[11px] text-slate-500">
-              AI can be wrong. Check it before you use it.
-              {asked.answer.tablesLeftOut > 0 &&
-                ` It saw ${asked.answer.tables.length} tables; ${asked.answer.tablesLeftOut} more did not fit. Name a table in your question to include it.`}
-            </p>
-          </section>
-        )}
+        <div ref={end} />
       </div>
+
+      <footer className="space-y-2 border-t border-slate-800 px-3 py-2.5">
+        {attached && (
+          <div data-testid="sql-ai-attached" className="space-y-1.5 rounded-md border border-slate-800 p-2">
+            <div className="flex items-center justify-between text-[11px] text-slate-400">
+              {attached.error === undefined ? 'SQL to send' : 'SQL that failed'}
+              <button type="button" data-testid="sql-ai-detach" aria-label="Remove SQL" onClick={() => chat.attach(null)} className={iconButtonCls}>
+                <X className="h-3 w-3" />
+              </button>
+            </div>
+            <pre data-testid="sql-ai-attached-sql" className={`${codeCls} max-h-28 overflow-auto`}>
+              {attached.sql}
+            </pre>
+            {attached.error !== undefined && (
+              <label className="block space-y-1 text-[11px] text-slate-500">
+                <span>The error. It can quote a value from your data: remove what you do not want to send.</span>
+                <textarea
+                  data-testid="sql-ai-error"
+                  rows={3}
+                  maxLength={ASSISTANT_MAX_ERROR}
+                  value={attached.error}
+                  onChange={(e) => chat.attach({ ...attached, error: e.target.value })}
+                  className="w-full rounded-md border border-slate-700 bg-slate-900 px-2 py-1.5 font-mono text-[11px] text-slate-200 outline-none accent-focus"
+                />
+              </label>
+            )}
+          </div>
+        )}
+        <textarea
+          ref={box}
+          data-testid="sql-ai-question"
+          aria-label="Message to the AI"
+          rows={3}
+          maxLength={ASSISTANT_MAX_QUESTION}
+          value={chat.text}
+          onChange={(e) => chat.write(e.target.value)}
+          onKeyDown={(e) => {
+            // Enter also confirms a word in some input methods; that one is not a send.
+            if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing) return;
+            e.preventDefault();
+            send();
+          }}
+          placeholder={attached?.error !== undefined ? 'Anything to add? (optional)' : attached ? 'What should it do with this SQL?' : 'Customers with no order in the last 90 days'}
+          className="w-full resize-none rounded-md border border-slate-700 bg-slate-900 px-2 py-1.5 text-xs text-slate-200 placeholder-slate-500 outline-none accent-focus"
+        />
+        <div className="flex items-center justify-between gap-2">
+          <button
+            type="button"
+            data-testid="sql-ai-attach"
+            disabled={!sql.trim()}
+            title={sql.trim() ? 'The selected SQL, or the statement at the cursor' : 'Write or select some SQL first'}
+            onClick={() => {
+              chat.attach({ sql: sql.trim() });
+              box.current?.focus();
+            }}
+            className={buttonCls}
+          >
+            Add SQL from editor
+          </button>
+          {busy ? (
+            <button type="button" data-testid="sql-ai-stop" onClick={chat.stop} className={`${buttonCls} inline-flex items-center gap-1.5`}>
+              <Square className="h-3 w-3" /> Stop
+            </button>
+          ) : (
+            <button
+              type="button"
+              data-testid="sql-ai-send"
+              disabled={!ready}
+              onClick={send}
+              title="Enter. Shift+Enter for a new line"
+              className="inline-flex items-center gap-1.5 rounded-md accent-grad on-accent-fg px-3 py-1 text-xs font-bold disabled:opacity-60"
+            >
+              <Send className="h-3 w-3" /> Send
+            </button>
+          )}
+        </div>
+        <AiChoice status={status} value={chat.choice} onChange={chat.choose} />
+        {connectionId === null ? (
+          <p className="text-[11px] text-amber-300">Check a destination first, so the AI knows which tables to use.</p>
+        ) : !allowed ? (
+          <p data-testid="sql-ai-not-allowed" className="flex items-start gap-1.5 text-[11px] text-amber-300">
+            <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />
+            The AI may not use {target}. An admin can allow it in App users &amp; roles → AI.
+          </p>
+        ) : otherAi ? (
+          <p data-testid="sql-ai-other-ai" className="text-[11px] text-amber-300">
+            This chat is with {chat.provider}. Start a new one to use {providersFor(chat.choice, status).join(' or ')}.
+          </p>
+        ) : (
+          <p data-testid="sql-ai-sends" className="text-[11px] text-slate-500">
+            {waiting
+              ? 'Sending a message instead of answering counts as “Don’t run”.'
+              : `Sends your message and the structure of the tables in ${target} to ${receivers.join(' or ')}. Rows only when you allow a query. AI can be wrong.`}
+          </p>
+        )}
+        {elsewhere && (
+          <p data-testid="sql-ai-elsewhere" className="text-[11px] text-amber-300">
+            This chat is about {target}. Start a new one for {connection!.name}.
+          </p>
+        )}
+      </footer>
     </aside>
   );
 };

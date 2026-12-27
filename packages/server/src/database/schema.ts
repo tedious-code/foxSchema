@@ -862,6 +862,45 @@ const MIGRATIONS: Migration[] = [
       ];
     },
   },
+  {
+    id: 36,
+    name: 'assistant_activity',
+    statements: (d) => {
+      const t = types(d);
+      return [
+        // Who asked the AI, what it wanted to run, and who allowed it. The
+        // name is kept so the line still reads after the connection is gone.
+        // Never a question's text, a row or a key. Never pruned.
+        `CREATE TABLE IF NOT EXISTS assistant_activity (
+           id ${t.id} PRIMARY KEY,
+           workspace_id ${t.id} NOT NULL,
+           user_id ${t.id} NOT NULL,
+           connection_id ${t.id} NOT NULL,
+           connection_name ${t.str} NOT NULL,
+           action ${t.str} NOT NULL,
+           sql_text ${t.big},
+           detail ${t.big},
+           at ${t.ts} NOT NULL
+         )`,
+        `CREATE INDEX idx_assistant_activity_ws ON assistant_activity(workspace_id, at)`,
+      ];
+    },
+  },
+  {
+    id: 37,
+    name: 'assistant_activity_tokens',
+    statements: (d) => {
+      const t = types(d);
+      return [
+        // Which model answered, and what it read and wrote.
+        `ALTER TABLE assistant_activity ADD COLUMN model ${t.str}`,
+        `ALTER TABLE assistant_activity ADD COLUMN input_tokens ${t.int}`,
+        `ALTER TABLE assistant_activity ADD COLUMN output_tokens ${t.int}`,
+        // The daily limits count every workspace's lines.
+        `CREATE INDEX idx_assistant_activity_at ON assistant_activity(at)`,
+      ];
+    },
+  },
 ];
 
 const SIGNUP_WIZARD_SHOWN_KEY = 'signup.wizard_shown';

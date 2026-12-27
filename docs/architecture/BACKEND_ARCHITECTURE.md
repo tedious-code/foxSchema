@@ -99,13 +99,14 @@ it before handing off. Both numbers are now historical — every route is native
 | Target lock | `packages/server/src/platform/guards/target-lock.ts` | Two people migrating the same schema at once. |
 | Rate limit | `packages/server/src/platform/guards/rate-limit.ts` | Endpoint floods. |
 | Idempotency | `writeIdempotency` middleware | A retried write applying twice. |
+| AI guards | `packages/server/src/features/assistant/assistant-guards.ts` | One person, a loop or a dead AI service using up the bill, the databases or the request slots. Daily messages and tokens (counted in `assistant_activity`, so they survive a restart), work at once per person, install and database, and a breaker per AI. |
 
 **Important distinction the circuit breaker makes**: a syntax error or
 permission denial is a *healthy* server saying no. Counting those would trip the
 breaker on a user's typo and lock them out of a working database. Only
 connect/timeout-class failures count — see `isAvailabilityFailure`.
 
-**Scope, stated honestly**: the breaker, the lock and the limiter are all
+**Scope, stated honestly**: the breakers, the lock and the limiter are all
 per-process and in-memory. They protect one deployment from itself, which is the
 case that actually happens. Coordinating two deployments against one database
 needs a lock the database holds; do not imply otherwise in UI copy.

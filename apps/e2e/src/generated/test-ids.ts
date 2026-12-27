@@ -980,43 +980,83 @@ export const TestIds = {
     },
   },
   assistant: {
+    AiChoice: {
+      /** select · AI mode or model */
+      sqlAiChoice: 'sql-ai-choice',
+      /** span */
+      sqlAiChoiceNote: 'sql-ai-choice-note',
+    },
+    AssistantActivityList: {
+      /** ul */
+      adminAiActivity: 'admin-ai-activity',
+      /** button · Refresh */
+      adminAiActivityRefresh: 'admin-ai-activity-refresh',
+    },
     AssistantPanel: {
-      /** section */
-      sqlAiAnswer: 'sql-ai-answer',
-      /** button · Cmd/Ctrl+Enter */
-      sqlAiAsk: 'sql-ai-ask',
+      /** button · Run once and send rows */
+      sqlAiAllow: 'sql-ai-allow',
       /** p */
-      sqlAiChanges: 'sql-ai-changes',
-      /** button · Close AI assistant */
-      sqlAiClose: 'sql-ai-close',
-      /** button · Copy */
-      sqlAiCopy: 'sql-ai-copy',
+      sqlAiAnswer: 'sql-ai-answer',
+      /** button · Add SQL from editor */
+      sqlAiAttach: 'sql-ai-attach',
+      /** div */
+      sqlAiAttached: 'sql-ai-attached',
       /** pre */
-      sqlAiDraft: 'sql-ai-draft',
+      sqlAiAttachedSql: 'sql-ai-attached-sql',
+      /** p */
+      sqlAiBlocked: 'sql-ai-blocked',
+      /** p */
+      sqlAiBusy: 'sql-ai-busy',
+      /** button · Close AI chat */
+      sqlAiClose: 'sql-ai-close',
+      /** button · Don't run */
+      sqlAiDecline: 'sql-ai-decline',
+      /** button · Remove SQL */
+      sqlAiDetach: 'sql-ai-detach',
+      /** p */
+      sqlAiElsewhere: 'sql-ai-elsewhere',
       /** textarea */
       sqlAiError: 'sql-ai-error',
-      /** button · Insert in editor */
-      sqlAiInsert: 'sql-ai-insert',
-      /** button · Open in new tab */
-      sqlAiNewTab: 'sql-ai-new-tab',
+      /** p */
+      sqlAiFailed: 'sql-ai-failed',
+      /** p */
+      sqlAiLooked: 'sql-ai-looked',
+      /** div */
+      sqlAiMine: 'sql-ai-mine',
+      /** button · New chat */
+      sqlAiNewChat: 'sql-ai-new-chat',
       /** p */
       sqlAiNotAllowed: 'sql-ai-not-allowed',
-      /** aside · AI assistant */
+      /** p */
+      sqlAiOffTopic: 'sql-ai-off-topic',
+      /** p */
+      sqlAiOtherAi: 'sql-ai-other-ai',
+      /** aside · AI chat */
       sqlAiPanel: 'sql-ai-panel',
       /** div */
       sqlAiProblem: 'sql-ai-problem',
-      /** textarea */
+      /** textarea · Message to the AI */
       sqlAiQuestion: 'sql-ai-question',
-      /** button · Replace in editor */
-      sqlAiReplace: 'sql-ai-replace',
+      /** button */
+      sqlAiQuick: (id: string | number) => `sql-ai-quick-${id}`,
+      /** section · The AI asks to run a query */
+      sqlAiRequest: 'sql-ai-request',
+      /** p */
+      sqlAiRequestAnswer: 'sql-ai-request-answer',
+      /** pre */
+      sqlAiRequestSql: 'sql-ai-request-sql',
+      /** details */
+      sqlAiRows: 'sql-ai-rows',
+      /** button · Enter. Shift+Enter for a new line */
+      sqlAiSend: 'sql-ai-send',
       /** p */
       sqlAiSends: 'sql-ai-sends',
-      /** button · Thinking… Stop */
+      /** button · Stop */
       sqlAiStop: 'sql-ai-stop',
-      /** pre */
-      sqlAiSubject: 'sql-ai-subject',
-      /** button */
-      sqlAiTask: (id: string | number) => `sql-ai-task-${id}`,
+      /** span · Tokens read and written in this chat */
+      sqlAiTotal: 'sql-ai-total',
+      /** p */
+      sqlAiUsed: 'sql-ai-used',
     },
     AssistantSettingsPanel: {
       /** input */
@@ -1035,14 +1075,64 @@ export const TestIds = {
       adminAiKeySave: 'admin-ai-key-save',
       /** button · Test */
       adminAiKeyTest: 'admin-ai-key-test',
-      /** select · Model */
-      adminAiModel: 'admin-ai-model',
-      /** div · Connections it may use */
+      /** input */
+      adminAiRows: 'admin-ai-rows',
+      /** div · Other AIs */
       adminAiSettings: 'admin-ai-settings',
+      /** table */
+      adminAiTokens: 'admin-ai-tokens',
+      /** p */
+      adminAiUsed: 'admin-ai-used',
+    },
+    DraftSql: {
+      /** p */
+      sqlAiChanges: 'sql-ai-changes',
+      /** button · Copy */
+      sqlAiCopy: 'sql-ai-copy',
+      /** pre */
+      sqlAiDraft: 'sql-ai-draft',
+      /** button · Insert in editor */
+      sqlAiInsert: 'sql-ai-insert',
+      /** button · Open in new tab */
+      sqlAiNewTab: 'sql-ai-new-tab',
+      /** button · Replace in editor */
+      sqlAiReplace: 'sql-ai-replace',
     },
     FixWithAiButton: {
       /** button · Fix with AI */
       sqlErrorFixAi: 'sql-error-fix-ai',
+    },
+    OtherAis: {
+      /** li */
+      adminAiOther: (id: string | number) => `admin-ai-other-${id}`,
+      /** button · Cancel */
+      adminAiOtherCancel: 'admin-ai-other-cancel',
+      /** input · Filter models */
+      adminAiOtherFilter: 'admin-ai-other-filter',
+      /** button · Find models */
+      adminAiOtherFind: 'admin-ai-other-find',
+      /** ul */
+      adminAiOtherFound: 'admin-ai-other-found',
+      /** input · API key */
+      adminAiOtherKey: 'admin-ai-other-key',
+      /** button · Hold to show password */
+      adminAiOtherKeyReveal: 'admin-ai-other-key-reveal',
+      /** input */
+      adminAiOtherModel: (m: string | number) => `admin-ai-other-model-${m}`,
+      /** input · Models */
+      adminAiOtherModels: 'admin-ai-other-models',
+      /** input · Name */
+      adminAiOtherName: 'admin-ai-other-name',
+      /** button · Add another AI */
+      adminAiOtherNew: 'admin-ai-other-new',
+      /** select · Service */
+      adminAiOtherPreset: 'admin-ai-other-preset',
+      /** button · Remove */
+      adminAiOtherRemove: (id: string | number) => `admin-ai-other-remove-${id}`,
+      /** button · Add */
+      adminAiOtherSave: 'admin-ai-other-save',
+      /** input · Address */
+      adminAiOtherUrl: 'admin-ai-other-url',
     },
   },
   auth: {
@@ -3185,7 +3275,7 @@ export const TestIds = {
       sqlWorkspaceScriptsTab: 'sql-workspace-scripts-tab',
     },
     SqlEditorView: {
-      /** button · Write, explain or fix SQL with AI. It drafts; you run. */
+      /** button · Chat with AI about your SQL and tables. It drafts; you run. */
       sqlAiBtn: 'sql-ai-btn',
       /** button · Save current query as a bookmark (uses the tab title) */
       sqlBookmarkSave: 'sql-bookmark-save',
@@ -5589,6 +5679,8 @@ export type TestId =
   | 'admin-access-panel'
   | `admin-active-${string}`
   | 'admin-add-user'
+  | 'admin-ai-activity'
+  | 'admin-ai-activity-refresh'
   | `admin-ai-connection-${string}`
   | 'admin-ai-enabled'
   | 'admin-ai-key'
@@ -5597,8 +5689,25 @@ export type TestId =
   | 'admin-ai-key-reveal'
   | 'admin-ai-key-save'
   | 'admin-ai-key-test'
-  | 'admin-ai-model'
+  | `admin-ai-other-${string}`
+  | 'admin-ai-other-cancel'
+  | 'admin-ai-other-filter'
+  | 'admin-ai-other-find'
+  | 'admin-ai-other-found'
+  | 'admin-ai-other-key'
+  | 'admin-ai-other-key-reveal'
+  | `admin-ai-other-model-${string}`
+  | 'admin-ai-other-models'
+  | 'admin-ai-other-name'
+  | 'admin-ai-other-new'
+  | 'admin-ai-other-preset'
+  | `admin-ai-other-remove-${string}`
+  | 'admin-ai-other-save'
+  | 'admin-ai-other-url'
+  | 'admin-ai-rows'
   | 'admin-ai-settings'
+  | 'admin-ai-tokens'
+  | 'admin-ai-used'
   | `admin-change-password-${string}`
   | 'admin-change-password-modal'
   | 'admin-confirm-password'
@@ -6933,25 +7042,47 @@ export type TestId =
   | `source-saved-select-option-${string}`
   | 'source-saved-select-trigger'
   | 'sql-add-connection-btn'
+  | 'sql-ai-allow'
   | 'sql-ai-answer'
-  | 'sql-ai-ask'
+  | 'sql-ai-attach'
+  | 'sql-ai-attached'
+  | 'sql-ai-attached-sql'
+  | 'sql-ai-blocked'
   | 'sql-ai-btn'
+  | 'sql-ai-busy'
   | 'sql-ai-changes'
+  | 'sql-ai-choice'
+  | 'sql-ai-choice-note'
   | 'sql-ai-close'
   | 'sql-ai-copy'
+  | 'sql-ai-decline'
+  | 'sql-ai-detach'
   | 'sql-ai-draft'
+  | 'sql-ai-elsewhere'
   | 'sql-ai-error'
+  | 'sql-ai-failed'
   | 'sql-ai-insert'
+  | 'sql-ai-looked'
+  | 'sql-ai-mine'
+  | 'sql-ai-new-chat'
   | 'sql-ai-new-tab'
   | 'sql-ai-not-allowed'
+  | 'sql-ai-off-topic'
+  | 'sql-ai-other-ai'
   | 'sql-ai-panel'
   | 'sql-ai-problem'
   | 'sql-ai-question'
+  | `sql-ai-quick-${string}`
   | 'sql-ai-replace'
+  | 'sql-ai-request'
+  | 'sql-ai-request-answer'
+  | 'sql-ai-request-sql'
+  | 'sql-ai-rows'
+  | 'sql-ai-send'
   | 'sql-ai-sends'
   | 'sql-ai-stop'
-  | 'sql-ai-subject'
-  | `sql-ai-task-${string}`
+  | 'sql-ai-total'
+  | 'sql-ai-used'
   | `sql-bookmark-delete-${string}`
   | 'sql-bookmark-install-samples'
   | `sql-bookmark-open-${string}`

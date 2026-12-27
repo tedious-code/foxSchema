@@ -8,7 +8,7 @@ or `TestIds` for the same tree with autocomplete. `{name}` marks a part filled i
 time; "in FilterPicker" marks an ID a shared component draws from the prop written here.
 How to write a test with them: [WRITING_E2E.md](WRITING_E2E.md).
 
-Every control has a test ID: **1385** buttons, text boxes, selects and textareas.
+Every control has a test ID: **1405** buttons, text boxes, selects and textareas.
 
 ## access
 
@@ -520,26 +520,47 @@ Every control has a test ID: **1385** buttons, text boxes, selects and textareas
 
 ## assistant
 
+- **AiChoice** · `features/assistant/components/AiChoice.tsx`
+  - `sql-ai-choice` · select · AI mode or model
+  - `sql-ai-choice-note` · span
+- **AssistantActivityList** · `features/assistant/components/AssistantActivityList.tsx`
+  - `admin-ai-activity` · ul
+  - `admin-ai-activity-refresh` · button · Refresh
 - **AssistantPanel** · `features/assistant/components/AssistantPanel.tsx`
-  - `sql-ai-answer` · section
-  - `sql-ai-ask` · button · Cmd/Ctrl+Enter
-  - `sql-ai-changes` · p
-  - `sql-ai-close` · button · Close AI assistant
-  - `sql-ai-copy` · button · Copy
-  - `sql-ai-draft` · pre
+  - `sql-ai-allow` · button · Run once and send rows
+  - `sql-ai-answer` · p
+  - `sql-ai-attach` · button · Add SQL from editor
+  - `sql-ai-attached` · div
+  - `sql-ai-attached-sql` · pre
+  - `sql-ai-blocked` · p
+  - `sql-ai-busy` · p
+  - `sql-ai-close` · button · Close AI chat
+  - `sql-ai-decline` · button · Don't run
+  - `sql-ai-detach` · button · Remove SQL
+  - `sql-ai-elsewhere` · p
   - `sql-ai-error` · textarea
-  - `sql-ai-insert` · button · Insert in editor
-  - `sql-ai-new-tab` · button · Open in new tab
+  - `sql-ai-failed` · p
+  - `sql-ai-looked` · p
+  - `sql-ai-mine` · div
+  - `sql-ai-new-chat` · button · New chat
   - `sql-ai-not-allowed` · p
-  - `sql-ai-panel` · aside · AI assistant
+  - `sql-ai-off-topic` · p
+  - `sql-ai-other-ai` · p
+  - `sql-ai-panel` · aside · AI chat
   - `sql-ai-problem` · div
-  - `sql-ai-question` · textarea
-  - `sql-ai-replace` · button · Replace in editor
+  - `sql-ai-question` · textarea · Message to the AI
+  - `sql-ai-quick-{id}` · button
+  - `sql-ai-request` · section · The AI asks to run a query
+  - `sql-ai-request-answer` · p
+  - `sql-ai-request-sql` · pre
+  - `sql-ai-rows` · details
+  - `sql-ai-send` · button · Enter. Shift+Enter for a new line
   - `sql-ai-sends` · p
-  - `sql-ai-stop` · button · Thinking… Stop
-  - `sql-ai-subject` · pre
-  - `sql-ai-task-{id}` · button
+  - `sql-ai-stop` · button · Stop
+  - `sql-ai-total` · span · Tokens read and written in this chat
+  - `sql-ai-used` · p
 - **AssistantSettingsPanel** · `features/assistant/components/AssistantSettingsPanel.tsx`
+  - `{testId}` · input · passed in by the parent
   - `admin-ai-connection-{id}` · input
   - `admin-ai-enabled` · input
   - `admin-ai-key` · input in PasswordInput · Claude API key
@@ -548,10 +569,35 @@ Every control has a test ID: **1385** buttons, text boxes, selects and textareas
   - `admin-ai-key-reveal` · button in PasswordInput · Hold to show password
   - `admin-ai-key-save` · button · Save
   - `admin-ai-key-test` · button · Test
-  - `admin-ai-model` · select · Model
-  - `admin-ai-settings` · div · Connections it may use
+  - `admin-ai-rows` · input
+  - `admin-ai-settings` · div · Other AIs
+  - `admin-ai-tokens` · table
+  - `admin-ai-used` · p
+- **DraftSql** · `features/assistant/components/DraftSql.tsx`
+  - `sql-ai-changes` · p
+  - `sql-ai-copy` · button · Copy
+  - `sql-ai-draft` · pre
+  - `sql-ai-insert` · button · Insert in editor
+  - `sql-ai-new-tab` · button · Open in new tab
+  - `sql-ai-replace` · button · Replace in editor
 - **FixWithAiButton** · `features/assistant/components/FixWithAiButton.tsx`
   - `sql-error-fix-ai` · button · Fix with AI
+- **OtherAis** · `features/assistant/components/OtherAis.tsx`
+  - `admin-ai-other-{id}` · li
+  - `admin-ai-other-cancel` · button · Cancel
+  - `admin-ai-other-filter` · input · Filter models
+  - `admin-ai-other-find` · button · Find models
+  - `admin-ai-other-found` · ul
+  - `admin-ai-other-key` · input in PasswordInput · API key
+  - `admin-ai-other-key-reveal` · button in PasswordInput · Hold to show password
+  - `admin-ai-other-model-{m}` · input
+  - `admin-ai-other-models` · input · Models
+  - `admin-ai-other-name` · input · Name
+  - `admin-ai-other-new` · button · Add another AI
+  - `admin-ai-other-preset` · select · Service
+  - `admin-ai-other-remove-{id}` · button · Remove
+  - `admin-ai-other-save` · button · Add
+  - `admin-ai-other-url` · input · Address
 
 ## auth
 
@@ -1690,7 +1736,7 @@ Every control has a test ID: **1385** buttons, text boxes, selects and textareas
   - `sql-workspace-script-save` · button · Save the current query for everyone in this workspace
   - `sql-workspace-scripts-tab` · button · Workspace
 - **SqlEditorView** · `features/sql-editor/components/SqlEditorView.tsx`
-  - `sql-ai-btn` · button · Write, explain or fix SQL with AI. It drafts; you run.
+  - `sql-ai-btn` · button · Chat with AI about your SQL and tables. It drafts; you run.
   - `sql-bookmark-save` · button · Save current query as a bookmark (uses the tab title)
   - `sql-bookmark-save-toolbar` · button · Bookmark this query (uses the tab title) (Cmd/Ctrl+S)
   - `sql-editor-loading` · div

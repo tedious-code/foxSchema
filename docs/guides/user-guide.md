@@ -1021,9 +1021,9 @@ report over 50,000 characters is not sent: Fox does not cut it.
 
 A chat is about one connection. **New chat** starts over. Chats are kept in the
 server's memory only: one ends an hour after its last message, or when Fox restarts.
-With SQL in the editor, an empty chat also offers **Explain**, **Find problems**,
-**Make it faster** and **Sample data**. They fill the message box; you still press
-**Send**.
+With SQL in the editor, an empty chat also offers **Explain**, **Fix syntax**,
+**Find problems**, **Make it safer**, **Make it faster** and **Sample data**. They fill
+the message box; you still press **Send**.
 
 **Choose the AI** under the message box. Fox remembers your choice in this browser.
 
@@ -1065,10 +1065,26 @@ can hide.
 | Save or run a workflow | Never. It drafts one; you open, save and run it |
 | Read rows | Off until an admin allows it. Then it asks you, one query at a time |
 | Change or delete anything | Never. It drafts SQL; you put it in the editor and run it |
+| Connect to a server, use SSH or run commands | Never. It has no such tool, and Fox leaves such text out of answers |
 
 A draft reaches the editor only through **Insert in editor**, **Replace in editor** or
 **Open in new tab**. Your permissions and Safe mode apply when you run it. AI can be
 wrong, so check a draft before you use it.
+
+**What Fox checks itself.** These checks are Fox's own code, so the AI cannot be talked
+out of them:
+
+- **Risky SQL.** Under each draft, and for SQL you send, Fox lists what could go wrong
+  and what to do instead: `UPDATE` or `DELETE` with no `WHERE`, dropped tables and
+  columns, long locks, changed permissions, files or other servers. It uses the rules of
+  `foxschema lint`, knows no table's size and can miss a risk.
+- **Passwords and keys** it recognises in your message, SQL, errors and reports become
+  `***` before they leave Fox. So do values in columns named like `password` or `api_key`
+  when you allow a query. Put them back before you run a draft. Fox cannot recognise
+  every secret, so do not paste any.
+- **Left out of answers:** terminal commands such as SSH, SQL that runs programs on the
+  database server, such as `xp_cmdshell` or `COPY … TO PROGRAM`, and the AI's own
+  instructions repeated word for word. The admin's activity list records each one.
 
 **When the AI asks to read rows**, the chat shows the whole query and waits.
 **Run once and send rows** runs that exact query one time and sends at most 50 rows

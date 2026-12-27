@@ -94,10 +94,25 @@ export interface AssistantDecision {
   password?: string;
 }
 
+/** Harm Fox found in SQL by its own fixed rules, not by asking an AI. */
+export interface AssistantRisk {
+  /** `error`: it can lose data, fail, or reach outside the database. */
+  severity: 'error' | 'warning';
+  message: string;
+  /** What to do instead. */
+  fix: string;
+}
+
 export type AssistantItem =
   | { kind: 'text'; text: string }
   /** Drafted SQL. `changes`: it would change data, structure or privileges. */
-  | { kind: 'sql'; sql: string; changes: boolean }
+  | { kind: 'sql'; sql: string; changes: boolean; risks: AssistantRisk[] }
+  /** What Fox found in the SQL the person sent. */
+  | { kind: 'risks'; risks: AssistantRisk[] }
+  /** Passwords or keys in what the person sent were replaced by `***`. */
+  | { kind: 'hid' }
+  /** Fox left out part of an answer. */
+  | { kind: 'left_out'; why: string }
   /** The structure of these tables was sent. */
   | { kind: 'looked'; tables: string[]; leftOut: number; /** When it is not the chat's own. */ connection?: string }
   /** The names of these connections were sent, for a workflow. */
@@ -161,7 +176,7 @@ export interface AssistantActivity {
   at: string;
   userEmail: string | null;
   connectionName: string;
-  /** `asked`: a message was sent. `blocked`: Fox refused a query the AI wanted. */
+  /** `asked`: a message was sent. `blocked`: Fox refused a query the AI wanted, or left out what it wrote. */
   action: 'asked' | 'approved' | 'declined' | 'blocked' | 'off_topic';
   sql: string | null;
   /** Rows sent, or why it was blocked or failed. */

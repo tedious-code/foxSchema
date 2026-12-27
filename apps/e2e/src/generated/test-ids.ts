@@ -1094,6 +1094,10 @@ export const TestIds = {
       /** p */
       sqlAiFailed: 'sql-ai-failed',
       /** p */
+      sqlAiHid: 'sql-ai-hid',
+      /** p */
+      sqlAiLeftOut: 'sql-ai-left-out',
+      /** p */
       sqlAiLooked: 'sql-ai-looked',
       /** div */
       sqlAiMine: 'sql-ai-mine',
@@ -1173,6 +1177,10 @@ export const TestIds = {
       sqlAiWorkflowOpen: 'sql-ai-workflow-open',
       /** li */
       sqlAiWorkflowStep: 'sql-ai-workflow-step',
+    },
+    Risks: {
+      /** section */
+      sqlAiRisks: 'sql-ai-risks',
     },
   },
   auth: {
@@ -7167,7 +7175,9 @@ export type TestId =
   | 'sql-ai-elsewhere'
   | 'sql-ai-error'
   | 'sql-ai-failed'
+  | 'sql-ai-hid'
   | 'sql-ai-insert'
+  | 'sql-ai-left-out'
   | 'sql-ai-looked'
   | 'sql-ai-mine'
   | 'sql-ai-new-chat'
@@ -7184,6 +7194,7 @@ export type TestId =
   | 'sql-ai-request'
   | 'sql-ai-request-answer'
   | 'sql-ai-request-sql'
+  | 'sql-ai-risks'
   | 'sql-ai-rows'
   | 'sql-ai-send'
   | 'sql-ai-sends'

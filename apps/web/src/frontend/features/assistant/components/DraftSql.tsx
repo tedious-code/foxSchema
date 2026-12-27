@@ -7,6 +7,8 @@
  */
 import React, { useEffect, useState } from 'react';
 import { AlertTriangle } from 'lucide-react';
+import type { AssistantRisk } from '@foxschema/shared';
+import { Risks } from './Risks';
 
 const buttonCls =
   'rounded-md border border-slate-700 bg-slate-950 px-2.5 py-1 text-xs text-slate-300 hover:border-slate-500 hover:text-white accent-focus';
@@ -17,6 +19,7 @@ const LONG_LINE = 80;
 export const DraftSql: React.FC<{
   sql: string;
   changes: boolean;
+  risks: readonly AssistantRisk[];
   layOut?: (sql: string) => Promise<string>;
   /** Absent where there is no editor on screen. */
   onInsert?: (sql: string) => void;
@@ -24,7 +27,7 @@ export const DraftSql: React.FC<{
   onReplace: ((sql: string) => void) | null;
   onNewTab: (sql: string) => void;
   onCopy: (sql: string) => void;
-}> = ({ sql, changes, layOut, onInsert, onReplace, onNewTab, onCopy }) => {
+}> = ({ sql, changes, risks, layOut, onInsert, onReplace, onNewTab, onCopy }) => {
   const [draft, setDraft] = useState(sql);
   useEffect(() => {
     if (!layOut || sql.length <= LONG_LINE || sql.includes('\n')) return;
@@ -48,6 +51,7 @@ export const DraftSql: React.FC<{
       >
         {draft}
       </pre>
+      {risks.length > 0 && <Risks risks={risks} title="Fox checked this draft" />}
       {changes && (
         <p data-testid="sql-ai-changes" className="flex items-start gap-1.5 text-xs text-amber-300">
           <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />

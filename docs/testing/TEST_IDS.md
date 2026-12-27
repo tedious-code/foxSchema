@@ -581,6 +581,8 @@ Every control has a test ID: **1416** buttons, text boxes, selects and textareas
   - `sql-ai-elsewhere` · p
   - `sql-ai-error` · textarea
   - `sql-ai-failed` · p
+  - `sql-ai-hid` · p
+  - `sql-ai-left-out` · p
   - `sql-ai-looked` · p
   - `sql-ai-mine` · div
   - `sql-ai-new-chat` · button · New chat
@@ -621,6 +623,8 @@ Every control has a test ID: **1416** buttons, text boxes, selects and textareas
   - `sql-ai-workflow-links` · p
   - `sql-ai-workflow-open` · button · Open in designer
   - `sql-ai-workflow-step` · li
+- **Risks** · `features/assistant/components/Risks.tsx`
+  - `sql-ai-risks` · section
 
 ## auth
 

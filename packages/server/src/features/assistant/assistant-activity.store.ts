@@ -12,7 +12,7 @@ import { randomUUID } from 'node:crypto';
 import type { Tokens } from '@foxschema/ai';
 import type { AssistantActivity, AssistantSettings } from '@foxschema/shared';
 import { getStore } from '../../database/store';
-import { redactCredentials } from '../../platform/http/redact';
+import { hideSecrets } from './assistant-safety';
 import type { WorkspaceScope } from '../../platform/http/scope';
 import { OFF_TOPIC_MINUTES } from './assistant-guards';
 
@@ -47,7 +47,7 @@ export class AssistantActivityStore {
         entry.connection.id,
         entry.connection.name,
         entry.action,
-        entry.sql === undefined ? null : redactCredentials(entry.sql),
+        entry.sql === undefined ? null : hideSecrets(entry.sql),
         entry.detail ?? null,
         new Date(Date.now()).toISOString(),
       ]

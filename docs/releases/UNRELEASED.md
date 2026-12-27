@@ -28,8 +28,19 @@ review and run, and Safe mode still asks before a write.
 - When it asks for rows, you see the exact query and allow it once or not at all.
   The server runs only that query, only if it is a plain `SELECT` on that schema.
 - Admins see who asked, which queries the AI wanted, and who allowed them.
+- Fox itself warns about risky SQL, in what you send and in each draft: a missing
+  `WHERE`, dropped data, long locks, changed permissions, files or other servers.
+- **Fix syntax** and **Make it safer** join the buttons for the SQL in the editor.
+- Passwords and keys Fox recognises are hidden before anything goes to the AI.
+- The AI cannot use SSH or run commands. Fox leaves terminal commands, SQL that runs
+  programs on the server, and the AI's own instructions out of answers.
 
 See the [user guide](../guides/user-guide.md#ask-ai).
+
+## Fixed: one long word could freeze the server
+
+Sending an error or text with a very long word made Fox take seconds to look for
+passwords in it, and everyone else waited.
 
 ## Safer: the encryption key moves to your system keychain
 

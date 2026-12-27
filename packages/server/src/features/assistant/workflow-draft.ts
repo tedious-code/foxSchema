@@ -33,6 +33,8 @@ interface Step {
   database?: true;
   /** The settings the AI may use, as it is told them. */
   config: Record<string, string>;
+  /** Settings Fox writes itself. */
+  fixed?: Json;
   note: string;
 }
 
@@ -76,6 +78,14 @@ const STEPS: Record<string, Step> = {
     },
     note: 'Outputs "out" and "rejects".',
   },
+  'transform.db.lookup': {
+    role: 'transform',
+    database: true,
+    config: { sql: 'one SELECT that returns at least one column, run once for each record; {{record.field}} binds a value' },
+    // Merged into the record, a column named like one of its own would hide a miss.
+    fixed: { targetField: 'match' },
+    note: 'Looks each record up in any connection. The first row found goes in the field "match"; with no row there is no "match".',
+  },
   'transform.redact': { role: 'transform', config: { fields: 'list', strategy: '"mask" | "hash" | "null" | "drop"' }, note: 'Hides personal data.' },
   'transform.aggregate': { role: 'transform', config: { groupBy: 'list of fields', metrics: 'list of {fn: count|sum|avg|min|max, field?, as}' }, note: 'Counts and totals.' },
   'transform.sort': { role: 'transform', config: { keys: 'list of {field, direction}', limit: 'number' }, note: 'Sorts, keeps the first ones.' },
@@ -112,7 +122,9 @@ export function workflowGuide(connections: readonly DraftConnection[]): string {
     rules: [
       'Every pipeline starts with a source.db.sql step, and pipelines run in the order of dependencies: parents before children.',
       'Look up the structure of every database it uses first, with read_structure.',
-      'Make it safe to run twice, and end a data move with a pipeline that compares row counts.',
+      'Make it safe to run twice.',
+      'End a data move with a pipeline that fails the run when something is missing; reading two counts checks nothing. Read the keys from the origin, look each one up in the target with transform.db.lookup, then transform.verify with the rule {field: "match", op: "exists", message: what is missing} and onInvalid "fail".',
+      'That lookup is one query for each record. For a big table compare counts instead: read SELECT COUNT(*) AS n from the origin, look up SELECT COUNT(*) AS n FROM target HAVING COUNT(*) >= {{record.n}}, then the same transform.verify. Rows that were in the target before can hide a missing one, so say that.',
       'It starts by hand. The person can add a schedule, messages, web requests and scripts in the designer; you cannot.',
     ],
   });
@@ -180,13 +192,20 @@ export async function buildWorkflow(input: unknown, connections: readonly DraftC
       });
       return {
         dialect: connection?.dialect,
-        pipe: { id: stepId, role: known.role, type, intent: what, config, ...(connection ? { credentialId: connectionCredentialId(connection.id) } : {}) },
+        pipe: { id: stepId, role: known.role, type, intent: what, config: { ...config, ...known.fixed }, ...(connection ? { credentialId: connectionCredentialId(connection.id) } : {}) },
       };
     });
     const edges = list(raw.links, `The links of ${id}`).map((link) => {
       if (!isObject(link)) return refuse(`Each link of ${id} must be an object.`);
       return { from: idOf(link.from, 'from'), to: idOf(link.to, 'to'), ...(link.output === undefined ? {} : { fromPort: text(link.output, 'output', 60) }) };
     });
+    for (const { pipe } of pipes) {
+      const stops = 'onInvalid' in pipe.config && pipe.config.onInvalid !== 'reject';
+      // The engine drops records sent to an output that leads nowhere, and the run succeeds.
+      if (pipe.type === 'transform.verify' && !stops && !edges.some((e) => e.from === pipe.id && e.fromPort === 'rejects')) {
+        refuse(`${id}, step ${pipe.id}: records that fail this check would be lost without a word. Set onInvalid to "fail", or link its output "rejects" to a step.`);
+      }
+    }
     return { id, name: raw.name === undefined ? id : text(raw.name, `The name of ${id}`, 100), pipes, edges };
   });
   if (steps.length === 0) refuse('The workflow has no steps.');

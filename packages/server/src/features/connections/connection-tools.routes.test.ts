@@ -173,4 +173,38 @@ describe('POST /connection/test', () => {
     }, async () => ({ success: true }));
     expect(refused.status).toBe(403);
   });
+
+  it('rejects empty or whitespace database paths for SQLite and DuckDB with 400', async () => {
+    for (const dialect of ['sqlite', 'duckdb']) {
+      for (const option of [{}, { database: '' }, { database: '   ' }, { connectionString: '   ' }]) {
+        const testConnection = vi.fn(async () => ({ success: true }));
+        const sent = await runTest(
+          async () => ({ dialect, option, schema: 'main' }),
+          testConnection
+        );
+        expect(sent.status, `${dialect} ${JSON.stringify(option)}`).toBe(400);
+        expect(sent.body).toMatchObject({ success: false, code: 'invalid_input' });
+        expect(String(sent.body.error)).toMatch(/database file path is required/i);
+        expect(testConnection).not.toHaveBeenCalled();
+      }
+    }
+  });
+
+  it('allows explicit :memory: or non-empty file path for SQLite and DuckDB', async () => {
+    for (const [dialect, option] of [
+      ['sqlite', { database: '/tmp/demo.db' }],
+      ['sqlite', { database: ':memory:' }],
+      ['duckdb', { database: '/tmp/demo.duckdb' }],
+      ['duckdb', { database: ':memory:' }],
+    ] as const) {
+      const testConnection = vi.fn(async () => ({ success: true, version: '1.0' }));
+      const sent = await runTest(
+        async () => ({ dialect, option, schema: 'main' }),
+        testConnection
+      );
+      expect(sent.status ?? 200, `${dialect} ${JSON.stringify(option)}`).toBe(200);
+      expect(sent.body).toMatchObject({ success: true });
+      expect(testConnection).toHaveBeenCalledTimes(1);
+    }
+  });
 });

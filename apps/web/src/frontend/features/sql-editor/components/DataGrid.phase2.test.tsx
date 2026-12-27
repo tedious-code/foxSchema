@@ -415,4 +415,18 @@ describe('DataGrid Phase 2 — Record View & Staged Inline Editing', () => {
     expect(cell.getAttribute('data-dirty')).toBe('true');
     expect(cell.textContent).toBe('C');
   });
+
+  it('reflects staged inline edits in GridStatusBar MIN/MAX statistics', () => {
+    render(<EditableGridHarness />);
+    // Stage an inline edit on row 0, col 2 ('Ada' -> 'Zelda')
+    editCell(0, 2, 'Zelda');
+    // Select the edited cell
+    const cell = screen.getByTestId('sql-row-0').querySelectorAll('td')[2]!;
+    fireEvent.mouseDown(cell, { button: 0 });
+    fireEvent.mouseUp(window);
+
+    const statusBar = screen.getByTestId('sql-grid-status-bar');
+    expect(statusBar.textContent).toContain('Zelda');
+    expect(statusBar.textContent).not.toContain('Ada');
+  });
 });

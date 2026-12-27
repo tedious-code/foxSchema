@@ -705,8 +705,8 @@ const MatrixRowView = React.memo(function MatrixRowView({
               data-testid={`matrix-cell-${row.id}-${permission}`}
               className={
                 support.available
-                  ? 'accent-emerald-500 cursor-pointer'
-                  : 'opacity-25 cursor-not-allowed'
+                  ? 'h-3.5 w-3.5 rounded border-slate-600 bg-slate-950 accent-sky-500 cursor-pointer'
+                  : 'h-3.5 w-3.5 opacity-25 cursor-not-allowed'
               }
             />
           </td>

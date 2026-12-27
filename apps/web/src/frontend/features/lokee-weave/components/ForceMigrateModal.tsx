@@ -31,6 +31,7 @@ import { getSessionPassword } from '@/shared/lib/sessionPasswords';
 import { toast } from '@/platform/toastStore';
 import { riskStyle } from '@/features/lokee-weave/lib/lokeeColors';
 import { SQL_ICON_STROKE } from '@/shared/lib/iconStyle';
+import { useEscapeKey } from '@/shared/lib/useEscapeKey';
 import { versionDisplayName } from './graphTypes';
 
 export interface ForceMigrateModalProps {
@@ -56,6 +57,8 @@ export function ForceMigrateModal({
   const [error, setError] = useState<string | null>(null);
   const [confirmForce, setConfirmForce] = useState(false);
   const [confirmLossy, setConfirmLossy] = useState(false);
+
+  useEscapeKey(onClose, !running);
 
   useEffect(() => {
     let cancelled = false;
@@ -144,15 +147,25 @@ export function ForceMigrateModal({
   return (
     <div
       data-testid="force-migrate-modal"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 backdrop-blur-sm p-4"
+      onClick={() => {
+        if (!running) onClose();
+      }}
     >
-      <div className="flex max-h-[85vh] w-full max-w-2xl flex-col overflow-hidden rounded-lg border border-slate-700 bg-slate-900 shadow-2xl">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="force-migrate-title"
+        className="flex max-h-[85vh] w-full max-w-2xl flex-col overflow-hidden rounded-lg border border-slate-700 bg-slate-900 shadow-2xl"
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="flex shrink-0 items-center justify-between border-b border-slate-800 px-4 py-2">
-          <h2 className="text-sm font-bold text-slate-100">Force-migrate a version</h2>
+          <h2 id="force-migrate-title" className="text-sm font-bold text-slate-100">Force-migrate a version</h2>
           <button
             type="button"
             data-testid="force-migrate-close"
             onClick={onClose}
+            aria-label="Close"
             title="Close"
             className="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-slate-200"
           >

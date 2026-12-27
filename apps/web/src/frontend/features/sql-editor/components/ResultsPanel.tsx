@@ -508,10 +508,22 @@ const ResultGridPane: React.FC<{
       cells.get(cellDiffKey(rowIdx, colIdx)) ?? null;
   }, [diffSummary]);
 
-  const gridLabel = compareBadge ? `${compareBadge} · ${item.label}` : item.label;
-
   return (
     <div className="flex flex-col min-h-0 h-full">
+      {compareBadge && (
+        <div
+          data-testid={`sql-result-compare-pane-header-${item.connectionId}`}
+          className="flex shrink-0 items-center gap-2 border-b border-slate-800 bg-slate-900/90 px-2.5 py-1.5 text-xs"
+          title={`${compareBadge} · ${item.label}`}
+        >
+          <span className="shrink-0 rounded-md border border-sky-500/40 bg-sky-950/60 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-sky-200">
+            {compareBadge}
+          </span>
+          <span className="min-w-0 flex-1 truncate font-semibold text-slate-100" title={item.label}>
+            {item.label}
+          </span>
+        </div>
+      )}
       {crud.writeErrorBanner}
       {crud.pendingEditsBar}
       {chartOn && chartSeries && (
@@ -522,7 +534,7 @@ const ResultGridPane: React.FC<{
       )}
       <DataGrid
         result={item.result}
-        label={gridLabel}
+        label={compareBadge ? undefined : item.label}
         exportName={item.exportName}
         refreshing={refreshing}
         onRefresh={onRefresh ? () => onRefresh(item.connectionId) : undefined}
@@ -800,12 +812,22 @@ const ResizablePaneRow: React.FC<{
     };
 
     applyEqual();
+    let raf = 0;
     const ro = new ResizeObserver(() => {
       // If user hasn't customized yet for this rowKey, keep filling.
-      if (sizedForKey.current !== rowKey) applyEqual();
+      // Defer into rAF so resizing never triggers a ResizeObserver loop error.
+      if (sizedForKey.current === rowKey) return;
+      if (raf) cancelAnimationFrame(raf);
+      raf = requestAnimationFrame(() => {
+        raf = 0;
+        if (sizedForKey.current !== rowKey) applyEqual();
+      });
     });
     ro.observe(el);
-    return () => ro.disconnect();
+    return () => {
+      if (raf) cancelAnimationFrame(raf);
+      ro.disconnect();
+    };
   }, [items.length, rowKey]);
 
   useEffect(() => {
@@ -1093,6 +1115,19 @@ const SideBySideStatementSection: React.FC<{
   }, [canCompare, okGrids, baselineId, compareSourceId, compareTargetId, pickOrder]);
 
   const compareActive = canCompare && compareOn && Boolean(baselineId);
+  const sawPickOrderRef = useRef(false);
+  if (pickOrder && pickOrder.length > 0) sawPickOrderRef.current = true;
+  const destinationsChanged = useMemo(() => {
+    if (!compareActive || !pickOrder) return false;
+    if (pickOrder.length === 0 && !sawPickOrderRef.current) return false;
+    const runIds = new Set(items.map((x) => x.connectionId));
+    const pickedIds = new Set(pickOrder);
+    if (runIds.size !== pickedIds.size) return true;
+    for (const id of runIds) {
+      if (!pickedIds.has(id)) return true;
+    }
+    return false;
+  }, [compareActive, pickOrder, items]);
 
   useEffect(() => {
     if (!compareActive) return;
@@ -1960,6 +1995,15 @@ const SideBySideStatementSection: React.FC<{
                 >
                   {legendBits.join(' · ')}
                 </span>
+              </span>
+            )}
+            {compareActive && destinationsChanged && (
+              <span
+                role="status"
+                data-testid={`sql-result-compare-stale-${statementIndex}`}
+                className="inline-flex items-center gap-1 rounded-md border border-amber-500/40 bg-amber-950/50 px-2 py-0.5 text-[11px] font-semibold text-amber-200"
+              >
+                Destinations changed — re-run to update
               </span>
             )}
             {compareActive && !maximized && (

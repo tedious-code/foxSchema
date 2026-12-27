@@ -5,7 +5,7 @@
  *
  * Result DataGrid (paper surface, paging, FK drill links for Data Peek).
  */
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, ChevronDown, ClipboardCopy, Download, GripVertical, Pin, RefreshCw, Search } from 'lucide-react';
 import type { SqlStatementResult } from '@/shared/api/sqlApi';
 import { CELL_DIFF_CLASS, type CellDiffKind } from '@/features/sql-editor/lib/resultDataDiff';
@@ -156,7 +156,7 @@ function inferColumnKind(sampleValues: unknown[]): Exclude<CellKind, 'null'> {
     counts[k] += 1;
   }
   let best: Exclude<CellKind, 'null'> = 'string';
-  let bestN = -1;
+  let bestN = 0;
   for (const k of Object.keys(counts) as Exclude<CellKind, 'null'>[]) {
     if (counts[k] > bestN) {
       best = k;
@@ -164,6 +164,37 @@ function inferColumnKind(sampleValues: unknown[]): Exclude<CellKind, 'null'> {
     }
   }
   return best;
+}
+
+/**
+ * Clamp and flip a fixed-position context menu so it never overflows the
+ * right or bottom edges of the viewport.
+ */
+function clampContextMenuPosition(
+  x: number,
+  y: number,
+  menuWidth: number,
+  menuHeight: number,
+  viewportWidth: number,
+  viewportHeight: number,
+  padding = 8
+): { left: number; top: number } {
+  let left = x;
+  if (left + menuWidth > viewportWidth - padding) {
+    left = Math.max(padding, viewportWidth - menuWidth - padding);
+  } else {
+    left = Math.max(padding, left);
+  }
+
+  let top = y;
+  if (top + menuHeight > viewportHeight - padding) {
+    const flipped = y - menuHeight;
+    top = flipped >= padding ? flipped : Math.max(padding, viewportHeight - menuHeight - padding);
+  } else {
+    top = Math.max(padding, top);
+  }
+
+  return { left, top };
 }
 
 function identityOrder(n: number): number[] {
@@ -779,6 +810,20 @@ export const DataGrid: React.FC<{
     | { kind: 'grid'; x: number; y: number }
     | null
   >(null);
+  const menuRef = useRef<HTMLDivElement | null>(null);
+  const [menuPos, setMenuPos] = useState<{ left: number; top: number } | null>(null);
+  useLayoutEffect(() => {
+    if (!menu) {
+      setMenuPos(null);
+      return;
+    }
+    const rect = menuRef.current?.getBoundingClientRect();
+    const w = rect && rect.width > 0 ? rect.width : 220;
+    const h = rect && rect.height > 0 ? rect.height : 280;
+    const vw = typeof window !== 'undefined' ? window.innerWidth : 1440;
+    const vh = typeof window !== 'undefined' ? window.innerHeight : 900;
+    setMenuPos(clampContextMenuPosition(menu.x, menu.y, w, h, vw, vh));
+  }, [menu]);
   /**
    * Source column indices to copy, in the order the user picked them.
    * `null` means "the whole grid, in display order" — the default.
@@ -894,8 +939,19 @@ export const DataGrid: React.FC<{
   }, [order, pinnedSet]);
 
   const selectionStats = useMemo(
-    () => computeGridSelectionStats(viewRows, order, cellSel),
-    [viewRows, order, cellSel]
+    () =>
+      computeGridSelectionStats(
+        viewRows,
+        order,
+        cellSel,
+        inlineEdit
+          ? (viewRow, srcCol, rawValue) => {
+              const staged = inlineEdit.getCellEdit(toSourceRow(viewRow), srcCol);
+              return staged ? staged.nextValue : rawValue;
+            }
+          : undefined
+      ),
+    [viewRows, order, cellSel, inlineEdit, toSourceRow]
   );
 
   const inspectedCell = useMemo<InspectedCell | null>(() => {
@@ -2576,9 +2632,10 @@ export const DataGrid: React.FC<{
 
         return (
         <div
+          ref={menuRef}
           data-testid="sql-grid-context-menu"
-          className="fixed z-50 min-w-[180px] rounded-md border border-slate-700 bg-slate-900 shadow-lg py-1 text-[11px]"
-          style={{ left: menu.x, top: menu.y }}
+          className="fixed z-50 min-w-[180px] max-h-[calc(100vh-16px)] overflow-y-auto rounded-md border border-slate-700 bg-slate-900 shadow-lg py-1 text-[11px]"
+          style={{ left: menuPos?.left ?? menu.x, top: menuPos?.top ?? menu.y }}
           onClick={(e) => e.stopPropagation()}
         >
           {sourceColumns.length > 0 && (

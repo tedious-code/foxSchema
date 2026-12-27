@@ -1255,6 +1255,8 @@ export const TestIds = {
       deployDontAskAgain: 'deploy-dont-ask-again',
       /** p */
       deployOmittedIndexes: 'deploy-omitted-indexes',
+      /** span */
+      deployTargetName: 'deploy-target-name',
     },
     MigrationProgressPanel: {
       /** button · Dismiss migration results */
@@ -1595,12 +1597,22 @@ export const TestIds = {
       driftAlerts: 'drift-alerts',
       /** button · Check now */
       driftCheck: 'drift-check',
+      /** span */
+      driftCheckFeedback: 'drift-check-feedback',
       /** button · Delete */
       driftDelete: 'drift-delete',
+      /** button · Cancel */
+      driftDeleteCancel: 'drift-delete-cancel',
+      /** button · Delete monitor */
+      driftDeleteConfirm: 'drift-delete-confirm',
+      /** div · Delete drift monitor? */
+      driftDeleteDialog: 'drift-delete-dialog',
       /** button · Edit */
       driftEdit: 'drift-edit',
       /** div · Nothing is watched yet */
       driftEmpty: 'drift-empty',
+      /** button · New monitor */
+      driftEmptyNew: 'drift-empty-new',
       /** p */
       driftError: 'drift-error',
       /** div */
@@ -1793,7 +1805,7 @@ export const TestIds = {
       lokeeCaptureConnection: 'lokee-capture-connection',
       /** button · Diff Original against Target */
       lokeeCompareVersionsBtn: 'lokee-compare-versions-btn',
-      /** select · History database */
+      /** select */
       lokeeDatabaseSelect: 'lokee-database-select',
       /** div */
       lokeeHistoryCompareBar: 'lokee-history-compare-bar',
@@ -2999,8 +3011,12 @@ export const TestIds = {
       sqlResultComparePagePrev: (statementIndex: string | number) => `sql-result-compare-page-prev-${statementIndex}`,
       /** select · Rows per compare page */
       sqlResultComparePageSize: (statementIndex: string | number) => `sql-result-compare-page-size-${statementIndex}`,
+      /** div */
+      sqlResultComparePaneHeader: (connectionId: string | number) => `sql-result-compare-pane-header-${connectionId}`,
       /** input */
       sqlResultCompareSkipTrigger: (statementIndex: string | number) => `sql-result-compare-skip-trigger-${statementIndex}`,
+      /** span */
+      sqlResultCompareStale: (statementIndex: string | number) => `sql-result-compare-stale-${statementIndex}`,
       /** input */
       sqlResultCompareSyncScroll: (statementIndex: string | number) => `sql-result-compare-sync-scroll-${statementIndex}`,
       /** input */
@@ -6132,6 +6148,7 @@ export type TestId =
   | 'deploy-confirm-dialog'
   | 'deploy-dont-ask-again'
   | 'deploy-omitted-indexes'
+  | 'deploy-target-name'
   | `diff-action-${string}`
   | `diff-action-${string}-${string}`
   | 'diff-add-row'
@@ -6189,9 +6206,14 @@ export type TestId =
   | 'drift-alert-failure'
   | 'drift-alerts'
   | 'drift-check'
+  | 'drift-check-feedback'
   | 'drift-delete'
+  | 'drift-delete-cancel'
+  | 'drift-delete-confirm'
+  | 'drift-delete-dialog'
   | 'drift-edit'
   | 'drift-empty'
+  | 'drift-empty-new'
   | 'drift-error'
   | 'drift-failure'
   | 'drift-form'
@@ -7122,7 +7144,9 @@ export type TestId =
   | `sql-result-compare-page-next-${string}`
   | `sql-result-compare-page-prev-${string}`
   | `sql-result-compare-page-size-${string}`
+  | `sql-result-compare-pane-header-${string}`
   | `sql-result-compare-skip-trigger-${string}`
+  | `sql-result-compare-stale-${string}`
   | `sql-result-compare-sync-scroll-${string}`
   | `sql-result-compare-sync-scroll-modal-${string}`
   | `sql-result-compare-toggle-${string}`

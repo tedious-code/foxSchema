@@ -120,8 +120,32 @@ describe('schemaTypeToGridKind', () => {
       'text[]',
       'Array(Int32)',
       'custom_composite_type',
+      '999999',
     ]) {
       expect(schemaTypeToGridKind(sqlType), String(sqlType)).toBeNull();
     }
+  });
+
+  it('maps PostgreSQL numeric type OIDs accurately and never falls back to number for unknown OIDs', () => {
+    expect(schemaTypeToGridKind('16')).toBe('boolean');
+    expect(schemaTypeToGridKind('17')).toBe('binary');
+    expect(schemaTypeToGridKind('20')).toBe('number');
+    expect(schemaTypeToGridKind('21')).toBe('number');
+    expect(schemaTypeToGridKind('23')).toBe('number');
+    expect(schemaTypeToGridKind('700')).toBe('number');
+    expect(schemaTypeToGridKind('701')).toBe('number');
+    expect(schemaTypeToGridKind('1700')).toBe('number');
+    expect(schemaTypeToGridKind('25')).toBe('string');
+    expect(schemaTypeToGridKind('1042')).toBe('string');
+    expect(schemaTypeToGridKind('1043')).toBe('string');
+    expect(schemaTypeToGridKind('114')).toBe('string');
+    expect(schemaTypeToGridKind('3802')).toBe('string');
+    expect(schemaTypeToGridKind('2950')).toBe('string');
+    expect(schemaTypeToGridKind('1082')).toBe('datetime');
+    expect(schemaTypeToGridKind('1083')).toBe('datetime');
+    expect(schemaTypeToGridKind('1114')).toBe('datetime');
+    expect(schemaTypeToGridKind('1184')).toBe('datetime');
+    expect(schemaTypeToGridKind('1186')).toBe('datetime');
+    expect(schemaTypeToGridKind('1266')).toBe('datetime');
   });
 });

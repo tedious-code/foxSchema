@@ -44,6 +44,19 @@ export interface ExplainIndexSuggestion {
   dialect: string;
 }
 
+/**
+ * Lightweight table metadata shape (structurally compatible with `TableSchema`)
+ * used to suppress index recommendations already covered by an existing
+ * Primary Key or non-partial index.
+ */
+export interface ExplainTableMetadata {
+  name: string;
+  schema?: string;
+  primaryKey?: { columns: readonly string[] };
+  columns?: readonly { name: string; primaryKey?: boolean }[];
+  indices?: readonly { columns: readonly string[]; filter?: string }[];
+}
+
 export interface ExplainPlanNode {
   id: string;
   label: string;
@@ -2095,6 +2108,88 @@ interface CandidateSuggestion {
   score: number;
 }
 
+function normalizeSqlIdent(ident: string): string {
+  const trimmed = ident.trim();
+  if (
+    (trimmed.startsWith('"') && trimmed.endsWith('"')) ||
+    (trimmed.startsWith('`') && trimmed.endsWith('`')) ||
+    (trimmed.startsWith('[') && trimmed.endsWith(']'))
+  ) {
+    return trimmed.slice(1, -1).trim().toLowerCase();
+  }
+  return trimmed.toLowerCase();
+}
+
+function splitSchemaAndTable(raw: string): { schema?: string; table: string } {
+  const parts = qualifiedNameParts(raw).map(normalizeSqlIdent).filter(Boolean);
+  if (parts.length >= 2) {
+    return { schema: parts[parts.length - 2], table: parts[parts.length - 1]! };
+  }
+  return { table: parts[0] ?? normalizeSqlIdent(raw) };
+}
+
+/**
+ * Returns `true` when `columns` on `tableName` are already covered by a
+ * Primary Key or existing non-partial index (leading-column prefix match).
+ */
+export function isIndexCoveredBySchema(
+  tableName: string,
+  columns: readonly string[],
+  schemaTables: readonly ExplainTableMetadata[] | undefined
+): boolean {
+  if (!schemaTables || schemaTables.length === 0 || columns.length === 0) return false;
+  const target = splitSchemaAndTable(tableName);
+  if (!target.table) return false;
+  const wantCols = columns.map(normalizeSqlIdent).filter(Boolean);
+  if (wantCols.length === 0) return false;
+
+  const matchesPrefix = (existingCols: readonly string[]): boolean => {
+    if (existingCols.length < wantCols.length) return false;
+    for (let i = 0; i < wantCols.length; i++) {
+      if (normalizeSqlIdent(existingCols[i]!) !== wantCols[i]) return false;
+    }
+    return true;
+  };
+
+  for (const tbl of schemaTables) {
+    const meta = splitSchemaAndTable(tbl.name);
+    const metaSchema = tbl.schema ? normalizeSqlIdent(tbl.schema) : meta.schema;
+    if (meta.table !== target.table) continue;
+    if (target.schema && metaSchema && target.schema !== metaSchema) continue;
+
+    // 1. Primary Key constraint columns (preferred) or column-level primaryKey flags.
+    const pkCols =
+      tbl.primaryKey?.columns && tbl.primaryKey.columns.length > 0
+        ? tbl.primaryKey.columns
+        : (tbl.columns ?? []).filter((c) => c.primaryKey).map((c) => c.name);
+    if (pkCols.length > 0 && matchesPrefix(pkCols)) return true;
+
+    // 2. Existing non-partial indexes (partial/filtered indexes do not cover full scans).
+    for (const idx of tbl.indices ?? []) {
+      if (idx.filter && idx.filter.trim().length > 0) continue;
+      if (idx.columns.length > 0 && matchesPrefix(idx.columns)) return true;
+    }
+  }
+
+  return false;
+}
+
+/**
+ * Filter out index suggestions whose table and columns are already covered by
+ * a Primary Key or existing non-partial index in `schemaTables`.
+ */
+export function filterCoveredIndexSuggestions<
+  T extends { table: string; columns: readonly string[] },
+>(
+  suggestions: readonly T[],
+  schemaTables: readonly ExplainTableMetadata[] | undefined
+): T[] {
+  if (!schemaTables || schemaTables.length === 0 || suggestions.length === 0) {
+    return [...suggestions];
+  }
+  return suggestions.filter((s) => !isIndexCoveredBySchema(s.table, s.columns, schemaTables));
+}
+
 /**
  * Infer copyable, dialect-quoted `CREATE INDEX` recommendations from flagged
  * plan nodes (`seq-scan`, `full-scan`, `costly-join`, `correlated-subquery`)
@@ -2103,7 +2198,8 @@ interface CandidateSuggestion {
 export function inferSuggestedIndexes(
   dialect: string,
   sql: string | undefined,
-  nodes: readonly ExplainPlanNode[]
+  nodes: readonly ExplainPlanNode[],
+  schemaTables?: readonly ExplainTableMetadata[]
 ): ExplainIndexSuggestion[] {
   const normalized = (dialect || '').trim().toLowerCase();
   const aliasRecord = sql ? extractTableAliases(sql) : {};
@@ -2209,7 +2305,7 @@ export function inferSuggestedIndexes(
       const { fullTable, prefixes } = resolveTableAndPrefixes(node.relation);
       const cols = extractColumnsForNode(node, parentJoinDetails, fullTable, prefixes);
 
-      if (cols.length > 0) {
+      if (cols.length > 0 && !isIndexCoveredBySchema(fullTable, cols, schemaTables)) {
         const bare = bareTableName(fullTable);
         const colsList = cols.join(', ');
         let reason: string;
@@ -2733,6 +2829,10 @@ function rowsContainShowPlanXml(rows: readonly unknown[][]): boolean {
   return false;
 }
 
+export interface ParseExplainOptions {
+  schemaTables?: readonly ExplainTableMetadata[];
+}
+
 /**
  * Parse a `SqlStatementResult` returned from an EXPLAIN / EXPLAIN ANALYZE
  * execution into a normalized `ParsedExplainPlan` tree with cost/time heat,
@@ -2742,9 +2842,17 @@ function rowsContainShowPlanXml(rows: readonly unknown[][]): boolean {
 export function parseExplainResult(
   dialect: string,
   result: SqlStatementResult,
-  sql?: string
+  sql?: string,
+  options?: ParseExplainOptions
 ): ParsedExplainPlan {
   const normalized = (dialect || '').trim().toLowerCase();
+  const applySchemaFilter = (plan: ParsedExplainPlan): ParsedExplainPlan => {
+    if (!options?.schemaTables?.length || plan.suggestedIndexes.length === 0) return plan;
+    return {
+      ...plan,
+      suggestedIndexes: filterCoveredIndexSuggestions(plan.suggestedIndexes, options.schemaTables),
+    };
+  };
 
   if (!result.ok) {
     return {
@@ -2775,27 +2883,27 @@ export function parseExplainResult(
       result.rows,
       sql
     );
-    if (xmlParsed) return xmlParsed;
+    if (xmlParsed) return applySchemaFilter(xmlParsed);
   }
 
   if (normalized === 'sqlite') {
-    return parseSqliteExplain(normalized, result.columns, result.rows, sql);
+    return applySchemaFilter(parseSqliteExplain(normalized, result.columns, result.rows, sql));
   }
 
   if (family === 'postgres' && normalized !== 'redshift') {
     const parsed = tryParsePostgresJson(normalized, result.rows, sql);
-    if (parsed) return parsed;
+    if (parsed) return applySchemaFilter(parsed);
   }
 
   if (family === 'mysql') {
     const jsonParsed = tryParseMysqlJson(normalized, result.rows, sql);
-    if (jsonParsed) return jsonParsed;
+    if (jsonParsed) return applySchemaFilter(jsonParsed);
 
     const treeParsed = tryParseMysqlAnalyzeTree(normalized, result.rows, sql);
-    if (treeParsed) return treeParsed;
+    if (treeParsed) return applySchemaFilter(treeParsed);
   }
 
-  return parseTextFallback(normalized, result.rows, sql);
+  return applySchemaFilter(parseTextFallback(normalized, result.rows, sql));
 }
 
 /* -------------------------------------------------------------------------- */

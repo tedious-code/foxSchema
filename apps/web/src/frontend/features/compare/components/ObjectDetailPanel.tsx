@@ -99,6 +99,7 @@ export const ObjectDetailPanel: React.FC = () => {
     setAllTriggerSelection,
     targetServerVersion,
     selectedTargetConnectionId,
+    connections,
   } = useSyncStore(
     useShallow((s) => ({
       selectedTable: s.selectedTable,
@@ -132,6 +133,7 @@ export const ObjectDetailPanel: React.FC = () => {
       setAllTriggerSelection: s.setAllTriggerSelection,
       targetServerVersion: s.targetServerVersion,
       selectedTargetConnectionId: s.selectedTargetConnectionId,
+      connections: s.connections,
     }))
   );
 
@@ -943,6 +945,11 @@ export const ObjectDetailPanel: React.FC = () => {
           <DeployConfirmDialog
             open={showConfirm}
             dialect={targetConfig.dialect}
+            targetLabel={
+              connections.find((c) => c.id === selectedTargetConnectionId)?.name ||
+              targetConfig.option.database ||
+              undefined
+            }
             count={includedCount}
             omittedIndexCount={omittedIndexCount}
             dontAskAgain={dontAskAgain}

@@ -227,6 +227,49 @@ describe('DataGrid Phase 1 enhancements', () => {
     expect(headers[2]!.textContent).not.toContain('num');
   });
 
+  it('defaults 0-row result columns without columnTypes to text rather than num', () => {
+    const emptyJoinResult = {
+      ok: true as const,
+      columns: ['id', 'name', 'order_id', 'total', 'status'],
+      rows: [],
+      rowCount: 0,
+      truncated: false,
+      durationMs: 1,
+    };
+
+    render(<DataGrid result={emptyJoinResult} />);
+
+    const headers = screen.getAllByTestId('sql-col-header');
+    for (const header of headers) {
+      expect(header.textContent).toContain('text');
+      expect(header.textContent).not.toContain('num');
+    }
+  });
+
+  it('clamps and flips cell and column context menus inside the viewport near bottom-right edges', () => {
+    const origW = window.innerWidth;
+    const origH = window.innerHeight;
+    Object.defineProperty(window, 'innerWidth', { value: 1440, configurable: true });
+    Object.defineProperty(window, 'innerHeight', { value: 900, configurable: true });
+    try {
+      render(<DataGrid result={SAMPLE_RESULT} />);
+      const cell = screen.getByText('Bob').closest('td')!;
+      fireEvent.contextMenu(cell, { clientX: 1410, clientY: 880 });
+
+      const menu = screen.getByTestId('sql-grid-context-menu');
+      const left = parseFloat(menu.style.left);
+      const top = parseFloat(menu.style.top);
+      // Must be shifted left and flipped upward so it does not clip off the 1440x900 viewport
+      expect(left).toBeLessThan(1410);
+      expect(top).toBeLessThan(880);
+      expect(left).toBeGreaterThanOrEqual(8);
+      expect(top).toBeGreaterThanOrEqual(8);
+    } finally {
+      Object.defineProperty(window, 'innerWidth', { value: origW, configurable: true });
+      Object.defineProperty(window, 'innerHeight', { value: origH, configurable: true });
+    }
+  });
+
   it('leaves Enter to a focused button, even with a cell active', () => {
     render(<DataGrid result={SAMPLE_RESULT} linkColumns={new Map([[0, 'orders']])} onLinkClick={vi.fn()} />);
     fireEvent.mouseDown(screen.getByText('Bob').closest('td')!, { button: 0 });

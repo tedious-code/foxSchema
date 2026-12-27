@@ -564,8 +564,12 @@ export function VersionCompareModal({
                 // The same tree the live Compare workspace renders. Selection is
                 // the revert picker here and the deploy picker there — one
                 // gesture, one component.
-                <div className="flex gap-2" style={{ minHeight: 380 }}>
-                  <div className="w-[300px] shrink-0 overflow-auto pr-1">
+                <div className="flex gap-2 min-w-0" style={{ minHeight: 380 }}>
+                  <div
+                    className={`${
+                      embedded ? 'w-[220px] xl:w-[250px]' : 'w-[300px]'
+                    } shrink-0 overflow-auto pr-1`}
+                  >
                     <div className="mb-1 flex items-center gap-2 px-1 text-[10px] text-slate-400">
                       <button
                         type="button"
@@ -605,7 +609,7 @@ export function VersionCompareModal({
                     {/* The workspace's own toolbar: the same three tabs, and
                         the run button top-right. Compare Schema calls it
                         "Execute Sync Script"; here the script is a revert. */}
-                    <div className="flex shrink-0 items-center justify-between gap-2 border-b border-slate-800 p-1">
+                    <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-slate-800 p-1">
                       <DetailTabs
                         active={tab}
                         onSelect={setTab}

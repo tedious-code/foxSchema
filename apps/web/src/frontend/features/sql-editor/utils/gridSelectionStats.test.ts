@@ -166,6 +166,28 @@ describe('computeGridSelectionStats', () => {
     expect(stats?.max).toBe('100');
     expect(stats?.sum).toBe(92);
   });
+
+  it('overlays staged pending cell values via optional cell value resolver', () => {
+    const staged = new Map<string, unknown>([['0:1', 'Zoe'], ['1:2', 500]]);
+    const statsText = computeGridSelectionStats(
+      rows,
+      order,
+      [{ row0: 0, row1: 2, col0: 1, col1: 1 }],
+      (viewRow, srcCol, rawValue) => (staged.has(`${viewRow}:${srcCol}`) ? staged.get(`${viewRow}:${srcCol}`) : rawValue)
+    );
+    expect(statsText?.min).toBe('Alice');
+    expect(statsText?.max).toBe('Zoe');
+
+    const statsNum = computeGridSelectionStats(
+      rows,
+      order,
+      [{ row0: 0, row1: 2, col0: 2, col1: 2 }],
+      (viewRow, srcCol, rawValue) => (staged.has(`${viewRow}:${srcCol}`) ? staged.get(`${viewRow}:${srcCol}`) : rawValue)
+    );
+    expect(statsNum?.min).toBe('100.5');
+    expect(statsNum?.max).toBe('500');
+    expect(statsNum?.sum).toBe(600.5);
+  });
 });
 
 describe('formatStatNumber', () => {

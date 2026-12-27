@@ -994,9 +994,9 @@ export const SqlEditorView: React.FC = () => {
             One row that scrolls, not a wrapping row: letting it wrap keeps the
             labels intact but grows the toolbar to three stacked rows (87px) even
             at 1440, and toolbar height is the thing that was already too big. */}
-        <div className="flex items-center gap-2 overflow-x-auto px-4 py-2 border-b border-slate-800 bg-slate-900/60 shrink-0">
+        <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1.5 px-3 py-1.5 border-b border-slate-800 bg-slate-900/60 shrink-0">
           {canEditorDestinations && (
-            <div className="min-w-[9rem] max-w-[min(100%,28rem)] shrink">
+            <div className="min-w-[8.5rem] max-w-[min(100%,24rem)] shrink">
               <ConnectionChecklist variant="chips" />
             </div>
           )}
@@ -1009,7 +1009,7 @@ export const SqlEditorView: React.FC = () => {
                gave no feedback under the cursor. `brightness`, not a colour
                swap — the enabled state is the themed accent gradient, and a
                filter lifts it without re-stating any `--color-*` var. */
-            className={`flex shrink-0 items-center gap-1.5 whitespace-nowrap px-4 py-1.5 rounded text-xs font-bold transition shadow ${
+            className={`flex shrink-0 items-center gap-1.5 whitespace-nowrap px-3 py-1.5 rounded text-xs font-bold transition shadow ${
               canRun
                 ? 'accent-grad on-accent-fg cursor-pointer hover:brightness-110 hover:shadow-lg active:brightness-95'
                 : 'bg-slate-800 text-slate-500 border border-slate-700/50 cursor-not-allowed'
@@ -1052,7 +1052,7 @@ export const SqlEditorView: React.FC = () => {
                 ? 'Check at least one destination server to inspect the execution plan'
                 : 'Inspect execution plan (EXPLAIN)'
             }
-            className="flex shrink-0 items-center gap-1 whitespace-nowrap px-2.5 py-1.5 rounded text-[11px] font-semibold text-slate-300 border border-slate-700/70 bg-slate-900/70 hover:text-cyan-300 hover:border-cyan-500/50 hover:bg-slate-800/70 transition disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+            className="flex shrink-0 items-center gap-1 whitespace-nowrap px-2 py-1.5 rounded text-[11px] font-semibold text-slate-300 border border-slate-700/70 bg-slate-900/70 hover:text-cyan-300 hover:border-cyan-500/50 hover:bg-slate-800/70 transition disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
           >
             <GitBranch className="w-3.5 h-3.5 text-cyan-400" strokeWidth={SQL_ICON_STROKE} /> Explain
           </button>
@@ -1062,7 +1062,7 @@ export const SqlEditorView: React.FC = () => {
             onClick={() => execute()}
             disabled={!canRun || !results}
             title={results ? 'Refresh results (re-run on all checked servers)' : 'Run a query first'}
-            className="flex shrink-0 items-center gap-1 whitespace-nowrap px-2.5 py-1.5 rounded text-[11px] font-semibold text-slate-400 hover:text-slate-200 hover:bg-slate-800/60 transition disabled:opacity-40 disabled:cursor-not-allowed"
+            className="flex shrink-0 items-center gap-1 whitespace-nowrap px-2 py-1.5 rounded text-[11px] font-semibold text-slate-400 hover:text-slate-200 hover:bg-slate-800/60 transition disabled:opacity-40 disabled:cursor-not-allowed"
           >
             <RefreshCw
               className={`w-3.5 h-3.5 text-cyan-400 ${running ? 'animate-spin' : ''}`}
@@ -1076,7 +1076,7 @@ export const SqlEditorView: React.FC = () => {
             onClick={onFormat}
             disabled={!tab.sql.trim()}
             title="Pretty-print SQL and JS/TS/Node cells (Cmd/Ctrl+Shift+F)"
-            className="flex shrink-0 items-center gap-1 whitespace-nowrap px-2.5 py-1.5 rounded text-[11px] font-semibold text-slate-400 hover:text-slate-200 hover:bg-slate-800/60 transition disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+            className="flex shrink-0 items-center gap-1 whitespace-nowrap px-2 py-1.5 rounded text-[11px] font-semibold text-slate-400 hover:text-slate-200 hover:bg-slate-800/60 transition disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
           >
             <AlignLeft className="w-3.5 h-3.5 text-teal-400" strokeWidth={SQL_ICON_STROKE} /> Format
           </button>
@@ -1095,7 +1095,7 @@ export const SqlEditorView: React.FC = () => {
             onClick={() => saveBookmark()}
             disabled={!tab.sql.trim()}
             title="Bookmark this query (uses the tab title) (Cmd/Ctrl+S)"
-            className="flex shrink-0 items-center gap-1 whitespace-nowrap px-2.5 py-1.5 rounded text-[11px] font-semibold text-slate-400 hover:text-slate-200 hover:bg-slate-800/60 transition disabled:opacity-40 disabled:cursor-not-allowed"
+            className="flex shrink-0 items-center gap-1 whitespace-nowrap px-2 py-1.5 rounded text-[11px] font-semibold text-slate-400 hover:text-slate-200 hover:bg-slate-800/60 transition disabled:opacity-40 disabled:cursor-not-allowed"
           >
             <BookmarkPlus className="w-3.5 h-3.5 text-amber-400" strokeWidth={SQL_ICON_STROKE} /> Bookmark
           </button>
@@ -1105,7 +1105,7 @@ export const SqlEditorView: React.FC = () => {
             aria-pressed={runsOpen}
             onClick={() => setRunsOpen((v) => !v)}
             title="Recent runs"
-            className={`flex shrink-0 items-center gap-1 whitespace-nowrap px-2.5 py-1.5 rounded text-[11px] font-semibold transition ${
+            className={`flex shrink-0 items-center gap-1 whitespace-nowrap px-2 py-1.5 rounded text-[11px] font-semibold transition ${
               runsOpen
                 ? 'bg-slate-800 text-cyan-300'
                 : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/60'

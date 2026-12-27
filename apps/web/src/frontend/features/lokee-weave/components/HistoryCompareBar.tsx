@@ -14,6 +14,7 @@ import { SQL_ICON_STROKE } from '@/shared/lib/iconStyle';
 import {
   historyVersionLabel,
   lokeeDatabaseLabel,
+  matchSavedConnectionName,
   resolveHistoryCompare,
   sortVersionsNewestFirst,
 } from '@/features/lokee-weave/lib/historyCompare';
@@ -44,29 +45,31 @@ export function HistoryCompareBar(): React.ReactElement {
   const olderTargets = newestFirst.filter((v) => v.id !== resolved.latest?.id);
   const sameSides =
     Boolean(resolved.original && resolved.target && resolved.original.id === resolved.target.id);
+  const selectedDb = databases.find((d) => d.id === databaseId);
+  const selectedDbTitle = selectedDb ? lokeeDatabaseLabel(selectedDb) : 'History database';
 
   return (
     <div className="flex min-w-0 flex-wrap items-stretch gap-1.5" data-testid="lokee-history-compare-bar">
-      <div className="flex min-w-[16rem] flex-1 flex-col gap-1 rounded-lg border border-slate-800/80 bg-slate-950/60 px-2.5 py-1.5">
+      <div className="flex min-w-[14rem] flex-1 flex-col gap-1 rounded-lg border border-slate-800/80 bg-slate-950/60 px-2.5 py-1.5 overflow-hidden">
         <div className="flex items-baseline justify-between gap-2">
           <div className="text-[10px] font-bold uppercase tracking-wider text-cyan-500/80">
             Original
           </div>
-          <div className="text-[10px] text-slate-400">Select a version</div>
+          <div className="text-[10px] text-slate-400 truncate">Select a version</div>
         </div>
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
           <select
             data-testid="lokee-database-select"
             value={databaseId ?? ''}
             disabled={databases.length === 0}
             onChange={(e) => setDatabaseId(e.target.value || null)}
-            title="History database"
-            className="min-w-0 flex-1 text-xs bg-slate-900 border border-slate-700/60 rounded px-2 py-1 text-slate-200 focus:outline-none accent-focus truncate disabled:opacity-50"
+            title={selectedDbTitle}
+            className="min-w-[7.5rem] flex-1 max-w-full text-xs bg-slate-900 border border-slate-700/60 rounded px-2 py-1 text-slate-200 focus:outline-none accent-focus truncate disabled:opacity-50"
           >
             {databases.length === 0 && <option value="">No captures yet</option>}
             {databases.map((d) => (
               <option key={d.id} value={d.id}>
-                {lokeeDatabaseLabel(d)}
+                {lokeeDatabaseLabel(d, matchSavedConnectionName(d, connections))}
               </option>
             ))}
           </select>
@@ -76,7 +79,7 @@ export function HistoryCompareBar(): React.ReactElement {
             disabled={newestFirst.length === 0}
             onChange={(e) => setOriginalVersionId(e.target.value || null)}
             title="Baseline version (like Compare's Original Server)"
-            className="min-w-0 w-44 max-w-full text-xs bg-slate-900 border border-cyan-500/30 rounded px-2 py-1 text-cyan-100 focus:outline-none accent-focus truncate disabled:opacity-50"
+            className="min-w-[7.5rem] flex-1 max-w-full text-xs bg-slate-900 border border-cyan-500/30 rounded px-2 py-1 text-cyan-100 focus:outline-none accent-focus truncate disabled:opacity-50"
           >
             {newestFirst.length === 0 && <option value="">No versions</option>}
             {newestFirst.map((v) => (
@@ -114,7 +117,7 @@ export function HistoryCompareBar(): React.ReactElement {
         </button>
       </div>
 
-      <div className="flex min-w-[16rem] flex-1 flex-col gap-1 rounded-lg border border-slate-800/80 bg-slate-950/60 px-2.5 py-1.5">
+      <div className="flex min-w-[14rem] flex-1 flex-col gap-1 rounded-lg border border-slate-800/80 bg-slate-950/60 px-2.5 py-1.5 overflow-hidden">
         <div className="flex items-baseline justify-between gap-2">
           <div className="text-[10px] font-bold uppercase tracking-wider text-purple-400/80">
             Target
@@ -171,7 +174,7 @@ export function HistoryCompareBar(): React.ReactElement {
       {/* Capture lives on this row too. It used to sit on a second bar with its
           own credential picker, which read as a *third* connection control next
           to the two above it — three pickers for two ideas. */}
-      <div className="flex min-w-[14rem] flex-1 flex-col gap-1 rounded-lg border border-slate-800/80 bg-slate-950/60 px-2.5 py-1.5">
+      <div className="flex min-w-[13rem] flex-1 flex-col gap-1 rounded-lg border border-slate-800/80 bg-slate-950/60 px-2.5 py-1.5 overflow-hidden">
         <div className="flex items-baseline justify-between gap-2">
           <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
             Capture

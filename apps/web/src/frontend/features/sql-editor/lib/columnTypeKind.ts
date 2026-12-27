@@ -134,6 +134,40 @@ const STRING_TYPES = new Set([
 ]);
 
 /**
+ * Common PostgreSQL built-in type OIDs (`pg_type.oid`) for drivers/results
+ * that report numeric type IDs instead of SQL type names. Unknown OIDs return
+ * `null` and never fall back to `'number'`.
+ */
+const PG_OID_TO_KIND: Readonly<Record<string, GridCellKind>> = {
+  '16': 'boolean',   // bool
+  '17': 'binary',    // bytea
+  '18': 'string',    // char
+  '19': 'string',    // name
+  '20': 'number',    // int8 / bigint
+  '21': 'number',    // int2 / smallint
+  '23': 'number',    // int4 / integer
+  '25': 'string',    // text
+  '26': 'number',    // oid
+  '114': 'string',   // json
+  '142': 'string',   // xml
+  '700': 'number',   // float4 / real
+  '701': 'number',   // float8 / double precision
+  '790': 'number',   // money
+  '1042': 'string',  // bpchar / char
+  '1043': 'string',  // varchar
+  '1082': 'datetime', // date
+  '1083': 'datetime', // time
+  '1114': 'datetime', // timestamp
+  '1184': 'datetime', // timestamptz
+  '1186': 'datetime', // interval
+  '1266': 'datetime', // timetz
+  '1560': 'boolean', // bit
+  '1700': 'number',  // numeric / decimal
+  '2950': 'string',  // uuid
+  '3802': 'string',  // jsonb
+};
+
+/**
  * Unwrap outer ClickHouse-style type wrappers such as `Nullable(Int64)` or
  * `LowCardinality(String)`.
  */
@@ -156,6 +190,11 @@ export function schemaTypeToGridKind(sqlType: string | undefined | null): GridCe
 
   const trimmed = sqlType.trim().toLowerCase();
   if (!trimmed) return null;
+
+  // Map known PostgreSQL numeric type OIDs; unknown numeric OIDs return null.
+  if (/^\d+$/.test(trimmed)) {
+    return PG_OID_TO_KIND[trimmed] ?? null;
+  }
 
   // Arrays and composite wrappers are not scalar grid cell kinds.
   if (trimmed.endsWith('[]') || /^array\s*(?:\(|<|$)/.test(trimmed)) return null;

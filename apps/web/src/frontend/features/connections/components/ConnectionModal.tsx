@@ -23,6 +23,7 @@ import { useAuthStore } from '@/platform/authStore';
 import { PasswordInput } from '@/shared/components/PasswordInput';
 import { Autocomplete } from '@/shared/components/Autocomplete';
 import { DatabaseFilePicker } from './DatabaseFilePicker';
+import { useEscapeKey } from '@/shared/lib/useEscapeKey';
 import { CONNECTION_NAME_MAX } from '@foxschema/shared';
 
 
@@ -281,6 +282,8 @@ export const ConnectionModal: React.FC<Props> = ({
   }, [open, dialect, initialName, initialHasPassword, initialOptionsKey]);
 
 
+  useEscapeKey(onClose, open && !browsing);
+
   if (!open) return null;
 
   const updateField = (key: keyof ConnectionOptions, value: any) => {
@@ -362,6 +365,13 @@ export const ConnectionModal: React.FC<Props> = ({
   // Test Connection first runs the connection test, whose failure is a clear
   // connection error; Load Schema goes straight to the schema list.
   const loadSchemas = async (withTest = false) => {
+    if (isFileDialect && !form.database?.trim()) {
+      setTestingState({
+        status: 'failed',
+        error: 'Enter a database file path (or :memory:) before testing.',
+      });
+      return;
+    }
     const authMethod = resolveAuthMethod(selDialect, form.authMethod);
     if (authMethod === 'windows') {
       const account = parseWindowsAccount(form.username, form.domain);
@@ -405,6 +415,13 @@ export const ConnectionModal: React.FC<Props> = ({
   };
 
   const handleSave = async () => {
+    if (isFileDialect && !form.database?.trim()) {
+      setTestingState({
+        status: 'failed',
+        error: 'Enter a database file path (or :memory:) before saving.',
+      });
+      return;
+    }
     if (schemaRequired && !form.schema?.trim()) {
       setTestingState({ status: 'failed', error: 'Load schemas and pick one before saving.' });
       return;
@@ -515,8 +532,8 @@ export const ConnectionModal: React.FC<Props> = ({
           </button>
         </div>
 
-        <div data-testid="conn-modal-body" className="min-h-0 overflow-y-auto p-6 space-y-4">
-          <div className="rounded-lg border border-slate-800/90 bg-slate-950/50 p-2.5">
+        <div data-testid="conn-modal-body" className="flex-1 min-h-0 overflow-y-auto p-6 pb-8 space-y-4">
+          <div className="rounded-lg border border-slate-800/90 bg-slate-950 p-2.5">
             <label htmlFor="conn-url-input" className={`${labelCls} flex items-center gap-1.5`}>
               <Link2 className="h-3 w-3 text-cyan-400" /> Quick fill from connection URL
             </label>
@@ -933,7 +950,7 @@ export const ConnectionModal: React.FC<Props> = ({
           )}
         </div>
 
-        <div className="shrink-0 flex justify-between items-center gap-2 px-6 py-4 bg-slate-950/60 border-t border-slate-800">
+        <div className="shrink-0 flex justify-between items-center gap-2 px-6 py-4 bg-slate-950 border-t border-slate-800">
           <button
             type="button"
             data-testid="conn-test-btn"

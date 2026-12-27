@@ -133,6 +133,20 @@ export function createConnectionToolRoutes(deps: {
         sendThrown(res, error, 'Connection failed', { extra: { success: false } });
         return;
       }
+      const normalizedDialect = resolved.dialect.trim().toLowerCase();
+      if (normalizedDialect === 'sqlite' || normalizedDialect === 'duckdb') {
+        const opt = (resolved.option ?? {}) as Record<string, unknown>;
+        const hasPath = [opt.database, opt.connectionString, opt.filename, opt.file].some(
+          (v) => typeof v === 'string' && v.trim().length > 0
+        );
+        if (!hasPath) {
+          const label = normalizedDialect === 'duckdb' ? 'DuckDB' : 'SQLite';
+          sendError(res, 'invalid_input', `Database file path is required for ${label}.`, {
+            extra: { success: false },
+          });
+          return;
+        }
+      }
       try {
         const { success, version } = await connectionModule.testConnection(resolved.dialect, resolved.option);
         res.send({ success, version, error: success ? undefined : 'Connection test returned false' });

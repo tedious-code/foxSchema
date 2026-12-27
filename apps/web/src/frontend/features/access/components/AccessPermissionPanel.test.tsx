@@ -21,6 +21,10 @@ vi.mock('@/features/compare/state/useSyncStore', () => {
   const state = {
     connections: [
       { id: 'c1', name: 'Demo PG', dialect: 'postgres', database: 'app', schema: 'public' },
+      { id: 'c-sqlite', name: 'Demo SQLite', dialect: 'sqlite', database: 'demo.db' },
+      { id: 'c-duckdb', name: 'Demo DuckDB', dialect: 'duckdb', database: 'demo.duckdb' },
+      { id: 'c-redis', name: 'Demo Redis', dialect: 'redis', database: '0' },
+      { id: 'c-mongodb', name: 'Demo Mongo', dialect: 'mongodb', database: 'app' },
     ],
   };
   return {
@@ -385,5 +389,20 @@ describe('AccessPermissionPanel — allow-all', () => {
   it('shows no banner for an ordinary account', async () => {
     await accountOf('alice');
     expect(screen.queryByTestId('access-permission-allow-all')).toBeNull();
+  });
+
+  it('skips fetchDbAccess and renders a single capability notice on unsupported dialects', async () => {
+    for (const dialect of ['sqlite', 'duckdb', 'redis', 'mongodb']) {
+      fetchDbAccess.mockReset();
+      const { unmount } = render(<AccessPermissionPanel />);
+      fireEvent.change(screen.getByTestId('access-permission-connection'), {
+        target: { value: `c-${dialect}` },
+      });
+      const notice = await screen.findByTestId('access-permission-unsupported');
+      expect(notice.textContent?.trim().length).toBeGreaterThan(0);
+      expect(screen.queryByTestId('access-permission-error')).toBeNull();
+      expect(fetchDbAccess).not.toHaveBeenCalled();
+      unmount();
+    }
   });
 });

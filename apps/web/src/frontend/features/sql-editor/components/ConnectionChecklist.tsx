@@ -72,7 +72,7 @@ export const ConnectionChecklist: React.FC<{ variant?: 'list' | 'chips' }> = ({
                 onChange={(e) => setPendingValue(e.target.value)}
                 onKeyDown={(e) => e.key === 'Enter' && confirmPending()}
                 className="bg-slate-950 border border-slate-800 accent-focus rounded-md px-3 py-2 text-xs outline-none"
-                placeholder="••••••••"
+                placeholder="Leave blank if no password"
               />
               <div className="flex justify-end gap-2">
                 <button

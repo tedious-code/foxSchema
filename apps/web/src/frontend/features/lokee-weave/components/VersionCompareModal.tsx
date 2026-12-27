@@ -13,8 +13,8 @@
  * Grouped by container and collapsed by default: a migration that touches
  * forty columns across three tables is three rows to scan, not forty.
  */
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Copy, Download, Loader2, Play, X } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AlertTriangle, Copy, Download, Loader2, Play, X } from 'lucide-react';
 import { writeClipboard } from '@/shared/utils/clipboard';
 import type { TableDiff } from '@foxschema/ui-shared';
 import {
@@ -115,6 +115,8 @@ export function VersionCompareModal({
   const [planning, setPlanning] = useState(false);
   const [planError, setPlanError] = useState<string | null>(null);
   const [confirmLossy, setConfirmLossy] = useState(false);
+  const [confirmModalOpen, setConfirmModalOpen] = useState(false);
+  const lossyCheckboxRef = useRef<HTMLInputElement | null>(null);
   const [running, setRunning] = useState(false);
   /**
    * The last run's failure, kept in the dialog until dismissed or re-run. A
@@ -143,6 +145,7 @@ export function VersionCompareModal({
     setPlanning(false);
     setPlanError(null);
     setConfirmLossy(false);
+    setConfirmModalOpen(false);
     setSelection({});
     setSelectedName(null);
     setData(null);
@@ -171,11 +174,19 @@ export function VersionCompareModal({
   }, [databaseId, versionId, againstVersionId]);
 
   // Escape closes, which is what every other dialog in the app does.
+  // If the lossy confirmation dialog is open, close only that layer first.
   const onKeyDown = useCallback(
     (event: React.KeyboardEvent) => {
-      if (event.key === 'Escape') onClose();
+      if (event.key === 'Escape') {
+        if (confirmModalOpen) {
+          event.stopPropagation();
+          setConfirmModalOpen(false);
+          return;
+        }
+        onClose();
+      }
     },
-    [onClose]
+    [confirmModalOpen, onClose]
   );
 
   const toggleSelection = useCallback((name: string) => {
@@ -224,6 +235,7 @@ export function VersionCompareModal({
     setPlanning(true);
     setPlanError(null);
     setPlanned(null);
+    setConfirmModalOpen(false);
     void (async () => {
       try {
         const value = await planLokeeRevert(
@@ -645,13 +657,26 @@ export function VersionCompareModal({
                           onClick={() => {
                             if (needsLossyAck) {
                               setTab('SQL');
+                              requestAnimationFrame(() => lossyCheckboxRef.current?.focus());
+                              return;
+                            }
+                            if (plan?.reversal.risk === 'lossy') {
+                              setConfirmModalOpen(true);
                               return;
                             }
                             void runRevert();
                           }}
-                          className="flex shrink-0 items-center gap-1.5 rounded border border-amber-500/50 bg-amber-950/40 px-2.5 py-1 text-[11px] font-bold text-amber-100 transition hover:bg-amber-900/40 disabled:cursor-not-allowed disabled:opacity-40"
+                          className={`flex shrink-0 items-center gap-1.5 rounded border px-2.5 py-1 text-[11px] font-bold transition disabled:cursor-not-allowed disabled:opacity-40 ${
+                            !blocked && plan?.reversal.risk === 'lossy'
+                              ? 'border-rose-500/60 bg-rose-950/50 text-rose-100 hover:bg-rose-900/50'
+                              : 'border-amber-500/50 bg-amber-950/40 text-amber-100 hover:bg-amber-900/40'
+                          }`}
                         >
-                          <Play className="h-3 w-3 fill-current" strokeWidth={SQL_ICON_STROKE} />
+                          {needsLossyAck ? (
+                            <AlertTriangle className="h-3 w-3" strokeWidth={SQL_ICON_STROKE} />
+                          ) : (
+                            <Play className="h-3 w-3 fill-current" strokeWidth={SQL_ICON_STROKE} />
+                          )}
                           {running ? 'Applying…' : (blocked?.label ?? runLabel)}
                         </button>
                       </div>
@@ -745,13 +770,17 @@ export function VersionCompareModal({
                                 </p>
                               )}
                               {plan.reversal.risk === 'lossy' && (
-                                <label className="flex items-start gap-1.5 text-[11px] text-amber-200">
+                                <label className="flex items-start gap-1.5 text-[11px] text-amber-200 cursor-pointer">
                                   <input
+                                    ref={lossyCheckboxRef}
                                     type="checkbox"
                                     data-testid="lokee-cmp-confirm-lossy"
                                     checked={confirmLossy}
-                                    onChange={(e) => setConfirmLossy(e.target.checked)}
-                                    className="mt-0.5 h-3 w-3 accent-amber-500"
+                                    onChange={(e) => {
+                                      setConfirmLossy(e.target.checked);
+                                      if (!e.target.checked) setConfirmModalOpen(false);
+                                    }}
+                                    className="mt-0.5 h-3 w-3 accent-amber-500 accent-focus"
                                   />
                                   I understand data will be lost permanently.
                                 </label>
@@ -817,6 +846,79 @@ export function VersionCompareModal({
           )}
         </div>
       </div>
+
+      {confirmModalOpen && plan && (
+        <div
+          data-testid="lokee-cmp-confirm-modal"
+          className="modal-overlay"
+          onClick={() => !running && setConfirmModalOpen(false)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="lokee-cmp-confirm-title"
+            className="w-full max-w-md rounded-xl border border-rose-500/40 bg-slate-900 p-5 shadow-2xl ring-1 ring-black/40"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start gap-3">
+              <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-rose-500/40 bg-rose-950/50 text-rose-300">
+                <AlertTriangle className="h-4.5 w-4.5" strokeWidth={SQL_ICON_STROKE} />
+              </div>
+              <div className="min-w-0 flex-1">
+                <h3 id="lokee-cmp-confirm-title" className="text-sm font-bold text-slate-100">
+                  Confirm destructive revert
+                </h3>
+                <p className="mt-1 text-xs leading-relaxed text-slate-300">
+                  This will run{' '}
+                  <strong className="text-slate-100">
+                    {plan.statements.length}{' '}
+                    {plan.statements.length === 1 ? 'statement' : 'statements'}
+                  </strong>{' '}
+                  to revert the live database to{' '}
+                  <strong className="text-slate-100">
+                    {versionDisplayName({
+                      number: plan.toVersion.number,
+                      name: plan.toVersion.name,
+                    })}
+                  </strong>
+                  , including{' '}
+                  <strong className="text-rose-300">
+                    {plan.reversal.lossyCount}{' '}
+                    {plan.reversal.lossyCount === 1
+                      ? 'data-losing change'
+                      : 'data-losing changes'}
+                  </strong>
+                  . Dropped tables or columns cannot be recovered automatically.
+                </p>
+              </div>
+            </div>
+            <div className="mt-4 flex justify-end gap-2">
+              <button
+                type="button"
+                data-testid="lokee-cmp-confirm-cancel"
+                disabled={running}
+                onClick={() => setConfirmModalOpen(false)}
+                className="rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-semibold text-slate-200 transition hover:bg-slate-700 disabled:opacity-40"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                data-testid="lokee-cmp-confirm-execute"
+                disabled={running}
+                onClick={() => {
+                  setConfirmModalOpen(false);
+                  void runRevert();
+                }}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-rose-500/60 bg-rose-600 px-3 py-1.5 text-xs font-bold text-white transition hover:bg-rose-500 disabled:opacity-40"
+              >
+                <Play className="h-3 w-3 fill-current" strokeWidth={SQL_ICON_STROKE} />
+                {runLabel}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

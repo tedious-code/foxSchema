@@ -276,8 +276,8 @@
   align-items: center;
   justify-content: center;
   padding: 1rem;
-  background-color: rgb(0 0 0 / 0.8);
-  backdrop-filter: blur(4px);
+  background-color: rgb(0 0 0 / 0.85);
+  backdrop-filter: blur(6px);
   animation: overlayFadeIn 0.2s ease-out forwards;
 }
 
@@ -442,30 +442,30 @@ mark.fox-search-hl {
 }
 
 /*
- * Result DataGrid is a light "paper" surface. Soft-dark remaps --color-slate-*
- * toward gray, so the grid uses its own CSS variables (not theme slate tokens).
+ * Result DataGrid surfaces. Dark mode (default) uses Tailwind v4's --color-*
+ * theme tokens so SQL Editor results, Data Peek, and side-by-side Data Compare
+ * grids harmonize with the dark app chrome and chosen tone family instead of
+ * flashing stark white. Light mode overrides to a crisp paper surface with
+ * strong row contrast.
  * DataGrid.tsx reads these via bg-[var(--fox-grid-*)] — keep vars here only.
- *
- * Defaults suit the dark app chrome (paper contrast). Light mode boosts borders
- * + zebra stripes so rows stay readable on a light canvas.
  */
 .fox-sql-grid {
-  --fox-grid-bg: #f8fafc;
-  --fox-grid-bg-stripe: #f1f5f9;
-  --fox-grid-bg-header: #e2e8f0;
-  --fox-grid-bg-hover: #e2e8f0;
-  --fox-grid-bg-header-active: #cbd5e1;
-  --fox-grid-border: #cbd5e1;
-  --fox-grid-border-soft: #e2e8f0;
-  --fox-grid-ink: #1e293b;
-  --fox-grid-muted: #64748b;
-  /* High-contrast type colors on paper (avoid washed cyan/blue). */
-  --fox-grid-number: #1e3a8a;
-  --fox-grid-boolean: #5b21b6;
-  --fox-grid-datetime: #115e59;
-  --fox-grid-binary: #9a3412;
-  /* FK / ID references — rust, distinct from navy numbers. */
-  --fox-grid-link: #9a3412;
+  --fox-grid-bg: var(--color-slate-950);
+  --fox-grid-bg-stripe: color-mix(in oklab, var(--color-slate-900) 70%, var(--color-slate-950));
+  --fox-grid-bg-header: var(--color-slate-900);
+  --fox-grid-bg-hover: color-mix(in oklab, var(--color-slate-800) 75%, var(--color-slate-900));
+  --fox-grid-bg-header-active: var(--color-slate-800);
+  --fox-grid-border: var(--color-slate-700);
+  --fox-grid-border-soft: color-mix(in oklab, var(--color-slate-800) 80%, transparent);
+  --fox-grid-ink: var(--color-slate-100);
+  --fox-grid-muted: var(--color-slate-400);
+  /* High-contrast semantic type colors on dark surface (WCAG AA). */
+  --fox-grid-number: var(--color-sky-300);
+  --fox-grid-boolean: var(--color-violet-300);
+  --fox-grid-datetime: var(--color-teal-300);
+  --fox-grid-binary: var(--color-orange-300);
+  /* FK / ID references — warm amber, distinct from sky numbers. */
+  --fox-grid-link: var(--color-amber-300);
 }
 
 [data-theme='light'] .fox-sql-grid {

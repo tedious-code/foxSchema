@@ -40,29 +40,42 @@ export function feedbackUrl(): string | null {
   return verifyMailServiceUrl() ? DEFAULT_FEEDBACK_URL : null;
 }
 
+/** Strip ASCII control chars (`[\u0000-\u001f\u007f]`); multiline fields keep tab/LF/CR. */
+function stripControlChars(value: string, keepNewlines: boolean): string {
+  let out = '';
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i);
+    if (code === 0x7f || (code < 0x20 && !(keepNewlines && (code === 0x09 || code === 0x0a || code === 0x0d)))) {
+      continue;
+    }
+    out += value[i];
+  }
+  return out;
+}
+
 /** The report in a request body, or the reason it is not one. */
 export function readReport(body: unknown): FeedbackReport {
   const b = (body && typeof body === 'object' ? body : {}) as Record<string, unknown>;
-  const text = (key: keyof typeof FEEDBACK_LIMITS): string => {
+  const text = (key: keyof typeof FEEDBACK_LIMITS, keepNewlines = false): string => {
     const value = b[key] ?? '';
     if (typeof value !== 'string') throw new ServiceError('invalid_input', `${key} must be text.`);
-    const trimmed = value.trim();
-    if (trimmed.length > FEEDBACK_LIMITS[key]) {
+    const cleaned = stripControlChars(value, keepNewlines).trim();
+    if (cleaned.length > FEEDBACK_LIMITS[key]) {
       throw new ServiceError('invalid_input', `Keep the ${key} under ${FEEDBACK_LIMITS[key].toLocaleString('en-US')} characters.`);
     }
-    return trimmed;
+    return cleaned;
   };
   const kind = FEEDBACK_KINDS.find((k) => k === b.kind);
   if (!kind) throw new ServiceError('invalid_input', 'kind is bug, idea or question.');
-  // One line: it becomes the email's subject.
-  const title = text('title').replace(/\s+/g, ' ');
-  const description = text('description');
+  // One line: it becomes the email's subject. Collapse whitespace before stripping remaining control chars.
+  const title = stripControlChars(text('title', true).replace(/\s+/g, ' '), false).trim();
+  const description = text('description', true);
   if (!title || !description) throw new ServiceError('invalid_input', 'A report needs a title and a description.');
-  const replyTo = text('replyTo');
+  const replyTo = text('replyTo', false);
   if (replyTo && !/^[^\s@<>",;]+@[^\s@<>",;]+\.[^\s@<>",;]+$/.test(replyTo)) {
     throw new ServiceError('invalid_input', 'The reply address is not an email address.');
   }
-  return { kind, title, description, details: text('details'), replyTo };
+  return { kind, title, description, details: text('details', true), replyTo };
 }
 
 export async function sendReport(report: FeedbackReport): Promise<void> {

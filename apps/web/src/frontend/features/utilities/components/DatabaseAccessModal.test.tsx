@@ -482,4 +482,25 @@ describe('DatabaseAccessModal — roles and allow-all', () => {
     fireEvent.change(screen.getByTestId('db-access-connection'), { target: { value: 'c1' } });
     expect(screen.queryByText('All privileges (allow-all)')).toBeNull();
   });
+
+  it('skips fetchDbAccess and shows one friendly capability notice on unsupported dialects', async () => {
+    for (const dialect of ['sqlite', 'duckdb', 'redis', 'mongodb']) {
+      fetchDbAccess.mockReset();
+      useSyncStore.setState({
+        connections: [
+          { id: `c-${dialect}`, name: `demo_${dialect}`, dialect, database: 'demo', hasPassword: false },
+        ],
+      } as never);
+      const { unmount } = render(<DatabaseAccessModal open onClose={() => undefined} />);
+      fireEvent.change(screen.getByTestId('db-access-connection'), {
+        target: { value: `c-${dialect}` },
+      });
+      const notice = await screen.findByTestId('db-access-unsupported');
+      expect(notice.textContent?.trim().length).toBeGreaterThan(0);
+      expect(screen.queryByTestId('db-access-error')).toBeNull();
+      expect((screen.getByTestId('db-access-load') as HTMLButtonElement).disabled).toBe(true);
+      expect(fetchDbAccess).not.toHaveBeenCalled();
+      unmount();
+    }
+  });
 });

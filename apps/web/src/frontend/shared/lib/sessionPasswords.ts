@@ -9,6 +9,13 @@
  */
 
 const passwords = new Map<string, string>();
+/**
+ * Connections whose password prompt was explicitly confirmed with an empty
+ * password in this session (e.g. CockroachDB `--insecure`, local YugabyteDB,
+ * passwordless Redis with a username). Kept in memory only so we do not loop
+ * on the password prompt for the rest of the session.
+ */
+const passwordlessSessions = new Set<string>();
 
 export function getSessionPassword(connectionId: string): string | undefined {
   if (!connectionId) return undefined;
@@ -22,12 +29,46 @@ export function setSessionPassword(connectionId: string, password: string | unde
     passwords.delete(connectionId);
     return;
   }
+  passwordlessSessions.delete(connectionId);
   passwords.set(connectionId, password);
+}
+
+/** Remember that the user confirmed connecting without a password for this session. */
+export function markPasswordlessSession(connectionId: string): void {
+  if (!connectionId) return;
+  passwords.delete(connectionId);
+  passwordlessSessions.add(connectionId);
+}
+
+/**
+ * Forget the confirmed blank password, so the prompt comes back: the database
+ * refused it, or the connection was edited. Without this a wrong blank stuck
+ * until the page was reloaded.
+ */
+export function forgetPasswordlessSession(connectionId: string): void {
+  passwordlessSessions.delete(connectionId);
+}
+
+/** What the engines say when a sign-in is refused. */
+const SIGN_IN_REFUSED =
+  /password|authentication|access denied|login failed|not authenticated|\b28P01\b|\bNOAUTH\b|\bWRONGPASS\b|ORA-01017|SQL30082N/i;
+
+/** A request on a connection failed; if the sign-in was refused, stop assuming it needs no password. */
+export function noteConnectionError(connectionId: unknown, message: string): void {
+  if (typeof connectionId !== 'string' || !passwordlessSessions.has(connectionId)) return;
+  if (SIGN_IN_REFUSED.test(message)) forgetPasswordlessSession(connectionId);
+}
+
+/** True when the user explicitly chose to connect without a password this session. */
+export function isPasswordlessSession(connectionId: string): boolean {
+  if (!connectionId) return false;
+  return passwordlessSessions.has(connectionId);
 }
 
 export function clearSessionPassword(connectionId: string): void {
   if (!connectionId) return;
   passwords.delete(connectionId);
+  passwordlessSessions.delete(connectionId);
 }
 
 /** Snapshot for mirroring into Zustand (React subscribers). */
@@ -38,4 +79,5 @@ export function sessionPasswordMap(): Record<string, string> {
 /** Test helper — wipe the map between cases. */
 export function resetSessionPasswordsForTests(): void {
   passwords.clear();
+  passwordlessSessions.clear();
 }

@@ -100,6 +100,8 @@ export interface BackupDialect {
   tables: boolean;
   /** Can a backup be limited to the connection's schema? */
   schemaLimit: boolean;
+  /** False when the backup snapshots the whole server without needing a database name (e.g. Redis). */
+  requiresDatabase?: boolean;
   /** How the tool gets the password, since the command never contains it. */
   passwordNote: string;
   /**

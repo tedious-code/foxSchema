@@ -24,8 +24,9 @@ describe('planEarlyWarnings', () => {
         expect(probe.sql).toMatch(/^(SELECT|WITH)\b/);
         expect(probe.sql).not.toContain(';');
         // The schema is a bound value, never text in the statement.
-        expect(probe.sql).not.toMatch(/'app'/);
-        expect(probe.params.every((p) => p === 'app')).toBe(true);
+        expect(probe.sql).not.toMatch(/'app'/i);
+        const expectedSchema = dialect === 'oracle' || dialect === 'db2' ? 'APP' : 'app';
+        expect(probe.params.every((p) => p === expectedSchema)).toBe(true);
         if (!schema) expect(probe.params).toEqual([]);
         // Reserved in MySQL 8 and TiDB: as an alias it breaks the query there.
         if (['mysql', 'mariadb', 'tidb'].includes(dialect)) expect(probe.sql).not.toMatch(/\blast_value\b/i);
@@ -35,6 +36,22 @@ describe('planEarlyWarnings', () => {
 
   it('gives a reason for every check on an engine it does not know', () => {
     expect(Object.values(planEarlyWarnings('redis')).every((p) => 'reason' in p)).toBe(true);
+  });
+
+  it.each(['oracle', 'db2'])('normalizes unquoted schema names to uppercase for %s while preserving quoted schemas', (dialect) => {
+    const unquoted = planEarlyWarnings(dialect, 'demo_b');
+    for (const id of ['id-capacity', 'invalid-objects', 'missing-primary-key'] as const) {
+      const probe = unquoted[id];
+      expect('sql' in probe).toBe(true);
+      if ('sql' in probe) expect(probe.params).toEqual(['DEMO_B']);
+    }
+
+    const quoted = planEarlyWarnings(dialect, '"demo_b"');
+    for (const id of ['id-capacity', 'invalid-objects', 'missing-primary-key'] as const) {
+      const probe = quoted[id];
+      expect('sql' in probe).toBe(true);
+      if ('sql' in probe) expect(probe.params).toEqual(['demo_b']);
+    }
   });
 });
 

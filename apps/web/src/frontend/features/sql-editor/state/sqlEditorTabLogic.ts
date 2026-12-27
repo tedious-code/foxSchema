@@ -102,7 +102,11 @@ export function closeTab(
     if (!(only.sql ?? '').trim()) {
       return { tabs, activeTabId };
     }
-    const alone = createTab({ title: 'Query 1' });
+    const alone = createTab({
+      title: 'Query 1',
+      selectedConnectionIds: [...(only.selectedConnectionIds ?? [])],
+      layout: only.layout,
+    });
     return { tabs: [alone], activeTabId: alone.id };
   }
   const idx = tabs.findIndex((t) => t.id === id);

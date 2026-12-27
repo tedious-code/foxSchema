@@ -41,6 +41,23 @@ describe('table insight probes', () => {
     const lite = buildTableInsightQuery({ dialect: 'sqlite', table: 't' });
     if ('sql' in lite) expect(lite.sql.toLowerCase()).toContain('sqlite_stat1');
   });
+
+  it('uses duckdb_tables() instead of sqlite_stat1 on duckdb and normalizes estimated_rows', () => {
+    const duck = buildTableInsightQuery({ dialect: 'duckdb', schema: 'main', table: 'orders' });
+    expect('sql' in duck).toBe(true);
+    if ('sql' in duck) {
+      expect(duck.sql.toLowerCase()).not.toContain('sqlite_stat1');
+      expect(duck.sql.toLowerCase()).toContain('duckdb_tables()');
+      expect(duck.params).toEqual(['main', 'orders']);
+    }
+    const defaultSchema = buildTableInsightQuery({ dialect: 'duckdb', table: 'orders' });
+    expect(defaultSchema).toMatchObject({ params: ['main', 'orders'] });
+
+    const normalized = normalizeTableInsightRows('duckdb', [
+      { column_name: null, n_distinct: null, null_frac: null, estimated_rows: 420, size_bytes: null },
+    ]);
+    expect(normalized).toEqual({ estimatedRows: 420, sizeBytes: null, columns: [] });
+  });
 });
 
 describe('table size', () => {

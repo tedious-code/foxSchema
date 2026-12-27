@@ -4,7 +4,12 @@ import { fetchDbAccess } from '@/shared/api/schemaApi';
 import { useSyncStore } from '@/features/compare';
 import { useSqlEditorStore } from '@/features/sql-editor/state';
 import { buildAccessReport, principalsWithAccessTo, type AccessReport as Report } from '../lib/access';
-import type { DbPrincipal, DbPrivilege } from '@foxschema/ui-shared';
+import {
+  dialectFeatures,
+  dialectSupportsDbAccess,
+  type DbPrincipal,
+  type DbPrivilege,
+} from '@foxschema/ui-shared';
 import { inputCls, labelCls } from '@/shared/components/controls';
 import { connectionOptionLabel } from '@/shared/lib/dialectLabel';
 
@@ -35,9 +40,17 @@ export const AccessReport: React.FC<{ embedded?: boolean }> = ({ embedded = fals
   const loadToken = useRef(0);
 
   const conn = connections.find((c) => c.id === connectionId) || null;
+  const dialect = conn?.dialect ?? '';
+  const dbAccessSupport = dialect ? dialectSupportsDbAccess(dialect) : null;
+  const dbAccessUnsupported = Boolean(dialect && dbAccessSupport && !dbAccessSupport.query);
+  const unsupportedReason = dbAccessUnsupported
+    ? dialectFeatures(dialect).dbAccess.reason ||
+      dbAccessSupport?.hint ||
+      'This engine does not have a SQL user or grant catalog.'
+    : null;
 
   const load = async () => {
-    if (!connectionId) return;
+    if (!connectionId || dbAccessUnsupported) return;
     const token = ++loadToken.current;
     const superseded = () => loadToken.current !== token;
     setLoading(true);
@@ -125,7 +138,7 @@ export const AccessReport: React.FC<{ embedded?: boolean }> = ({ embedded = fals
           type="button"
           data-testid="report-load"
           onClick={load}
-          disabled={!connectionId || loading}
+          disabled={!connectionId || loading || dbAccessUnsupported}
           className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-sky-500/40 bg-sky-500/15 text-xs font-bold text-sky-100 disabled:opacity-40"
         >
           <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
@@ -133,7 +146,17 @@ export const AccessReport: React.FC<{ embedded?: boolean }> = ({ embedded = fals
         </button>
       </div>
 
-      {error && (
+      {dbAccessUnsupported && unsupportedReason && (
+        <div
+          data-testid="report-unsupported"
+          role="status"
+          className="shrink-0 rounded-md border border-amber-500/35 bg-amber-950/30 px-3 py-2 text-xs text-amber-200"
+        >
+          {unsupportedReason}
+        </div>
+      )}
+
+      {!dbAccessUnsupported && error && (
         <div
           data-testid="report-error"
           className="shrink-0 rounded-md border border-rose-500/40 bg-rose-950/30 px-3 py-2 text-[11px] text-rose-200"

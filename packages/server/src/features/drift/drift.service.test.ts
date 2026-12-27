@@ -558,4 +558,23 @@ describe('workspaces', () => {
     const left = await (await getStore()).all('SELECT id FROM drift_alerts WHERE monitor_id = ?', [id]);
     expect(left).toEqual([]);
   });
+
+  it('refuses creating more than the per-workspace monitor cap', async () => {
+    const cappedStore = {
+      list: async () => Array.from({ length: 50 }, (_, i) => ({ id: `m-${i}` })),
+    } as unknown as DriftStore;
+    const captureSpy = async () => {
+      throw new Error('should not capture when over cap');
+    };
+    const cappedService = new DriftService({
+      store: cappedStore,
+      reader: { captureNow: captureSpy } as never,
+      mailer,
+      connections,
+      now: () => clock,
+    });
+    await expect(
+      cappedService.create(alice, input('conn-1'))
+    ).rejects.toMatchObject({ code: 'invalid_input', message: expect.stringMatching(/50/) });
+  });
 });

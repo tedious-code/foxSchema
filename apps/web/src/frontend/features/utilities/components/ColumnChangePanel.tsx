@@ -32,7 +32,7 @@ import {
   type ColumnChangeStep,
 } from '@/shared/lib/column-change';
 import { splitSqlStatements } from '@/shared/lib/sql-splitter';
-import { needsSessionPassword } from '@/shared/lib/provider-settings';
+import { needsSessionPassword } from '@/shared/lib/passwordPrompt';
 import { sectionLabelCls } from '@/shared/components/surfaces';
 import { ColumnReferences } from './ColumnReferences';
 import { stepStatements } from '../lib/stepTransaction';

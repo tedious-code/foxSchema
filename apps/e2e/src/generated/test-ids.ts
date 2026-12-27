@@ -95,7 +95,7 @@ export const TestIds = {
       accessPermissionStageForValue: (value: string | number) => `access-permission-stage-${value}`,
       /** p */
       accessPermissionStatus: 'access-permission-status',
-      /** div · Catalog unavailable */
+      /** div */
       accessPermissionUnsupported: 'access-permission-unsupported',
       /** button · Add user */
       accessPrincipalsAddUser: 'access-principals-add-user',
@@ -125,6 +125,8 @@ export const TestIds = {
       reportTable: 'report-table',
       /** div */
       reportTiles: 'report-tiles',
+      /** div */
+      reportUnsupported: 'report-unsupported',
       /** div */
       reportWho: 'report-who',
     },
@@ -307,6 +309,8 @@ export const TestIds = {
       inspectorSummaryForP: (p: string | number) => `inspector-summary-${p}`,
       /** table */
       inspectorTable: 'inspector-table',
+      /** div */
+      inspectorUnsupported: 'inspector-unsupported',
       /** section · Warnings */
       inspectorWarnings: 'inspector-warnings',
       /** tr */
@@ -1931,8 +1935,14 @@ export const TestIds = {
       lokeeCmpAlreadyHint: 'lokee-cmp-already-hint',
       /** div · Object-level + / ~ / − — no extra query. */
       lokeeCmpBriefing: 'lokee-cmp-briefing',
+      /** button · Cancel */
+      lokeeCmpConfirmCancel: 'lokee-cmp-confirm-cancel',
+      /** button */
+      lokeeCmpConfirmExecute: 'lokee-cmp-confirm-execute',
       /** input */
       lokeeCmpConfirmLossy: 'lokee-cmp-confirm-lossy',
+      /** div · Confirm destructive revert */
+      lokeeCmpConfirmModal: 'lokee-cmp-confirm-modal',
       /** div */
       lokeeCmpDdl: 'lokee-cmp-ddl',
       /** div */
@@ -2241,7 +2251,7 @@ export const TestIds = {
       sqlSessionPassword: 'sql-session-password',
       /** button · Cancel */
       sqlSessionPasswordCancel: 'sql-session-password-cancel',
-      /** input · •••••••• */
+      /** input · Leave blank if no password */
       sqlSessionPasswordInput: 'sql-session-password-input',
       /** button · Use for session */
       sqlSessionPasswordSubmit: 'sql-session-password-submit',
@@ -2445,6 +2455,8 @@ export const TestIds = {
       sqlDataMigrateProgress: 'sql-data-migrate-progress',
       /** button */
       sqlDataMigrateProgressClose: 'sql-data-migrate-progress-close',
+      /** span */
+      sqlDataMigrateRenumber: (statementIndex: string | number) => `sql-data-migrate-renumber-${statementIndex}`,
       /** button · Reverse successful ops from the last Backup snapshot */
       sqlDataMigrateRestore: (statementIndex: string | number) => `sql-data-migrate-restore-${statementIndex}`,
       /** span */
@@ -3823,7 +3835,7 @@ export const TestIds = {
       dbAccessStatus: 'db-access-status',
       /** button */
       dbAccessToggleGroup: (kind: string | number) => `db-access-toggle-group-${kind}`,
-      /** p */
+      /** div */
       dbAccessUnsupported: 'db-access-unsupported',
     },
     DbaHealthScorecardModal: {
@@ -6463,6 +6475,7 @@ export type TestId =
   | 'inspector-summary'
   | `inspector-summary-${string}`
   | 'inspector-table'
+  | 'inspector-unsupported'
   | 'inspector-warnings'
   | 'inspector-why-stack'
   | 'inspector-why-toggle'
@@ -6480,7 +6493,10 @@ export type TestId =
   | 'lokee-change-ticks'
   | 'lokee-cmp-already-hint'
   | 'lokee-cmp-briefing'
+  | 'lokee-cmp-confirm-cancel'
+  | 'lokee-cmp-confirm-execute'
   | 'lokee-cmp-confirm-lossy'
+  | 'lokee-cmp-confirm-modal'
   | 'lokee-cmp-ddl'
   | 'lokee-cmp-ddl-diff'
   | 'lokee-cmp-detail'
@@ -6689,6 +6705,7 @@ export type TestId =
   | 'report-schema'
   | 'report-table'
   | 'report-tiles'
+  | 'report-unsupported'
   | 'report-who'
   | 'restore-command'
   | 'restore-command-copy'
@@ -6876,6 +6893,7 @@ export type TestId =
   | 'sql-data-migrate-preview-modal'
   | 'sql-data-migrate-progress'
   | 'sql-data-migrate-progress-close'
+  | `sql-data-migrate-renumber-${string}`
   | `sql-data-migrate-restore-${string}`
   | `sql-data-migrate-route-${string}`
   | `sql-data-migrate-row-edit-off-${string}`

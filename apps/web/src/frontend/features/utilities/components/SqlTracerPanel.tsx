@@ -16,7 +16,7 @@ import { dialectSupportsDbaUtility, TRACE_MAX_EVENTS, type TraceEvent, type Trac
 import { useSyncStore } from '@/features/compare';
 import { useSqlEditorStore } from '@/features/sql-editor/state';
 import { useUiStore } from '@/platform/uiStore';
-import { needsSessionPassword } from '@/shared/lib/provider-settings';
+import { needsSessionPassword } from '@/shared/lib/passwordPrompt';
 import { sectionLabelCls } from '@/shared/components/surfaces';
 import { startTrace, stopTrace, traceEvents, type TraceStatus } from '../api/sqlTraceApi';
 

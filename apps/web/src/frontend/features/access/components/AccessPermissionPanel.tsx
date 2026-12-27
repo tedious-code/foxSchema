@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import {
   describeAllowAll,
+  dialectFeatures,
   dialectSupportsDbAccess,
   findAllowAll,
   userManagementSupport,
@@ -97,6 +98,12 @@ export const AccessPermissionPanel: React.FC<{
   const conn = connections.find((c) => c.id === connectionId) || null;
   const dialect = conn?.dialect ?? '';
   const support = dialect ? dialectSupportsDbAccess(dialect) : null;
+  const dbAccessUnsupported = Boolean(dialect && support && !support.query);
+  const unsupportedReason = dbAccessUnsupported
+    ? dialectFeatures(dialect).dbAccess.reason ||
+      support?.hint ||
+      'This engine does not have a SQL user or grant catalog.'
+    : null;
 
   const selected = useMemo(
     () => principals.find((p) => p.name === principalName) ?? null,
@@ -129,6 +136,17 @@ export const AccessPermissionPanel: React.FC<{
 
   const load = useCallback(async (opts?: { force?: boolean }) => {
     if (!connectionId) return;
+    if (dbAccessUnsupported) {
+      ++loadToken.current;
+      setLoading(false);
+      setPrincipals([]);
+      setPrivileges([]);
+      setHint(undefined);
+      setPrincipalName('');
+      setError(null);
+      setStatus(null);
+      return;
+    }
     const mine = ++loadToken.current;
     setLoading(true);
     setError(null);
@@ -156,20 +174,24 @@ export const AccessPermissionPanel: React.FC<{
     } finally {
       if (loadToken.current === mine) setLoading(false);
     }
-  }, [connectionId, sessionPasswords, conn?.schema]);
+  }, [connectionId, dbAccessUnsupported, sessionPasswords, conn?.schema]);
 
   useEffect(() => {
-    if (!connectionId) {
+    if (!connectionId || dbAccessUnsupported) {
+      ++loadToken.current;
+      setLoading(false);
       setPrincipals([]);
       setPrivileges([]);
       setHint(undefined);
       setPrincipalName('');
+      setError(null);
+      setStatus(null);
       return;
     }
     void load();
     // Load when connection changes; principalName is only used to preserve selection.
     // eslint-disable-next-line react-hooks/exhaustive-deps -- intentional: connection-driven reload
-  }, [connectionId]);
+  }, [connectionId, dbAccessUnsupported]);
 
   const applyConfirmSql = async () => {
     if (!confirm || !connectionId || !canGrant || applying) return;
@@ -325,18 +347,30 @@ export const AccessPermissionPanel: React.FC<{
         </div>
       )}
 
-      {connectionId && error && (
+      {connectionId && dbAccessUnsupported && unsupportedReason && (
+        <div className="px-4 py-3">
+          <div
+            data-testid="access-permission-unsupported"
+            role="status"
+            className="rounded-xl border border-amber-500/35 bg-amber-950/30 px-4 py-3 text-xs text-amber-200"
+          >
+            {unsupportedReason}
+          </div>
+        </div>
+      )}
+
+      {connectionId && !dbAccessUnsupported && error && (
         <p className="px-4 text-[11px] text-rose-300" data-testid="access-permission-error">
           {error}
         </p>
       )}
-      {connectionId && status && (
+      {connectionId && !dbAccessUnsupported && status && (
         <p className="px-4 text-[11px] text-emerald-300" data-testid="access-permission-status">
           {status}
         </p>
       )}
 
-      {connectionId && (
+      {connectionId && !dbAccessUnsupported && (
         <div className="flex-1 min-h-0 flex flex-col md:flex-row overflow-hidden">
           <aside
             className="md:w-72 shrink-0 border-t md:border-t-0 md:border-r border-slate-800 flex flex-col min-h-0 bg-slate-950/40"

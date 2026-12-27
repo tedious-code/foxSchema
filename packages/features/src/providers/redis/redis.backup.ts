@@ -42,6 +42,7 @@ export const redisBackup: BackupDialect = {
   compression: false,
   tables: false,
   schemaLimit: false,
+  requiresDatabase: false,
   passwordNote: '--askpass makes redis-cli ask for the password instead of taking it on the command line.',
   build,
 };

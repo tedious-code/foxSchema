@@ -1052,7 +1052,7 @@ export const ObjectDetailPanel: React.FC = () => {
             <div className="flex items-center justify-between gap-2.5 px-4 py-2 text-[11px] text-slate-400">
               <span className="flex items-center gap-2.5">
                 <AlertTriangle className="w-3.5 h-3.5 shrink-0 text-slate-500" />
-                {reviewIssues.length} note{reviewIssues.length === 1 ? '' : 's'} in the generated SQL need manual review.
+                {reviewIssues.length} note{reviewIssues.length === 1 ? '' : 's'} in the generated SQL {reviewIssues.length === 1 ? 'needs' : 'need'} manual review.
               </span>
               <button data-testid="migrate-view-notes"
                 onClick={() => setShowReviewDialog(true)}
@@ -1085,7 +1085,7 @@ export const ObjectDetailPanel: React.FC = () => {
                 className="w-3 h-3 accent-amber-500 cursor-pointer shrink-0"
               />
               <AlertTriangle className="w-3.5 h-3.5 shrink-0 text-amber-400" />
-              This deploy creates/updates a MySQL function, procedure, or trigger — the connecting user needs SUPER or{' '}
+              This deploy creates/updates a {targetConfig.dialect.toLowerCase() === 'mariadb' ? 'MariaDB' : 'MySQL'} function, procedure, or trigger — the connecting user needs SUPER or{' '}
               <code className="text-amber-100">log_bin_trust_function_creators = 1</code> or it will fail. I've confirmed this.
             </label>
           )}
@@ -1104,7 +1104,7 @@ export const ObjectDetailPanel: React.FC = () => {
               <div className="flex items-start gap-2 px-4 py-2.5 bg-amber-950/40 border-b border-amber-500/30 text-[11px] text-amber-200">
                 <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-400" />
                 <div className="leading-relaxed">
-                  <span className="font-bold text-amber-300">MySQL routine/trigger deploy:</span> with binary
+                  <span className="font-bold text-amber-300">{targetConfig.dialect.toLowerCase() === 'mariadb' ? 'MariaDB' : 'MySQL'} routine/trigger deploy:</span> with binary
                   logging enabled, <code className="text-amber-100">CREATE FUNCTION/PROCEDURE/TRIGGER</code>{' '}
                   requires the <code className="text-amber-100">SUPER</code> privilege (error 1419). If the
                   connecting user lacks it, have a DBA run{' '}

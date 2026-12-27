@@ -31,7 +31,7 @@ import { TableBlueprintModal, type BlueprintMode } from './TableBlueprintModal';
 import { MissingDriverBanner } from './MissingDriverBanner';
 import { isScriptableObject, objectSourceScript } from '../lib/objectSourceScript';
 import { fetchDbaUtility } from '@/shared/api/schemaApi';
-import { needsSessionPassword } from '@/shared/lib/provider-settings';
+import { needsSessionPassword } from '@/shared/lib/passwordPrompt';
 import {
   dialectSupportsDbaUtility,
   formatBytes,

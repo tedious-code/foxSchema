@@ -9,8 +9,18 @@
 import { EARLY_WARNING_ROW_LIMIT } from '../../modules/utilities/early-warning.limit.js';
 import type { EarlyWarningDialect, EarlyWarningQuery } from '../../modules/utilities/early-warning.types.js';
 
-const scope = (column: string, schema: string): string => (schema ? `${column} = ?` : `${column} NOT LIKE 'SYS%'`);
-const args = (schema: string): unknown[] => (schema ? [schema] : []);
+/** Db2 folds unquoted identifiers to uppercase in SYSCAT.TABLES.TABSCHEMA; double-quoted names keep exact case. */
+const normalizeSchema = (schema: string): string => {
+  const s = schema.trim();
+  if (!s) return '';
+  if (s.length >= 2 && s.startsWith('"') && s.endsWith('"')) return s.slice(1, -1).replace(/""/g, '"');
+  return s.toUpperCase();
+};
+const scope = (column: string, schema: string): string => (normalizeSchema(schema) ? `${column} = ?` : `${column} NOT LIKE 'SYS%'`);
+const args = (schema: string): unknown[] => {
+  const norm = normalizeSchema(schema);
+  return norm ? [norm] : [];
+};
 
 const idCapacity = (schema: string): EarlyWarningQuery => ({
   sql: `

@@ -28,6 +28,8 @@ const CONNECTIONS = [
   { id: 'ms', name: 'MSSQL', dialect: 'mssql', hasPassword: true },
   // Saved without a password: using it asks for one.
   { id: 'db2', name: 'Db2', dialect: 'db2', hasPassword: false },
+  { id: 'crdb', name: 'Cockroach', dialect: 'cockroachdb', hasPassword: false },
+  { id: 'yb', name: 'Yugabyte', dialect: 'yugabytedb', hasPassword: false },
 ];
 
 const destinationsOf = (tabId: string) => {
@@ -187,4 +189,24 @@ describe('a connection used outside the editor', () => {
     expect(destinationsOf(opened)).toEqual(['db2']);
     expect(destinationsOf('t1')).toEqual(['pg']);
   });
+
+  it.each(['crdb', 'yb'])(
+    'allows connecting passwordless saved connection (%s) with an empty session password',
+    (id) => {
+      useSqlEditorStore.getState().toggleConnection(id);
+      expect(useSqlEditorStore.getState().pendingPassword?.id).toBe(id);
+
+      // Submitting an empty password must not be a no-op — it unlocks the
+      // connection as passwordless for this session and adds it as a destination.
+      useSqlEditorStore.getState().submitSessionPassword('');
+      expect(useSqlEditorStore.getState().pendingPassword).toBeNull();
+      expect(destinationsOf('t1')).toEqual(['pg', id]);
+
+      // Toggling off and back on in the same session does not re-prompt.
+      useSqlEditorStore.getState().toggleConnection(id);
+      useSqlEditorStore.getState().toggleConnection(id);
+      expect(useSqlEditorStore.getState().pendingPassword).toBeNull();
+      expect(destinationsOf('t1')).toEqual(['pg', id]);
+    }
+  );
 });

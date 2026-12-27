@@ -1040,7 +1040,10 @@ it on the canvas, not saved, and lets workflows use those connections. Nothing r
 until you save it and start it. A draft starts by hand and uses only steps that read,
 change, check and write records in your databases, or write a CSV file. Add a schedule,
 messages, web requests, secrets or scripts yourself in the designer. A step
-that converts a value with a short expression shows it.
+that converts a value with a short expression shows it. The AI is told to end a data move
+with a check that fails the run when rows are missing. It is drafted like the rest, so
+read it: for a big table it may compare counts only, which rows already in the target
+can hide.
 
 **What the AI can do**
 

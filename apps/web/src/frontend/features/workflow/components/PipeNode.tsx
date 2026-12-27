@@ -159,6 +159,9 @@ export function pipeSummary(
     }
     return parts.join(' · ');
   }
+  if (type === 'transform.foxschema.ai') {
+    return typeof cfg.instruction === 'string' && cfg.instruction.trim() ? cfg.instruction.trim() : null;
+  }
   if (type === 'sink.foxschema.snapshot') {
     const label = typeof cfg.label === 'string' && cfg.label.trim() ? cfg.label.trim() : '';
     const onDrift = cfg.onlyWhenInputNonEmpty === true;

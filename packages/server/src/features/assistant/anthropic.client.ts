@@ -77,8 +77,8 @@ export async function askClaude(request: ModelRequest): Promise<ModelAnswer> {
         // The structure is sent with every turn; the cache makes the repeats cheap.
         cache_control: { type: 'ephemeral' },
         system,
-        tools,
-        tool_choice: mustAnswer ? { type: 'none' } : { type: 'auto', disable_parallel_tool_use: true },
+        // `tool_choice` is refused without tools.
+        ...(tools.length ? { tools, tool_choice: mustAnswer ? { type: 'none' } : { type: 'auto', disable_parallel_tool_use: true } } : {}),
         messages,
         output_config: { effort },
         ...(fallback ? { fallbacks: 'default' } : {}),

@@ -3,7 +3,7 @@
  * Copyright 2024-2026 Huy Phan <huyplb@gmail.com>
  * SPDX-License-Identifier: Apache-2.0
  */
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { useState } from 'react';
 import { DEFAULT_ROLE_PERMISSIONS } from '@foxschema/shared';
@@ -88,6 +88,7 @@ beforeEach(() => {
     busy: false,
     workflowId: 'demo-wf',
     designerDraft: null,
+    incomingDraft: null,
   });
   vi.clearAllMocks();
 });
@@ -172,5 +173,33 @@ describe('WorkflowDesigner stage confirmation dialogs', () => {
     expect((screen.getByTestId('workflow-designer-id') as HTMLInputElement).value).toBe(
       'demo-schema-drift-guard',
     );
+  });
+});
+
+describe('a workflow drafted by the AI', () => {
+  const draft = { id: 'copy-1', name: 'Copy customers', pipelines: [{ id: 'copy', name: 'Copy', pipes: [], edges: [] }] };
+  const arrive = () => act(() => useWorkflowUiStore.getState().setIncomingDraft(draft));
+
+  it('opens unsaved on an untouched canvas', async () => {
+    render(<WorkflowDesigner />);
+    arrive();
+    expect(screen.queryByTestId('workflow-incoming-dialog')).toBeNull();
+    await waitFor(() => expect(useWorkflowUiStore.getState().workflowId).toBe('copy-1'));
+    // Never the same as what was saved: nothing was.
+    expect(useWorkflowUiStore.getState().designerDraft?.savedSnapshot).toBe('');
+    expect(useWorkflowUiStore.getState().incomingDraft).toBeNull();
+  });
+
+  it('asks before it replaces changes that are not saved', async () => {
+    render(<WorkflowDesigner />);
+    arrive();
+    await waitFor(() => expect(useWorkflowUiStore.getState().workflowId).toBe('copy-1'));
+    act(() => useWorkflowUiStore.getState().setIncomingDraft({ ...draft, id: 'copy-2' }));
+    fireEvent.click(await screen.findByTestId('workflow-incoming-keep'));
+    expect(useWorkflowUiStore.getState().workflowId).toBe('copy-1');
+    act(() => useWorkflowUiStore.getState().setIncomingDraft({ ...draft, id: 'copy-2' }));
+    fireEvent.click(await screen.findByTestId('workflow-incoming-open'));
+    await waitFor(() => expect(useWorkflowUiStore.getState().workflowId).toBe('copy-2'));
+    expect(screen.queryByTestId('workflow-incoming-dialog')).toBeNull();
   });
 });

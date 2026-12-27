@@ -43,6 +43,7 @@ interface StoredConfig {
   enabled?: boolean;
   model?: string;
   mayAskForRows?: boolean;
+  workflowsMaySend?: boolean;
   dailyPerPerson?: number;
   dailyTotal?: number;
   dailyTokens?: number;
@@ -91,9 +92,10 @@ export function parseProviderInput(body: unknown): AssistantProviderInput {
 
 /** Checked input: only what the caller sent, each part of the right kind. */
 export function parseSettingsInput(body: unknown): AssistantSettingsInput {
-  const { enabled, apiKey, model, modes, mayAskForRows, dailyPerPerson, dailyTotal, dailyTokens, connectionIds } = (body ?? {}) as Record<string, unknown>;
+  const { enabled, apiKey, model, modes, mayAskForRows, workflowsMaySend, dailyPerPerson, dailyTotal, dailyTokens, connectionIds } = (body ?? {}) as Record<string, unknown>;
   if (enabled !== undefined && typeof enabled !== 'boolean') throw invalid('enabled must be true or false.');
   if (mayAskForRows !== undefined && typeof mayAskForRows !== 'boolean') throw invalid('mayAskForRows must be true or false.');
+  if (workflowsMaySend !== undefined && typeof workflowsMaySend !== 'boolean') throw invalid('workflowsMaySend must be true or false.');
   if (model !== undefined && typeof model !== 'string') throw invalid('Choose one of the listed models.');
   const chosen = (modes ?? {}) as Record<string, unknown>;
   if (typeof chosen !== 'object' || Object.entries(chosen).some(([k, v]) => !MODES.includes(k as 'fast') || typeof v !== 'string')) {
@@ -117,6 +119,7 @@ export function parseSettingsInput(body: unknown): AssistantSettingsInput {
     ...(enabled === undefined ? {} : { enabled }),
     ...(model === undefined ? {} : { model: model as string }),
     ...(mayAskForRows === undefined ? {} : { mayAskForRows }),
+    ...(workflowsMaySend === undefined ? {} : { workflowsMaySend }),
     ...(dailyPerPerson === undefined ? {} : { dailyPerPerson: dailyPerPerson as number }),
     ...(dailyTotal === undefined ? {} : { dailyTotal: dailyTotal as number }),
     ...(dailyTokens === undefined ? {} : { dailyTokens: dailyTokens as number }),
@@ -198,6 +201,7 @@ export class AssistantSettingsStore {
       models,
       others: this.others(config).map(({ key: _key, ...shown }) => shown),
       mayAskForRows: config.mayAskForRows === true,
+      workflowsMaySend: config.workflowsMaySend === true,
       ...limits,
       connections: connections
         .filter((c) => hasSqlDialect(c.dialect))
@@ -260,6 +264,10 @@ export class AssistantSettingsStore {
 
   async mayAskForRows(): Promise<boolean> {
     return (await this.config()).mayAskForRows === true;
+  }
+
+  async workflowsMaySend(): Promise<boolean> {
+    return (await this.config()).workflowsMaySend === true;
   }
 
   /** Where a model is asked, and with which key. */

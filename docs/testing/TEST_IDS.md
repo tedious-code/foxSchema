@@ -8,7 +8,7 @@ or `TestIds` for the same tree with autocomplete. `{name}` marks a part filled i
 time; "in FilterPicker" marks an ID a shared component draws from the prop written here.
 How to write a test with them: [WRITING_E2E.md](WRITING_E2E.md).
 
-Every control has a test ID: **1405** buttons, text boxes, selects and textareas.
+Every control has a test ID: **1412** buttons, text boxes, selects and textareas.
 
 ## access
 
@@ -223,6 +223,7 @@ Every control has a test ID: **1405** buttons, text boxes, selects and textareas
   - `user-drop-selected` · button · Drop
   - `user-edit-selected` · button · Edit
   - `user-error` · div
+  - `user-explain-ai` · button in AskAiButton
   - `user-filter` · input · Filter by name or role…
   - `user-generated-password` · div
   - `user-generated-password-dismiss` · button · Hide the password
@@ -502,6 +503,7 @@ Every control has a test ID: **1405** buttons, text boxes, selects and textareas
 - **TopToolbar** · `app/shell/TopToolbar.tsx`
   - `command-palette-btn` · button · Command palette (⌘K)
   - `toolbar` · header
+  - `toolbar-ai-btn` · button · Ask AI about your databases
   - `toolbar-feedback-btn` · button · Report a bug or send feedback
   - `toolbar-shortcuts-btn` · button · Keyboard shortcuts
   - `toolbar-theme-toggle` · button
@@ -523,6 +525,8 @@ Every control has a test ID: **1405** buttons, text boxes, selects and textareas
 - **AiChoice** · `features/assistant/components/AiChoice.tsx`
   - `sql-ai-choice` · select · AI mode or model
   - `sql-ai-choice-note` · span
+- **AskAiButton** · `features/assistant/components/AskAiButton.tsx`
+  - `{testId}` · button · passed in by the parent
 - **AssistantActivityList** · `features/assistant/components/AssistantActivityList.tsx`
   - `admin-ai-activity` · ul
   - `admin-ai-activity-refresh` · button · Refresh
@@ -531,12 +535,15 @@ Every control has a test ID: **1405** buttons, text boxes, selects and textareas
   - `sql-ai-answer` · p
   - `sql-ai-attach` · button · Add SQL from editor
   - `sql-ai-attached` · div
+  - `sql-ai-attached-report` · pre
   - `sql-ai-attached-sql` · pre
   - `sql-ai-blocked` · p
   - `sql-ai-busy` · p
   - `sql-ai-close` · button · Close AI chat
+  - `sql-ai-connection` · select · Choose a connection
+  - `sql-ai-connections` · p
   - `sql-ai-decline` · button · Don't run
-  - `sql-ai-detach` · button · Remove SQL
+  - `sql-ai-detach` · button · Remove what is attached
   - `sql-ai-elsewhere` · p
   - `sql-ai-error` · textarea
   - `sql-ai-failed` · p
@@ -550,6 +557,7 @@ Every control has a test ID: **1405** buttons, text boxes, selects and textareas
   - `sql-ai-problem` · div
   - `sql-ai-question` · textarea · Message to the AI
   - `sql-ai-quick-{id}` · button
+  - `sql-ai-quick-workflow` · button · Draft a workflow
   - `sql-ai-request` · section · The AI asks to run a query
   - `sql-ai-request-answer` · p
   - `sql-ai-request-sql` · pre
@@ -557,6 +565,7 @@ Every control has a test ID: **1405** buttons, text boxes, selects and textareas
   - `sql-ai-send` · button · Enter. Shift+Enter for a new line
   - `sql-ai-sends` · p
   - `sql-ai-stop` · button · Stop
+  - `sql-ai-too-long` · p
   - `sql-ai-total` · span · Tokens read and written in this chat
   - `sql-ai-used` · p
 - **AssistantSettingsPanel** · `features/assistant/components/AssistantSettingsPanel.tsx`
@@ -573,6 +582,7 @@ Every control has a test ID: **1405** buttons, text boxes, selects and textareas
   - `admin-ai-settings` · div · Other AIs
   - `admin-ai-tokens` · table
   - `admin-ai-used` · p
+  - `admin-ai-workflows` · input
 - **DraftSql** · `features/assistant/components/DraftSql.tsx`
   - `sql-ai-changes` · p
   - `sql-ai-copy` · button · Copy
@@ -580,8 +590,11 @@ Every control has a test ID: **1405** buttons, text boxes, selects and textareas
   - `sql-ai-insert` · button · Insert in editor
   - `sql-ai-new-tab` · button · Open in new tab
   - `sql-ai-replace` · button · Replace in editor
-- **FixWithAiButton** · `features/assistant/components/FixWithAiButton.tsx`
-  - `sql-error-fix-ai` · button · Fix with AI
+- **DraftWorkflow** · `features/assistant/components/DraftWorkflow.tsx`
+  - `sql-ai-workflow` · section
+  - `sql-ai-workflow-links` · p
+  - `sql-ai-workflow-open` · button · Open in designer
+  - `sql-ai-workflow-step` · li
 - **OtherAis** · `features/assistant/components/OtherAis.tsx`
   - `admin-ai-other-{id}` · li
   - `admin-ai-other-cancel` · button · Cancel
@@ -748,6 +761,7 @@ Every control has a test ID: **1405** buttons, text boxes, selects and textareas
   - `migration-complete` · h4
   - `migration-download-pre-migration` · button · Download pre-migration schema snapshot
   - `migration-failed` · h4
+  - `migration-fix-ai` · button in AskAiButton
   - `migration-nothing-ran` · h4
   - `migration-outcome` · p
   - `migration-partial` · h4
@@ -770,6 +784,7 @@ Every control has a test ID: **1405** buttons, text boxes, selects and textareas
   - `migrate-copy-sql` · button
   - `migrate-cross-dialect-migration` · button · Cross-dialect migration — click for a per-object-type breakdown of what's translated vs. flagged for manual review
   - `migrate-download-sql` · button · Download the active migration or rollback SQL as a .sql file
+  - `migrate-explain-ai` · button in AskAiButton
   - `migrate-ignore-case` · input
   - `migrate-include-indexes` · button · Include them
   - `migrate-inline-diff` · button
@@ -1153,6 +1168,7 @@ Every control has a test ID: **1405** buttons, text boxes, selects and textareas
   - `history-run-item` · div
   - `history-select-{id}` · input · Select this record
   - `history-select-all` · button
+  - `migration-history-ask-ai` · button in AskAiButton
   - `migration-history-copy-sql` · button · Copy SQL
   - `migration-history-download-sql` · button · Download .sql
   - `migration-history-filter-status` · select · Filter migrations by status
@@ -1173,6 +1189,7 @@ Every control has a test ID: **1405** buttons, text boxes, selects and textareas
   - `diff-briefing-copy-sql` · button
   - `diff-briefing-download-sql` · button · Download .sql
   - `diff-briefing-empty` · p
+  - `diff-briefing-explain-ai` · button in AskAiButton
   - `diff-briefing-modified` · button in BriefingStat
   - `diff-briefing-open-sql-editor` · button · Open in SQL Editor
   - `diff-briefing-panel` · div · What changed
@@ -1644,6 +1661,7 @@ Every control has a test ID: **1405** buttons, text boxes, selects and textareas
 - **ResultsPanel** · `features/sql-editor/components/ResultsPanel.tsx`
   - `sql-clear-results` · button · Clear results
   - `sql-cred-refresh` · button · Refresh this server
+  - `sql-error-fix-ai` · button in AskAiButton
   - `sql-install-driver-{connectionId}` · button in MissingDriverBanner · Install the driver package on the server
   - `sql-install-driver-{connectionId}-banner` · div in MissingDriverBanner
   - `sql-layout-by-credential` · button · By credential — statements stacked vertically
@@ -2121,6 +2139,7 @@ Every control has a test ID: **1405** buttons, text boxes, selects and textareas
   - `dba-scorecard-close` · button · Close
   - `dba-scorecard-connection` · select
   - `dba-scorecard-copy-md` · button
+  - `dba-scorecard-explain-ai` · button in AskAiButton
   - `dba-scorecard-export-html` · button · Export HTML
   - `dba-scorecard-export-json` · button · Export JSON
   - `dba-scorecard-export-md` · button · Export Markdown
@@ -2300,6 +2319,7 @@ Every control has a test ID: **1405** buttons, text boxes, selects and textareas
   - `sql-tracer-detail-text` · pre
   - `sql-tracer-empty` · p
   - `sql-tracer-error` · p
+  - `sql-tracer-explain-ai` · button in AskAiButton
   - `sql-tracer-filter` · input · Text, user, client…
   - `sql-tracer-mode` · select · Fox activity Live (engine sessions)
   - `sql-tracer-open-editor` · button · Open in editor
@@ -2316,6 +2336,7 @@ Every control has a test ID: **1405** buttons, text boxes, selects and textareas
   - `top-sql-connection-select` · select
   - `top-sql-copy-{id}` · button
   - `top-sql-error-banner` · div
+  - `top-sql-explain-ai` · button in AskAiButton
   - `top-sql-kpi-strip` · div
   - `top-sql-limit-select` · select
   - `top-sql-open-editor-{id}` · button · Open in SQL Editor
@@ -2494,6 +2515,17 @@ Every control has a test ID: **1405** buttons, text boxes, selects and textareas
   - `workflow-execution-pipe-{value}` · button
   - `workflow-execution-run-test` · Button
   - `workflow-execution-toggle-collapse` · button
+- **FoxSchemaAskAiEditor** · `features/workflow/components/FoxSchemaAskAiEditor.tsx`
+  - `foxschema-ask-ai-connection-backdrop` · div in FilterPicker
+  - `foxschema-ask-ai-connection-clear` · button in FilterPicker
+  - `foxschema-ask-ai-connection-filter` · input in FilterPicker
+  - `foxschema-ask-ai-connection-group-{group}` · div in FilterPicker
+  - `foxschema-ask-ai-connection-option-{id}` · data in SavedConnectionPicker
+  - `foxschema-ask-ai-connection-trigger` · button in FilterPicker
+  - `workflow-ask-ai-instruction` · textarea · What to do with the records
+  - `workflow-ask-ai-max-records` · Input · Records to send
+  - `workflow-ask-ai-mode` · select · Mode
+  - `workflow-ask-ai-secret-error` · div
 - **FoxSchemaCompareEditor** · `features/workflow/components/FoxSchemaCompareEditor.tsx`
   - `foxschema-compare-source-connection-backdrop` · div in FilterPicker · Filter by name, dialect, host…
   - `foxschema-compare-source-connection-clear` · button in FilterPicker · Filter by name, dialect, host…
@@ -2514,12 +2546,12 @@ Every control has a test ID: **1405** buttons, text boxes, selects and textareas
   - `workflow-foxschema-compare-swap` · Button · Swap source and target connections
   - `workflow-foxschema-compare-target-schema` · Input · Target schema override
 - **FoxSchemaSnapshotEditor** · `features/workflow/components/FoxSchemaSnapshotEditor.tsx`
-  - `foxschema-snapshot-connection-backdrop` · div in FilterPicker · Filter by name, dialect, host…
-  - `foxschema-snapshot-connection-clear` · button in FilterPicker · Filter by name, dialect, host…
-  - `foxschema-snapshot-connection-filter` · input in FilterPicker · Filter by name, dialect, host…
-  - `foxschema-snapshot-connection-group-{group}` · div in FilterPicker · Filter by name, dialect, host…
-  - `foxschema-snapshot-connection-option-{id}` · data
-  - `foxschema-snapshot-connection-trigger` · button in FilterPicker · Filter by name, dialect, host…
+  - `foxschema-snapshot-connection-backdrop` · div in FilterPicker
+  - `foxschema-snapshot-connection-clear` · button in FilterPicker
+  - `foxschema-snapshot-connection-filter` · input in FilterPicker
+  - `foxschema-snapshot-connection-group-{group}` · div in FilterPicker
+  - `foxschema-snapshot-connection-option-{id}` · data in SavedConnectionPicker
+  - `foxschema-snapshot-connection-trigger` · button in FilterPicker
   - `workflow-foxschema-snapshot-label` · Input · Snapshot label
   - `workflow-foxschema-snapshot-label-secret-error` · div
   - `workflow-foxschema-snapshot-note` · textarea · Snapshot note
@@ -2689,6 +2721,8 @@ Every control has a test ID: **1405** buttons, text boxes, selects and textareas
   - `workflow-runs-filter-workflow` · Select
   - `workflow-runs-live` · input
   - `workflow-runs-problems-only` · input
+- **SavedConnectionPicker** · `features/workflow/components/SavedConnectionPicker.tsx`
+  - `{testId}-option-{id}` · data · passed in by the parent
 - **SortPipeEditor** · `features/workflow/components/SortPipeEditor.tsx`
   - `workflow-sort-add-key` · Button
   - `workflow-sort-case-insensitive` · input
@@ -2835,6 +2869,9 @@ Every control has a test ID: **1405** buttons, text boxes, selects and textareas
   - `workflow-extract-stage-confirm` · Button
   - `workflow-extract-stage-dialog` · div · Extract &ldquo; &rdquo; to a reusable workflow
   - `workflow-extract-stage-id` · Input · reusable-workflow-id
+  - `workflow-incoming-dialog` · div · Replace &ldquo; &rdquo; on the canvas?
+  - `workflow-incoming-keep` · Button
+  - `workflow-incoming-open` · Button
 - **WorkflowLogPanel** · `features/workflow/components/WorkflowLogPanel.tsx`
   - `workflow-logs` · div · Log ·
   - `workflow-logs-all-events-{id}` · input

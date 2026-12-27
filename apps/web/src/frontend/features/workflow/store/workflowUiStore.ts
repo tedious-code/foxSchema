@@ -51,12 +51,15 @@ interface WorkflowUiState {
   logsWorkflowId: string | null;
   /** Last designer canvas state kept across top-level route switches. */
   designerDraft: DesignerDraft | null;
+  /** A workflow drafted elsewhere, until the designer takes it. */
+  incomingDraft: Record<string, unknown> | null;
   setView: (view: WorkflowPane) => void;
   /** Open one workflow's log. */
   openLogs: (workflowId: string) => void;
   setBusy: (busy: boolean) => void;
   setWorkflowId: (id: string) => void;
   setDesignerDraft: (draft: DesignerDraft | null) => void;
+  setIncomingDraft: (draft: Record<string, unknown> | null) => void;
 }
 
 export const useWorkflowUiStore = create<WorkflowUiState>((set) => ({
@@ -65,9 +68,11 @@ export const useWorkflowUiStore = create<WorkflowUiState>((set) => ({
   workflowId: 'my-workflow',
   logsWorkflowId: null,
   designerDraft: null,
+  incomingDraft: null,
   setView: (view) => set({ view }),
   openLogs: (logsWorkflowId) => set({ view: 'logs', logsWorkflowId }),
   setBusy: (busy) => set({ busy }),
   setWorkflowId: (workflowId) => set({ workflowId }),
   setDesignerDraft: (designerDraft) => set({ designerDraft }),
+  setIncomingDraft: (incomingDraft) => set({ incomingDraft }),
 }));

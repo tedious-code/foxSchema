@@ -131,8 +131,8 @@ function isConnectionAllowed(allowed: ReadonlySet<string>, connectionId: string)
 }
 
 /**
- * A `FoxSchemaBridge` view scoped to one pipe: `compareSchemas` and
- * `captureSnapshot` may only touch connection IDs referenced in that pipe's
+ * A `FoxSchemaBridge` view scoped to one pipe: `compareSchemas`,
+ * `captureSnapshot` and `askAi` may only touch connection IDs referenced in that pipe's
  * own definition (`credentialIdsFor(pipe)`).
  */
 export function scopeFoxSchemaBridgeToPipe(
@@ -155,6 +155,10 @@ export function scopeFoxSchemaBridgeToPipe(
     async captureSnapshot(input) {
       assertConnectionAllowed(input.connectionId);
       return bridge.captureSnapshot(input);
+    },
+    async askAi(input) {
+      assertConnectionAllowed(input.connectionId);
+      return bridge.askAi(input);
     },
   };
 }

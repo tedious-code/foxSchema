@@ -19,9 +19,9 @@ export type Level = (typeof LEVELS)[number];
 const EFFORT: Record<Level | 'fast', Effort> = { fast: 'low', save: 'medium', standard: 'medium', deep: 'high' };
 const HARD = /\b(slow|faster|optimi[sz]\w*|performance|deadlocks?|execution plan|query plan|refactor\w*|normali[sz]\w*|race condition)\b/i;
 
-export function levelFor({ text = '', sql = '', error }: Pick<AssistantMessage, 'text' | 'sql' | 'error'>): Level {
+export function levelFor({ text = '', sql = '', error, report }: Pick<AssistantMessage, 'text' | 'sql' | 'error' | 'report'>): Level {
   if (HARD.test(text) || sql.length > 4_000) return 'deep';
-  return error || sql || text.length > 300 ? 'standard' : 'save';
+  return error || sql || report || /\bworkflows?\b/i.test(text) || text.length > 300 ? 'standard' : 'save';
 }
 
 /** Which AI a model belongs to. Not its name: that can be given to another one later. */
@@ -36,7 +36,7 @@ export interface Picked {
 
 export function pickModel(
   choice: string,
-  message: Pick<AssistantMessage, 'text' | 'sql' | 'error'>,
+  message: Pick<AssistantMessage, 'text' | 'sql' | 'error' | 'report'>,
   models: AssistantModes & { standard: string },
   before?: Level
 ): Picked {

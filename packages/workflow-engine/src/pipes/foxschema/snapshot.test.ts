@@ -81,6 +81,7 @@ describe('sink.foxschema.snapshot', () => {
     }));
     const bridge: FoxSchemaBridge = {
       compareSchemas: vi.fn(),
+      askAi: vi.fn(),
       captureSnapshot,
     };
 
@@ -133,6 +134,7 @@ describe('sink.foxschema.snapshot', () => {
     const captureSnapshot = vi.fn<FoxSchemaBridge['captureSnapshot']>();
     const bridge: FoxSchemaBridge = {
       compareSchemas: vi.fn(),
+      askAi: vi.fn(),
       captureSnapshot,
     };
 

@@ -1100,7 +1100,7 @@ export class ProbePipe {
       databasePath: persistedDbPath,
       encryptionKey: process.env.FOXFLOW_ENCRYPTION_KEY!,
       resolveFoxSchemaConnection: async () => undefined,
-      foxschema: { compareSchemas, captureSnapshot },
+      foxschema: { compareSchemas, captureSnapshot, askAi: vi.fn() },
       loadRuntimeConfig: async () => runtimeSettings('enabled').runtimeConfig,
     });
 

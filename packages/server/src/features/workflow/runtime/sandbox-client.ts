@@ -13,6 +13,8 @@ import * as z from 'zod';
 import { assertSafeSqliteSql } from '@foxschema/sql';
 import { linkedConnectionId, type EngineRuntimeConfig } from '@foxschema/shared';
 import {
+  ASK_AI_MAX_INSTRUCTION,
+  ASK_AI_MAX_RECORDS,
   NATIVE_ADDON_SQL_DIALECTS,
   SandboxError,
   SandboxTimeoutError,
@@ -86,6 +88,16 @@ export const foxschemaSnapshotParamsSchema = z
     schema: z.string().min(1).max(256).optional(),
     label: z.string().max(120).optional(),
     note: z.string().max(4000).optional(),
+  })
+  .strict();
+
+export const foxschemaAskAiParamsSchema = z
+  .object({
+    connectionId: z.string().min(1).max(256),
+    instruction: z.string().min(1).max(ASK_AI_MAX_INSTRUCTION),
+    records: z.array(z.record(z.string(), z.unknown())).min(1).max(ASK_AI_MAX_RECORDS),
+    total: z.number().int().min(1),
+    mode: z.enum(['save', 'standard', 'deep']),
   })
   .strict();
 
@@ -435,6 +447,15 @@ export class WorkflowSandboxClient implements WorkflowEngineBackend {
         await this.assertFoxSchemaConnectionAllowed(parsed.connectionId);
         result = await this.runBoundedFoxSchemaCall((signal) =>
           this.options.foxschema!.captureSnapshot({ ...parsed, signal }),
+        );
+      } else if (method === 'foxschemaAskAi') {
+        if (!this.options.foxschema) {
+          throw new Error('FoxSchema host bridge is not configured on this server');
+        }
+        const parsed = foxschemaAskAiParamsSchema.parse(params);
+        await this.assertFoxSchemaConnectionAllowed(parsed.connectionId);
+        result = await this.runBoundedFoxSchemaCall((signal) =>
+          this.options.foxschema!.askAi({ ...parsed, signal }),
         );
       } else {
         throw new Error(`Unsupported reverse RPC method: ${String(method)}`);

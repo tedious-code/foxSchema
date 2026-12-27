@@ -148,7 +148,7 @@ Transform, Logic, Output** — and every label is unique
 |-------|--------|
 | Trigger | Manual, Schedule (run the workflow, call an HTTP endpoint, or **SQL execute**), Webhook, Parent Workflow; Trigger payload |
 | Source | SQL query (any FoxSchema dialect); **DB watermark poll** (`source.trigger.db-poll`); HTTP API, HTTP Multi; CSV file, JSON file, Text file; **Schema compare** (`source.foxschema.compare`) |
-| Transform | Map fields, Merge, Split, Script, **Deduplicate** (`transform.dedupe`), **Aggregate** (`transform.aggregate`), **Redact PII** (`transform.redact`), **Sort & Top-N** (`transform.sort`); HTTP lookup; **SQL lookup** (`transform.db.lookup`); Verify |
+| Transform | Map fields, Merge, Split, Script, **Deduplicate** (`transform.dedupe`), **Aggregate** (`transform.aggregate`), **Redact PII** (`transform.redact`), **Sort & Top-N** (`transform.sort`); **Ask AI** (`transform.foxschema.ai`); HTTP lookup; **SQL lookup** (`transform.db.lookup`); Verify |
 | Logic | Condition, **Switch router** (`logic.switch`), Loop, Sub-workflow; Ask a person |
 | Output | SQL write (any dialect); Send HTTP request, Workflow response; Write CSV file, **Write JSON file** (`sink.file.json`); Send email, Send SMS, **Send chat alert** (`sink.notify.chat`); **Capture snapshot** (`sink.foxschema.snapshot`) |
 | *Advanced* (palette toggle) | PostgreSQL / MySQL: stream table (resumable keyset paging) and load table (exactly-once batch claims) |
@@ -221,6 +221,22 @@ Compare emits a drift summary (default: nothing when schemas match) or one
 record per change; optional generated SQL. Snapshot captures Lokee Weave at
 most once per workflow run; `label` / `note` may use `{{vars.*}}` /
 `{{workflow.*}}` / `{{run.id}}`, never `{{secrets.*}}`.
+
+<a id="ask-ai"></a>
+**Ask AI** (`transform.foxschema.ai`) asks the [AI assistant](user-guide.md#ask-ai)
+one question about the whole input and hands on one record: `answer`, `model`,
+`recordsSent` and `recordsTotal`. Put it before **Send chat alert** to explain a drift
+or a report in plain words. It uses the same bridge, and Fox refuses it unless an
+admin turned the assistant on, allowed this connection for it, and turned on **Let
+workflows send records to the AI**. It sends the first records only (20 by default,
+at most 50, about 20,000 characters in all, 300 a value), counts against the daily
+limits of whoever lent the connection, and is listed in the AI's activity. The
+records can come from any step, so the connection it names does not limit what is
+sent. No records: no question. A dry run skips it. Do not let the answer decide what
+is written: it can be wrong, and text in your data can steer it.
+
+The assistant can also [draft a workflow](user-guide.md#ask-ai). The steps it may use
+are an allow-list in `packages/server/src/features/assistant/workflow-draft.ts`.
 
 Picking a saved connection in a SQL pipe **grants** it: FoxSchema records
 `workflow_connection_grants` and the engine credential id `foxschema-{connectionId}`.

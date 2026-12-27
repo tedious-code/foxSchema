@@ -123,6 +123,7 @@ describe('source.foxschema.compare', () => {
     const bridge: FoxSchemaBridge = {
       compareSchemas,
       captureSnapshot: vi.fn(),
+      askAi: vi.fn(),
     };
 
     const pipe = new FoxSchemaCompareSourcePipe();
@@ -171,6 +172,7 @@ describe('source.foxschema.compare', () => {
     const bridge: FoxSchemaBridge = {
       compareSchemas: vi.fn(async () => driftResult),
       captureSnapshot: vi.fn(),
+      askAi: vi.fn(),
     };
 
     const pipe = new FoxSchemaCompareSourcePipe();
@@ -207,7 +209,7 @@ describe('source.foxschema.compare', () => {
   it('scopes FoxSchemaBridge and infrastructure.secrets to the pipe definition inside PipelineExecutor', async () => {
     const compareSchemas = vi.fn<FoxSchemaBridge['compareSchemas']>(async () => driftResult);
     const captureSnapshot = vi.fn<FoxSchemaBridge['captureSnapshot']>();
-    const rawBridge: FoxSchemaBridge = { compareSchemas, captureSnapshot };
+    const rawBridge: FoxSchemaBridge = { compareSchemas, captureSnapshot, askAi: vi.fn() };
 
     // Direct unit check on scopeFoxSchemaBridgeToPipe
     const scoped = scopeFoxSchemaBridgeToPipe(rawBridge, {

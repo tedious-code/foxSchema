@@ -168,9 +168,29 @@ export const AssistantSettingsPanel: React.FC = () => {
           Let the AI ask to read rows
         </label>
         <p className="text-[11px] leading-snug text-slate-400">
-          Off, no row ever goes to an AI. On, the AI may show a person one SELECT at a time and ask to run it. Each one
+          Off, the chat never sends a row to an AI. On, the AI may show a person one SELECT at a time and ask to run it. Each one
           needs that person&apos;s click, runs once, and sends at most 50 rows. A chat keeps the setting it began with, but
           turning this off stops new queries at once.
+        </p>
+        <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-bold text-slate-200">
+          <input
+            type="checkbox"
+            data-testid="admin-ai-workflows"
+            checked={settings.workflowsMaySend}
+            disabled={busy}
+            onChange={(e) =>
+              void save(
+                { workflowsMaySend: e.target.checked },
+                e.target.checked ? 'Workflows may now send records to the AI.' : 'Workflows may no longer send records to the AI.'
+              )
+            }
+          />
+          Let workflows send records to the AI
+        </label>
+        <p className="text-[11px] leading-snug text-slate-400">
+          For the Ask AI step. Nobody is asked while a workflow runs: each run sends up to 50 records of the step before
+          it, whatever they hold and wherever they came from. It counts against the limits below, for the person who let
+          workflows use the connection.
         </p>
       </section>
 

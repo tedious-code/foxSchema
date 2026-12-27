@@ -17,8 +17,9 @@ const LONG_LINE = 80;
 export const DraftSql: React.FC<{
   sql: string;
   changes: boolean;
-  layOut: (sql: string) => Promise<string>;
-  onInsert: (sql: string) => void;
+  layOut?: (sql: string) => Promise<string>;
+  /** Absent where there is no editor on screen. */
+  onInsert?: (sql: string) => void;
   /** Swap the SQL this came from; null when there is none to swap. */
   onReplace: ((sql: string) => void) | null;
   onNewTab: (sql: string) => void;
@@ -26,7 +27,7 @@ export const DraftSql: React.FC<{
 }> = ({ sql, changes, layOut, onInsert, onReplace, onNewTab, onCopy }) => {
   const [draft, setDraft] = useState(sql);
   useEffect(() => {
-    if (sql.length <= LONG_LINE || sql.includes('\n')) return;
+    if (!layOut || sql.length <= LONG_LINE || sql.includes('\n')) return;
     let gone = false;
     layOut(sql).then(
       (text) => !gone && setDraft(text),
@@ -59,9 +60,11 @@ export const DraftSql: React.FC<{
             Replace in editor
           </button>
         ) : (
-          <button type="button" data-testid="sql-ai-insert" className={buttonCls} onClick={() => onInsert(draft)}>
-            Insert in editor
-          </button>
+          onInsert && (
+            <button type="button" data-testid="sql-ai-insert" className={buttonCls} onClick={() => onInsert(draft)}>
+              Insert in editor
+            </button>
+          )
         )}
         <button type="button" data-testid="sql-ai-new-tab" className={buttonCls} onClick={() => onNewTab(draft)}>
           Open in new tab

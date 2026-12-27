@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { useSyncStore } from '@/features/compare/state/useSyncStore';
 import { useShallow } from 'zustand/react/shallow';
+import { AskAiButton, useAssistant } from '@/features/assistant';
+import { FIX_MIGRATION, describeRun, otherSchema, runErrors } from '../lib/targetQuestion';
 import { RefreshCw, CheckCircle2, XCircle, Circle, AlertCircle, Download, X, Undo2, SkipForward, MinusCircle, ChevronDown, ChevronUp } from 'lucide-react';
 
 const fileSafe = (s?: string) => (s ?? '').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'unknown';
@@ -47,6 +49,9 @@ export const MigrationProgressPanel: React.FC = () => {
     }))
   );
 
+  const targetId = useSyncStore((s) => s.selectedTargetConnectionId);
+  // The chat's Send button is where this panel floats.
+  const aiOpen = useAssistant((s) => s.status.enabled && s.open);
   const [collapsed, setCollapsed] = useState(false);
   // A new run (or a cleared one) opens expanded again.
   const hasProgress = migrationProgress.length > 0;
@@ -75,6 +80,14 @@ export const MigrationProgressPanel: React.FC = () => {
     ...migrationSkipped.map((o) => ({ ...o, status: 'SKIPPED' as const, error: o.reason })),
   ];
 
+  const outcome = migrationRolledBack
+    ? 'All changes were rolled back; the target is unchanged.'
+    : migrationCommittedSteps.length > 0
+      ? `Partly applied. Committed: ${migrationCommittedSteps.map((s) => `${s.action} ${s.objectName}`).join(', ')}.`
+      : runError
+        ? 'It failed, and a rollback could not be confirmed.'
+        : `${deployedCount} steps were applied and committed; the failed ones were skipped.`;
+
   const downloadSnapshot = () => {
     if (!snapshotDdl) return;
     const url = URL.createObjectURL(new Blob([snapshotDdl], { type: 'text/sql' }));
@@ -87,7 +100,7 @@ export const MigrationProgressPanel: React.FC = () => {
   };
 
   return (
-    <div data-testid="migration-progress-panel" className={`fixed bottom-6 right-6 ${collapsed ? 'w-auto' : 'w-[380px]'} max-h-[60vh] flex flex-col bg-slate-900/95 border border-slate-700 rounded-xl shadow-2xl backdrop-blur-md z-50 overflow-hidden`}>
+    <div data-testid="migration-progress-panel" className={`fixed bottom-6 ${aiOpen ? 'left-20' : 'right-6'} ${collapsed ? 'w-auto' : 'w-[380px]'} max-h-[60vh] flex flex-col bg-slate-900/95 border border-slate-700 rounded-xl shadow-2xl backdrop-blur-md z-50 overflow-hidden`}>
       <div className={`flex items-center justify-between gap-3 px-4 py-3 bg-slate-950/60 ${collapsed ? '' : 'border-b border-slate-800'}`}>
         <h4
           data-testid={isMigrating ? 'migration-running' : runError ? 'migration-failed' : partial ? 'migration-partial' : nothingRan ? 'migration-nothing-ran' : 'migration-complete'}
@@ -186,6 +199,26 @@ export const MigrationProgressPanel: React.FC = () => {
             </div>
           ))}
         </div>
+
+        {!isMigrating && (runError || failedCount > 0) && (
+          <div className="border-t border-slate-800 px-4 py-2 empty:hidden">
+            <AskAiButton
+              data-testid="migration-fix-ai"
+              label="Fix with AI"
+              connectionId={targetId}
+              question={() => {
+                const { generatedSql, connections } = useSyncStore.getState();
+                return {
+                  ...(generatedSql ? { sql: generatedSql } : {}),
+                  report: describeRun(rows, outcome),
+                  error: runErrors(rows, migrationError),
+                  text: FIX_MIGRATION,
+                  ...otherSchema(connections, targetId, targetConfig.schema),
+                };
+              }}
+            />
+          </div>
+        )}
 
         {!isMigrating && runError && (
           <div className="px-4 py-3 border-t border-slate-800 bg-rose-950/30 flex items-start gap-2">

@@ -3,40 +3,50 @@
  * Copyright 2024-2026 Huy Phan <huyplb@gmail.com>
  * SPDX-License-Identifier: Apache-2.0
  *
- * Whether the assistant is on, and the panel's open state. The editor's toolbar
- * and the "Fix with AI" button under a failed statement both open the panel.
+ * Whether the assistant is on, and the panel's open state. The toolbars open
+ * the panel, and so does an "Ask AI" button beside what a screen shows.
  */
 import { create } from 'zustand';
 import type { AssistantStatus } from '@foxschema/shared';
 import { useAuthStore } from '@/platform/authStore';
 import { fetchAssistantStatus } from '../api/assistantApi';
 
-/** A statement that failed, as the results show it. */
-export interface FailedStatement {
+/** What a screen puts in the panel. The person sees it there first, and sends it or not. */
+export interface Question {
   connectionId: string;
-  sql: string;
-  error: string;
+  /** Only when it is not the connection's own. */
+  schema?: string;
+  text?: string;
+  sql?: string;
+  error?: string;
+  /** What the screen shows, such as a health report. */
+  report?: string;
 }
+
+type OpenWorkflow = (document: Record<string, unknown>, connections: ReadonlyArray<{ id: string; name: string }>) => Promise<void>;
 
 const OFF: AssistantStatus = { enabled: false, connectionIds: [], models: [], modes: { fast: '', save: '', deep: '', standard: '' } };
 
 interface AssistantState {
   status: AssistantStatus;
   open: boolean;
-  /** What "Fix with AI" was clicked on, until the panel takes it. */
-  failed: FailedStatement | null;
+  /** What an "Ask AI" button was clicked on, until the panel takes it. */
+  asked: Question | null;
+  /** Shows a drafted workflow in the designer. The shell sets it: this feature does not know that one. */
+  openWorkflow: OpenWorkflow | null;
   load: () => Promise<void>;
   toggle: () => void;
   close: () => void;
-  fix: (failed: FailedStatement) => void;
-  /** The panel has put the failed statement in its box. */
+  ask: (question: Question) => void;
+  /** The panel has put the question in its box. */
   taken: () => void;
 }
 
 export const useAssistant = create<AssistantState>((set) => ({
   status: OFF,
   open: false,
-  failed: null,
+  asked: null,
+  openWorkflow: null,
   load: async () => {
     const { can } = useAuthStore.getState();
     // The server asks for the same. The Demo role (no `app.write`) may not spend the owner's key.
@@ -45,8 +55,8 @@ export const useAssistant = create<AssistantState>((set) => ({
     const status = await fetchAssistantStatus().catch(() => OFF);
     set(status.enabled ? { status } : { status, open: false });
   },
-  toggle: () => set((s) => ({ open: !s.open, failed: null })),
-  close: () => set({ open: false, failed: null }),
-  fix: (failed) => set({ open: true, failed }),
-  taken: () => set({ failed: null }),
+  toggle: () => set((s) => ({ open: !s.open, asked: null })),
+  close: () => set({ open: false, asked: null }),
+  ask: (asked) => set({ open: true, asked }),
+  taken: () => set({ asked: null }),
 }));

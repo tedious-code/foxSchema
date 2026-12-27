@@ -22,6 +22,7 @@ import {
   Search,
   X,
 } from 'lucide-react';
+import { AskAiButton } from '@/features/assistant';
 import { useSyncStore } from '@/features/compare';
 import { useSqlEditorStore } from '@/features/sql-editor/state';
 import { useUiStore } from '@/platform/uiStore';
@@ -645,6 +646,15 @@ export const TopSqlProfilerModal: React.FC<Props> = ({
                                 <FileCode2 className="h-3.5 w-3.5" />
                                 Open in SQL Editor
                               </button>
+                              <AskAiButton
+                                data-testid="top-sql-explain-ai"
+                                connectionId={connectionId}
+                                onAsk={embedded ? undefined : onClose}
+                                question={() => ({
+                                  sql: row.query,
+                                  text: `Make this faster. It ran ${row.calls.toLocaleString()} times, ${row.meanTimeMs.toFixed(1)} ms on average. Use the indexes in the structure, and say which one would help if none does.`,
+                                })}
+                              />
                             </div>
                           </div>
                         </div>

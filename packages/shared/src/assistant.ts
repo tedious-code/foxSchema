@@ -12,6 +12,7 @@
 export const ASSISTANT_MAX_QUESTION = 4_000;
 export const ASSISTANT_MAX_SQL = 50_000;
 export const ASSISTANT_MAX_ERROR = 4_000;
+export const ASSISTANT_MAX_REPORT = 50_000;
 /** Messages and answers in any 24 hours, until an admin sets other numbers. */
 export const ASSISTANT_DAILY_PER_PERSON = 100;
 export const ASSISTANT_DAILY_TOTAL = 500;
@@ -74,9 +75,13 @@ export interface AssistantMessage {
   /** Session password of a connection saved without one. */
   password?: string;
   text?: string;
-  /** SQL from the editor, and the error it failed with. */
+  /** The schema a new chat is about, when it is not the connection's own. */
+  schema?: string;
+  /** SQL from the editor or another screen, and the error it failed with. */
   sql?: string;
   error?: string;
+  /** What a Fox screen shows, such as a health report. */
+  report?: string;
   /** A mode or a model's id; `auto` when left out. */
   choice?: string;
 }
@@ -94,7 +99,11 @@ export type AssistantItem =
   /** Drafted SQL. `changes`: it would change data, structure or privileges. */
   | { kind: 'sql'; sql: string; changes: boolean }
   /** The structure of these tables was sent. */
-  | { kind: 'looked'; tables: string[]; leftOut: number }
+  | { kind: 'looked'; tables: string[]; leftOut: number; /** When it is not the chat's own. */ connection?: string }
+  /** The names of these connections were sent, for a workflow. */
+  | { kind: 'connections'; names: string[] }
+  /** A workflow the AI drafted and Fox checked. It is not saved, and nothing has run. */
+  | { kind: 'workflow'; name: string; document: Record<string, unknown>; steps: AssistantWorkflowStep[]; connections: Array<{ id: string; name: string }> }
   /** The AI asks to run this and read the rows. Nothing has run. */
   | {
       kind: 'request';
@@ -115,6 +124,20 @@ export type AssistantItem =
   | { kind: 'rows'; columns: string[]; rows: string[][]; more: boolean; sentTo: string }
   /** An allowed query failed. */
   | { kind: 'failed'; error: string };
+
+export interface AssistantWorkflowStep {
+  /** What the AI says it does. */
+  what: string;
+  type: string;
+  connection?: string;
+  /** The table or file it writes. */
+  into?: string;
+  sql?: string;
+  /** Code it runs on a value, as `column = expression`. */
+  code?: string[];
+  /** It would change data or structure. */
+  changes: boolean;
+}
 
 /** What one answer took. `input` includes `cached`, which costs less. */
 export interface AssistantUsed {
@@ -171,6 +194,8 @@ export interface AssistantSettings {
   model: string;
   /** The AI may ask a person to run a query and read its rows. Off by default. */
   mayAskForRows: boolean;
+  /** A workflow's AI step may send the records that reach it. Off by default. */
+  workflowsMaySend: boolean;
   /** Messages and answers in any 24 hours, for one person and for this whole install. */
   dailyPerPerson: number;
   dailyTotal: number;
@@ -195,6 +220,7 @@ export interface AssistantSettingsInput {
   apiKey?: string;
   model?: string;
   mayAskForRows?: boolean;
+  workflowsMaySend?: boolean;
   dailyPerPerson?: number;
   dailyTotal?: number;
   dailyTokens?: number;

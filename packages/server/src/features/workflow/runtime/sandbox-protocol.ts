@@ -67,7 +67,8 @@ export type ChildReverseRpcMethod =
   | 'sqlTx'
   | 'sqlClose'
   | 'foxschemaCompare'
-  | 'foxschemaSnapshot';
+  | 'foxschemaSnapshot'
+  | 'foxschemaAskAi';
 
 export interface RunScriptSandboxParams {
   body: string;

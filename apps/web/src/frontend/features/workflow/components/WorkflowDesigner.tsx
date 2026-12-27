@@ -198,6 +198,12 @@ const DEFAULT_PIPE_CONFIGS: Record<string, Record<string, unknown>> = {
     label: '{{workflow.name}} ({{run.id}})',
     onlyWhenInputNonEmpty: false,
   },
+  'transform.foxschema.ai': {
+    connectionId: '',
+    instruction: 'Say in three short sentences what stands out in these records.',
+    maxRecords: 20,
+    mode: 'save',
+  },
   'sink.notify.chat': {
     provider: 'slack',
     webhookUrl: '{{secrets.SLACK_WEBHOOK}}',
@@ -1246,6 +1252,26 @@ function Designer() {
     }
   }, [savedSnapshot, toDocument]);
 
+  const incomingDraft = useWorkflowUiStore((state) => state.incomingDraft);
+  const takeDraft = useCallback(() => {
+    const { incomingDraft: draft, setIncomingDraft } = useWorkflowUiStore.getState();
+    setIncomingDraft(null);
+    if (!draft) return;
+    try {
+      applyDocument(draft as SavedWorkflow);
+      // Saved nowhere yet, so there is nothing to be the same as.
+      pendingBaselineRef.current = false;
+      setSavedSnapshot('');
+    } catch (error) {
+      toast.error('Could not open the draft', { description: (error as Error).message });
+    }
+  }, [applyDocument]);
+  // Never over work that is only on the canvas: then the dialog below asks.
+  const draftWaits = incomingDraft !== null && (isDirty || (savedSnapshot === null && nodes.length > 0));
+  useEffect(() => {
+    if (incomingDraft && !draftWaits) takeDraft();
+  }, [incomingDraft, draftWaits, takeDraft]);
+
   useEffect(() => {
     if (!isDirty) return;
     const onBeforeUnload = (event: BeforeUnloadEvent) => {
@@ -1612,6 +1638,35 @@ function Designer() {
           onClose={() => setDependenciesOpen(false)}
         />
       )}
+      {draftWaits &&
+        createPortal(
+          <div className="fox-workflow workflow-modal-backdrop" role="presentation">
+            <div
+              className="workflow-modal-card"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="workflow-incoming-title"
+              data-testid="workflow-incoming-dialog"
+            >
+              <h3 id="workflow-incoming-title">Replace &ldquo;{carried.name ?? workflowId}&rdquo; on the canvas?</h3>
+              <p className="hint">
+                It has changes that are not saved. Opening the AI&rsquo;s draft removes them.
+              </p>
+              <div className="workflow-modal-actions">
+                <Button
+                  data-testid="workflow-incoming-keep"
+                  onClick={() => useWorkflowUiStore.getState().setIncomingDraft(null)}
+                >
+                  Keep mine
+                </Button>
+                <Button variant="danger" data-testid="workflow-incoming-open" onClick={takeDraft}>
+                  Open the draft
+                </Button>
+              </div>
+            </div>
+          </div>,
+          document.body,
+        )}
       {deleteStageOpen && (() => {
         const activeStage = pipelines.find((p) => p.id === activePipelineId);
         const stagePipeCount = pipelineNodeCounts.get(activePipelineId) ?? 0;

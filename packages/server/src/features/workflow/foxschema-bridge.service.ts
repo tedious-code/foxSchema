@@ -4,7 +4,8 @@
  * SPDX-License-Identifier: Apache-2.0
  *
  * Host-side implementation of `FoxSchemaBridge` for FoxSchema-native workflow
- * pipes (`source.foxschema.compare` and `sink.foxschema.snapshot`).
+ * pipes (`source.foxschema.compare`, `sink.foxschema.snapshot` and
+ * `transform.foxschema.ai`).
  *
  * Every connection lookup goes through `WorkflowConnectionGrants.resolveForEngineWithScope`,
  * enforcing grant ownership and strict workspace isolation (cross-workspace
@@ -12,8 +13,11 @@
  */
 import { CompareModule, type ConnectionOptions, type DbObjectType } from '@foxschema/db';
 import { schemaCompareBlocker } from '@foxschema/features';
+import { linkedConnectionId } from '@foxschema/shared';
 import { SqlGeneratorModule, type TableDiff } from '@foxschema/sql';
 import type {
+  FoxSchemaAskAiInput,
+  FoxSchemaAskAiResult,
   FoxSchemaBridge,
   FoxSchemaCompareChange,
   FoxSchemaCompareInput,
@@ -27,6 +31,7 @@ import {
 } from '../../platform/connections/resolve';
 import type { FeatureContext } from '../../platform/feature-module';
 import { redactCredentials } from '../../platform/http/redact';
+import { assistantFor, type AssistantService } from '../assistant';
 import { captureLiveSchemaFor, LokeeWeaveStore, type CaptureLiveSchema } from '../history';
 import type { WorkflowConnectionGrants } from './workflow-connection-grants.service';
 
@@ -88,6 +93,7 @@ export interface FoxSchemaBridgeDeps {
   resolver: Pick<ConnectionResolver, 'loadScopedTables'>;
   captureLiveSchema: CaptureLiveSchema;
   lokee: Pick<LokeeWeaveStore, 'updateVersionMeta'>;
+  assistant: Pick<AssistantService, 'askForWorkflow'>;
   compareModule?: CompareModule;
   sqlGenerator?: SqlGeneratorModule;
 }
@@ -294,6 +300,22 @@ export function createFoxSchemaBridge(deps: FoxSchemaBridgeDeps): FoxSchemaBridg
         throw sanitizeBridgeError(error);
       }
     },
+
+    async askAi({ connectionId, ...question }: FoxSchemaAskAiInput): Promise<FoxSchemaAskAiResult> {
+      try {
+        const lent = await deps.grants.resolveForEngineWithScope(connectionId);
+        // Someone demoted or deactivated since lending it lends no question either.
+        if (!lent || !lent.sqlCategories.includes('read')) {
+          throw new Error(`Connection "${connectionId}" is not granted to workflows or was not found`);
+        }
+        return await deps.assistant.askForWorkflow(lent.scope, {
+          connectionId: linkedConnectionId(connectionId) ?? connectionId,
+          ...question,
+        });
+      } catch (error) {
+        throw sanitizeBridgeError(error);
+      }
+    },
   };
 }
 
@@ -308,5 +330,6 @@ export function createProductionFoxSchemaBridge(
     resolver: featureContext.resolver,
     captureLiveSchema: captureLiveSchemaFor(featureContext, lokee),
     lokee,
+    assistant: assistantFor(featureContext).service,
   });
 }

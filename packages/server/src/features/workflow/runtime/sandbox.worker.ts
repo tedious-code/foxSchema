@@ -20,6 +20,7 @@ import {
   setScriptSandboxDelegate,
   setSqlRunnerDelegate,
   type CreateCredentialInput,
+  type FoxSchemaAskAiResult,
   type FoxSchemaCompareResult,
   type FoxSchemaSnapshotResult,
   type WorkflowDef,
@@ -253,6 +254,7 @@ async function initializeWorker(config: SandboxInitConfig): Promise<void> {
         callParent<FoxSchemaCompareResult>('foxschemaCompare', payload, signal),
       captureSnapshot: async ({ signal, ...payload }) =>
         callParent<FoxSchemaSnapshotResult>('foxschemaSnapshot', payload, signal),
+      askAi: async ({ signal, ...payload }) => callParent<FoxSchemaAskAiResult>('foxschemaAskAi', payload, signal),
     },
   });
 

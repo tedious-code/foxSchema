@@ -3,12 +3,18 @@
 Notes for the next release. At ship time, rename this file to that version's
 `RELEASE_<version>.md` and use it as the GitHub Release body.
 
-## New: an AI chat in the SQL Editor
+## New: an AI chat across Fox
 
-**Ask AI** opens a chat next to the editor. It writes, explains and fixes SQL and
+**Ask AI** opens a chat beside the SQL Editor and every other screen. It writes, explains and fixes SQL and
 answers questions about your tables. It cannot change your data: it drafts, you
 review and run, and Safe mode still asks before a write.
 
+- It explains a migration before you run it, and helps repair one that failed. It also
+  explains the Health Scorecard, slow queries and account SQL.
+- Describe a job, such as moving data, and it drafts a workflow. Fox checks it and opens
+  it in the designer, unsaved. Nothing runs until you say so.
+- A new workflow step, **Ask AI**, explains records in plain words, for example in a
+  drift alert. It is off until an admin allows it.
 - Off until an admin adds an AI in **App users & roles → AI**, turns it on and allows
   each connection. The AI's company bills the key's owner; Fox adds nothing.
 - Works with Claude and with any AI that speaks the OpenAI chat API: OpenAI, Gemini,

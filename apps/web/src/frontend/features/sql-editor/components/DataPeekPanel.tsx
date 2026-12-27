@@ -771,6 +771,7 @@ const PeekGrid: React.FC<{
 
       {tab === 'rows' && entry.result?.ok && (
         <div className="min-h-0 flex flex-col" style={{ height: bodyHeightPx }} data-testid={`data-peek-body-${entry.id}`}>
+          {crud.pendingEditsBar}
           <DataGrid
             result={entry.result}
             exportName={entry.tableName}
@@ -788,6 +789,7 @@ const PeekGrid: React.FC<{
             onLinkClick={onLinkClick}
             selectedRowIndex={crud.selectedRowIndex}
             onSelectRow={crud.onSelectRow}
+            inlineEdit={crud.inlineEdit}
             emphasis
           />
           {inboundLinks.length > 0 && (

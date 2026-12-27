@@ -8,7 +8,7 @@ or `TestIds` for the same tree with autocomplete. `{name}` marks a part filled i
 time; "in FilterPicker" marks an ID a shared component draws from the prop written here.
 How to write a test with them: [WRITING_E2E.md](WRITING_E2E.md).
 
-Every control has a test ID: **1330** buttons, text boxes, selects and textareas.
+Every control has a test ID: **1344** buttons, text boxes, selects and textareas.
 
 ## access
 
@@ -1257,6 +1257,7 @@ Every control has a test ID: **1330** buttons, text boxes, selects and textareas
   - `sql-grid-ctx-inspect-cell` · button · Inspect value…
   - `sql-grid-ctx-open-row` · button · Open row
   - `sql-grid-ctx-pin-col` · button
+  - `sql-grid-ctx-revert-cell` · button · Revert cell edit
   - `sql-grid-error` · div
   - `sql-grid-export-btn` · button · Export CSV
   - `sql-grid-export-csv` · button · Export CSV
@@ -1266,11 +1267,14 @@ Every control has a test ID: **1330** buttons, text boxes, selects and textareas
   - `sql-grid-export-text` · button · Export text (aligned)
   - `sql-grid-export-yaml` · button · Export YAML
   - `sql-grid-filter-toggle` · button · Filter and sort the rows on this page
+  - `sql-grid-inline-input` · input
+  - `sql-grid-inline-null` · button · Set cell to NULL
   - `sql-grid-save-cell-as` · button · Save cell as variable…
   - `sql-grid-save-column-as` · button · Save column as list…
   - `sql-grid-save-name` · input · variable_name
   - `sql-grid-save-result-as` · button · Save result as table…
   - `sql-grid-save-result-as-mode` · button · Save result as table…
+  - `sql-grid-view-mode` · button · Grid \| Record
   - `sql-grid-view-scope` · span
   - `sql-page-next` · button
   - `sql-page-prev` · button · Prev
@@ -1484,6 +1488,13 @@ Every control has a test ID: **1330** buttons, text boxes, selects and textareas
   - `peek-row-select-all-cols` · button · All
   - `peek-row-select-none-cols` · button · None
   - `peek-row-submit` · button · Preview
+- **PendingEditsBar** · `features/sql-editor/components/grid/PendingEditsBar.tsx`
+  - `sql-grid-pending-bar` · div
+  - `sql-grid-pending-commit` · button · Commit ( )
+  - `sql-grid-pending-discard` · button · Discard all pending edits
+  - `sql-grid-pending-error` · div
+  - `sql-grid-pending-preview` · button · Preview SQL
+  - `sql-grid-pending-sql` · div
 - **PendingIndexRow** · `features/sql-editor/components/blueprint/PendingIndexRow.tsx`
   - `blueprint-pending-index-cols-{i}` · div in IndexColumnsLine
   - `blueprint-pending-index-cols-{i}-toggle` · button in IndexColumnsLine
@@ -1493,6 +1504,18 @@ Every control has a test ID: **1330** buttons, text boxes, selects and textareas
   - `blueprint-pk-column-{name}` · input
   - `blueprint-pk-column-down-{name}` · button · Move down in key
   - `blueprint-pk-column-up-{name}` · button · Move up in key
+- **RecordView** · `features/sql-editor/components/grid/RecordView.tsx`
+  - `sql-record-copy-{colIdx}` · button
+  - `sql-record-empty` · div
+  - `sql-record-filter-empty` · div
+  - `sql-record-inspect-{colIdx}` · button
+  - `sql-record-next-row` · button · Next row
+  - `sql-record-prev-row` · button · Previous row
+  - `sql-record-row-indicator` · span
+  - `sql-record-search` · input · Filter columns
+  - `sql-record-search-clear` · button · Clear column filter
+  - `sql-record-search-clear-empty` · button · Clear filter
+  - `sql-record-view` · div
 - **ResultChart** · `features/sql-editor/components/ResultChart.tsx`
   - `{testId}` · div · passed in by the parent
   - `{testId}-bar-{i}` · rect · passed in by the parent

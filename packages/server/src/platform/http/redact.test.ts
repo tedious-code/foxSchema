@@ -56,4 +56,10 @@ describe('redactCredentials', () => {
     const url = 'https://example.com/path?x=1';
     expect(redactCredentials(url)).toBe(url);
   });
+
+  it('stays quick on one long word', () => {
+    const began = performance.now();
+    for (const bit of ['a', 'a.', 'x://a:']) redactCredentials(bit.repeat(50_000 / bit.length));
+    expect(performance.now() - began).toBeLessThan(1_000);
+  });
 });

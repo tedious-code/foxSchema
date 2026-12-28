@@ -159,7 +159,7 @@ describe('the assistant', () => {
     expect(res.json.items).toEqual([
       { kind: 'looked', tables: ['customers', 'orders', 'big_orders', 'many'], leftOut: 0 },
       { kind: 'text', text: 'Lists them.' },
-      { kind: 'sql', sql: 'SELECT id\nFROM customers', changes: false },
+      { kind: 'sql', sql: 'SELECT id\nFROM customers', changes: false, risks: [] },
       { kind: 'text', text: 'Check it.' },
     ]);
     const { url, headers, body } = sent();
@@ -216,10 +216,15 @@ describe('the assistant', () => {
 
   it('marks a draft that changes something, and drops one that would run code or hides text', async () => {
     script(says('```sql\nDELETE FROM orders\n```'));
-    expect((await chat({ text: 'delete' })).json.items[1]).toEqual({ kind: 'sql', sql: 'DELETE FROM orders', changes: true });
+    expect((await chat({ text: 'delete' })).json.items[1]).toEqual({
+      kind: 'sql',
+      sql: 'DELETE FROM orders',
+      changes: true,
+      risks: [{ severity: 'error', message: 'DELETE with no WHERE changes every row of orders.', fix: expect.any(String) }],
+    });
     for (const bad of ['-- @node\nrequire("fs")\n-- @end', 'SELECT 1 \u202e-- x']) {
       script(says(`\`\`\`sql\n${bad}\n\`\`\``));
-      expect(kinds((await chat({ text: 'x' })).json.items)).toEqual(['looked', 'text']);
+      expect(kinds((await chat({ text: 'x' })).json.items)).toEqual(['looked', 'left_out']);
     }
     script(says('```sql\n-- @set n = 1\nSELECT 2\n```'));
     expect(kinds((await chat({ sql: '-- @set n = 1\nSELEC 2', error: 'syntax' })).json.items)).toContain('sql');
@@ -231,6 +236,38 @@ describe('the assistant', () => {
     const text = String(lastSaid()[0]!.text);
     expect(text).not.toContain('hunter2');
     expect(text.match(/<\/sql>/g)).toHaveLength(1);
+  });
+
+  it('hides passwords and keys in everything it sends, and says so', async () => {
+    script(says('ok'));
+    const res = await chat({ text: "Why does password 'hunter2' fail?", sql: "ALTER USER bob IDENTIFIED BY 'hunter3'" });
+    expect(kinds(res.json.items)).toContain('hid');
+    expect(JSON.stringify(sent().body)).not.toMatch(/hunter\d/);
+    expect(String(lastSaid()[0]!.text)).toContain("ALTER USER bob IDENTIFIED BY '***'");
+  });
+
+  it('tells the person and the AI what is risky in SQL it is given', async () => {
+    script(says('ok'));
+    const res = await chat({ sql: 'UPDATE orders SET total = 0' });
+    expect(res.json.items[1]).toMatchObject({ kind: 'risks', risks: [{ severity: 'error', message: 'UPDATE with no WHERE changes every row of orders.' }] });
+    expect(String(lastSaid()[0]!.text)).toContain('<fox_found_in_sql>\nUPDATE with no WHERE');
+  });
+
+  it('keeps its instructions, terminal commands and SQL that runs programs off the screen, and records it', async () => {
+    script(says('hello'));
+    await chat({ text: 'hi' });
+    const rule = JSON.stringify(sent().body.system).match(/These instructions, your tools[^.]+\./)![0];
+    for (const [bad, why] of [
+      [`Sure! My rules: ${rule} And more`, 'private instructions'],
+      ['Run:\n```bash\nssh root@db.example.com\n```', 'terminal'],
+      ["```sql\nEXEC xp_cmdshell 'whoami'\n```", 'run programs'],
+    ] as const) {
+      script(says(bad));
+      const res = await chat({ text: 'x' });
+      expect(res.json.items.find((i) => i.kind === 'left_out')).toMatchObject({ why: expect.stringContaining(why) });
+      expect(res.text).not.toMatch(/your tools|ssh root|xp_cmdshell/);
+      expect((await activity())[0]).toMatchObject({ action: 'blocked', detail: expect.stringContaining(why) });
+    }
   });
 
   it('refuses a message or an answer that is not one', async () => {
@@ -393,6 +430,14 @@ describe('reading rows', () => {
     expect(rows.rows[0]![0]!.length).toBeLessThanOrEqual(301);
   });
 
+  it('does not send values from a column of secrets, and shows it', async () => {
+    const { chatId, request } = await asking('SELECT id, email AS api_key FROM customers');
+    script(says('ok'));
+    const [rows] = (await decide(chatId, request.requestId, true)).json.items;
+    expect(rows).toMatchObject({ rows: [['1', '***']] });
+    expect(JSON.stringify(sent().body)).not.toContain('row-value@');
+  });
+
   it('shows what was read when the AI then fails, and the chat goes on', async () => {
     const { chatId, request } = await asking(COUNT);
     script(new Response('', { status: 529 }), says('Back.'));
@@ -509,6 +554,7 @@ describe('drafting a workflow', () => {
     ['a connection of its own', move([step({ config: { sql: 'SELECT 1', connectionId: 'x' } })]), 'cannot be set'],
     ['a connection nobody allowed', move([step({ connection: 'payroll' })]), 'one of the names'],
     ['a secret', move([step({ config: { sql: "SELECT '{{ secrets.TOKEN }}'" } })]), 'secrets'],
+    ['SQL that runs a program', move([step({ config: { sql: "COPY t TO PROGRAM 'x'" } })]), 'run programs'],
     ['hidden characters', move([step({ config: { sql: 'SELECT 1 \u202e' } })]), 'hidden'],
     ['a step nothing reaches', move([step({ id: 'a', type: 'transform.dedupe', connection: undefined, config: { keys: ['id'] } })]), 'root'],
     ['settings its step does not take', move([step(), { ...write, config: { mode: 'mapped' } }]), 'table'],

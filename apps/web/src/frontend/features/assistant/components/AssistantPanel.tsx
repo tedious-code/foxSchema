@@ -19,6 +19,7 @@ import { useChat, type Entry } from '../state/chatStore';
 import { AiChoice, isKnown, providersFor } from './AiChoice';
 import { DraftSql } from './DraftSql';
 import { DraftWorkflow } from './DraftWorkflow';
+import { Risks } from './Risks';
 
 const buttonCls =
   'rounded-md border border-slate-700 bg-slate-950 px-2.5 py-1 text-xs text-slate-300 hover:border-slate-500 hover:text-white accent-focus disabled:opacity-40';
@@ -120,7 +121,13 @@ const Rows: React.FC<{ item: Extract<AssistantItem, { kind: 'rows' }> }> = ({ it
 /** Put a question in the box about the SQL in the editor. Nothing is sent until Send. */
 const QUICK = [
   { id: 'explain', label: 'Explain', text: 'Explain what this does.' },
+  { id: 'syntax', label: 'Fix syntax', text: 'Fix the syntax of this SQL. Change nothing else, and say what was wrong.' },
   { id: 'problems', label: 'Find problems', text: 'Find real problems in this SQL: wrong results, missing conditions, repeated rows, unsafe changes.' },
+  {
+    id: 'safer',
+    label: 'Make it safer',
+    text: 'What could go wrong when I run this? Then write a safer version that does the same job, and a SELECT that shows what it will change.',
+  },
   { id: 'faster', label: 'Make it faster', text: 'Make this faster. Use the indexes in the structure, and say which one would help if none does.' },
   { id: 'samples', label: 'Sample data', text: 'Write INSERT statements with a few realistic, made-up rows for the tables this uses, parents first.' },
 ];
@@ -222,6 +229,7 @@ export const AssistantPanel: React.FC<AssistantPanelProps> = (props) => {
             key={i}
             sql={item.sql}
             changes={item.changes}
+            risks={item.risks}
             layOut={layOut && ((text) => layOut(text, connectionId!))}
             onInsert={onInsert}
             onReplace={original && replaceIn ? replaceIn(original) : null}
@@ -261,6 +269,20 @@ export const AssistantPanel: React.FC<AssistantPanelProps> = (props) => {
         return (
           <p key={i} data-testid="sql-ai-blocked" className="break-words text-[11px] text-amber-300">
             Fox blocked a query the AI wanted to run: {item.why}
+          </p>
+        );
+      case 'risks':
+        return <Risks key={i} risks={item.risks} title="Fox checked your SQL" />;
+      case 'hid':
+        return (
+          <p key={i} data-testid="sql-ai-hid" className="text-[11px] text-slate-400">
+            Fox hid a password or key from the AI. In a draft it shows as ***: put it back before you run it.
+          </p>
+        );
+      case 'left_out':
+        return (
+          <p key={i} data-testid="sql-ai-left-out" className="break-words text-[11px] text-amber-300">
+            Fox left out {item.why}
           </p>
         );
       case 'off_topic':

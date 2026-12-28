@@ -20,6 +20,8 @@ import {
 } from '@foxschema/ui-shared';
 import { inputCls, labelCls } from '@/shared/components/controls';
 import { connectionOptionLabel } from '@/shared/lib/dialectLabel';
+import { AskAiButton } from '@/features/assistant';
+import { describeEffective } from '../lib/accessQuestion';
 
 /** The columns the effective-permission table reports on, in reading order. */
 const TABLE_PERMISSIONS: AccessPermission[] = ['read', 'insert', 'update', 'delete'];
@@ -226,7 +228,14 @@ export const PermissionInspector: React.FC<{
           data-testid="inspector-error"
           className="rounded-md border border-rose-500/40 bg-rose-950/30 px-3 py-2 text-[11px] text-rose-200"
         >
-          {error}
+          <p>{error}</p>
+          <AskAiButton
+            data-testid="inspector-error-ai"
+            connectionId={connectionId}
+            label="Help me fix this"
+            className="mt-2"
+            question={() => ({ error, text: 'Fox could not read the users and grants. Why, and what is the smallest right that would let it?' })}
+          />
         </div>
       )}
 
@@ -254,9 +263,19 @@ export const PermissionInspector: React.FC<{
       {effective && (
         <>
           <section className="shrink-0 rounded-md border border-slate-800 p-3">
-            <h3 className="text-[11px] font-bold uppercase tracking-wide text-slate-500">
-              Permissions summary
-            </h3>
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-[11px] font-bold uppercase tracking-wide text-slate-500">
+                Permissions summary
+              </h3>
+              <AskAiButton
+                data-testid="inspector-explain-ai"
+                connectionId={connectionId}
+                question={() => ({
+                  report: describeEffective(effective, dialect),
+                  text: `Explain why ${effective.principal} has this access. Is any of it more than it needs? Draft the safest fix.`,
+                })}
+              />
+            </div>
             <div className="mt-2 flex flex-wrap gap-2" data-testid="inspector-summary">
               {(['connect', ...TABLE_PERMISSIONS] as AccessPermission[]).map((p) => {
                 const slot = effective.summary.find((s) => s.permission === p);
@@ -413,6 +432,7 @@ const EffectiveObjectRow: React.FC<{ object: EffectiveObject }> = ({ object: o }
         <td className="px-3 py-1.5 text-slate-400 font-mono">{o.schema ?? '—'}</td>
         <td className="px-3 py-1.5 text-slate-200 font-mono">
           {o.name ?? o.objectType.toLowerCase()}
+          {o.column && <span className="text-slate-500"> ({o.column})</span>}
         </td>
         {TABLE_PERMISSIONS.map((p) => {
           const slot = o.permissions.find((e) => e.permission === p);

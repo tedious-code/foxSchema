@@ -94,7 +94,7 @@ const PrincipalAllowAllTag: React.FC<{ allow: AllowAll | undefined; name: string
   ) : null;
 
 /** What one Revoke button takes away. */
-type RevokeTarget = Pick<DbPrivilege, 'privilege' | 'objectType' | 'objectSchema' | 'objectName'>;
+type RevokeTarget = Pick<DbPrivilege, 'privilege' | 'objectType' | 'objectSchema' | 'objectName' | 'columnName'>;
 
 const revokeButtonCls =
   'text-[10px] font-bold uppercase tracking-wide text-rose-300 hover:text-rose-100 disabled:opacity-40';
@@ -162,6 +162,7 @@ const PrivilegeGroupRows: React.FC<{
                       objectType: group.objectType,
                       objectSchema: group.objectSchema,
                       objectName: group.objectName,
+                      columnName: group.columnName,
                     },
                     'Revoke all privileges'
                   )

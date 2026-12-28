@@ -217,7 +217,7 @@ describe('Db2 and Oracle', () => {
 
 describe('capabilities keep the UI honest', () => {
   it('engines with no GRANT model are excluded outright', () => {
-    for (const d of ['sqlite', 'duckdb', 'clickhouse']) {
+    for (const d of ['sqlite', 'duckdb', 'mongodb', 'redis']) {
       expect(supportsAccessBuilder(d)).toBe(false);
     }
   });

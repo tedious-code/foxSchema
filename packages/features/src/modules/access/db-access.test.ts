@@ -71,7 +71,9 @@ describe('buildDbAccessPrincipalQueries', () => {
 describe('buildDbAccessPrivilegeQueries', () => {
   it('unions table grants with role membership', () => {
     const pg = buildDbAccessPrivilegeQueries({ dialect: 'postgres' })[0].sql;
-    expect(pg).toMatch(/role_table_grants/);
+    // Not role_table_grants, which leaves out what PUBLIC holds.
+    expect(pg).toMatch(/information_schema\.table_privileges/);
+    expect(pg).not.toMatch(/role_table_grants/);
     expect(pg).toMatch(/pg_auth_members/);
 
     const mysql = buildDbAccessPrivilegeQueries({ dialect: 'mysql' })[0].sql;
@@ -481,11 +483,11 @@ describe('roles and allow-all in the catalog queries', () => {
     }
   });
 
-  it('binds the schema filter to the two filtered selects only', () => {
+  it('binds the schema filter to the three filtered selects only', () => {
     const q = buildDbAccessPrivilegeQueries({ dialect: 'mysql', schema: 'demo_a' });
     expect(q).toHaveLength(6);
-    expect(q[0]!.params).toEqual(['demo_a', 'demo_a']);
-    expect(q[0]!.sql.match(/\?/g)).toHaveLength(2);
+    expect(q[0]!.params).toEqual(['demo_a', 'demo_a', 'demo_a']);
+    expect(q[0]!.sql.match(/\?/g)).toHaveLength(3);
     expect(q[3]!.params).toEqual([]);
   });
 
@@ -498,7 +500,7 @@ describe('roles and allow-all in the catalog queries', () => {
     expect(pv!.sql).toMatch(/aclexplode\(d\.datacl\)/);
     // The dead branch: usage_privileges never holds a SCHEMA row.
     expect(pv!.sql).not.toMatch(/usage_privileges/);
-    expect(pvOld!.sql).toMatch(/role_table_grants/);
+    expect(pvOld!.sql).toMatch(/information_schema\.table_privileges/);
   });
 
   it('reads ClickHouse memberships and calls *.* GLOBAL, not SYSTEM', () => {

@@ -1024,6 +1024,8 @@ connection it is about. A button beside what you see puts that in the message bo
 | Health Scorecard | Explain with AI | The report |
 | SQL Tracer, Top SQL | Explain with AI | The statement |
 | Access: Raw SQL | Explain with AI | The account's SQL, never the password you typed |
+| Access: Effective, Reports, Insight | Explain with AI | Who has which access and where it comes from, with account and role names |
+| Access: grant or revoke | Explain with AI, or Help me fix this when it failed | The statement, and the error |
 
 The button shows only where the AI may use the connection. A past run does not keep
 its port, so when two saved connections fit it, there is no button. A script or
@@ -1615,8 +1617,17 @@ Either family may load the catalog. Running GRANT / REVOKE still needs
 **Grant privileges** (`editor.grant`). The script runs statement by statement
 and **stops at the first failure** — later steps assume earlier ones (USAGE ON
 SCHEMA before ON ALL TABLES). Statements before the failure stay applied;
-nothing is wrapped in a transaction. SQLite / DuckDB have no GRANT catalog;
-ClickHouse has no permission builder yet.
+nothing is wrapped in a transaction. SQLite / DuckDB have no GRANT catalog.
+On ClickHouse, updating and deleting rows are the privileges `ALTER UPDATE` and
+`ALTER DELETE`; **Alter objects** does not include them.
+
+**Who can access this object?** and **Effective** count every way in: a direct grant, a
+role, a grant on the schema or the whole database, what everyone holds through `PUBLIC`,
+and superusers, who need no grant. A `DENY` on a schema (SQL Server) beats a grant on a
+table in it. A grant on one column is listed as that column, not as the table.
+
+TiDB 8.5.0 accepts a grant on a column and then still refuses the read; Fox warns about
+it. Redshift refuses to drop a user who still holds a grant: revoke those first.
 
 The Access workspace opens on **Permissions** (a principal list). Pick a user
 or role, then **Account** / **Grants** / **Effective**:

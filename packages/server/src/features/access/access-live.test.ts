@@ -60,8 +60,6 @@ interface Engine {
   teardown: string[];
   /** Oracle: also revoke the table grant, the `ON TABLE` fix. */
   revokeTable?: boolean;
-  /** Why the grid draws no cell for a table grant here, so it is listed under it instead. */
-  noGridCells?: string;
 }
 
 const pg = (opts: { options: ConnectionOptions; database: string; procedures?: boolean }): Omit<Engine, 'dialect'> => {
@@ -326,7 +324,6 @@ const ENGINES: Engine[] = [
     principal: `fx_r_${TAG}`,
     table: `fx_t_${TAG}`,
     routines: { none: 'ClickHouse has no stored procedures, and its SQL functions take no grants.' },
-    noGridCells: 'the object grid has no ClickHouse privilege table (cellSupport), so its grants are listed under it',
     wide: { objectType: 'SCHEMA', privilege: 'CREATE TABLE', describedAs: /^CREATE TABLE on schema default$/ },
     setup: [
       `CREATE ROLE fx_r_${TAG}`,
@@ -429,13 +426,7 @@ describe.runIf(RUN)('access grants on the real engines', () => {
         const cells = (kind: GridObjectKind, name: string) =>
           held.get(`${engine.schema.toLowerCase()}.${kind}.${name.toLowerCase()}`) ?? [];
         const also = elsewhere.map(describeHeldPrivilege);
-        if (engine.noGridCells) {
-          // Not hidden: the also-holds line names it.
-          expect(cells('table', engine.table)).toEqual([]);
-          expect(also).toContain(`SELECT on ${engine.schema}.${engine.table}`);
-        } else {
-          expect(cells('table', engine.table)).toContain('read');
-        }
+        expect(cells('table', engine.table)).toContain('read');
         for (const r of routines) expect(cells(r.kind, r.name)).toContain(`execute-${r.kind}`);
         expect(also).toEqual(expect.arrayContaining([expect.stringMatching(engine.wide.describedAs)]));
       });

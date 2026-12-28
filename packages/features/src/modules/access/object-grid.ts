@@ -168,7 +168,17 @@ const OBJECT_PRIVILEGES: Record<string, Partial<Record<GridObjectKind, readonly 
     procedure: ['execute-procedure'],
     function: ['execute-function'],
   },
+  // Checked on 24.8: rows change through ALTER TABLE … UPDATE/DELETE, which are
+  // privileges of their own; there are no foreign keys or triggers to grant.
+  clickhouse: {
+    table: ['read', 'insert', 'update', 'delete', 'alter-object', 'drop-object'],
+    view: ['read'],
+    procedure: [],
+    function: [],
+  },
 };
+
+const CLICKHOUSE_KINDS = 'ClickHouse has no procedures or grantable functions, and a view is read-only.';
 
 const CRDB_CREATE_ON_TABLE =
   'CockroachDB has no ALTER or INDEX privilege — changing a table or indexing it needs CREATE on the table (or ownership).';
@@ -177,6 +187,18 @@ const CRDB_READ_ONLY_VIEW = 'CockroachDB views are read-only: INSERT, UPDATE and
 
 /** Engine-specific wording for a cell that cannot be expressed. */
 const UNAVAILABLE_REASON: Record<string, Partial<Record<AccessPermission, string>>> = {
+  clickhouse: {
+    reference: 'ClickHouse has no foreign keys, so there is no REFERENCES privilege.',
+    'trigger-object': 'ClickHouse has no triggers.',
+    'index-object': 'In ClickHouse this comes with Alter, which includes adding and dropping indexes.',
+    insert: CLICKHOUSE_KINDS,
+    update: CLICKHOUSE_KINDS,
+    delete: CLICKHOUSE_KINDS,
+    'alter-object': CLICKHOUSE_KINDS,
+    'drop-object': CLICKHOUSE_KINDS,
+    'execute-procedure': CLICKHOUSE_KINDS,
+    'execute-function': CLICKHOUSE_KINDS,
+  },
   postgres: {
     'alter-object': OWNERSHIP_NOT_PRIVILEGE,
     'drop-object': OWNERSHIP_NOT_PRIVILEGE,
@@ -374,6 +396,14 @@ const CELL_PRIVILEGE: Partial<Record<AccessPermission, string>> = {
   'execute-function': 'EXECUTE',
 };
 
+/** ClickHouse's own names for what the cells call UPDATE, DELETE, ALTER and DROP. */
+const CLICKHOUSE_CELL: Record<string, string> = {
+  'ALTER UPDATE': 'UPDATE',
+  'ALTER DELETE': 'DELETE',
+  'ALTER COLUMN': 'ALTER',
+  'DROP TABLE': 'DROP',
+};
+
 /** Spellings of "every privilege on this object". */
 const EVERY_PRIVILEGE = new Set(['ALL', 'ALL PRIVILEGES', 'CONTROL']);
 
@@ -427,7 +457,8 @@ export function splitHeldPrivileges(
   const held = new Map<string, AccessPermission[]>();
   const elsewhere: DbPrivilege[] = [];
   for (const p of privileges) {
-    if (p.state === 'deny' || !p.objectName) {
+    // A column grant is not the table's: ticking the row for it overstated it.
+    if (p.state === 'deny' || !p.objectName || p.objectType === 'COLUMN') {
       elsewhere.push(p);
       continue;
     }
@@ -445,7 +476,9 @@ export function splitHeldPrivileges(
       const cells = prunedPermissions(
         dialect,
         o.kind,
-        GRID_COLUMNS[o.kind].filter((c) => EVERY_PRIVILEGE.has(privilege) || CELL_PRIVILEGE[c] === privilege)
+        GRID_COLUMNS[o.kind].filter(
+          (c) => EVERY_PRIVILEGE.has(privilege) || CELL_PRIVILEGE[c] === (CLICKHOUSE_CELL[privilege] ?? privilege)
+        )
       );
       if (cells.length === 0) continue;
       shown = true;
@@ -471,6 +504,8 @@ export function describeHeldPrivilege(p: DbPrivilege): string {
       return `${verb} (server-wide)`;
     case 'ROLE':
       return `member of ${p.objectName ?? p.privilege}`;
+    case 'COLUMN':
+      return p.columnName ? `${verb} (${p.columnName}) on ${object}` : `${verb} on ${object}`;
     default:
       return object ? `${verb} on ${object}` : verb;
   }

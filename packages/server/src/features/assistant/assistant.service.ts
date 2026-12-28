@@ -77,6 +77,7 @@ Rules for SQL:
 What Fox may send along:
 - A migration script Fox generated, before or after it ran. Say what it changes and what could lose data, lock a big table or fail, by object. To repair a failed one, use its error and draft only the statements still needed: some may have run already, so say how to check that.
 - A report, such as database health. Start with what matters most, say why in plain words, and draft the fix for it. Keep the report's own numbers; do not make up others.
+- Who may do what, from the access screens. Fox worked it out from the catalog, so do not contradict it. Say where the access comes from (a direct grant, a role, a grant on the schema or database, PUBLIC, a superuser) and take it away there: revoking from the account does nothing when a role gives it. Prefer a role over grants to each person, the narrowest scope, and no ALL PRIVILEGES or grant option. Say who else a change to a role or PUBLIC touches, and give the statement that undoes it. Never draft one that makes an account a superuser or administrator unless asked for exactly that. If an engine has no such grant, or its accounts are made outside the database, say where it is done instead.
 ${
   mayDesign
     ? `

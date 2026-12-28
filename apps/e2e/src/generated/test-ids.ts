@@ -47,6 +47,8 @@ export const TestIds = {
       accessPermissionAccountName: 'access-permission-account-name',
       /** button · Add your first connection */
       accessPermissionAddConnection: 'access-permission-add-connection',
+      /** button */
+      accessPermissionAi: 'access-permission-ai',
       /** p */
       accessPermissionAllowAll: 'access-permission-allow-all',
       /** li */
@@ -57,6 +59,8 @@ export const TestIds = {
       accessPermissionCancel: 'access-permission-cancel',
       /** div */
       accessPermissionConfirm: 'access-permission-confirm',
+      /** p */
+      accessPermissionConfirmError: 'access-permission-confirm-error',
       /** button */
       accessPermissionConfirmRun: 'access-permission-confirm-run',
       /** select · Choose a saved connection… */
@@ -113,6 +117,10 @@ export const TestIds = {
       reportConnection: 'report-connection',
       /** div */
       reportError: 'report-error',
+      /** button */
+      reportErrorAi: 'report-error-ai',
+      /** button */
+      reportExplainAi: 'report-explain-ai',
       /** section · High-risk findings ( ) */
       reportFindings: 'report-findings',
       /** button */
@@ -129,6 +137,8 @@ export const TestIds = {
       reportUnsupported: 'report-unsupported',
       /** div */
       reportWho: 'report-who',
+      /** button */
+      reportWhoAi: 'report-who-ai',
     },
     AccessView: {
       /** button · Add connection */
@@ -235,6 +245,8 @@ export const TestIds = {
       diffDesired: (index: string | number) => `diff-desired-${index}`,
       /** div */
       diffEmpty: 'diff-empty',
+      /** button */
+      diffExplainAi: 'diff-explain-ai',
       /** button · Load catalog */
       diffLoadCatalog: 'diff-load-catalog',
       /** span */
@@ -291,6 +303,10 @@ export const TestIds = {
       inspectorConnection: 'inspector-connection',
       /** div */
       inspectorError: 'inspector-error',
+      /** button */
+      inspectorErrorAi: 'inspector-error-ai',
+      /** button */
+      inspectorExplainAi: 'inspector-explain-ai',
       /** section · Findings */
       inspectorFindings: 'inspector-findings',
       /** button */
@@ -5738,11 +5754,13 @@ export type TestId =
   | 'access-permission-account-members'
   | 'access-permission-account-name'
   | 'access-permission-add-connection'
+  | 'access-permission-ai'
   | 'access-permission-allow-all'
   | `access-permission-alteration-${string}`
   | 'access-permission-apply'
   | 'access-permission-cancel'
   | 'access-permission-confirm'
+  | 'access-permission-confirm-error'
   | 'access-permission-confirm-run'
   | 'access-permission-connection'
   | 'access-permission-drop-safety'
@@ -6472,6 +6490,7 @@ export type TestId =
   | 'diff-copy-sql'
   | `diff-desired-${string}`
   | 'diff-empty'
+  | 'diff-explain-ai'
   | 'diff-item'
   | 'diff-load-catalog'
   | 'diff-load-error'
@@ -6795,6 +6814,8 @@ export type TestId =
   | 'inspector-chain'
   | 'inspector-connection'
   | 'inspector-error'
+  | 'inspector-error-ai'
+  | 'inspector-explain-ai'
   | 'inspector-findings'
   | 'inspector-load'
   | 'inspector-principal'
@@ -7031,6 +7052,8 @@ export type TestId =
   | 'profile-sign-out-others'
   | 'report-connection'
   | 'report-error'
+  | 'report-error-ai'
+  | 'report-explain-ai'
   | 'report-findings'
   | 'report-load'
   | 'report-object-query'
@@ -7039,6 +7062,7 @@ export type TestId =
   | 'report-tiles'
   | 'report-unsupported'
   | 'report-who'
+  | 'report-who-ai'
   | 'restore-command'
   | 'restore-command-copy'
   | 'restore-command-open-sql'

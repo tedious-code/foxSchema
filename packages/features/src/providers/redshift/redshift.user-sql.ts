@@ -48,9 +48,16 @@ export const redshiftUserSql: UserSqlDialect = {
       } else {
         add(
           `DROP USER ${q(name)};`,
-          `Drops the ${noun} ${name}. Privileges granted to it are removed with it.`,
+          `Drops the ${noun} ${name}. Redshift refuses while it still holds a privilege or owns anything.`,
           risk
         );
+        // Unlike the other engines, and with no DROP OWNED to clear the way.
+        warnings.push({
+          level: 'caution',
+          message:
+            `Revoke every privilege granted directly to ${name} and change the owner of what it owns first: ` +
+            'Redshift has no way to drop a user together with its grants.',
+        });
       }
       return finish();
     }

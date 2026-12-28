@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 import { describe, expect, it, vi, beforeEach } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { DEFAULT_ROLE_PERMISSIONS } from '@foxschema/shared';
 import { useAuthStore } from '@/platform/authStore';
 
@@ -212,7 +212,8 @@ describe('AccessPermissionPanel — one session', () => {
     fireEvent.click(await screen.findByTestId('access-grants-open-sql'));
     fireEvent.click(await screen.findByTestId('access-permission-apply'));
     await waitFor(() => expect(screen.getByTestId('access-permission-error').textContent).toMatch(/role "r" does not exist/));
-    expect(screen.getByTestId('access-permission-confirm')).toBeTruthy();
+    // The window covers the panel's own error line, so it says it too.
+    expect(within(screen.getByTestId('access-permission-confirm')).getByTestId('access-permission-confirm-error').textContent).toMatch(/does not exist/);
     expect(fetchDbAccess.mock.calls.length).toBe(loads);
   });
 

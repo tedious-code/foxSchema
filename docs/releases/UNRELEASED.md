@@ -11,6 +11,8 @@ review and run, and Safe mode still asks before a write.
 
 - It explains a migration before you run it, and helps repair one that failed. It also
   explains the Health Scorecard, slow queries and account SQL.
+- In **Access** it explains why someone has access, what is more than they need, and how to
+  take it away at the right place, or why a grant failed.
 - Describe a job, such as moving data, and it drafts a workflow. Fox checks it and opens
   it in the designer, unsaved. Nothing runs until you say so.
 - A new workflow step, **Ask AI**, explains records in plain words, for example in a
@@ -428,3 +430,22 @@ Redshift, so someone between Fox and the database could pose as it and read the 
   DuckDB files nobody has used for ten minutes are closed.
 - **Redis, MongoDB and ClickHouse** keep at most 16 clients open. A Redis
   server that cannot be reached is reported; the connection used to hang.
+
+## Fixed: Access shows who really has access
+
+We signed in as test accounts on eleven engines and compared what each server allowed
+with what Fox said.
+
+- **"Who can access this object?" named too few people.** It now counts grants on the
+  schema, the database and the server, `PUBLIC`, and superusers.
+- **A `DENY` on a SQL Server schema** is applied to the tables in it, and schema grants show
+  their schema's name.
+- **Grants on one column** are shown, with the column. Most engines left them out, and
+  ClickHouse showed them as the whole table.
+- **Db2** grants on a whole schema, and its `DATAACCESS`, `DBADM` and `CONTROL`, are read.
+- **ClickHouse has a permission builder**, and a grant taken back in part is no longer
+  shown as a second grant.
+- **Insight** no longer lists a grant as missing because the engine has its own word for it.
+- Fox warns before dropping a Redshift user who holds grants, and about TiDB versions that
+  accept a grant on a column but ignore it.
+- A grant or revoke that fails now says why in the window you ran it from.

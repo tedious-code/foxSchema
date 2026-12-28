@@ -37,8 +37,6 @@ interface Case {
   routineType?: DbPrivilegeObjectType;
   /** Its database- or schema-wide grant, and how the also-holds line reads it. */
   wide: Pick<DbPrivilege, 'privilege' | 'objectType' | 'objectSchema' | 'objectName'> & { reads: string };
-  /** The grid has no per-object cells on this engine, so the table grant is listed instead. */
-  noCells?: boolean;
 }
 
 const pgLike = (database: string): Case => ({
@@ -88,7 +86,6 @@ const CASES: Record<string, Case> = {
     schema: 'shop',
     principal: 'reporting',
     wide: { privilege: 'CREATE TABLE', objectType: 'SCHEMA', objectSchema: 'shop', objectName: null, reads: 'CREATE TABLE on schema shop' },
-    noCells: true,
   },
 };
 
@@ -149,14 +146,9 @@ describe('AccessGrantsStage, every grant-capable engine', () => {
 
       const also = await screen.findByTestId('access-grants-also-holds');
       expect(also.textContent).toContain(c.wide.reads);
-      if (c.noCells) {
-        // No per-object grid on this engine: the grant is named, not hidden.
-        expect(also.textContent).toContain(`SELECT on ${c.schema}.${table}`);
-      } else {
-        await waitFor(() => expect(cell('table', table, 'read')?.checked).toBe(true));
-        expect(cell('table', table, 'insert')?.checked).toBe(false);
-        expect(also.textContent).not.toContain(`on ${c.schema}.${table}`);
-      }
+      await waitFor(() => expect(cell('table', table, 'read')?.checked).toBe(true));
+      expect(cell('table', table, 'insert')?.checked).toBe(false);
+      expect(also.textContent).not.toContain(`on ${c.schema}.${table}`);
       if (c.routineType) {
         // A routine row with EXECUTE held opens ticked, whatever the catalog called it.
         await waitFor(() => expect(cell('function', fn, 'execute-function')?.checked).toBe(true));
@@ -167,12 +159,7 @@ describe('AccessGrantsStage, every grant-capable engine', () => {
 
       // Database- and schema-wide grants are edited below the grid; the
       // per-object sections are the grid's job and are not repeated.
-      if (c.noCells) {
-        // No builder for this engine at all, and the section says so.
-        expect(screen.getByTestId('db-access-permission-sections').textContent).toMatch(/does not support the Access permission builder/);
-      } else {
-        expect(screen.getByTestId('db-access-section-general')).toBeTruthy();
-      }
+      expect(screen.getByTestId('db-access-section-general')).toBeTruthy();
       expect(screen.queryByTestId('db-access-section-table')).toBeNull();
     });
   }

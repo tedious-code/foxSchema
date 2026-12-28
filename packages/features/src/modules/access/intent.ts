@@ -312,6 +312,20 @@ const CAPABILITIES: Record<string, AccessCapabilities> = {
     grantOption: true,
     denyStatements: false,
   },
+  // A schema is a database here, as in MySQL. No routines to execute, and no
+  // CONNECT: an account can always sign in.
+  clickhouse: {
+    databaseScope: true,
+    schemaScope: false,
+    tableScope: true,
+    columnScope: true,
+    sequenceScope: false,
+    futureObjects: false,
+    connectPrivilege: false,
+    schemaWideExecute: false,
+    grantOption: true,
+    denyStatements: false,
+  },
 };
 
 /** Dialects that behave as another engine for access purposes. */
@@ -347,7 +361,7 @@ const NO_ACCESS: AccessCapabilities = {
  * Engines with no GRANT model at all. Returning empty capabilities lets the UI
  * say so plainly instead of rendering a builder that can only fail.
  */
-const UNSUPPORTED_DIALECTS = new Set(['sqlite', 'duckdb', 'clickhouse', 'mongodb', 'redis']);
+const UNSUPPORTED_DIALECTS = new Set(['sqlite', 'duckdb', 'mongodb', 'redis']);
 
 /** Always a fresh object: callers must not be able to edit the shared table. */
 export function accessCapabilities(dialect: string): AccessCapabilities {

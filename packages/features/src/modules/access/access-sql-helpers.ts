@@ -244,6 +244,15 @@ export function warnForAccess(request: PermissionRequest, dialect: string): Perm
         'DENY overrides grants, including through roles. A direct DENY blocks access even when a role would grant it.',
     });
   }
+  if (request.scope.type === 'columns' && request.action === 'grant' && dialect.toLowerCase() === 'tidb') {
+    // Checked on 8.5.0: GRANT SELECT (id) succeeds, SHOW GRANTS lists it, and
+    // reading that column is still refused.
+    warnings.push({
+      level: 'caution',
+      message:
+        'Some TiDB versions accept a column grant and ignore it: 8.5.0 still refuses the read. Test it with the account, or grant on a view that has only these columns.',
+    });
+  }
   // Anything without its own privilege model falls back to the PostgreSQL
   // shape; say so rather than passing it off as authoritative.
   if (!hasAccessModel(dialect)) {

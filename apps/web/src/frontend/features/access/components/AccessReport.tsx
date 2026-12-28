@@ -12,6 +12,8 @@ import {
 } from '@foxschema/ui-shared';
 import { inputCls, labelCls } from '@/shared/components/controls';
 import { connectionOptionLabel } from '@/shared/lib/dialectLabel';
+import { AskAiButton } from '@/features/assistant';
+import { describeAccessReport, describeWhoCanAccess } from '../lib/accessQuestion';
 
 const RISK_STYLE: Record<string, string> = {
   low: 'border-emerald-500/40 bg-emerald-500/10 text-emerald-200',
@@ -161,7 +163,14 @@ export const AccessReport: React.FC<{ embedded?: boolean }> = ({ embedded = fals
           data-testid="report-error"
           className="shrink-0 rounded-md border border-rose-500/40 bg-rose-950/30 px-3 py-2 text-[11px] text-rose-200"
         >
-          {error}
+          <p>{error}</p>
+          <AskAiButton
+            data-testid="report-error-ai"
+            connectionId={connectionId}
+            label="Help me fix this"
+            className="mt-2"
+            question={() => ({ error, text: 'Fox could not read the users and grants. Why, and what is the smallest right that would let it?' })}
+          />
         </div>
       )}
 
@@ -180,6 +189,16 @@ export const AccessReport: React.FC<{ embedded?: boolean }> = ({ embedded = fals
               alert={report.findings.length > 0}
             />
           </div>
+
+          <AskAiButton
+            data-testid="report-explain-ai"
+            connectionId={connectionId}
+            className="shrink-0"
+            question={() => ({
+              report: describeAccessReport(report, dialect),
+              text: 'Explain this access report. What is the biggest risk, and what is the safest way to fix it? Draft the SQL for the first one.',
+            })}
+          />
 
           <section className="shrink-0 rounded-md border border-slate-800 overflow-hidden">
             <h3 className={sectionHeadCls}>Access overview</h3>
@@ -279,6 +298,15 @@ export const AccessReport: React.FC<{ embedded?: boolean }> = ({ embedded = fals
                     ))}
                   </ul>
                 )}
+                <AskAiButton
+                  data-testid="report-who-ai"
+                  connectionId={connectionId}
+                  className="mt-2"
+                  question={() => ({
+                    report: describeWhoCanAccess(schema ? `${schema}.${objectQuery.trim()}` : objectQuery.trim(), whoCanAccess, dialect),
+                    text: 'Explain who can access this object, and whether anyone should not. How do I take access away, or give it, with the least rights?',
+                  })}
+                />
               </div>
             )}
           </section>

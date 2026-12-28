@@ -102,9 +102,6 @@ const DECLARED: Record<string, Partial<Record<DialectFeature, string>>> = {
   // one could be built — the same inversion this table exists to prevent, just
   // pointing the other way.
   clickhouse: {
-    // ClickHouse really does have GRANT: `GRANT SELECT ON default.* TO user`
-    // was accepted by a live server. Fox Schema is the gap here.
-    dbAccess: 'Fox Schema has no permission builder for ClickHouse yet.',
     // The SQL Editor does run ClickHouse writes (client.command). What the grid
     // needs — an UPDATE or DELETE of one row by its key — is not how ClickHouse
     // changes rows: it rewrites parts in the background, so the grid stays off.

@@ -78,6 +78,7 @@ export interface PrivilegeGroup {
   objectType: DbPrivilegeObjectType;
   objectSchema: string | null;
   objectName: string | null;
+  columnName?: string;
   state: DbPrivilege['state'];
   privileges: DbPrivilege[];
   /** The group is the engine's whole set for this object: show it as ALL. */
@@ -96,7 +97,7 @@ export function groupPrivileges(
   const groups = new Map<string, PrivilegeGroup>();
   for (const p of privileges) {
     if (p.objectType === 'ROLE') continue;
-    const key = [p.objectType, p.objectSchema ?? '', p.objectName ?? '', p.state ?? ''].join('\u0000');
+    const key = [p.objectType, p.objectSchema ?? '', p.objectName ?? '', p.columnName ?? '', p.state ?? ''].join('\u0000');
     let group = groups.get(key);
     if (!group) {
       group = {
@@ -104,6 +105,7 @@ export function groupPrivileges(
         objectType: p.objectType,
         objectSchema: p.objectSchema,
         objectName: p.objectName,
+        ...(p.columnName ? { columnName: p.columnName } : {}),
         state: p.state,
         privileges: [],
         all: false,
@@ -129,11 +131,13 @@ export function privilegeTargetLabel(p: {
   objectType: DbPrivilegeObjectType;
   objectSchema: string | null;
   objectName: string | null;
+  columnName?: string;
 }): string {
   if (p.objectType === 'GLOBAL') return 'every database (*.*)';
   const named = [p.objectSchema, p.objectName].filter(Boolean).join('.');
   if (p.objectType === 'SCHEMA' && named) return `${named}.* (schema)`;
   if (p.objectType === 'DATABASE') return named ? `database ${named}` : 'this database';
+  if (p.objectType === 'COLUMN' && p.columnName) return `${named} (column ${p.columnName})`;
   return named || p.objectType;
 }
 

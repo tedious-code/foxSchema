@@ -252,6 +252,8 @@ export function invertTableDiff(diff: TableDiff): TableDiff {
     status: invertDiffStatus(diff.status),
     sourceTable: diff.targetTable,
     targetTable: diff.sourceTable,
+    // A view or routine is its text, and a MODIFIED one carries the source's.
+    definition: diff.targetTable ? diff.targetTable.definition : diff.definition,
     columnDiffs: diff.columnDiffs.map((c) => ({
       ...c,
       status: invertDiffStatus(c.status),

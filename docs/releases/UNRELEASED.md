@@ -449,3 +449,10 @@ with what Fox said.
 - Fox warns before dropping a Redshift user who holds grants, and about TiDB versions that
   accept a grant on a column but ignore it.
 - A grant or revoke that fails now says why in the window you ran it from.
+
+## Fixed: rolling back a changed view or routine
+
+On the **Migration SQL** tab, the **Down (Rollback)** script put back the new text of a
+changed view, function, procedure or trigger instead of the old one. It now restores
+what the target had. If you saved a rollback script earlier that covers one of these,
+make it again before you need it, while the target still has the old version.

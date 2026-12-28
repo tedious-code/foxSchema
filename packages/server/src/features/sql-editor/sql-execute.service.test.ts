@@ -39,10 +39,10 @@ describe('shapeRows', () => {
 
   it('serializes BigInt, Date, binary, and nested objects to JSON-safe cells', () => {
     const shaped = shapeRows(
-      [{ big: 9007199254740993n, when: new Date('2026-01-02T03:04:05.000Z'), bin: new Uint8Array([0xde, 0xad]), obj: { x: 1 } }],
+      [{ big: 9007199254740993n, when: new Date('2026-01-02T03:04:05.000Z'), bin: new Uint8Array([0xde, 0xad]), file: Buffer.alloc(100, 0xab), obj: { x: 1 } }],
       500
     );
-    expect(shaped.rows[0]).toEqual(['9007199254740993', '2026-01-02T03:04:05.000Z', '0xdead', '{"x":1}']);
+    expect(shaped.rows[0]).toEqual(['9007199254740993', '2026-01-02T03:04:05.000Z', '0xdead', `0x${'ab'.repeat(32)}…`, '{"x":1}']);
     expect(() => JSON.stringify(shaped)).not.toThrow();
   });
 
@@ -74,6 +74,30 @@ describe('runStatements against a real SQLite file', () => {
   afterAll(async () => {
     await ConnectionFactory.closeAll().catch(() => {});
     rmSync(dbPath, { force: true });
+  });
+
+  it('reads no more rows of a RETURNING statement than the grid shows, and writes them all', async () => {
+    const read = vi.spyOn(ConnectionFactory, 'executeOnConnection');
+    try {
+      const [created, inserted, counted] = await runStatements(
+        'sqlite',
+        { connectionString: dbPath },
+        [
+          'CREATE TABLE many (i INTEGER)',
+          `INSERT INTO many WITH RECURSIVE s(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM s WHERE i < 5000)
+           SELECT i FROM s RETURNING i`,
+          'SELECT count(*) AS n FROM many',
+        ],
+        50
+      );
+      expect(created.ok).toBe(true);
+      expect(inserted).toMatchObject({ ok: true, rowCount: 50, truncated: true });
+      // 51, not 5000: one more than shown, to know the result went on.
+      expect(await read.mock.results[1]!.value).toHaveLength(51);
+      expect(counted).toMatchObject({ ok: true, rows: [[5000]] });
+    } finally {
+      read.mockRestore();
+    }
   });
 
   it('runs statements sequentially, isolating per-statement errors', async () => {

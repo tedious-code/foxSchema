@@ -65,6 +65,8 @@ the Playwright E2E suite (see below).
 | [`packages/features`](packages/features) | Product features on `packages/sql`: access, DBA utilities, backup, Lokee Weave, SQL editor helpers. Pure. |
 | [`packages/db`](packages/db) | The Node runtime: introspection, drivers, pooling, migration execution. Depends on `packages/sql`. |
 | [`packages/db-db2`](packages/db-db2) | IBM Db2 as an add-on to `packages/db`. |
+| [`packages/ai`](packages/ai) | The AIs Fox can ask: an adapter per API, the model router, token cost. No dependencies. |
+| [`packages/vault`](packages/vault) | Encryption of stored secrets, and where the key is kept. No dependencies. |
 | [`packages/server`](packages/server) | Fastify HTTP API, feature modules, metadata store. |
 | [`packages/workflow-engine`](packages/workflow-engine) | Workflow runtime, SQLite stores, built-in pipes. |
 | [`apps/web`](apps/web) | React/Vite UI and the entry point that serves it (also used by the CLI launcher and Docker). |

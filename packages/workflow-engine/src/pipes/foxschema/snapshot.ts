@@ -16,21 +16,11 @@ import type {
 import {
   definePipeMetadata,
   interpolate,
-  splitTemplate,
   type PipeMetadata,
 } from '../../sdk/index.js';
-import { templateScope } from '../pipe-context.js';
+import { hasForbiddenSecretTemplate, workflowTemplateScope } from './template.js';
 
 const MAX_TRACKED_RUNS = 256;
-
-function hasForbiddenSecretTemplate(template: string | undefined): boolean {
-  if (!template) return false;
-  const { paths } = splitTemplate(template);
-  return paths.some((path) => {
-    const lower = path.toLowerCase();
-    return lower === 'secrets' || lower.startsWith('secrets.');
-  });
-}
 
 export const foxSchemaSnapshotConfigSchema = z
   .object({
@@ -63,21 +53,6 @@ export const foxSchemaSnapshotConfigSchema = z
   });
 
 export type FoxSchemaSnapshotConfig = z.infer<typeof foxSchemaSnapshotConfigSchema>;
-
-function snapshotTemplateScope(context: PipeContext): Record<string, unknown> {
-  const base = templateScope(context);
-  return {
-    ...base,
-    run: { id: context.workflowRunId },
-    workflow: {
-      id: context.invocation?.workflowId ?? '',
-      name:
-        typeof context.variables?.workflowName === 'string'
-          ? context.variables.workflowName
-          : (context.invocation?.workflowId ?? ''),
-    },
-  };
-}
 
 export class FoxSchemaSnapshotSinkPipe implements SinkPipe {
   readonly type = 'sink.foxschema.snapshot';
@@ -123,7 +98,7 @@ export class FoxSchemaSnapshotSinkPipe implements SinkPipe {
       );
     }
 
-    const scope = snapshotTemplateScope(context);
+    const scope = workflowTemplateScope(context);
     const resolvedLabel = config.label !== undefined ? interpolate(config.label, scope).trim() : undefined;
     const resolvedNote = config.note !== undefined ? interpolate(config.note, scope).trim() : undefined;
 

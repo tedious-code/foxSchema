@@ -3,8 +3,8 @@
  * Copyright 2024-2026 Huy Phan <huyplb@gmail.com>
  * SPDX-License-Identifier: Apache-2.0
  *
- * Host bridge contract for FoxSchema-native workflow pipes (schema compare and
- * Lokee snapshot capture). Injected by the FoxSchema server (directly in-process
+ * Host bridge contract for FoxSchema-native workflow pipes (schema compare,
+ * Lokee snapshot capture and the AI assistant). Injected by the FoxSchema server (directly in-process
  * or over reverse IPC in sandboxed mode); absent in standalone engine runs.
  */
 
@@ -58,7 +58,25 @@ export interface FoxSchemaSnapshotResult {
   changeCount?: number;
 }
 
+export interface FoxSchemaAskAiInput {
+  connectionId: string;
+  instruction: string;
+  records: Record<string, unknown>[];
+  /** How many records there were, of which `records` are the first. */
+  total: number;
+  mode: 'save' | 'standard' | 'deep';
+  signal?: AbortSignal;
+}
+
+export interface FoxSchemaAskAiResult {
+  answer: string;
+  model: string;
+  recordsSent: number;
+  recordsTotal: number;
+}
+
 export interface FoxSchemaBridge {
   compareSchemas(input: FoxSchemaCompareInput): Promise<FoxSchemaCompareResult>;
   captureSnapshot(input: FoxSchemaSnapshotInput): Promise<FoxSchemaSnapshotResult>;
+  askAi(input: FoxSchemaAskAiInput): Promise<FoxSchemaAskAiResult>;
 }

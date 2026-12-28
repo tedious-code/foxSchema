@@ -644,11 +644,73 @@ export class ProbePipe {
   );
 
   it(
+    'is back within seconds after a crash in the middle of a long run',
+    async () => {
+      const { runtimeConfig } = runtimeSettings('enabled');
+      backend = new WorkflowSandboxClient({
+        databasePath: process.env.FOXFLOW_DB_PATH,
+        encryptionKey: process.env.FOXFLOW_ENCRYPTION_KEY!,
+        resolveFoxSchemaConnection: async () => undefined,
+        loadRuntimeConfig: async () => runtimeConfig,
+      });
+      await backend.start();
+      const server = await mountTestApp(backend);
+      const engine = '/api/workflow/engine';
+      const put = await server.inject({
+        method: 'PUT',
+        url: `${engine}/workflows/wf-long`,
+        payload: {
+          id: 'wf-long',
+          name: 'Long',
+          version: 1,
+          onOverlap: 'parallel',
+          pipelines: [
+            {
+              id: 'main',
+              name: 'Main',
+              pipes: [
+                { id: 'trig', role: 'source', type: 'source.triggerPayload', config: {}, concurrency: 1 },
+                {
+                  id: 'slow',
+                  role: 'transform',
+                  type: 'transform.script',
+                  config: { script: 'const end = Date.now() + 20000; while (Date.now() < end) {} return records;', timeoutMs: 25_000 },
+                  concurrency: 1,
+                },
+              ],
+              edges: [{ from: 'trig', to: 'slow' }],
+            },
+          ],
+          triggers: [{ id: 'manual', kind: 'manual', enabled: true }],
+          dependencies: [],
+          middleware: [],
+        },
+      });
+      expect(put.statusCode).toBe(200);
+      const run = await server.inject({ method: 'POST', url: `${engine}/workflows/wf-long/run`, payload: {} });
+      const { runId } = run.json() as { runId: string };
+      const status = async () => ((await server.inject({ method: 'GET', url: `${engine}/runs/${runId}` })).json() as { run?: { status: string }; status?: string });
+      await new Promise((resolve) => setTimeout(resolve, 700));
+      const originalPid = backend.pid!;
+      process.kill(originalPid, 'SIGKILL');
+      for (let i = 0; i < 40 && !(backend.isReady() && backend.pid !== originalPid); i++) {
+        await new Promise((resolve) => setTimeout(resolve, 150));
+      }
+      expect(backend.isReady()).toBe(true);
+      expect(JSON.stringify(await status())).toContain('"status":"running"');
+    },
+    30_000,
+  );
+
+  it(
     'runs file-based SQLite workflows via parent reverse-RPC without --allow-addons while blocking foxschema.db, and filters GET /runs in one batch RPC',
     async () => {
       const shopDbPath = join(tempDir, 'shop.db');
       const db = new DatabaseSync(shopDbPath);
       db.exec('CREATE TABLE items (name TEXT); INSERT INTO items VALUES (\'wrench\');');
+      // More rows than one batch, so they cross the channel in several.
+      db.exec(`WITH RECURSIVE s(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM s WHERE i < 3000)
+               INSERT INTO items SELECT 'item ' || i FROM s`);
       db.close();
 
       const { runtimeConfig } = runtimeSettings('enabled');
@@ -726,7 +788,9 @@ export class ProbePipe {
       });
       expect(sseRes.statusCode).toBe(200);
       expect(sseRes.body).toContain('event: end');
-      expect(fs.readFileSync(join(process.env.FOXFLOW_FILES_DIR!, 'shop.csv'), 'utf8')).toContain('wrench');
+      const written = fs.readFileSync(join(process.env.FOXFLOW_FILES_DIR!, 'shop.csv'), 'utf8').trim().split(/\r?\n/);
+      expect(written).toEqual(['name', 'wrench', ...Array.from({ length: 3_000 }, (_, i) => `item ${i + 1}`)]);
+      expect(fs.readdirSync(process.env.FOXFLOW_FILES_DIR!)).toEqual(['shop.csv']);
 
       // GET /runs filters via single batch getRunLinkedConnections RPC.
       const batchSpy = vi.spyOn(backend, 'getRunLinkedConnections');
@@ -1100,7 +1164,7 @@ export class ProbePipe {
       databasePath: persistedDbPath,
       encryptionKey: process.env.FOXFLOW_ENCRYPTION_KEY!,
       resolveFoxSchemaConnection: async () => undefined,
-      foxschema: { compareSchemas, captureSnapshot },
+      foxschema: { compareSchemas, captureSnapshot, askAi: vi.fn() },
       loadRuntimeConfig: async () => runtimeSettings('enabled').runtimeConfig,
     });
 

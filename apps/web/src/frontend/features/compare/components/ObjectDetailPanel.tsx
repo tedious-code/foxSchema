@@ -21,6 +21,8 @@ import { DeployConfirmDialog } from '@/features/compare/components/DeployConfirm
 import { DependencyWarningDialog } from '@/features/compare/components/DependencyWarningDialog';
 import { ValidationWarningsDialog } from '@/features/compare/components/ValidationWarningsDialog';
 import { CrossDialectReadinessDialog } from '@/features/compare/components/CrossDialectReadinessDialog';
+import { AskAiButton } from '@/features/assistant';
+import { EXPLAIN_MIGRATION, EXPLAIN_ROLLBACK, hasStatement, otherSchema } from '@/features/compare/lib/targetQuestion';
 import { loadSqlDiffEditor, loadSqlEditor, openSqlInEditor } from '@/features/sql-editor';
 // Monaco is heavy — load it only when a SQL surface is actually shown
 const SqlEditor = lazy(loadSqlEditor);
@@ -785,7 +787,7 @@ export const ObjectDetailPanel: React.FC = () => {
   return (
     <div className="flex-1 flex flex-col min-w-0 bg-slate-900 h-full">
       {/* Detail Panel Toolbar */}
-      <div className="flex justify-between items-center px-6 py-3 border-b border-slate-800 bg-slate-950/40">
+      <div className="flex flex-wrap justify-between items-center gap-2 px-6 py-3 border-b border-slate-800 bg-slate-950/40">
         <DetailTabs
           active={activeTab}
           onSelect={setActiveTab}
@@ -795,7 +797,7 @@ export const ObjectDetailPanel: React.FC = () => {
         />
 
         {/* Action Panel Actions */}
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 whitespace-nowrap">
           {activeTab === 'SQL' && (generatedSql || rollbackSql) && (
             <>
               <div className="inline-flex rounded border border-slate-800 bg-slate-950/60 p-0.5 text-[11px] font-semibold">
@@ -849,6 +851,17 @@ export const ObjectDetailPanel: React.FC = () => {
               >
                 <FileCode2 className="w-3.5 h-3.5" /> Open in SQL Editor
               </button>
+              {hasStatement(activeMigrationSql) && (
+                <AskAiButton
+                  data-testid="migrate-explain-ai"
+                  connectionId={selectedTargetConnectionId}
+                  question={() => ({
+                    sql: activeMigrationSql,
+                    text: sqlDirection === 'down' ? EXPLAIN_ROLLBACK : EXPLAIN_MIGRATION,
+                    ...otherSchema(useSyncStore.getState().connections, selectedTargetConnectionId, targetConfig.schema),
+                  })}
+                />
+              )}
             </>
           )}
 

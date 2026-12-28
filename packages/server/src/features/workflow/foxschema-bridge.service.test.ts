@@ -34,6 +34,28 @@ const tableOrders: TableSchema = {
 };
 
 describe('createFoxSchemaBridge', () => {
+  it('asks the AI as whoever lent the connection, and not for one who may no longer read', async () => {
+    const askForWorkflow = vi.fn(async () => ({ answer: 'Fine.', model: 'M', recordsSent: 1, recordsTotal: 1 }));
+    const scope = { userId: 'u1', workspaceId: 'ws-1' };
+    const lent = { scope, sqlCategories: ['read' as const], dialect: 'sqlite', option: { database: ':memory:' } };
+    const resolveForEngineWithScope = vi.fn(async (): Promise<(Omit<typeof lent, 'sqlCategories'> & { sqlCategories: 'read'[] }) | undefined> => lent);
+    const bridge = createFoxSchemaBridge({
+      grants: { resolveForEngineWithScope },
+      resolver: { loadScopedTables: vi.fn() },
+      captureLiveSchema: vi.fn(),
+      lokee: { updateVersionMeta: vi.fn() },
+      assistant: { askForWorkflow },
+    });
+    const question = { instruction: 'Sum up', records: [{ a: 1 }], total: 1, mode: 'save' as const };
+    expect((await bridge.askAi({ connectionId: 'foxschema-conn-a', ...question })).answer).toBe('Fine.');
+    expect(askForWorkflow).toHaveBeenCalledWith(scope, { connectionId: 'conn-a', ...question });
+    for (const gone of [undefined, { ...lent, sqlCategories: [] }]) {
+      resolveForEngineWithScope.mockResolvedValueOnce(gone);
+      await expect(bridge.askAi({ connectionId: 'conn-a', ...question })).rejects.toThrow(/not granted/);
+    }
+    expect(askForWorkflow).toHaveBeenCalledTimes(1);
+  });
+
   it('refuses cross-workspace schema comparisons', async () => {
     const bridge = createFoxSchemaBridge({
       grants: {
@@ -56,6 +78,7 @@ describe('createFoxSchemaBridge', () => {
       resolver: { loadScopedTables: vi.fn() },
       captureLiveSchema: vi.fn(),
       lokee: { updateVersionMeta: vi.fn() },
+      assistant: { askForWorkflow: vi.fn() },
     });
 
     await expect(
@@ -85,6 +108,7 @@ describe('createFoxSchemaBridge', () => {
       resolver: { loadScopedTables },
       captureLiveSchema: vi.fn(),
       lokee: { updateVersionMeta: vi.fn() },
+      assistant: { askForWorkflow: vi.fn() },
     });
 
     const result = await bridge.compareSchemas({
@@ -126,6 +150,7 @@ describe('createFoxSchemaBridge', () => {
       resolver: { loadScopedTables },
       captureLiveSchema: vi.fn(),
       lokee: { updateVersionMeta: vi.fn() },
+      assistant: { askForWorkflow: vi.fn() },
     });
 
     const result = await bridge.compareSchemas({ sourceConnectionId: 'conn-src', targetConnectionId: 'conn-tgt', includeStatements: true });
@@ -162,6 +187,7 @@ describe('createFoxSchemaBridge', () => {
       resolver: { loadScopedTables: vi.fn() },
       captureLiveSchema,
       lokee: { updateVersionMeta },
+      assistant: { askForWorkflow: vi.fn() },
     });
 
     const snap = await bridge.captureSnapshot({
@@ -232,6 +258,7 @@ describe('createFoxSchemaBridge', () => {
       },
       captureLiveSchema: vi.fn(),
       lokee: { updateVersionMeta: vi.fn() },
+      assistant: { askForWorkflow: vi.fn() },
     });
 
     await expect(
@@ -271,10 +298,11 @@ describe('createFoxSchemaBridge', () => {
 
     const compareSchemas = vi.fn();
     const captureSnapshot = vi.fn();
+    const askAi = vi.fn();
     const client = new WorkflowSandboxClient({
       encryptionKey: '0'.repeat(64),
       resolveFoxSchemaConnection: async () => undefined,
-      foxschema: { compareSchemas, captureSnapshot },
+      foxschema: { compareSchemas, captureSnapshot, askAi },
       loadRuntimeConfig: async () => ({ state: 'enabled', maxParallel: 2, sinks: [] }),
     });
 
@@ -290,6 +318,9 @@ describe('createFoxSchemaBridge', () => {
     ).handleReverseRpc.bind(client);
 
     // Forged connectionId not registered by any active workflow must be rejected before calling bridge.
+    await handleReverseRpc('rev-0', 'foxschemaAskAi', { connectionId: 'forged-conn-id', instruction: 'x', records: [{ a: 1 }], total: 1, mode: 'save' });
+    expect(askAi).not.toHaveBeenCalled();
+    expect(sent.pop()).toMatchObject({ ok: false, error: { message: expect.stringMatching(/not authorized/i) } });
     await handleReverseRpc('rev-1', 'foxschemaSnapshot', { connectionId: 'forged-conn-id' });
     expect(captureSnapshot).not.toHaveBeenCalled();
     expect(sent[0]).toMatchObject({

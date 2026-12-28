@@ -20,6 +20,7 @@ import {
   setScriptSandboxDelegate,
   setSqlRunnerDelegate,
   type CreateCredentialInput,
+  type FoxSchemaAskAiResult,
   type FoxSchemaCompareResult,
   type FoxSchemaSnapshotResult,
   type WorkflowDef,
@@ -40,6 +41,9 @@ import {
   type SqlOpenParams,
   type SqlOpenResult,
   type SqlQueryParams,
+  type SqlReadNextParams,
+  type SqlReadParams,
+  type SqlReadResult,
   type SqlTxParams,
 } from './sandbox-protocol.js';
 import { credentialRoutes } from './routes/credentials.js';
@@ -221,6 +225,15 @@ async function initializeWorker(config: SandboxInitConfig): Promise<void> {
         const queryParams: SqlQueryParams = { sessionId, sql, params };
         return callParent<Record<string, unknown>[]>('sqlQuery', queryParams);
       },
+      async *read(sql, params, options) {
+        const read: SqlReadParams = { sessionId, sql, params, ...options };
+        const next: SqlReadNextParams = { sessionId };
+        let batch = await callParent<SqlReadResult>('sqlRead', read);
+        while (!batch.done) {
+          yield batch.rows;
+          batch = await callParent<SqlReadResult>('sqlReadNext', next);
+        }
+      },
       async transaction(work) {
         if (!canRollBack) return work();
         const begin: SqlTxParams = { sessionId, action: 'begin' };
@@ -253,6 +266,7 @@ async function initializeWorker(config: SandboxInitConfig): Promise<void> {
         callParent<FoxSchemaCompareResult>('foxschemaCompare', payload, signal),
       captureSnapshot: async ({ signal, ...payload }) =>
         callParent<FoxSchemaSnapshotResult>('foxschemaSnapshot', payload, signal),
+      askAi: async ({ signal, ...payload }) => callParent<FoxSchemaAskAiResult>('foxschemaAskAi', payload, signal),
     },
   });
 

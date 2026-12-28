@@ -42,6 +42,7 @@ import {
 } from '@/shared/api/schemaApi';
 import { useSyncStore } from '@/features/compare';
 import { useSqlEditorStore } from '@/features/sql-editor/state';
+import { AskAiButton } from '@/features/assistant';
 import { toast } from '@/platform/toastStore';
 import { writeClipboard } from '@/shared/utils/clipboard';
 import { needsSessionPassword } from '@/shared/lib/passwordPrompt';
@@ -568,6 +569,15 @@ export const DbaHealthScorecardModal: React.FC<Props> = ({
 
         {report && (
           <div className="flex flex-wrap items-center gap-1.5">
+            <AskAiButton
+              data-testid="dba-scorecard-explain-ai"
+              connectionId={connectionId}
+              onAsk={embedded ? undefined : onClose}
+              question={() => ({
+                report: exportScorecardMarkdown(report),
+                text: 'Explain this health report. What should I fix first, and why? Draft the SQL for the first one or two.',
+              })}
+            />
             <button
               type="button"
               data-testid="dba-scorecard-copy-md"

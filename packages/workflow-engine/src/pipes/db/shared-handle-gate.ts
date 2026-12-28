@@ -89,6 +89,22 @@ export class SharedHandleGate {
   }
 
   /**
+   * Runs a read that arrives in batches, each batch as a statement of its own:
+   * a session waiting to begin a transaction gets its turn between two.
+   */
+  async *each<T>(session: GateSession, batches: AsyncGenerator<T>): AsyncGenerator<T> {
+    try {
+      for (;;) {
+        const next = await this.run(session, () => batches.next());
+        if (next.done) return;
+        yield next.value;
+      }
+    } finally {
+      await this.run(session, () => batches.return(undefined));
+    }
+  }
+
+  /**
    * Takes the handle for `session` and starts its transaction with `begin`.
    * Waits for any in-flight non-transactional statement so an async query
    * cannot end up inside the new transaction. The handle stays taken until

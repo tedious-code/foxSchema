@@ -21,6 +21,7 @@
     "@foxschema/db": "*",
     "@foxschema/shared": "*",
     "@foxschema/sql": "*",
+    "@foxschema/vault": "*",
     "ajv": "8.20.0",
     "cron-parser": "5.11.0",
     "mysql2": "3.27.0",

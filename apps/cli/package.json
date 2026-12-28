@@ -1,6 +1,6 @@
 {
   "name": "@foxschema/cli",
-  "version": "0.3.111",
+  "version": "0.3.120",
   "private": true,
   "type": "module",
   "description": "Fox Schema CLI — schema diff, migrations, and a rich SQL Editor (TypeScript / Node ESM)",
@@ -31,6 +31,7 @@
     "@foxschema/server": "*",
     "@foxschema/shared": "*",
     "@foxschema/sql": "*",
+    "@foxschema/vault": "*",
     "@foxschema/web": "*",
     "@inquirer/prompts": "10.0.1",
     "@napi-rs/keyring": "2.1.3",

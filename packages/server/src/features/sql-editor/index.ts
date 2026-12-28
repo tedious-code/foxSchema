@@ -15,6 +15,8 @@ import { EditorSessionRegistry } from './editor-session.service';
 const editorSessions = new EditorSessionRegistry();
 
 export { MAX_STATEMENT_LENGTH } from './sql-execute.service';
+/** One read for a caller that must never write (the AI assistant). */
+export { databaseKeepsReadOnly, runAgentQuery } from './agent-query.service';
 
 export const sqlEditorFeature: ServerFeatureModule = {
   id: 'sql-editor',

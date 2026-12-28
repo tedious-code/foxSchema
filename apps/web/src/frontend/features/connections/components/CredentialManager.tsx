@@ -8,6 +8,7 @@ import {
   KeyRound,
   Database,
   Server,
+  ShieldAlert,
   User,
   Calendar,
   Search,
@@ -17,6 +18,7 @@ import {
 import { useSyncStore } from '@/features/compare';
 import { useSqlEditorStore } from '@/features/sql-editor/state';
 import { ConnectionModal } from './ConnectionModal';
+import { isCertificateUnchecked } from '../lib/certificateCheck';
 import { CloudProviderCredentialsSection } from '@/features/connections/components/CloudProviderCredentialsSection';
 import { PROVIDER_SETTINGS, type ConnectionOptions, type Dialect } from '@/shared/lib/provider-settings';
 import { dialectLabel } from '@/shared/lib/dialectLabel';
@@ -465,6 +467,16 @@ export const CredentialManager: React.FC<Props> = ({ open, onClose }) => {
                           <span className="flex items-center gap-1.5 text-[11px] text-slate-500">
                             <Server className="w-3 h-3 text-slate-600" />
                             <span className="font-mono">{hostLine || c.database}</span>
+                          </span>
+                        )}
+                        {isCertificateUnchecked(c.dialect, c.ssl) && (
+                          <span
+                            data-testid={`cred-cert-unchecked-${c.id}`}
+                            title="SSL is on, but Fox does not check that this is really your database. Edit the connection and turn on “Check the server's certificate”."
+                            className="flex items-center gap-1.5 text-[11px] text-amber-400"
+                          >
+                            <ShieldAlert className="w-3 h-3" />
+                            Certificate not checked
                           </span>
                         )}
                         {c.database && (

@@ -24,6 +24,7 @@ import { PasswordInput } from '@/shared/components/PasswordInput';
 import { Autocomplete } from '@/shared/components/Autocomplete';
 import { DatabaseFilePicker } from './DatabaseFilePicker';
 import { useEscapeKey } from '@/shared/lib/useEscapeKey';
+import { certificateCheckIsOptional, isCertificateUnchecked } from '../lib/certificateCheck';
 import { CONNECTION_NAME_MAX } from '@foxschema/shared';
 
 
@@ -123,6 +124,8 @@ function parseConnectionUrlInput(raw: string): {
   password?: string;
   schema?: string;
   sslEnabled?: boolean;
+  /** The URL asks for the server's certificate to be checked. */
+  sslVerify?: boolean;
   /** MongoDB: the database holding the user's credentials. */
   authSource?: string;
 } | null {
@@ -142,15 +145,22 @@ function parseConnectionUrlInput(raw: string): {
     const normalized = `http://${trimmed.slice(schemeMatch[0].length)}`;
     const u = new URL(normalized);
     const db = decodeURIComponent(u.pathname.replace(/^\/+/, ''));
-    const sslMode = (u.searchParams.get('sslmode') ?? u.searchParams.get('ssl') ?? '').toLowerCase();
+    const sslMode = (
+      u.searchParams.get('sslmode') ??
+      u.searchParams.get('ssl-mode') ??
+      u.searchParams.get('ssl') ??
+      ''
+    ).toLowerCase();
+    // PostgreSQL's names, then MySQL's `ssl-mode`.
+    const sslVerify = ['verify-ca', 'verify-full', 'verify_ca', 'verify_identity'].includes(sslMode);
     const sslEnabled =
       scheme === 'rediss' ||
       scheme === 'mongodb+srv' ||
       sslMode === 'true' ||
       sslMode === '1' ||
       sslMode === 'require' ||
-      sslMode === 'verify-ca' ||
-      sslMode === 'verify-full';
+      sslMode === 'required' ||
+      sslVerify;
     const schema = u.searchParams.get('schema') || u.searchParams.get('currentSchema') || undefined;
     // redis://host:6379/3 — the path is the database number, which lives in `schema`.
     const redisDb = dialect === 'redis' && REDIS_DB_NUMBER.test(db) ? db : undefined;
@@ -163,6 +173,7 @@ function parseConnectionUrlInput(raw: string): {
       password: u.password ? decodeURIComponent(u.password) : undefined,
       schema: redisDb ?? schema,
       sslEnabled,
+      sslVerify,
       authSource: dialect === 'mongodb' ? u.searchParams.get('authSource') || undefined : undefined,
     };
   } catch {
@@ -194,7 +205,7 @@ export const ConnectionModal: React.FC<Props> = ({
     schema: '',
     username: '',
     password: '',
-    ssl: { enabled: false },
+    ssl: { enabled: false, rejectUnauthorized: true },
     pool: { min: 1, max: 10 },
   });
 
@@ -263,10 +274,13 @@ export const ConnectionModal: React.FC<Props> = ({
       authSource: initialOptions?.authSource || '',
       ssl: {
         enabled: initialOptions?.ssl?.enabled || false,
-        // Kept as given: a saved connection's verification setting must survive an edit.
+        // Kept as given: a saved connection's verification setting must survive an
+        // edit, "never set" included. On by default where SSL was not yet in use.
         ...(typeof initialOptions?.ssl?.rejectUnauthorized === 'boolean'
           ? { rejectUnauthorized: initialOptions.ssl.rejectUnauthorized }
-          : {}),
+          : initialOptions?.ssl?.enabled
+            ? {}
+            : { rejectUnauthorized: true }),
         ca: initialOptions?.ssl?.ca || '',
       },
       pool: { min: initialOptions?.pool?.min || 1, max: initialOptions?.pool?.max || 10 },
@@ -302,13 +316,13 @@ export const ConnectionModal: React.FC<Props> = ({
       schema: getProviderSettings(d).defaultSchema || '',
       authMethod: resolveAuthMethod(d, prev.authMethod, prev.username),
       domain: resolveAuthMethod(d, prev.authMethod, prev.username) === 'windows' ? prev.domain : '',
-      // Redshift and Azure SQL expect TLS. Azure SQL must verify the server
-      // certificate by default; local stand-ins configure their exception in
-      // e2e helpers rather than weakening saved production credentials.
+      // Redshift and Azure SQL expect TLS. Another engine starts with the server
+      // certificate checked: an exception made for one server is not carried to
+      // the next. Local stand-ins configure theirs in e2e helpers.
       ssl: {
         ...prev.ssl,
         enabled: d === 'redshift' || d === 'azuresql' ? true : !!prev.ssl?.enabled,
-        rejectUnauthorized: d === 'azuresql' ? true : prev.ssl?.rejectUnauthorized,
+        rejectUnauthorized: true,
       },
     }));
   };
@@ -345,6 +359,8 @@ export const ConnectionModal: React.FC<Props> = ({
         ssl: {
           ...prev.ssl,
           enabled: Boolean(parsed.sslEnabled) || nextDialect === 'redshift' || nextDialect === 'azuresql',
+          rejectUnauthorized:
+            parsed.sslVerify || nextDialect !== selDialect ? true : prev.ssl?.rejectUnauthorized,
         },
       };
     });
@@ -867,6 +883,33 @@ export const ConnectionModal: React.FC<Props> = ({
               />
               Enable SSL Connection
             </label>
+            {form.ssl?.enabled && certificateCheckIsOptional(selDialect) && (
+              <div className="pl-6.5">
+                <label className="flex items-center gap-2.5 text-xs text-slate-350 cursor-pointer select-none">
+                  <input
+                    data-testid="conn-ssl-verify"
+                    type="checkbox"
+                    checked={form.ssl.rejectUnauthorized === true}
+                    onChange={(e) =>
+                      setForm((prev) => ({
+                        ...prev,
+                        ssl: { ...prev.ssl, enabled: true, rejectUnauthorized: e.target.checked },
+                      }))
+                    }
+                    className="w-4 h-4 rounded border-slate-800 bg-slate-950 text-cyan-600 focus:ring-0 focus:ring-offset-0"
+                  />
+                  Check the server&apos;s certificate
+                </label>
+                <p
+                  data-testid="conn-ssl-verify-hint"
+                  className={`mt-1 text-[10px] ${isCertificateUnchecked(selDialect, form.ssl) ? 'text-amber-400' : 'text-slate-500'}`}
+                >
+                  {isCertificateUnchecked(selDialect, form.ssl)
+                    ? 'Not checked: someone between Fox and the database could pose as it and read your password.'
+                    : 'The host must be the name on the certificate, not an IP address. Turn this off only for a self-signed certificate on a network you trust.'}
+                </p>
+              </div>
+            )}
             {selDialect === 'db2' && form.ssl?.enabled && (
               <div>
                 <label className={labelCls}>SSL server certificate</label>

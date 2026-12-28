@@ -16,7 +16,7 @@ import { DEFAULT_UI_PORT } from '../runtime/paths';
  */
 export async function runResetPassword(email?: string): Promise<void> {
   try {
-    requireReady();
+    await requireReady();
     const auth = new AuthModule();
     const target = (email ?? '').trim().toLowerCase() || (await auth.ownerAccount()).email;
     const store = await getStore();

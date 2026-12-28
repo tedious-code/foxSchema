@@ -13,3 +13,10 @@ export {
   foxSchemaSnapshotConfigSchema,
   type FoxSchemaSnapshotConfig,
 } from './snapshot.js';
+export {
+  FoxSchemaAskAiPipe,
+  foxSchemaAskAiConfigSchema,
+  ASK_AI_MAX_INSTRUCTION,
+  ASK_AI_MAX_RECORDS,
+  type FoxSchemaAskAiConfig,
+} from './ask-ai.js';

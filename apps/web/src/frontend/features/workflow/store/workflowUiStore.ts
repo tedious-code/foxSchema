@@ -43,6 +43,11 @@ export interface DesignerDraft {
  */
 export const PANE_PARENT: Partial<Record<WorkflowPane, WorkflowPane>> = { logs: 'workflows' };
 
+export interface DraftConnectionRef {
+  id: string;
+  name: string;
+}
+
 interface WorkflowUiState {
   view: WorkflowPane;
   busy: boolean;
@@ -51,12 +56,20 @@ interface WorkflowUiState {
   logsWorkflowId: string | null;
   /** Last designer canvas state kept across top-level route switches. */
   designerDraft: DesignerDraft | null;
+  /** A workflow drafted elsewhere, until the designer takes it. */
+  incomingDraft: Record<string, unknown> | null;
+  /** Connections referenced by `incomingDraft`, granted only when the user saves. */
+  incomingDraftConnections: DraftConnectionRef[];
+  /** Connections from an opened draft that have not been granted to workflows yet. */
+  pendingDraftConnections: DraftConnectionRef[];
   setView: (view: WorkflowPane) => void;
   /** Open one workflow's log. */
   openLogs: (workflowId: string) => void;
   setBusy: (busy: boolean) => void;
   setWorkflowId: (id: string) => void;
   setDesignerDraft: (draft: DesignerDraft | null) => void;
+  setIncomingDraft: (draft: Record<string, unknown> | null, connections?: readonly DraftConnectionRef[]) => void;
+  setPendingDraftConnections: (connections: readonly DraftConnectionRef[]) => void;
 }
 
 export const useWorkflowUiStore = create<WorkflowUiState>((set) => ({
@@ -65,9 +78,15 @@ export const useWorkflowUiStore = create<WorkflowUiState>((set) => ({
   workflowId: 'my-workflow',
   logsWorkflowId: null,
   designerDraft: null,
+  incomingDraft: null,
+  incomingDraftConnections: [],
+  pendingDraftConnections: [],
   setView: (view) => set({ view }),
   openLogs: (logsWorkflowId) => set({ view: 'logs', logsWorkflowId }),
   setBusy: (busy) => set({ busy }),
   setWorkflowId: (workflowId) => set({ workflowId }),
   setDesignerDraft: (designerDraft) => set({ designerDraft }),
+  setIncomingDraft: (incomingDraft, connections) =>
+    set({ incomingDraft, incomingDraftConnections: incomingDraft ? [...(connections ?? [])] : [] }),
+  setPendingDraftConnections: (connections) => set({ pendingDraftConnections: [...connections] }),
 }));

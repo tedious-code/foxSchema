@@ -1,20 +1,43 @@
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { readConfig, DEFAULT_DB_PATH } from './config';
-import { getDek, readLocalKeyFile } from './keyring';
+import type { FoundKey } from '@foxschema/vault';
+import { installKey, systemKeychain } from './keyring';
+
+/**
+ * The key this install's saved passwords are encrypted with, or null when it
+ * never had one. Throws, with the reason, when it has one that cannot be reached.
+ */
+export async function findKey(): Promise<Pick<FoundKey, 'key' | 'why'> & { from: FoundKey['from'] | 'env' } | null> {
+  if (process.env.FOXSCHEMA_KEY) return { key: process.env.FOXSCHEMA_KEY, from: 'env' };
+  const { email } = readConfig();
+  // `fox setup` keeps the key under the email it was given.
+  if (!email) return installKey().find();
+  let why = 'FOXSCHEMA_KEYCHAIN is off';
+  const keychain = systemKeychain();
+  if (keychain) {
+    try {
+      const key = await keychain.get(email);
+      if (key) return { key, from: 'vault' };
+      why = `the system keychain has none for ${email}`;
+    } catch (err) {
+      why = `the system keychain did not answer: ${err instanceof Error ? err.message : err}`;
+    }
+  }
+  throw new Error(
+    `Cannot reach the key that protects saved passwords (${why}). Unlock the keychain and try again, or set FOXSCHEMA_KEY to the key. ` +
+      'To start over with a new key, and enter saved passwords again, run `foxschema setup`.'
+  );
+}
 
 /**
  * Push the stored config + key into process.env so the shared backend modules
  * (getStore / crypto / connection-store) — which read everything from env — run
  * unchanged in the CLI and the server.
- * Returns false if the key couldn't be resolved.
+ * Returns false if this install has no key yet; throws if its key cannot be reached.
  */
-export function applyEnv(): boolean {
+export async function applyEnv(): Promise<boolean> {
   const c = readConfig();
-  // With an email the key is in the keychain; without one it is in the file the
-  // app made on its first start, and the app reads that same file.
-  const dek = process.env.FOXSCHEMA_KEY || (c.email ? getDek(c.email) : readLocalKeyFile()) || '';
-  if (dek) process.env.APP_ENCRYPTION_KEY = dek;
   if (c.email) process.env.APP_USER_EMAIL = c.email;
   // The email-bound scheme needs an email. A key from the environment comes
   // without one until `fox setup`, and then nothing could be encrypted.
@@ -28,7 +51,9 @@ export function applyEnv(): boolean {
     process.env.APP_DB_URL = c.dbUrl;
   }
   process.env.EDITION = process.env.EDITION || 'community';
-  return !!dek;
+  const found = await findKey();
+  if (found) process.env.APP_ENCRYPTION_KEY = found.key;
+  return !!found;
 }
 
 /**
@@ -37,26 +62,25 @@ export function applyEnv(): boolean {
  * The one place these two checks live. `getContext()` used to repeat them with
  * its own wording, and the two had already drifted apart.
  */
-export function requireReady(): void {
-  const ready = checkReady();
+export async function requireReady(): Promise<void> {
+  const ready = await checkReady();
   if (ready.ready) return;
-  if (ready.reason === 'not-set-up') {
-    throw new Error('Not set up yet — start the app once with `foxschema`, or run `fox setup`.');
-  } else {
-    throw new Error(
-      'Encryption key unavailable (keychain locked or on a different machine). ' +
-        'Re-run `fox setup`, or set FOXSCHEMA_KEY for headless use.'
-    );
-  }
+  throw new Error(ready.why ?? 'Not set up yet — start the app once with `foxschema`, or run `fox setup`.');
 }
+
+/** `why`: this install has a key that cannot be reached. Without it, it was never set up. */
+export type Ready = { ready: true } | { ready: false; why?: string };
 
 /**
  * Non-throwing counterpart to requireReady(), for the TUI: a thrown error there
  * would crash the whole interactive session instead of landing on a helpful
  * screen. Line commands use requireReady(), directly or through getContext().
  */
-export function checkReady(): { ready: true } | { ready: false; reason: 'not-set-up' | 'key-unreachable' } {
-  // A key is all it takes: FOXSCHEMA_KEY alone is how a server with no keychain runs.
-  if (applyEnv()) return { ready: true };
-  return { ready: false, reason: readConfig().setupComplete ? 'key-unreachable' : 'not-set-up' };
+export async function checkReady(): Promise<Ready> {
+  try {
+    // A key is all it takes: FOXSCHEMA_KEY alone is how a server with no keychain runs.
+    return (await applyEnv()) ? { ready: true } : { ready: false };
+  } catch (err) {
+    return { ready: false, why: err instanceof Error ? err.message : String(err) };
+  }
 }

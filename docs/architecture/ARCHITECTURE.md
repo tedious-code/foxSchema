@@ -91,6 +91,12 @@ packages/ui-shared/     @foxschema/ui-shared — the part of @foxschema/sql and
                         by-reference re-export. The frontend imports this,
                         never those packages directly
 
+packages/ai/            @foxschema/ai — the AIs Fox can ask: an adapter per API,
+                        the model router, token cost (no dependencies)
+
+packages/vault/         @foxschema/vault — encryption of stored secrets, and where
+                        the key is kept (no dependencies)
+
 packages/db/            @foxschema/db — Node runtime: drivers, pooling, execution
                         (git submodule, tedious-code/foxschema-db)
   src/providers/        One adapter and provider per dialect (Db2 excepted)

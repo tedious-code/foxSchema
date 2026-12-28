@@ -161,8 +161,20 @@ Saved connections, snapshots, migration runs and secrets belong to a
 [Workspaces](#workspaces).
 
 Fox also sets up an **encryption key** that protects the database passwords you save.
-The CLI creates one under your user data directory; Docker auto-generates one on the
-`/data` volume (or use `APP_ENCRYPTION_KEY` in `.env`).
+On your own computer it is kept in the system keychain (macOS Keychain, Windows
+Credential Manager, or the Secret Service on Linux), so a copy of Fox's data folder does
+not open your passwords. Where there is no keychain, it is a file in that folder. Docker
+keeps it on the `/data` volume (or use `APP_ENCRYPTION_KEY` in `.env`).
+
+**Upgrading.** Older versions kept the key in a file, `.app_encryption_key`. The next
+start copies it to the keychain and leaves the file. `foxschema doctor` tells you when the
+file can be deleted; until you delete it, anyone who copies the folder can still read your
+passwords. It is also your only spare copy of the key, so consider moving it to a password
+manager instead. Do not go back to an older Fox after deleting it: it would make another key.
+
+**The keychain asks.** macOS may ask whether `node` may use `com.foxschema.cli`, for
+example after you change your Node version. Choose **Always Allow**. To keep Fox out of the
+keychain, set `FOXSCHEMA_KEYCHAIN=off` before its first start; the key then stays in a file.
 
 > Keep that key stable. If it changes, previously saved passwords can no longer be
 > read and you'll need to re-enter them.
@@ -298,6 +310,16 @@ admin**) or several. `FOX_ADMIN_POLICY` on the server overrides the switch.
    certificate and key stored with the connection are never sent to the
    browser; an edit keeps them unless it supplies new ones, and they do not
    follow the connection to a different server.
+
+   With **Enable SSL Connection** on, MySQL, MariaDB, TiDB and Redshift show
+   **Check the server's certificate**, on for new connections. Fox then
+   connects only if a trusted authority signed the certificate and it names the
+   host you typed (a name, not an IP address). Turn it off only for a
+   self-signed certificate on a network you trust. For a private authority,
+   start Fox with `NODE_EXTRA_CA_CERTS=/path/to/ca.pem`. A connection saved
+   before this option existed is not checked, and the list says **Certificate
+   not checked** until you tick the box. PostgreSQL, CockroachDB and YugabyteDB
+   always check.
 
 Who may enter connection details directly (host, port, file path) is who may
 save a connection in the workspace: an admin, the workspace's owners and
@@ -983,6 +1005,167 @@ passwords are masked in it (`PASSWORD '***'`, `IDENTIFIED BY '***'`, Redis
 `>***`, MongoDB `"pwd": "***"`); the tab you ran keeps your SQL as typed.
 
 Switch back to **Compare** anytime to compare and migrate schemas.
+
+### Ask AI
+
+**Ask AI** in the toolbar opens a chat next to the editor. Ask for a query, or about
+your tables. **Add SQL from editor** sends the selected SQL with your message, to have
+it explained, fixed or improved. **Fix with AI** under a failed statement puts the
+statement and its error in the message box; nothing is sent until you press **Send**.
+
+On every other screen, **AI** in the top toolbar opens the same chat; choose the
+connection it is about. A button beside what you see puts that in the message box:
+
+| Screen | Button | What goes in the box |
+| --- | --- | --- |
+| Compare: summary and Migration SQL | Explain with AI | The migration or rollback script |
+| Compare: a run that failed | Fix with AI | The script, each step and how it ended, the error |
+| Migration history | Explain or Fix with AI | The same, for a past run |
+| Health Scorecard | Explain with AI | The report |
+| SQL Tracer, Top SQL | Explain with AI | The statement |
+| Access: Raw SQL | Explain with AI | The account's SQL, never the password you typed |
+
+The button shows only where the AI may use the connection. A past run does not keep
+its port, so when two saved connections fit it, there is no button. A script or
+report over 50,000 characters is not sent: Fox does not cut it.
+
+A chat is about one connection. **New chat** starts over. Chats are kept in the
+server's memory only: one ends an hour after its last message, or when Fox restarts.
+With SQL in the editor, an empty chat also offers **Explain**, **Fix syntax**,
+**Find problems**, **Make it safer**, **Make it faster** and **Sample data**. They fill
+the message box; you still press **Send**.
+
+**Choose the AI** under the message box. Fox remembers your choice in this browser.
+
+| | |
+| --- | --- |
+| Auto | Fox picks by fixed rules: the Save model for a simple question, the standard one for SQL and errors, Deep think for slow queries and design. In a chat it only goes up |
+| Fastest | Thinks least |
+| Save | The low-cost model |
+| Deep think | Thinks longest and uses the most tokens |
+| A model | Any model of an AI your admin added |
+
+How long it thinks can be set for Claude only; for other AIs a mode just picks the model.
+A chat stays with one company's AI, so rows you allowed for one never go to another:
+start a new chat to change. Under each answer Fox shows the model, the tokens read and
+written, and the seconds it took; the top of the chat shows the total.
+
+The AI answers about databases and SQL only. After 5 other questions in 10 minutes
+it makes that person wait.
+
+**Draft a workflow.** Describe a job, such as "copy customers and their orders from
+shop to warehouse, safe to run twice, and check the counts". This needs the right to
+design workflows. The AI looks up the structure of the connections it may use, and
+Fox checks the draft the way it checks a workflow you save. The chat then shows each step, its
+connection and its SQL, and marks the steps that change data. **Open in designer** puts
+it on the canvas, not saved, and lets workflows use those connections. Nothing runs
+until you save it and start it. A draft starts by hand and uses only steps that read,
+change, check and write records in your databases, or write a CSV file. Add a schedule,
+messages, web requests, secrets or scripts yourself in the designer. A step
+that converts a value with a short expression shows it. The AI is told to end a data move
+with a check that fails the run when rows are missing. It is drafted like the rest, so
+read it: for a big table it may compare counts only, which rows already in the target
+can hide.
+
+**What the AI can do**
+
+| | |
+| --- | --- |
+| Look up table structure | By itself, on connections an admin allowed |
+| Save or run a workflow | Never. It drafts one; you open, save and run it |
+| Read rows | Off until an admin allows it. Then it asks you, one query at a time |
+| Change or delete anything | Never. It drafts SQL; you put it in the editor and run it |
+| Connect to a server, use SSH or run commands | Never. It has no such tool, and Fox leaves such text out of answers |
+
+A draft reaches the editor only through **Insert in editor**, **Replace in editor** or
+**Open in new tab**. Your permissions and Safe mode apply when you run it. AI can be
+wrong, so check a draft before you use it.
+
+**What Fox checks itself.** These checks are Fox's own code, so the AI cannot be talked
+out of them:
+
+- **Risky SQL.** Under each draft, and for SQL you send, Fox lists what could go wrong
+  and what to do instead: `UPDATE` or `DELETE` with no `WHERE`, dropped tables and
+  columns, long locks, changed permissions, files or other servers. It uses the rules of
+  `foxschema lint`, knows no table's size and can miss a risk.
+- **Passwords and keys** it recognises in your message, SQL, errors and reports become
+  `***` before they leave Fox. So do values in columns named like `password` or `api_key`
+  when you allow a query. Put them back before you run a draft. Fox cannot recognise
+  every secret, so do not paste any.
+- **Left out of answers:** terminal commands such as SSH, SQL that runs programs on the
+  database server, such as `xp_cmdshell` or `COPY … TO PROGRAM`, and the AI's own
+  instructions repeated word for word. The admin's activity list records each one.
+
+**When the AI asks to read rows**, the chat shows the whole query and waits.
+**Run once and send rows** runs that exact query one time and sends at most 50 rows
+(300 characters a cell) to the AI it names. **Don't run**, or writing another message,
+refuses it. There is no "always allow". Fox enforces this on the server, whatever the
+AI says or is told by text in your data:
+
+- Before you see a query, Fox checks it: one plain `SELECT` on tables of that
+  connection's schema, with common functions only. No writes, files, network
+  functions, other schemas, comments or hidden characters. The chat says when Fox
+  blocked one.
+- It runs on its own connection, stopped after 30 seconds where the database has a time limit.
+  PostgreSQL, CockroachDB, YugabyteDB, MySQL, MariaDB and Oracle also refuse writes
+  there themselves. On other engines Fox's check is the only one, and the chat says so.
+- Read the query before you allow it. It can still select personal data.
+
+For the strongest limit, give the AI a connection whose database user can only read
+the tables it needs.
+
+**What is sent.** Fox sends the AI you chose, named under the message box, your messages, the SQL and errors you add, and
+the names, types, keys and indexes of the tables in that connection's schema. Rows go
+only when you allow a query. Column defaults and view and routine bodies are never
+sent. SQL, errors and reports can contain a value, so the panel shows them first, and you can
+edit the error. For a workflow, the names and structure of the other connections the AI may use can go too. In a large schema the tables you name go first; the AI can look up
+the rest.
+
+**Turn it on** (admin): your account button at the bottom left → **App users & roles** → **AI**.
+
+1. Under **Providers**, add at least one AI. Fox stores its key encrypted and never shows it again. The key's
+   owner pays for everyone's questions, so set a spend limit there.
+   - **Claude**: paste a key from the [Claude Console](https://platform.claude.com/settings/keys).
+   - **Other AIs**: any that speaks the OpenAI chat API, such as OpenAI, Gemini, Mistral,
+     Groq, DeepSeek, xAI, OpenRouter, or Ollama on your own machine. Pick the service,
+     paste its key, press **Find models** or type their names. The model must be able
+     to use tools. To change a key or address, remove the AI and add it again.
+2. Turn the assistant on.
+3. Under **Permissions**, tick the connections it may use, in each workspace. New connections stay off.
+4. Only if you want it, turn on **Let the AI ask to read rows**.
+5. Only if you want it, turn on **Let workflows send records to the AI**, for the
+   [Ask AI step](workflow.md#ask-ai). No one is asked while a workflow runs.
+
+**Providers** shows each AI with the state of its key, its models and the modes that use
+it. **Test** checks that the AI answers, takes the key and lists your models. It asks no
+question, so it costs nothing. Some AIs list their models to anyone; Fox then says that
+the test cannot tell whether the key is right. **Model for each mode** sets what Standard,
+Fastest, Save and Deep think use. Fox never moves a chat to another company's AI, also
+not when its own is not answering.
+
+**Usage and cost** adds up messages and tokens by day (UTC), person and model, for the
+last 7, 30 or 90 days and everyone on this Fox. To see a cost, type in what each model
+costs for a million tokens, from the AI company's price list. Fox does not know prices or
+when they change. The cost is an estimate from the prices you typed last, also for
+earlier days, and leaves out models without one. The part read from the AI's cache is
+known from this version on; before it, all tokens read count at the full price.
+
+**Limits.** In any 24 hours: 100 messages for one person, 500 messages and 5,000,000
+tokens for everyone. An admin can change each under **Usage and cost**. Fixed: 10
+messages a minute and 2 at once for one person, 10 at once for everyone, 2 at once
+on one database. When an AI stops answering, Fox pauses it for a while instead of
+making everyone wait. A message sent twice by a bad network is answered once. These
+limits are for people signed in to one Fox server. Against a flood from the
+internet, put a proxy or a service such as Cloudflare in front of Fox.
+
+**Activity** lists who sent a message, each
+query the AI wanted, and who allowed or refused it. Fox does not record the messages
+or the rows. A query that cannot be recorded does not run.
+
+People need the rights to run queries and browse the schema. The Demo role cannot use it. Claude Opus 5.6, the default
+model, needs an Anthropic account that allows 30-day data retention; choose another
+model if yours does not. To reach Anthropic through your own gateway, set
+`FOX_ANTHROPIC_URL` on the server.
 
 ## Utilities
 
@@ -1684,8 +1867,14 @@ Install scripts **must** run (do not set `ignore-scripts`) so the IBM clidriver
 downloads. On **linux/arm64**, `ibm_db` has no build — use Docker
 `5nickels/foxschema:latest` (linux/amd64). See [DEPLOYMENT.md](DEPLOYMENT.md#database-drivers).
 
+**"Cannot reach the key that protects saved passwords".** The keychain is locked, or the
+data folder came from another computer or account. Fox does not start with a new key,
+because that would make your saved passwords unreadable. Unlock the keychain, or set
+`FOXSCHEMA_KEY` to the key. `foxschema doctor` says where the key should be, and the message
+says how to start over.
+
 **Saved passwords stopped working.** The encryption key changed. For the CLI, keep the
-same data directory; for Docker, restore the original `APP_ENCRYPTION_KEY` / volume, or
+same data directory and computer account; for Docker, restore the original `APP_ENCRYPTION_KEY` / volume, or
 re-enter the passwords.
 
 **Desktop shortcut does nothing / browser does not open.** Run `foxschema doctor`, then

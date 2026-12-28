@@ -5,6 +5,8 @@
  *
  * Workflow engine — moved from FoxAgent (packages/runtime/src/executor.test.ts).
  */
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
 import { describe, expect, it } from 'vitest';
 import type {
   Checkpoint,
@@ -83,6 +85,89 @@ const sourcePipe: PipeDef = {
 function pipeline(pipes: PipeDef[], edges: PipelineDef['edges']): PipelineDef {
   return { id: 'pipeline', name: 'pipeline', pipes, edges };
 }
+
+describe('PipelineExecutor · letting go of what a source read', () => {
+  const sinkPipe: PipeDef = { id: 'sink', role: 'sink', type: 'test.sink', config: {}, concurrency: 1 };
+
+  it('ends the read of a source whose downstream failed', async () => {
+    let released = false;
+    const source: SourcePipe = {
+      type: 'test.source',
+      role: 'source',
+      async *read() {
+        try {
+          for (let i = 0; ; i++) yield batch(`b${i}`, i);
+        } finally {
+          released = true;
+        }
+      },
+    };
+    const sink: SinkPipe = {
+      type: 'test.sink',
+      role: 'sink',
+      async write() {
+        throw new Error('disk full');
+      },
+    };
+    const executor = new PipelineExecutor({ registry: new PipeRegistry([source, sink]) });
+    await expect(
+      executor.execute(pipeline([sourcePipe, sinkPipe], [{ from: 'source', to: 'sink' }]), { workflowRunId: 'run' }),
+    ).rejects.toThrow('disk full');
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(released).toBe(true);
+  });
+
+  it('passes on every batch of a source in mid-pipeline, one at a time, after it read them all', async () => {
+    const order: string[] = [];
+    const read: unknown[] = [];
+    const written: unknown[] = [];
+    const start: SourcePipe = {
+      type: 'test.source',
+      role: 'source',
+      async *read() {
+        yield batch('start', 1);
+      },
+    };
+    const middle: SourcePipe = {
+      type: 'test.middle',
+      role: 'source',
+      async *read() {
+        for (let i = 0; i < 3; i++) {
+          order.push(`read ${i}`);
+          const records = Array.from({ length: 900 }, (_, row) => ({ row }));
+          read.push(records);
+          yield { id: `m${i}`, partitionId: '0', records, cursor: { page: i } };
+        }
+      },
+    };
+    const sink: SinkPipe = {
+      type: 'test.sink',
+      role: 'sink',
+      async write(input) {
+        order.push(`write ${input.id} ${input.records.length}`);
+        written.push(input.records);
+      },
+    };
+    const checkpoints = new MemoryCheckpoints();
+    const records = new Map<string, PipeRunRecord>();
+    const runs = {
+      listPipes: async () => [],
+      putPipe: async (record: PipeRunRecord) => void records.set(record.pipeId, record),
+    } as unknown as RunStore;
+    const executor = new PipelineExecutor({ registry: new PipeRegistry([start, middle, sink]), checkpoints, runs });
+    const middlePipe: PipeDef = { ...sourcePipe, id: 'middle', type: 'test.middle' };
+    await executor.execute(
+      pipeline([sourcePipe, middlePipe, sinkPipe], [{ from: 'source', to: 'middle' }, { from: 'middle', to: 'sink' }]),
+      { workflowRunId: 'run' },
+    );
+    expect(order).toEqual(['read 0', 'read 1', 'read 2', 'write m0 900', 'write m1 900', 'write m2 900']);
+    expect(written).toEqual(read);
+    // Past the first thousand records they waited in a file, not in memory.
+    expect(written.map((records, i) => records === read[i])).toEqual([true, false, false]);
+    expect(records.get('middle')).toMatchObject({ status: 'success', processedBatches: 1, processedRecords: 2_700 });
+    expect((await checkpoints.get('run', 'pipeline', 'middle', '0'))?.cursor).toEqual({ page: 2 });
+  });
+});
 
 describe('PipelineExecutor', () => {
   it('streams batches through a transform into a sink with backpressure', async () => {
@@ -403,6 +488,49 @@ describe('PipelineExecutor', () => {
         }),
       ).rejects.toThrow('boom: sink failed');
     });
+  });
+
+  it('lets go of what a failed run had collected', async () => {
+    let session: WeakRef<object> | undefined;
+    const registry = new PipeRegistry([
+      {
+        type: 'test.source',
+        role: 'source',
+        async *read() {
+          yield batch('a', 1);
+          throw new Error('source broke');
+        },
+      },
+      {
+        type: 'test.collect',
+        role: 'transform',
+        async transform(input: RecordBatch) {
+          return input;
+        },
+        session() {
+          const rows: RecordBatch[] = [];
+          const collecting = { push: async (input: RecordBatch) => void rows.push(input), end: async () => undefined };
+          session = new WeakRef(collecting);
+          return collecting;
+        },
+      } as never,
+    ]);
+    const executor = new PipelineExecutor({ registry });
+    await expect(
+      executor.execute(
+        pipeline([sourcePipe, { id: 'collect', role: 'transform', type: 'test.collect', config: {}, concurrency: 1 }], [{ from: 'source', to: 'collect' }]),
+        { workflowRunId: 'run-collect' },
+      ),
+    ).rejects.toThrow('source broke');
+    expect(session).toBeDefined();
+    setFlagsFromString('--expose_gc');
+    const gc = runInNewContext('gc') as () => void;
+    for (let i = 0; i < 20 && session!.deref(); i++) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      gc();
+    }
+    expect(session!.deref()).toBeUndefined();
+    expect(executor).toBeDefined();
   });
 
   it('honors connector onError skip without failing the pipeline', async () => {

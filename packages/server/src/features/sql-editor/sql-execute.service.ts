@@ -107,8 +107,9 @@ function serializeCell(v: unknown): unknown {
     // Display-only hex. Long values are truncated for payload size — Peek / result
     // grid CRUD refuses tables with binary columns so this string is never written
     // back (see assessPeekEditability / columnTypeIsBinary).
-    const hex = Buffer.from(v).toString('hex');
-    return `0x${hex.length > 64 ? hex.slice(0, 64) + '…' : hex}`;
+    // Cut before converting: the hex of a large file would take twice its size.
+    const head = Buffer.from(v.buffer, v.byteOffset, Math.min(v.byteLength, 32)).toString('hex');
+    return `0x${head}${v.byteLength > 32 ? '…' : ''}`;
   }
   if (typeof v === 'object' && v !== null) {
     try {
@@ -322,7 +323,11 @@ export async function runStatements(
       const pushUnwrappedOk = async () => {
         // Positional first: it is the only path that survives a join whose
         // tables share a column name. Drivers without it keep the old one.
-        const positional = ConnectionFactory.executePositional(dialect, connection, sql, params);
+        // It cannot be paged, so the driver is told to keep no more rows than
+        // the grid shows, and one to know there were more. The statement still
+        // runs to its end.
+        const keep = maxRows + 1;
+        const positional = ConnectionFactory.executePositional(dialect, connection, sql, params, keep);
         const shaped = positional
           ? shapePositional(await positional, maxRows)
           : shapeRows(
@@ -330,7 +335,8 @@ export async function runStatements(
                 dialect,
                 connection,
                 sql,
-                params
+                params,
+                keep
               ),
               maxRows
             );

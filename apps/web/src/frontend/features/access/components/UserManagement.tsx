@@ -66,6 +66,7 @@ import {
   sqlNeedsPassword,
   sqlWithPasswordSubstitute,
 } from '../lib/password-suggest';
+import { AskAiButton } from '@/features/assistant';
 import { useSyncStore } from '@/features/compare';
 import { useSqlEditorStore } from '@/features/sql-editor/state';
 import { useUiStore } from '@/platform/uiStore';
@@ -1524,6 +1525,14 @@ export const UserManagement: React.FC<{
                   <FileCode2 className="w-3.5 h-3.5" />
                   Open in SQL Editor
                 </button>
+              )}
+              {rawSqlText && (
+                <AskAiButton
+                  data-testid="user-explain-ai"
+                  connectionId={connectionId}
+                  // The placeholder SQL, never the typed password.
+                  question={() => ({ sql: rawSqlText, text: 'Explain what this account may do, and whether it gets more access than it needs.' })}
+                />
               )}
               {onGrantAccess && (
                 <button

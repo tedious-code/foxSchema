@@ -22,6 +22,8 @@ import { toast } from '@/platform/toastStore';
 import { writeClipboard } from '@/shared/utils/clipboard';
 import { useEscapeKey } from '@/shared/lib/useEscapeKey';
 import { GitBranchView } from '@/features/git';
+import { AskAiButton } from '@/features/assistant';
+import { EXPLAIN_MIGRATION, FIX_MIGRATION, describeRun, otherSchema, runErrors, useSyncStore } from '@/features/compare';
 import { loadSqlEditor, openSqlInEditor } from '@/features/sql-editor';
 import {
   apiListMigrations,
@@ -34,7 +36,12 @@ import {
   type MigrationRunStatus,
 } from '../api/migrationApi';
 
+import { connectionOfRun } from '../lib/runConnection';
+
 const SqlEditor = lazy(loadSqlEditor);
+
+const runSteps = (d: MigrationRunDetail) =>
+  d.results.map((r) => ({ action: r.action, objectType: r.type, objectName: r.name, status: r.status, error: r.error }));
 
 interface Props {
   open: boolean;
@@ -87,6 +94,7 @@ export const MigrationHistory: React.FC<Props> = ({ open, onClose }) => {
   const canMigrate = useAuthStore((s) => s.can('schema.migrate'));
   const canBrowse = useAuthStore((s) => s.can('schema.browse'));
   const setActiveView = useUiStore((s) => s.setActiveView);
+  const connections = useSyncStore((s) => s.connections);
   const [showGit, setShowGit] = useState(false);
 
   useEscapeKey(onClose, open && !showGit);
@@ -541,6 +549,24 @@ export const MigrationHistory: React.FC<Props> = ({ open, onClose }) => {
                     {detail.error}
                   </div>
                 )}
+
+                {detail.status !== 'RUNNING' && <AskAiButton
+                  data-testid="migration-history-ask-ai"
+                  label={detail.status === 'SUCCESS' ? 'Explain with AI' : 'Fix with AI'}
+                  connectionId={connectionOfRun(detail, connections)?.id}
+                  onAsk={onClose}
+                  question={() => ({
+                    ...(detail.script ? { sql: detail.script } : {}),
+                    ...(detail.status === 'SUCCESS'
+                      ? { text: EXPLAIN_MIGRATION }
+                      : {
+                          report: describeRun(runSteps(detail), STATUS[detail.status].label),
+                          error: runErrors(runSteps(detail), detail.error),
+                          text: FIX_MIGRATION,
+                        }),
+                    ...otherSchema(connections, connectionOfRun(detail, connections)?.id, detail.schema),
+                  })}
+                />}
 
                 {/* Per-object results */}
                 {detail.results.length > 0 && (

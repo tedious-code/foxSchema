@@ -413,6 +413,8 @@ export const TestIds = {
       userEditSelected: 'user-edit-selected',
       /** div */
       userError: 'user-error',
+      /** button */
+      userExplainAi: 'user-explain-ai',
       /** input · Filter by name or role… */
       userFilter: 'user-filter',
       /** div */
@@ -597,6 +599,8 @@ export const TestIds = {
       adminSaveRolePerms: 'admin-save-role-perms',
       /** span */
       adminSaveStatus: 'admin-save-status',
+      /** button · AI */
+      adminTabAi: 'admin-tab-ai',
       /** button · Git */
       adminTabGit: 'admin-tab-git',
       /** button · App roles */
@@ -949,6 +953,8 @@ export const TestIds = {
       commandPaletteBtn: 'command-palette-btn',
       /** header */
       toolbar: 'toolbar',
+      /** button · Ask AI about your databases */
+      toolbarAiBtn: 'toolbar-ai-btn',
       /** button · Report a bug or send feedback */
       toolbarFeedbackBtn: 'toolbar-feedback-btn',
       /** button · Keyboard shortcuts */
@@ -975,6 +981,206 @@ export const TestIds = {
       errorBanner: 'error-banner',
       /** div */
       warningBanner: 'warning-banner',
+    },
+  },
+  assistant: {
+    AddAi: {
+      /** button · Cancel */
+      adminAiOtherCancel: 'admin-ai-other-cancel',
+      /** input · Filter models */
+      adminAiOtherFilter: 'admin-ai-other-filter',
+      /** button · Find models */
+      adminAiOtherFind: 'admin-ai-other-find',
+      /** ul */
+      adminAiOtherFound: 'admin-ai-other-found',
+      /** input · API key */
+      adminAiOtherKey: 'admin-ai-other-key',
+      /** a */
+      adminAiOtherKeyLink: 'admin-ai-other-key-link',
+      /** button · Hold to show password */
+      adminAiOtherKeyReveal: 'admin-ai-other-key-reveal',
+      /** input */
+      adminAiOtherModel: (m: string | number) => `admin-ai-other-model-${m}`,
+      /** input · Models */
+      adminAiOtherModels: 'admin-ai-other-models',
+      /** input · Name */
+      adminAiOtherName: 'admin-ai-other-name',
+      /** button · Add another AI */
+      adminAiOtherNew: 'admin-ai-other-new',
+      /** select · Service */
+      adminAiOtherPreset: 'admin-ai-other-preset',
+      /** button · Add */
+      adminAiOtherSave: 'admin-ai-other-save',
+      /** input · Address */
+      adminAiOtherUrl: 'admin-ai-other-url',
+    },
+    AiChoice: {
+      /** select · AI mode or model */
+      sqlAiChoice: 'sql-ai-choice',
+      /** span */
+      sqlAiChoiceNote: 'sql-ai-choice-note',
+    },
+    AiProviders: {
+      /** input · Claude API key */
+      adminAiKey: 'admin-ai-key',
+      /** a */
+      adminAiKeyLink: 'admin-ai-key-link',
+      /** button · Hold to show password */
+      adminAiKeyReveal: 'admin-ai-key-reveal',
+      /** button · Save */
+      adminAiKeySave: 'admin-ai-key-save',
+      /** li */
+      adminAiProviderClaude: 'admin-ai-provider-claude',
+      /** button · Remove */
+      adminAiRemoveClaude: 'admin-ai-remove-claude',
+      /** p */
+      adminAiResultClaude: 'admin-ai-result-claude',
+      /** button */
+      adminAiTestClaude: 'admin-ai-test-claude',
+    },
+    AiUsage: {
+      /** input */
+      adminAiPrice: (id: string | number, id2: string | number) => `admin-ai-price-${id}-${id2}`,
+      /** button · Save */
+      adminAiPriceSave: (id: string | number) => `admin-ai-price-save-${id}`,
+      /** p */
+      adminAiUnpriced: 'admin-ai-unpriced',
+      /** table */
+      adminAiUsage: 'admin-ai-usage',
+      /** button */
+      adminAiUsageForId: (id: string | number) => `admin-ai-usage-${id}`,
+      /** select · Period */
+      adminAiUsageDays: 'admin-ai-usage-days',
+      /** p */
+      adminAiUsed: 'admin-ai-used',
+    },
+    AssistantActivityList: {
+      /** ul */
+      adminAiActivity: 'admin-ai-activity',
+      /** button · Refresh */
+      adminAiActivityRefresh: 'admin-ai-activity-refresh',
+    },
+    AssistantPanel: {
+      /** button · Run once and send rows */
+      sqlAiAllow: 'sql-ai-allow',
+      /** p */
+      sqlAiAnswer: 'sql-ai-answer',
+      /** button · Add SQL from editor */
+      sqlAiAttach: 'sql-ai-attach',
+      /** div */
+      sqlAiAttached: 'sql-ai-attached',
+      /** pre */
+      sqlAiAttachedReport: 'sql-ai-attached-report',
+      /** pre */
+      sqlAiAttachedSql: 'sql-ai-attached-sql',
+      /** p */
+      sqlAiBlocked: 'sql-ai-blocked',
+      /** p */
+      sqlAiBusy: 'sql-ai-busy',
+      /** button · Close AI chat */
+      sqlAiClose: 'sql-ai-close',
+      /** select · Choose a connection */
+      sqlAiConnection: 'sql-ai-connection',
+      /** p */
+      sqlAiConnections: 'sql-ai-connections',
+      /** button · Don't run */
+      sqlAiDecline: 'sql-ai-decline',
+      /** button · Remove what is attached */
+      sqlAiDetach: 'sql-ai-detach',
+      /** p */
+      sqlAiElsewhere: 'sql-ai-elsewhere',
+      /** textarea */
+      sqlAiError: 'sql-ai-error',
+      /** p */
+      sqlAiFailed: 'sql-ai-failed',
+      /** p */
+      sqlAiHid: 'sql-ai-hid',
+      /** p */
+      sqlAiLeftOut: 'sql-ai-left-out',
+      /** p */
+      sqlAiLooked: 'sql-ai-looked',
+      /** div */
+      sqlAiMine: 'sql-ai-mine',
+      /** button · New chat */
+      sqlAiNewChat: 'sql-ai-new-chat',
+      /** p */
+      sqlAiNotAllowed: 'sql-ai-not-allowed',
+      /** p */
+      sqlAiOffTopic: 'sql-ai-off-topic',
+      /** p */
+      sqlAiOtherAi: 'sql-ai-other-ai',
+      /** aside · AI chat */
+      sqlAiPanel: 'sql-ai-panel',
+      /** div */
+      sqlAiProblem: 'sql-ai-problem',
+      /** textarea · Message to the AI */
+      sqlAiQuestion: 'sql-ai-question',
+      /** button */
+      sqlAiQuick: (id: string | number) => `sql-ai-quick-${id}`,
+      /** button · Draft a workflow */
+      sqlAiQuickWorkflow: 'sql-ai-quick-workflow',
+      /** section · The AI asks to run a query */
+      sqlAiRequest: 'sql-ai-request',
+      /** p */
+      sqlAiRequestAnswer: 'sql-ai-request-answer',
+      /** pre */
+      sqlAiRequestSql: 'sql-ai-request-sql',
+      /** details */
+      sqlAiRows: 'sql-ai-rows',
+      /** button · Enter. Shift+Enter for a new line */
+      sqlAiSend: 'sql-ai-send',
+      /** p */
+      sqlAiSends: 'sql-ai-sends',
+      /** button · Stop */
+      sqlAiStop: 'sql-ai-stop',
+      /** p */
+      sqlAiTooLong: 'sql-ai-too-long',
+      /** span · Tokens read and written in this chat */
+      sqlAiTotal: 'sql-ai-total',
+      /** p */
+      sqlAiUsed: 'sql-ai-used',
+    },
+    AssistantSettingsPanel: {
+      /** input */
+      adminAiConnection: (id: string | number) => `admin-ai-connection-${id}`,
+      /** input */
+      adminAiEnabled: 'admin-ai-enabled',
+      /** button */
+      adminAiPart: (id: string | number) => `admin-ai-part-${id}`,
+      /** input */
+      adminAiRows: 'admin-ai-rows',
+      /** div · Connections it may use */
+      adminAiSettings: 'admin-ai-settings',
+      /** input */
+      adminAiWorkflows: 'admin-ai-workflows',
+    },
+    DraftSql: {
+      /** p */
+      sqlAiChanges: 'sql-ai-changes',
+      /** button · Copy */
+      sqlAiCopy: 'sql-ai-copy',
+      /** pre */
+      sqlAiDraft: 'sql-ai-draft',
+      /** button · Insert in editor */
+      sqlAiInsert: 'sql-ai-insert',
+      /** button · Open in new tab */
+      sqlAiNewTab: 'sql-ai-new-tab',
+      /** button · Replace in editor */
+      sqlAiReplace: 'sql-ai-replace',
+    },
+    DraftWorkflow: {
+      /** section */
+      sqlAiWorkflow: 'sql-ai-workflow',
+      /** p */
+      sqlAiWorkflowLinks: 'sql-ai-workflow-links',
+      /** button · Open in designer */
+      sqlAiWorkflowOpen: 'sql-ai-workflow-open',
+      /** li */
+      sqlAiWorkflowStep: 'sql-ai-workflow-step',
+    },
+    Risks: {
+      /** section */
+      sqlAiRisks: 'sql-ai-risks',
     },
   },
   auth: {
@@ -1269,6 +1475,8 @@ export const TestIds = {
       migrationDownloadPreMigration: 'migration-download-pre-migration',
       /** h4 */
       migrationFailed: 'migration-failed',
+      /** button */
+      migrationFixAi: 'migration-fix-ai',
       /** h4 */
       migrationNothingRan: 'migration-nothing-ran',
       /** p */
@@ -1313,6 +1521,8 @@ export const TestIds = {
       migrateCrossDialectMigration: 'migrate-cross-dialect-migration',
       /** button · Download the active migration or rollback SQL as a .sql file */
       migrateDownloadSql: 'migrate-download-sql',
+      /** button */
+      migrateExplainAi: 'migrate-explain-ai',
       /** input */
       migrateIgnoreCase: 'migrate-ignore-case',
       /** button · Include them */
@@ -1467,6 +1677,10 @@ export const TestIds = {
       connSslCaInput: 'conn-ssl-ca-input',
       /** input */
       connSslEnabled: 'conn-ssl-enabled',
+      /** input */
+      connSslVerify: 'conn-ssl-verify',
+      /** p */
+      connSslVerifyHint: 'conn-ssl-verify-hint',
       /** div */
       connTest: (status: string | number) => `conn-test-${status}`,
       /** button · Test Connection */
@@ -1483,6 +1697,8 @@ export const TestIds = {
     CredentialManager: {
       /** button · Add Credential */
       credAddBtn: 'cred-add-btn',
+      /** span · SSL is on, but Fox does not check that this is really your database. Edit the connection and turn on “Check the server's certificate”. */
+      credCertUnchecked: (id: string | number) => `cred-cert-unchecked-${id}`,
       /** button · Clear filters */
       credClearFilters: 'cred-clear-filters',
       /** button · Close saved credentials */
@@ -2061,6 +2277,8 @@ export const TestIds = {
       historySelect: (id: string | number) => `history-select-${id}`,
       /** button */
       historySelectAll: 'history-select-all',
+      /** button */
+      migrationHistoryAskAi: 'migration-history-ask-ai',
       /** button · Copy SQL */
       migrationHistoryCopySql: 'migration-history-copy-sql',
       /** button · Download .sql */
@@ -2089,6 +2307,8 @@ export const TestIds = {
       diffBriefingDownloadSql: 'diff-briefing-download-sql',
       /** p */
       diffBriefingEmpty: 'diff-briefing-empty',
+      /** button */
+      diffBriefingExplainAi: 'diff-briefing-explain-ai',
       /** button */
       diffBriefingModified: 'diff-briefing-modified',
       /** button · Open in SQL Editor */
@@ -2945,6 +3165,8 @@ export const TestIds = {
       sqlClearResults: 'sql-clear-results',
       /** button · Refresh this server */
       sqlCredRefresh: 'sql-cred-refresh',
+      /** button */
+      sqlErrorFixAi: 'sql-error-fix-ai',
       /** button · Install the driver package on the server */
       sqlInstallDriver: (connectionId: string | number) => `sql-install-driver-${connectionId}`,
       /** div */
@@ -3133,6 +3355,8 @@ export const TestIds = {
       sqlWorkspaceScriptsTab: 'sql-workspace-scripts-tab',
     },
     SqlEditorView: {
+      /** button · Chat with AI about your SQL and tables. It drafts; you run. */
+      sqlAiBtn: 'sql-ai-btn',
       /** button · Save current query as a bookmark (uses the tab title) */
       sqlBookmarkSave: 'sql-bookmark-save',
       /** button · Bookmark this query (uses the tab title) (Cmd/Ctrl+S) */
@@ -3865,6 +4089,8 @@ export const TestIds = {
       dbaScorecardConnection: 'dba-scorecard-connection',
       /** button */
       dbaScorecardCopyMd: 'dba-scorecard-copy-md',
+      /** button */
+      dbaScorecardExplainAi: 'dba-scorecard-explain-ai',
       /** button · Export HTML */
       dbaScorecardExportHtml: 'dba-scorecard-export-html',
       /** button · Export JSON */
@@ -4219,6 +4445,8 @@ export const TestIds = {
       sqlTracerEmpty: 'sql-tracer-empty',
       /** p */
       sqlTracerError: 'sql-tracer-error',
+      /** button */
+      sqlTracerExplainAi: 'sql-tracer-explain-ai',
       /** input · Text, user, client… */
       sqlTracerFilter: 'sql-tracer-filter',
       /** select · Fox activity Live (engine sessions) */
@@ -4251,6 +4479,8 @@ export const TestIds = {
       topSqlCopy: (id: string | number) => `top-sql-copy-${id}`,
       /** div */
       topSqlErrorBanner: 'top-sql-error-banner',
+      /** button */
+      topSqlExplainAi: 'top-sql-explain-ai',
       /** div */
       topSqlKpiStrip: 'top-sql-kpi-strip',
       /** select */
@@ -4596,6 +4826,28 @@ export const TestIds = {
       /** button */
       workflowExecutionToggleCollapse: 'workflow-execution-toggle-collapse',
     },
+    FoxSchemaAskAiEditor: {
+      /** div */
+      foxschemaAskAiConnectionBackdrop: 'foxschema-ask-ai-connection-backdrop',
+      /** button */
+      foxschemaAskAiConnectionClear: 'foxschema-ask-ai-connection-clear',
+      /** input */
+      foxschemaAskAiConnectionFilter: 'foxschema-ask-ai-connection-filter',
+      /** div */
+      foxschemaAskAiConnectionGroup: (group: string | number) => `foxschema-ask-ai-connection-group-${group}`,
+      /** data */
+      foxschemaAskAiConnectionOption: (id: string | number) => `foxschema-ask-ai-connection-option-${id}`,
+      /** button */
+      foxschemaAskAiConnectionTrigger: 'foxschema-ask-ai-connection-trigger',
+      /** textarea · What to do with the records */
+      workflowAskAiInstruction: 'workflow-ask-ai-instruction',
+      /** Input · Records to send */
+      workflowAskAiMaxRecords: 'workflow-ask-ai-max-records',
+      /** select · Mode */
+      workflowAskAiMode: 'workflow-ask-ai-mode',
+      /** div */
+      workflowAskAiSecretError: 'workflow-ask-ai-secret-error',
+    },
     FoxSchemaCompareEditor: {
       /** div · Filter by name, dialect, host… */
       foxschemaCompareSourceConnectionBackdrop: 'foxschema-compare-source-connection-backdrop',
@@ -4635,17 +4887,17 @@ export const TestIds = {
       workflowFoxschemaCompareTargetSchema: 'workflow-foxschema-compare-target-schema',
     },
     FoxSchemaSnapshotEditor: {
-      /** div · Filter by name, dialect, host… */
+      /** div */
       foxschemaSnapshotConnectionBackdrop: 'foxschema-snapshot-connection-backdrop',
-      /** button · Filter by name, dialect, host… */
+      /** button */
       foxschemaSnapshotConnectionClear: 'foxschema-snapshot-connection-clear',
-      /** input · Filter by name, dialect, host… */
+      /** input */
       foxschemaSnapshotConnectionFilter: 'foxschema-snapshot-connection-filter',
-      /** div · Filter by name, dialect, host… */
+      /** div */
       foxschemaSnapshotConnectionGroup: (group: string | number) => `foxschema-snapshot-connection-group-${group}`,
       /** data */
       foxschemaSnapshotConnectionOption: (id: string | number) => `foxschema-snapshot-connection-option-${id}`,
-      /** button · Filter by name, dialect, host… */
+      /** button */
       foxschemaSnapshotConnectionTrigger: 'foxschema-snapshot-connection-trigger',
       /** Input · Snapshot label */
       workflowFoxschemaSnapshotLabel: 'workflow-foxschema-snapshot-label',
@@ -5277,6 +5529,12 @@ export const TestIds = {
       workflowExtractStageDialog: 'workflow-extract-stage-dialog',
       /** Input · reusable-workflow-id */
       workflowExtractStageId: 'workflow-extract-stage-id',
+      /** div · Replace &ldquo; &rdquo; on the canvas? */
+      workflowIncomingDialog: 'workflow-incoming-dialog',
+      /** Button */
+      workflowIncomingKeep: 'workflow-incoming-keep',
+      /** Button */
+      workflowIncomingOpen: 'workflow-incoming-open',
     },
     WorkflowLogPanel: {
       /** div · Log · */
@@ -5535,6 +5793,43 @@ export type TestId =
   | 'admin-access-panel'
   | `admin-active-${string}`
   | 'admin-add-user'
+  | 'admin-ai-activity'
+  | 'admin-ai-activity-refresh'
+  | `admin-ai-connection-${string}`
+  | 'admin-ai-enabled'
+  | 'admin-ai-key'
+  | 'admin-ai-key-link'
+  | 'admin-ai-key-reveal'
+  | 'admin-ai-key-save'
+  | 'admin-ai-other-cancel'
+  | 'admin-ai-other-filter'
+  | 'admin-ai-other-find'
+  | 'admin-ai-other-found'
+  | 'admin-ai-other-key'
+  | 'admin-ai-other-key-link'
+  | 'admin-ai-other-key-reveal'
+  | `admin-ai-other-model-${string}`
+  | 'admin-ai-other-models'
+  | 'admin-ai-other-name'
+  | 'admin-ai-other-new'
+  | 'admin-ai-other-preset'
+  | 'admin-ai-other-save'
+  | 'admin-ai-other-url'
+  | `admin-ai-part-${string}`
+  | `admin-ai-price-${string}-${string}`
+  | `admin-ai-price-save-${string}`
+  | 'admin-ai-provider-claude'
+  | 'admin-ai-remove-claude'
+  | 'admin-ai-result-claude'
+  | 'admin-ai-rows'
+  | 'admin-ai-settings'
+  | 'admin-ai-test-claude'
+  | 'admin-ai-unpriced'
+  | 'admin-ai-usage'
+  | `admin-ai-usage-${string}`
+  | 'admin-ai-usage-days'
+  | 'admin-ai-used'
+  | 'admin-ai-workflows'
   | `admin-change-password-${string}`
   | 'admin-change-password-modal'
   | 'admin-confirm-password'
@@ -5585,6 +5880,7 @@ export type TestId =
   | 'admin-save-role-perms'
   | 'admin-save-status'
   | 'admin-sign-in-settings'
+  | 'admin-tab-ai'
   | 'admin-tab-git'
   | 'admin-tab-roles'
   | 'admin-tab-sign-in'
@@ -5971,6 +6267,8 @@ export type TestId =
   | 'conn-schema-input-toggle'
   | 'conn-ssl-ca-input'
   | 'conn-ssl-enabled'
+  | 'conn-ssl-verify'
+  | 'conn-ssl-verify-hint'
   | `conn-test-${string}`
   | 'conn-test-btn'
   | 'conn-url-apply'
@@ -5980,6 +6278,7 @@ export type TestId =
   | `connection-chip-${string}`
   | 'continue-on-error-checkbox'
   | 'cred-add-btn'
+  | `cred-cert-unchecked-${string}`
   | 'cred-clear-filters'
   | 'cred-close-btn'
   | `cred-delete-${string}`
@@ -6134,6 +6433,7 @@ export type TestId =
   | 'dba-scorecard-close'
   | 'dba-scorecard-connection'
   | 'dba-scorecard-copy-md'
+  | 'dba-scorecard-explain-ai'
   | 'dba-scorecard-export-html'
   | 'dba-scorecard-export-json'
   | 'dba-scorecard-export-md'
@@ -6156,6 +6456,7 @@ export type TestId =
   | 'diff-briefing-copy-sql'
   | 'diff-briefing-download-sql'
   | 'diff-briefing-empty'
+  | 'diff-briefing-explain-ai'
   | 'diff-briefing-modified'
   | 'diff-briefing-open'
   | 'diff-briefing-open-sql-editor'
@@ -6317,6 +6618,12 @@ export type TestId =
   | 'force-migrate-risk'
   | 'force-migrate-target'
   | 'force-migrate-version'
+  | 'foxschema-ask-ai-connection-backdrop'
+  | 'foxschema-ask-ai-connection-clear'
+  | 'foxschema-ask-ai-connection-filter'
+  | `foxschema-ask-ai-connection-group-${string}`
+  | `foxschema-ask-ai-connection-option-${string}`
+  | 'foxschema-ask-ai-connection-trigger'
   | 'foxschema-compare-source-connection-backdrop'
   | 'foxschema-compare-source-connection-clear'
   | 'foxschema-compare-source-connection-filter'
@@ -6627,6 +6934,7 @@ export type TestId =
   | `migrate-dependency-${string}-${string}`
   | 'migrate-dependency-warning-close'
   | 'migrate-download-sql'
+  | 'migrate-explain-ai'
   | 'migrate-ignore-case'
   | 'migrate-include-indexes'
   | 'migrate-inline-diff'
@@ -6647,6 +6955,8 @@ export type TestId =
   | 'migration-complete'
   | 'migration-download-pre-migration'
   | 'migration-failed'
+  | 'migration-fix-ai'
+  | 'migration-history-ask-ai'
   | 'migration-history-copy-sql'
   | 'migration-history-download-sql'
   | 'migration-history-filter-status'
@@ -6874,6 +7184,59 @@ export type TestId =
   | `source-saved-select-option-${string}`
   | 'source-saved-select-trigger'
   | 'sql-add-connection-btn'
+  | 'sql-ai-allow'
+  | 'sql-ai-answer'
+  | 'sql-ai-attach'
+  | 'sql-ai-attached'
+  | 'sql-ai-attached-report'
+  | 'sql-ai-attached-sql'
+  | 'sql-ai-blocked'
+  | 'sql-ai-btn'
+  | 'sql-ai-busy'
+  | 'sql-ai-changes'
+  | 'sql-ai-choice'
+  | 'sql-ai-choice-note'
+  | 'sql-ai-close'
+  | 'sql-ai-connection'
+  | 'sql-ai-connections'
+  | 'sql-ai-copy'
+  | 'sql-ai-decline'
+  | 'sql-ai-detach'
+  | 'sql-ai-draft'
+  | 'sql-ai-elsewhere'
+  | 'sql-ai-error'
+  | 'sql-ai-failed'
+  | 'sql-ai-hid'
+  | 'sql-ai-insert'
+  | 'sql-ai-left-out'
+  | 'sql-ai-looked'
+  | 'sql-ai-mine'
+  | 'sql-ai-new-chat'
+  | 'sql-ai-new-tab'
+  | 'sql-ai-not-allowed'
+  | 'sql-ai-off-topic'
+  | 'sql-ai-other-ai'
+  | 'sql-ai-panel'
+  | 'sql-ai-problem'
+  | 'sql-ai-question'
+  | `sql-ai-quick-${string}`
+  | 'sql-ai-quick-workflow'
+  | 'sql-ai-replace'
+  | 'sql-ai-request'
+  | 'sql-ai-request-answer'
+  | 'sql-ai-request-sql'
+  | 'sql-ai-risks'
+  | 'sql-ai-rows'
+  | 'sql-ai-send'
+  | 'sql-ai-sends'
+  | 'sql-ai-stop'
+  | 'sql-ai-too-long'
+  | 'sql-ai-total'
+  | 'sql-ai-used'
+  | 'sql-ai-workflow'
+  | 'sql-ai-workflow-links'
+  | 'sql-ai-workflow-open'
+  | 'sql-ai-workflow-step'
   | `sql-bookmark-delete-${string}`
   | 'sql-bookmark-install-samples'
   | `sql-bookmark-open-${string}`
@@ -6944,6 +7307,7 @@ export type TestId =
   | 'sql-editor-tabs'
   | 'sql-editor-tx-mode'
   | 'sql-editor-view'
+  | 'sql-error-fix-ai'
   | 'sql-explain-btn'
   | 'sql-explain-clear-focus'
   | 'sql-explain-close'
@@ -7290,6 +7654,7 @@ export type TestId =
   | 'sql-tracer-detail-text'
   | 'sql-tracer-empty'
   | 'sql-tracer-error'
+  | 'sql-tracer-explain-ai'
   | 'sql-tracer-filter'
   | 'sql-tracer-mode'
   | 'sql-tracer-open-editor'
@@ -7350,6 +7715,7 @@ export type TestId =
   | 'toast-dismiss'
   | 'toast-host'
   | 'toolbar'
+  | 'toolbar-ai-btn'
   | 'toolbar-clear'
   | 'toolbar-compare-pair-select'
   | 'toolbar-feedback-btn'
@@ -7369,6 +7735,7 @@ export type TestId =
   | 'top-sql-connection-select'
   | `top-sql-copy-${string}`
   | 'top-sql-error-banner'
+  | 'top-sql-explain-ai'
   | 'top-sql-kpi-strip'
   | 'top-sql-limit-select'
   | `top-sql-open-editor-${string}`
@@ -7438,6 +7805,7 @@ export type TestId =
   | 'user-drop-selected'
   | 'user-edit-selected'
   | 'user-error'
+  | 'user-explain-ai'
   | 'user-filter'
   | 'user-generated-password'
   | 'user-generated-password-dismiss'
@@ -7529,6 +7897,10 @@ export type TestId =
   | `workflow-aggregate-fn-${string}`
   | 'workflow-aggregate-group-by'
   | `workflow-aggregate-remove-${string}`
+  | 'workflow-ask-ai-instruction'
+  | 'workflow-ask-ai-max-records'
+  | 'workflow-ask-ai-mode'
+  | 'workflow-ask-ai-secret-error'
   | 'workflow-canvas-add-samples'
   | 'workflow-canvas-browse-workflows'
   | 'workflow-chat-fail-on-error'
@@ -7705,6 +8077,9 @@ export type TestId =
   | 'workflow-import-confirm'
   | 'workflow-import-id'
   | 'workflow-import-modal'
+  | 'workflow-incoming-dialog'
+  | 'workflow-incoming-keep'
+  | 'workflow-incoming-open'
   | 'workflow-inspector-concurrency'
   | 'workflow-inspector-debug-run'
   | 'workflow-inspector-delete-pipe'

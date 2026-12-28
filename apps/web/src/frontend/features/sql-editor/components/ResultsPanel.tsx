@@ -31,11 +31,13 @@ import { useSyncStore } from '@/features/compare';
 import type { ResultsLayout } from '@/features/sql-editor/state/sqlEditorTabLogic';
 import { DataGrid, PANE_DEFAULT_H_PX, PANE_DEFAULT_PX, PANE_MIN_H_PX, PANE_MIN_PX } from './DataGrid';
 import { MissingDriverBanner } from './MissingDriverBanner';
+import { AskAiButton } from '@/features/assistant';
+import { failedStatementSource } from '@/features/sql-editor/lib/failedStatementSource';
 import { ResultChart } from './ResultChart';
 import { chartableSeries } from '../lib/resultChart';
 import type { SqlStatementResult } from '@/shared/api/sqlApi';
 import { detectCodeCell } from '@/features/sql-editor/lib/codeCellRunner';
-import { CODE_CELL_KIND_LABEL } from '@/shared/lib/sql-splitter';
+import { CODE_CELL_KIND_LABEL, splitSqlStatements } from '@/shared/lib/sql-splitter';
 import {
   foreignKeyLinksFor,
   foreignKeyLinksForSql,
@@ -582,6 +584,20 @@ const ResultGridPane: React.FC<{
         rowSync={rowSync}
         inlineEdit={crud.inlineEdit}
       />
+      {!item.result.ok && item.statementSql && !detectCodeCell(item.statementSql) && (
+        <AskAiButton
+          data-testid="sql-error-fix-ai"
+          label="Fix with AI"
+          className="mt-2"
+          connectionId={item.connectionId}
+          question={() => {
+            const { tabs, activeTabId, variables } = useSqlEditorStore.getState();
+            const inTab = splitSqlStatements(tabs.find((t) => t.id === activeTabId)?.sql ?? '', [item.dialect]);
+            const sql = failedStatementSource(item.statementSql!, inTab.map((s) => s.text), variables, item.connectionId);
+            return { sql, error: item.result.ok ? '' : item.result.error };
+          }}
+        />
+      )}
       {linkColumns && linkColumns.size > 0 && (
         <p
           className="mt-0.5 px-0.5 shrink-0 text-[10px] text-slate-500"

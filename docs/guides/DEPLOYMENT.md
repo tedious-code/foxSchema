@@ -161,6 +161,7 @@ docker compose -f docker-compose.app.yml up -d
 | `FOX_VERIFY_MAIL_URL` | `https://foxschema.com/wp-json/foxschema/v1/verify-email` | Where email-verification codes go when the install has no SMTP relay. `off` sends them nowhere: a new account then stays unverified until email is set up. See [Fox mail service](#fox-mail-service). |
 | `FOX_ACCOUNT_MAIL_URL` | `https://foxschema.com/wp-json/foxschema/v1/account-email` | Where password-reset and invite emails go when the install has no SMTP relay. `off` (or `FOX_VERIFY_MAIL_URL=off`) writes those codes to the server log instead. See [Fox mail service](#fox-mail-service). |
 | `FOX_FEEDBACK_URL` | `https://foxschema.com/wp-json/foxschema/v1/feedback` | Where reports from the bug button go: the Fox mail service, which emails them to contact@foxschema.com. A report holds what the person wrote, the app details they left ticked and the reply address they gave. `off` (or `FOX_VERIFY_MAIL_URL=off`) sends none: the form then offers the person's own mail app and GitHub. |
+| `FOX_ANTHROPIC_URL` | `https://api.anthropic.com` | Where the SQL Editor's AI assistant sends questions, for a gateway of your own. The AI key goes to this address, so use one you trust. |
 | `FOX_SETUP_ALLOW_LOCAL_WITHOUT_CODE` | off | Skip the first-run setup code for a direct loopback request. The `foxschema open` launcher sets this because it binds only to loopback. Never enable it behind a reverse proxy: an unlabelled proxy request is indistinguishable from a local one. Applies only to a request addressed to `localhost`, `127.0.0.1` or `[::1]` (Host, and `X-Forwarded-Host` when present). |
 | `NODE_ENV` | `production` | Set in the image; enables production security defaults (HSTS, Secure cookies, loopback proxy protection). Outside production the session cookie is still Secure whenever the request came over HTTPS, directly or through a proxy in `FOX_TRUST_PROXY` that sends `X-Forwarded-Proto: https`. The install `foxschema open` starts leaves it off for a direct request to `http://localhost`, where Safari does not keep a Secure cookie. |
 | `FOX_ALLOWED_ORIGINS` | — | Comma-separated browser origins allowed to call the API with cookies. When set, it is the entire allowlist. See [Origin policy](#origin-policy). |
@@ -279,7 +280,11 @@ openssl rand -hex 32
   decrypted and must be re-entered.
 - Bare Node deploys (`serve.ts`) also auto-load or auto-generate `.app_encryption_key`
   (under `APP_ENCRYPTION_KEY_FILE`, alongside `APP_DB_PATH`, or `/data/.app_encryption_key`)
-  and share it with `FOXFLOW_ENCRYPTION_KEY` when unset.
+  and share it with `FOXFLOW_ENCRYPTION_KEY` when unset. A key file that is there but
+  cannot be read stops the start, so a new key never replaces it.
+- The npm package (`foxschema`) keeps the key in the system keychain, or in a file where
+  there is none. On a server, set `FOXSCHEMA_KEY`, or `FOXSCHEMA_KEYCHAIN=off` to use the
+  file. See the [user guide](user-guide.md).
 
 ## Choosing a port
 

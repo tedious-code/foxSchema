@@ -5,9 +5,9 @@
  *
  * Admin UI: assign user roles and configure role → permission matrices.
  */
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ChevronDown, ChevronRight, GitBranch, KeyRound, Layers, Loader2, LogIn, Mail, Shield, UserCog, Users, X } from 'lucide-react';
+import { ChevronDown, ChevronRight, GitBranch, KeyRound, Layers, Loader2, LogIn, Mail, Shield, Sparkles, UserCog, Users, X } from 'lucide-react';
 import { passwordProblem } from '@foxschema/shared';
 import {
   apiAdminCreateUser,
@@ -33,6 +33,7 @@ import { IssuedCodeNotice } from './IssuedCodeNotice';
 import { SignInSettingsPanel } from './SignInSettingsPanel';
 import { AdminWorkspacesPanel } from './AdminWorkspacesPanel';
 import { GitReposAdmin } from '@/features/git';
+import { loadAssistantSettings } from '@/features/assistant';
 import {
   adminSlotTaken,
   canTransferAdminTo,
@@ -54,7 +55,9 @@ import { PasswordInput } from '@/shared/components/PasswordInput';
 import { AccessReport } from '@/features/access';
 import { sectionLabelCls } from '@/shared/components/surfaces';
 
-type Tab = 'users' | 'roles' | 'users-roles' | 'sign-in' | 'git' | 'workspaces';
+type Tab = 'users' | 'roles' | 'users-roles' | 'sign-in' | 'ai' | 'git' | 'workspaces';
+
+const AssistantSettingsPanel = lazy(loadAssistantSettings);
 
 const SSO_NAMES: Record<string, string> = { google: 'Google', microsoft: 'Microsoft', github: 'GitHub', clerk: 'Clerk' };
 
@@ -497,6 +500,19 @@ export const AdminAccessPanel: React.FC<{ open: boolean; onClose: () => void }> 
             >
               <LogIn className="w-3.5 h-3.5 inline mr-1" />
               Sign-in
+            </button>
+          )}
+          {canUsers && (
+            <button
+              type="button"
+              data-testid="admin-tab-ai"
+              onClick={() => setTab('ai')}
+              className={`px-3 py-1.5 text-xs font-semibold rounded-md ${
+                tab === 'ai' ? 'bg-slate-800 text-slate-100' : 'text-slate-400'
+              }`}
+            >
+              <Sparkles className="w-3.5 h-3.5 inline mr-1" />
+              AI
             </button>
           )}
           {me?.role === 'admin' && (
@@ -1044,6 +1060,12 @@ export const AdminAccessPanel: React.FC<{ open: boolean; onClose: () => void }> 
           )}
 
           {tab === 'sign-in' && canUsers && <SignInSettingsPanel />}
+
+          {tab === 'ai' && canUsers && (
+            <Suspense fallback={<Loader2 className="mx-auto my-8 h-4 w-4 animate-spin text-slate-400" />}>
+              <AssistantSettingsPanel />
+            </Suspense>
+          )}
 
           {tab === 'git' && canGit && <GitReposAdmin />}
 

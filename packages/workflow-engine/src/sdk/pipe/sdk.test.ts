@@ -50,6 +50,7 @@ describe('pipe SDK Phase 1 surface', () => {
       'transform.condition',
       'transform.db.lookup',
       'transform.dedupe',
+      'transform.foxschema.ai',
       'transform.http',
       'transform.map',
       'transform.merge',

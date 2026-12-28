@@ -85,4 +85,19 @@ describe('CredentialManager', () => {
     fireEvent.click(screen.getByTestId('cred-edit-c-2'));
     expect(form.props?.initialOptions?.ssl).toEqual(ssl);
   });
+
+  it('marks a saved connection whose SSL does not check the server', () => {
+    const base = { host: 'db.local', port: 3306, database: 'app', hasPassword: true, createdAt: '' };
+    useSyncStore.setState({
+      connections: [
+        { ...base, id: 'old', name: 'Old', dialect: 'mysql', ssl: { enabled: true } },
+        { ...base, id: 'safe', name: 'Safe', dialect: 'mysql', ssl: { enabled: true, rejectUnauthorized: true } },
+        { ...base, id: 'plain', name: 'Plain', dialect: 'mysql', ssl: { enabled: false } },
+        { ...base, id: 'pg', name: 'PG', dialect: 'postgres', ssl: { enabled: true } },
+      ],
+    });
+    render(<CredentialManager open onClose={() => undefined} />);
+    expect(screen.getByTestId('cred-cert-unchecked-old')).toBeTruthy();
+    for (const id of ['safe', 'plain', 'pg']) expect(screen.queryByTestId(`cred-cert-unchecked-${id}`)).toBeNull();
+  });
 });

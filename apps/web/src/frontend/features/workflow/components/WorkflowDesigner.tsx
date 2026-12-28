@@ -44,8 +44,10 @@ import { useAuthStore } from '@/platform/authStore';
 import { useUiStore } from '@/platform/uiStore';
 import { toast } from '../lib/notify';
 import type { z } from 'zod';
+import { connectionCredentialId } from '@foxschema/shared';
 import type { WorkflowDef, pipeSchema, pipelineSchema } from '@foxschema/workflow-engine/definitions';
 import { api, type RunStartResult } from '../api/engineClient';
+import { workflowConnections } from '../api/workflowApi';
 import type { KnowsEveryField } from '../lib/engineShapes';
 import {
   useCatalog,
@@ -197,6 +199,12 @@ const DEFAULT_PIPE_CONFIGS: Record<string, Record<string, unknown>> = {
     connectionId: '',
     label: '{{workflow.name}} ({{run.id}})',
     onlyWhenInputNonEmpty: false,
+  },
+  'transform.foxschema.ai': {
+    connectionId: '',
+    instruction: 'Say in three short sentences what stands out in these records.',
+    maxRecords: 20,
+    mode: 'save',
   },
   'sink.notify.chat': {
     provider: 'slack',
@@ -1189,6 +1197,7 @@ function Designer() {
       setValidationIssue(null);
       setLayoutPending(new Set(canvases.map((pipeline) => pipeline.id)));
       pendingBaselineRef.current = true;
+      useWorkflowUiStore.getState().setPendingDraftConnections([]);
       setView('designer');
     },
     [portsByType, setEdges, setNodes, setView, setWorkflowId],
@@ -1213,6 +1222,29 @@ function Designer() {
     setBusy(true);
     try {
       const doc = toDocument();
+      const pending = useWorkflowUiStore.getState().pendingDraftConnections;
+      if (pending.length > 0) {
+        const usedIds = new Set(
+          doc.pipelines.flatMap((pipeline) =>
+            pipeline.pipes.flatMap((pipe) => (typeof pipe.credentialId === 'string' ? [pipe.credentialId] : [])),
+          ),
+        );
+        const needed = pending.filter((c) => usedIds.has(connectionCredentialId(c.id)));
+        if (needed.length > 0) {
+          const linked = await Promise.allSettled(needed.map((c) => workflowConnections.grant(c.id)));
+          invalidateEngineQueries('credentials');
+          const missing = needed.filter((_, i) => linked[i]!.status === 'rejected');
+          if (missing.length > 0) {
+            const why = linked.find((r) => r.status === 'rejected')!.reason as Error;
+            useWorkflowUiStore.getState().setPendingDraftConnections(missing);
+            toast.error(`Workflows may not use ${missing.map((c) => c.name).join(', ')} yet`, {
+              description: `${why.message} Pick the connection again in the step before you save.`,
+            });
+            return false;
+          }
+        }
+        useWorkflowUiStore.getState().setPendingDraftConnections([]);
+      }
       await api.save(workflowId, doc);
       setSavedSnapshot(JSON.stringify(doc));
       setValidationIssue(null);
@@ -1245,6 +1277,29 @@ function Designer() {
       return true;
     }
   }, [savedSnapshot, toDocument]);
+
+  const incomingDraft = useWorkflowUiStore((state) => state.incomingDraft);
+  const takeDraft = useCallback(() => {
+    const { incomingDraft: draft, incomingDraftConnections, setIncomingDraft, setPendingDraftConnections } =
+      useWorkflowUiStore.getState();
+    setIncomingDraft(null);
+    if (!draft) return;
+    try {
+      applyDocument(draft as SavedWorkflow);
+      // Connections from an AI draft are granted only when the user explicitly saves.
+      setPendingDraftConnections(incomingDraftConnections);
+      // Saved nowhere yet, so there is nothing to be the same as.
+      pendingBaselineRef.current = false;
+      setSavedSnapshot('');
+    } catch (error) {
+      toast.error('Could not open the draft', { description: (error as Error).message });
+    }
+  }, [applyDocument]);
+  // Never over work that is only on the canvas: then the dialog below asks.
+  const draftWaits = incomingDraft !== null && (isDirty || (savedSnapshot === null && nodes.length > 0));
+  useEffect(() => {
+    if (incomingDraft && !draftWaits) takeDraft();
+  }, [incomingDraft, draftWaits, takeDraft]);
 
   useEffect(() => {
     if (!isDirty) return;
@@ -1612,6 +1667,35 @@ function Designer() {
           onClose={() => setDependenciesOpen(false)}
         />
       )}
+      {draftWaits &&
+        createPortal(
+          <div className="fox-workflow workflow-modal-backdrop" role="presentation">
+            <div
+              className="workflow-modal-card"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="workflow-incoming-title"
+              data-testid="workflow-incoming-dialog"
+            >
+              <h3 id="workflow-incoming-title">Replace &ldquo;{carried.name ?? workflowId}&rdquo; on the canvas?</h3>
+              <p className="hint">
+                It has changes that are not saved. Opening the AI&rsquo;s draft removes them.
+              </p>
+              <div className="workflow-modal-actions">
+                <Button
+                  data-testid="workflow-incoming-keep"
+                  onClick={() => useWorkflowUiStore.getState().setIncomingDraft(null)}
+                >
+                  Keep mine
+                </Button>
+                <Button variant="danger" data-testid="workflow-incoming-open" onClick={takeDraft}>
+                  Open the draft
+                </Button>
+              </div>
+            </div>
+          </div>,
+          document.body,
+        )}
       {deleteStageOpen && (() => {
         const activeStage = pipelines.find((p) => p.id === activePipelineId);
         const stagePipeCount = pipelineNodeCounts.get(activePipelineId) ?? 0;

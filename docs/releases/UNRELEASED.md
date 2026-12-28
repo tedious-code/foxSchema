@@ -3,6 +3,58 @@
 Notes for the next release. At ship time, rename this file to that version's
 `RELEASE_<version>.md` and use it as the GitHub Release body.
 
+## New: an AI chat across Fox
+
+**Ask AI** opens a chat beside the SQL Editor and every other screen. It writes, explains and fixes SQL and
+answers questions about your tables. It cannot change your data: it drafts, you
+review and run, and Safe mode still asks before a write.
+
+- It explains a migration before you run it, and helps repair one that failed. It also
+  explains the Health Scorecard, slow queries and account SQL.
+- Describe a job, such as moving data, and it drafts a workflow. Fox checks it and opens
+  it in the designer, unsaved. Nothing runs until you say so.
+- A new workflow step, **Ask AI**, explains records in plain words, for example in a
+  drift alert. It is off until an admin allows it.
+- Off until an admin adds an AI in **App users & roles → AI**, turns it on and allows
+  each connection. The AI's company bills the key's owner; Fox adds nothing.
+- Works with Claude and with any AI that speaks the OpenAI chat API: OpenAI, Gemini,
+  Mistral, Groq, DeepSeek, xAI, OpenRouter, or Ollama on your own machine.
+- Pick **Auto**, **Fastest**, **Save**, **Deep think** or one model. Each answer shows
+  its model, tokens and time.
+- It answers about databases and SQL only. Limits on messages, tokens and load protect
+  your bill and your databases, and an AI that is down is paused.
+- It gets your messages, the SQL and errors you add, and the names, types and keys
+  of the tables. No rows, unless an admin lets it ask.
+- When it asks for rows, you see the exact query and allow it once or not at all.
+  The server runs only that query, only if it is a plain `SELECT` on that schema.
+- Admins see who asked, which queries the AI wanted, and who allowed them.
+- Fox itself warns about risky SQL, in what you send and in each draft: a missing
+  `WHERE`, dropped data, long locks, changed permissions, files or other servers.
+- **Fix syntax** and **Make it safer** join the buttons for the SQL in the editor.
+- Passwords and keys Fox recognises are hidden before anything goes to the AI.
+- The AI cannot use SSH or run commands. Fox leaves terminal commands, SQL that runs
+  programs on the server, and the AI's own instructions out of answers.
+
+See the [user guide](../guides/user-guide.md#ask-ai).
+
+## Fixed: one long word could freeze the server
+
+Sending an error or text with a very long word made Fox take seconds to look for
+passwords in it, and everyone else waited.
+
+## Safer: the encryption key moves to your system keychain
+
+On your own computer, Fox now keeps the key that protects saved passwords in the system
+keychain. Your saved passwords keep working. The old key file stays until you delete it;
+`foxschema doctor` says when you can. Docker and servers are unchanged.
+
+- Fox no longer starts with a new key when it cannot reach the old one. It says so instead.
+- `foxschema setup` refuses a second email. It used to make a new key, which left every
+  saved password unreadable.
+- `FOXSCHEMA_KEYCHAIN=off` keeps the key in a file.
+
+See the [user guide](../guides/user-guide.md).
+
 ## New: drift alerts
 
 **Drift** on the left rail watches a database on a schedule and alerts you when its
@@ -340,3 +392,39 @@ provider list has loaded.
   names (Oracle and Db2 `ID`, PostgreSQL `id`), and copies true/false to SQLite.
 - **`ORDER BY` works in paged results on MariaDB, TiDB and CockroachDB.** Data
   Peek and the SQL editor showed the rows unsorted.
+
+## Safer: SSL connections check who they talk to
+
+With SSL on, Fox did not check the server's certificate on MySQL, MariaDB, TiDB and
+Redshift, so someone between Fox and the database could pose as it and read the password.
+
+- New connections to these engines check the certificate and the server's name. Untick
+  **Check the server's certificate** for a self-signed one on a network you trust.
+- Saved connections keep working as they were. **Credentials** marks the ones that are
+  not checked: edit them and tick the box.
+- A pasted address with `sslmode=verify-full`, or MySQL's `ssl-mode=VERIFY_IDENTITY`,
+  turns the check on. It used to turn on SSL alone.
+
+## Steadier: less memory, and a quick return after a crash
+
+- A code cell that forgets its `LIMIT` no longer loads a whole table into Fox's memory:
+  the database stops just past 10,000 rows, and the cell gets the same error as before.
+- Large files in a result no longer take twice their size to show their first bytes.
+- After a crash, workflows are back in seconds. A long run used to hold them back, and
+  could keep them from coming back at all.
+- A run during which Fox stops more than five times is marked as failed instead of being
+  started again without end. Its failure workflow runs as usual.
+- The AI chat lets go of a database's structure after a minute, and of old chats even when
+  nobody uses it.
+- **Large workflow reads no longer fill memory.** A SQL query step on SQLite,
+  DuckDB, PostgreSQL or MySQL reads in batches and keeps waiting rows in a
+  temporary file. There is no row limit. Db2, SQL Server, Oracle and the other
+  engines still read a result whole.
+- **The SQL editor stops keeping rows it will not show.** A `RETURNING` or `CALL`
+  that returns many rows still completes all its writes.
+- **A MySQL `CALL` that returns rows** works in the SQL editor; it failed with
+  "Cannot read properties of undefined".
+- **Deleted file imports free their memory and disk space** at once. SQLite and
+  DuckDB files nobody has used for ten minutes are closed.
+- **Redis, MongoDB and ClickHouse** keep at most 16 clients open. A Redis
+  server that cannot be reached is reported; the connection used to hang.

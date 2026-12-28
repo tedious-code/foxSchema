@@ -3,7 +3,7 @@
  * Copyright 2024-2026 Huy Phan <huyplb@gmail.com>
  * SPDX-License-Identifier: Apache-2.0
  */
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { useState } from 'react';
 import { DEFAULT_ROLE_PERMISSIONS } from '@foxschema/shared';
@@ -15,6 +15,14 @@ import { WorkflowDesigner } from './WorkflowDesigner';
 vi.mock('../api/engineClient', () => ({
   api: {
     getWorkflow: vi.fn(),
+    save: vi.fn(async () => ({ ok: true })),
+  },
+}));
+
+const grantConnection = vi.fn(async (id: string) => ({ ok: true, credentialId: `foxschema-${id}` }));
+vi.mock('../api/workflowApi', () => ({
+  workflowConnections: {
+    grant: (id: string) => grantConnection(id),
   },
 }));
 
@@ -88,6 +96,7 @@ beforeEach(() => {
     busy: false,
     workflowId: 'demo-wf',
     designerDraft: null,
+    incomingDraft: null,
   });
   vi.clearAllMocks();
 });
@@ -172,5 +181,72 @@ describe('WorkflowDesigner stage confirmation dialogs', () => {
     expect((screen.getByTestId('workflow-designer-id') as HTMLInputElement).value).toBe(
       'demo-schema-drift-guard',
     );
+  });
+});
+
+describe('a workflow drafted by the AI', () => {
+  const draft = { id: 'copy-1', name: 'Copy customers', pipelines: [{ id: 'copy', name: 'Copy', pipes: [], edges: [] }] };
+  const arrive = () => act(() => useWorkflowUiStore.getState().setIncomingDraft(draft));
+
+  it('opens unsaved on an untouched canvas', async () => {
+    render(<WorkflowDesigner />);
+    arrive();
+    expect(screen.queryByTestId('workflow-incoming-dialog')).toBeNull();
+    await waitFor(() => expect(useWorkflowUiStore.getState().workflowId).toBe('copy-1'));
+    // Never the same as what was saved: nothing was.
+    expect(useWorkflowUiStore.getState().designerDraft?.savedSnapshot).toBe('');
+    expect(useWorkflowUiStore.getState().incomingDraft).toBeNull();
+  });
+
+  it('asks before it replaces changes that are not saved', async () => {
+    render(<WorkflowDesigner />);
+    arrive();
+    await waitFor(() => expect(useWorkflowUiStore.getState().workflowId).toBe('copy-1'));
+    act(() => useWorkflowUiStore.getState().setIncomingDraft({ ...draft, id: 'copy-2' }));
+    fireEvent.click(await screen.findByTestId('workflow-incoming-keep'));
+    expect(useWorkflowUiStore.getState().workflowId).toBe('copy-1');
+    act(() => useWorkflowUiStore.getState().setIncomingDraft({ ...draft, id: 'copy-2' }));
+    fireEvent.click(await screen.findByTestId('workflow-incoming-open'));
+    await waitFor(() => expect(useWorkflowUiStore.getState().workflowId).toBe('copy-2'));
+    expect(screen.queryByTestId('workflow-incoming-dialog')).toBeNull();
+  });
+
+  it('defers granting draft connections until the user clicks Save', async () => {
+    const draftWithConn = {
+      id: 'copy-conn',
+      name: 'Copy with conn',
+      pipelines: [
+        {
+          id: 'copy',
+          name: 'Copy',
+          pipes: [
+            {
+              id: 'read',
+              role: 'source',
+              type: 'source.db.sql',
+              credentialId: 'foxschema-conn-a',
+              config: { sql: 'SELECT 1' },
+            },
+          ],
+          edges: [],
+        },
+      ],
+    };
+    render(<WorkflowDesigner />);
+    act(() =>
+      useWorkflowUiStore.getState().setIncomingDraft(draftWithConn, [
+        { id: 'conn-a', name: 'shop' },
+        { id: 'conn-unused', name: 'unused' },
+      ]),
+    );
+    await waitFor(() => expect(useWorkflowUiStore.getState().workflowId).toBe('copy-conn'));
+    // Opening the draft must not grant any connection.
+    expect(grantConnection).not.toHaveBeenCalled();
+
+    // Saving grants only the connection still referenced by the workflow.
+    fireEvent.click(screen.getByTestId('workflow-designer-save'));
+    await waitFor(() => expect(api.save).toHaveBeenCalled());
+    expect(grantConnection).toHaveBeenCalledTimes(1);
+    expect(grantConnection).toHaveBeenCalledWith('conn-a');
   });
 });

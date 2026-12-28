@@ -13,3 +13,4 @@
  */
 export { useSyncStore } from './state/useSyncStore';
 export { buildRef } from './state/syncHelpers';
+export { EXPLAIN_MIGRATION, FIX_MIGRATION, describeRun, hasStatement, otherSchema, runErrors } from './lib/targetQuestion';

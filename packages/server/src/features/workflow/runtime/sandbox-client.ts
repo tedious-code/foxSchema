@@ -13,6 +13,8 @@ import * as z from 'zod';
 import { assertSafeSqliteSql } from '@foxschema/sql';
 import { linkedConnectionId, type EngineRuntimeConfig } from '@foxschema/shared';
 import {
+  ASK_AI_MAX_INSTRUCTION,
+  ASK_AI_MAX_RECORDS,
   NATIVE_ADDON_SQL_DIALECTS,
   SandboxError,
   SandboxTimeoutError,
@@ -51,6 +53,9 @@ import {
   type SqlOpenParams,
   type SqlOpenResult,
   type SqlQueryParams,
+  type SqlReadNextParams,
+  type SqlReadParams,
+  type SqlReadResult,
   type SqlTxParams,
   type WorkflowEngineBackend,
 } from './sandbox-protocol.js';
@@ -89,6 +94,16 @@ export const foxschemaSnapshotParamsSchema = z
   })
   .strict();
 
+export const foxschemaAskAiParamsSchema = z
+  .object({
+    connectionId: z.string().min(1).max(256),
+    instruction: z.string().min(1).max(ASK_AI_MAX_INSTRUCTION),
+    records: z.array(z.record(z.string(), z.unknown())).min(1).max(ASK_AI_MAX_RECORDS),
+    total: z.number().int().min(1),
+    mode: z.enum(['save', 'standard', 'deep']),
+  })
+  .strict();
+
 export interface WorkflowSandboxClientOptions {
   databasePath?: string;
   encryptionKey: string;
@@ -121,6 +136,9 @@ interface ActiveSqlSession {
   dialect: string;
   handle: unknown;
   query: (sql: string, params: readonly unknown[]) => Promise<Record<string, unknown>[]>;
+  read: (params: SqlReadParams) => AsyncGenerator<Record<string, unknown>[]>;
+  /** The read whose batches the child is taking, one per session. */
+  openRead?: { batches: AsyncGenerator<Record<string, unknown>[]>; busy: boolean };
   beginTransaction: () => Promise<void>;
   commitTransaction: () => Promise<void>;
   rollbackTransaction: () => Promise<void>;
@@ -404,10 +422,24 @@ export class WorkflowSandboxClient implements WorkflowEngineBackend {
         if (session.dialect.trim().toLowerCase() === 'sqlite') {
           assertSafeSqliteSql(sql);
         }
+        await this.endSqlRead(session);
         result = await session.query(sql, sqlParams);
+      } else if (method === 'sqlRead') {
+        const read = params as SqlReadParams;
+        const session = this.touchSqlSession(read.sessionId);
+        if (session.dialect.trim().toLowerCase() === 'sqlite') {
+          assertSafeSqliteSql(read.sql);
+        }
+        await this.endSqlRead(session);
+        session.openRead = { batches: session.read(read), busy: false };
+        result = await this.nextSqlBatch(session);
+      } else if (method === 'sqlReadNext') {
+        const { sessionId } = params as SqlReadNextParams;
+        result = await this.nextSqlBatch(this.touchSqlSession(sessionId));
       } else if (method === 'sqlTx') {
         const { sessionId, action } = params as SqlTxParams;
         const session = this.touchSqlSession(sessionId);
+        await this.endSqlRead(session);
         if (action === 'begin') await session.beginTransaction();
         else if (action === 'commit') await session.commitTransaction();
         else if (action === 'rollback') await session.rollbackTransaction();
@@ -435,6 +467,15 @@ export class WorkflowSandboxClient implements WorkflowEngineBackend {
         await this.assertFoxSchemaConnectionAllowed(parsed.connectionId);
         result = await this.runBoundedFoxSchemaCall((signal) =>
           this.options.foxschema!.captureSnapshot({ ...parsed, signal }),
+        );
+      } else if (method === 'foxschemaAskAi') {
+        if (!this.options.foxschema) {
+          throw new Error('FoxSchema host bridge is not configured on this server');
+        }
+        const parsed = foxschemaAskAiParamsSchema.parse(params);
+        await this.assertFoxSchemaConnectionAllowed(parsed.connectionId);
+        result = await this.runBoundedFoxSchemaCall((signal) =>
+          this.options.foxschema!.askAi({ ...parsed, signal }),
         );
       } else {
         throw new Error(`Unsupported reverse RPC method: ${String(method)}`);
@@ -564,6 +605,8 @@ export class WorkflowSandboxClient implements WorkflowEngineBackend {
       dialect: params.dialect,
       handle,
       query: (sql, sqlParams) => gate.run(owner, () => adapter.query<Record<string, unknown>>(handle, sql, sqlParams)),
+      read: ({ sql, params: sqlParams, batchSize, maxRows }) =>
+        gate.each(owner, db.ConnectionFactory.readBatches(params.dialect, handle, sql, sqlParams, { batchSize, maxRows })),
       beginTransaction: () => gate.begin(owner, () => adapter.beginTransaction(handle)),
       commitTransaction: async () => {
         try {
@@ -599,6 +642,34 @@ export class WorkflowSandboxClient implements WorkflowEngineBackend {
     return { sessionId, canRollBack };
   }
 
+  private async nextSqlBatch(session: ActiveSqlSession): Promise<SqlReadResult> {
+    const read = session.openRead;
+    if (!read) return { rows: [], done: true };
+    read.busy = true;
+    try {
+      const next = await read.batches.next();
+      if (next.done) session.openRead = undefined;
+      return { rows: next.value ?? [], done: next.done === true };
+    } catch (error) {
+      session.openRead = undefined;
+      throw error;
+    } finally {
+      read.busy = false;
+    }
+  }
+
+  /**
+   * Let go of a read the child has stopped taking batches of. One still
+   * waiting for the database ends when that answers, and is not waited for.
+   */
+  private async endSqlRead(session: ActiveSqlSession): Promise<void> {
+    const read = session.openRead;
+    if (!read) return;
+    session.openRead = undefined;
+    const ended = read.batches.return(undefined).catch(() => undefined);
+    if (!read.busy) await ended;
+  }
+
   private touchSqlSession(sessionId: string): ActiveSqlSession {
     const session = this.sqlSessions.get(sessionId);
     if (!session) throw new Error(`Workflow SQL session not found or already closed: ${sessionId}`);
@@ -615,6 +686,7 @@ export class WorkflowSandboxClient implements WorkflowEngineBackend {
     if (!session) return;
     this.sqlSessions.delete(sessionId);
     clearTimeout(session.idleTimer);
+    await this.endSqlRead(session);
     await session.close().catch(() => undefined);
   }
 

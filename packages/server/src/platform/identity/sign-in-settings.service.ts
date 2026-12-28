@@ -498,12 +498,12 @@ export class SignInSettings {
 
   /**
    * One provider with its secret, for the sign-in flow; null when not
-   * configured. Clerk falls back to Fox's own app once its page is turned on.
+   * configured. Clerk falls back to Fox's own app.
    */
   async provider(id: string): Promise<SsoProviderConfig | null> {
     if (!isSsoProviderId(id)) return null;
     if (id === 'clerk' && (await this.usesDefaultClerk())) {
-      return (await this.clerkSignInPage()).enabled ? this.defaultClerk() : null;
+      return (await this.offersDefaultClerk()) ? this.defaultClerk() : null;
     }
     return this.ownProvider(id);
   }
@@ -519,6 +519,19 @@ export class SignInSettings {
    */
   private async usesDefaultClerk(): Promise<boolean> {
     return !env(ENV.clerk.id) && !(await this.storedProvider('clerk'))?.clientId;
+  }
+
+  /**
+   * Fox's own Clerk app is offered beside the password form until this install
+   * has sign-in apps of its own, whose rules (a tenant, a company account) it
+   * would go around. SSO_CLERK_SIGN_IN_PAGE decides either way.
+   */
+  private async offersDefaultClerk(): Promise<boolean> {
+    const page = await this.clerkSignInPage();
+    if (page.enabled) return true;
+    if (page.source === 'env') return false;
+    const own = await Promise.all(SSO_PROVIDER_IDS.map((id) => this.ownProvider(id)));
+    return own.every((p) => p === null);
   }
 
   /** A provider this install set up itself. */
@@ -558,6 +571,15 @@ export class SignInSettings {
   async providers(): Promise<SsoProviderConfig[]> {
     const all = await Promise.all(SSO_PROVIDER_IDS.map((id) => this.provider(id)));
     return all.filter((p): p is SsoProviderConfig => p !== null);
+  }
+
+  /**
+   * Who may get an account by signing in with `provider`. Anyone can sign up at
+   * Fox's own Clerk app, so it makes accounts only where an admin chose it.
+   */
+  async autoProvisionFor(provider: SsoProviderConfig): Promise<SsoAutoProvisionSummary> {
+    const rule = await this.autoProvision();
+    return provider.builtIn && !(await this.clerkSignInPage()).enabled ? { ...rule, enabled: false } : rule;
   }
 
   async saveProvider(

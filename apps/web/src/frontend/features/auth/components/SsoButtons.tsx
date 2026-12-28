@@ -93,12 +93,19 @@ export const SsoButtons: React.FC = () => {
           <button data-testid={`auth-sso-buttons-continue-${p.id}`}
             key={p.id}
             type="button"
+            disabled={p.unavailable}
+            aria-describedby={p.unavailable ? 'auth-sso-unavailable' : undefined}
             onClick={() => startSso(p.id)}
-            className="flex items-center justify-center gap-2.5 bg-slate-950 hover:bg-slate-800 border border-slate-700 hover:border-slate-600 rounded-md py-2.5 text-sm font-semibold text-slate-200 transition cursor-pointer"
+            className="flex items-center justify-center gap-2.5 bg-slate-950 hover:bg-slate-800 border border-slate-700 hover:border-slate-600 rounded-md py-2.5 text-sm font-semibold text-slate-200 transition cursor-pointer disabled:opacity-50 disabled:pointer-events-none"
           >
             {ICONS[p.id]} Continue with {p.label}
           </button>
         ))}
+        {providers.some((p) => p.unavailable) && (
+          <p id="auth-sso-unavailable" className="text-center text-xs text-slate-500">
+            Not available at this address. Use your email and password.
+          </p>
+        )}
       </div>
     </div>
   );

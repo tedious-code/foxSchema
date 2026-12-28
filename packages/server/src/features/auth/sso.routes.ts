@@ -74,6 +74,9 @@ function readPendingLink(req: AppRequest): PendingLink | null {
   }
 }
 
+/** What people can sign in with at Fox's own Clerk app. */
+const BUILT_IN_LABEL = 'Google, GitHub or Microsoft';
+
 const INTERNAL_SQL_ERROR = /SQLITE_|UNIQUE constraint|FOREIGN KEY constraint|duplicate key|ER_DUP_ENTRY|syntax error/i;
 
 export function safeSsoError(error: unknown): string {
@@ -212,12 +215,16 @@ export function createSsoRoutes(
     res.send({ ok: true });
   });
 
-  // Which providers are configured (drives which buttons the login shows).
-  router.get('/providers', async (_req: AppRequest, res: FastifyReply) => {
+  // Which buttons the login shows. Fox's own Clerk app is listed at an address
+  // it cannot return to as well, marked, so the page can say so.
+  router.get('/providers', async (req: AppRequest, res: FastifyReply) => {
     res.header('cache-control', 'no-store');
-    const providers = await settings.providers();
+    const [providers, { url }] = await Promise.all([settings.providers(), settings.publicUrl()]);
+    const works = DEFAULT_CLERK_ORIGINS.includes(installOrigin(req, url));
     res.send({
-      providers: providers.map((p) => ({ id: p.id, label: p.label })),
+      providers: providers.map((p) =>
+        p.builtIn ? { id: p.id, label: BUILT_IN_LABEL, unavailable: !works } : { id: p.id, label: p.label }
+      ),
     });
   });
 
@@ -283,7 +290,7 @@ export function createSsoRoutes(
         provider: identityProviderKey(provider),
         subject: signIn.subject,
         email: signIn.email,
-        autoProvision: await settings.autoProvision(),
+        autoProvision: await settings.autoProvisionFor(provider),
       });
       if (resolved.kind === 'link_required') {
         const pending: PendingLink = {

@@ -48,6 +48,8 @@ export type SsoProviderId = 'google' | 'microsoft' | 'github' | 'clerk';
 export interface SsoProvider {
   id: SsoProviderId;
   label: string;
+  /** Set up, but it cannot send people back to the address Fox is open at. */
+  unavailable?: boolean;
 }
 
 /** Fetch configured SSO providers, throwing on network or non-2xx errors so callers can retry. */

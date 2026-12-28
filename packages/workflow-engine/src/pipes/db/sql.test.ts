@@ -32,6 +32,8 @@ import {
   type SqlRunner,
   type SqlSession,
 } from './sql.js';
+import { DbPollSourcePipe } from './db-poll.js';
+import { SqlLookupTransformPipe } from './lookup.js';
 import { MysqlSourcePipe } from './mysql-source.js';
 import { PostgresSourcePipe } from './postgres-source.js';
 
@@ -104,6 +106,79 @@ async function collect(source: SqlSourcePipe, ctx: PipeContext): Promise<RecordB
 }
 
 const batchOf = (records: Record<string, unknown>[]): RecordBatch => ({ id: 'b', partitionId: '0', records });
+
+/** A session that can read in batches, and refuses to read whole. */
+class BatchReadingSession extends RecordingSession {
+  readonly reads: Array<{ sql: string; batchSize: number; maxRows?: number }> = [];
+
+  constructor(private readonly rows: number) {
+    super();
+  }
+
+  async *read(sql: string, _params: readonly unknown[], options: { batchSize: number; maxRows?: number }) {
+    this.reads.push({ sql, ...options });
+    const end = Math.min(this.rows, options.maxRows ?? Infinity);
+    for (let at = 0; at < end; at += options.batchSize) {
+      if (this.closed) throw new Error('read after close');
+      yield Array.from({ length: Math.min(options.batchSize, end - at) }, (_, i) => ({ i: at + i }));
+    }
+  }
+}
+
+describe('source.db.sql · a result too large to hold', () => {
+  it('reads the last statement in batches, with the ids a whole read gives', async () => {
+    const batched = new BatchReadingSession(2_500);
+    const whole = new RecordingSession(() => Array.from({ length: 2_500 }, (_, i) => ({ i })));
+    const config = { sql: 'SET x = 1; SELECT * FROM big', batchSize: 1_000 };
+    const run = (session: RecordingSession) =>
+      collect(new SqlSourcePipe(runner(session).open), context('source.db.sql', 'source', config, saved('postgres')));
+
+    expect(await run(batched)).toEqual(await run(whole));
+    expect(batched.queries.map((q) => q.sql)).toEqual(['SET x = 1']);
+    expect(batched.reads).toEqual([{ sql: 'SELECT * FROM big', batchSize: 1_000 }]);
+  });
+
+  it('has let go of the connection before the first batch is passed on', async () => {
+    const session = new BatchReadingSession(2_500);
+    const ctx = context('source.db.sql', 'source', { sql: 'SELECT 1', batchSize: 1_000, transaction: true }, saved('sqlite'));
+    for await (const _ of new SqlSourcePipe(runner(session).open).read(ctx)) {
+      expect(session.closed).toBe(true);
+      expect(session.inTransaction).toBe(false);
+    }
+  });
+
+  it('refuses a statement the lender may not run, read in batches too', async () => {
+    const session = new BatchReadingSession(1);
+    const secret = { ...saved('postgres'), sqlCategories: ['read'] };
+    const ctx = context('source.db.sql', 'source', { sql: 'DELETE FROM t RETURNING id' }, secret);
+    await expect(collect(new SqlSourcePipe(runner(session).open), ctx)).rejects.toThrow(/may not run dml/);
+    expect(session.reads).toEqual([]);
+  });
+
+  it('asks a poll and a lookup for no more rows than they use', async () => {
+    const poll = new BatchReadingSession(50_000);
+    const pollContext = context(
+      'source.trigger.db-poll',
+      'source',
+      { sql: 'SELECT i FROM big WHERE i > :cursor', watermarkColumn: 'i', initialCursor: 0, maxRows: 20 },
+      saved('postgres'),
+    );
+    const polled: RecordBatch[] = [];
+    for await (const batch of new DbPollSourcePipe(runner(poll).open).read(pollContext)) polled.push(batch);
+    expect(polled[0]!.records).toHaveLength(20);
+    expect(poll.reads.map((r) => r.maxRows)).toEqual([20]);
+
+    const lookup = new BatchReadingSession(50_000);
+    const lookupContext = context(
+      'transform.sql-lookup',
+      'source',
+      { sql: 'SELECT i FROM big WHERE k = {{record.k}}', mode: 'multi', maxMatches: 7 },
+      saved('postgres'),
+    );
+    await new SqlLookupTransformPipe(runner(lookup).open).transform(batchOf([{ k: 1 }]), lookupContext);
+    expect(lookup.reads.map((r) => r.maxRows)).toEqual([7]);
+  });
+});
 
 describe('source.db.sql', () => {
   it('binds template values as parameters in the dialect’s own style', async () => {

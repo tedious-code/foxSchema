@@ -96,6 +96,8 @@ it before handing off. Both numbers are now historical — every route is native
 |---|---|---|
 | Circuit breaker | `packages/db/src/cores/circuit-breaker.ts` | A dead or hanging database tying up request slots. Opens after 3 consecutive *availability* failures; a hanging target went 4s → 0ms. |
 | Pool error guard | `packages/db/src/cores/pool-error-guard.ts` | An idle-connection `'error'` event killing the process. This was a **real crash**, observed. |
+| Batched reads | `packages/db/src/cores/row-batches.ts`, `ConnectionFactory.readBatches` | One large result filling memory. SQLite, DuckDB, PostgreSQL and MySQL read a batch at a time; other drivers still read whole. A workflow SQL step finishes its read before the next step writes, so rows past the first thousand wait in a scratch file (`pipes/batch-spool.ts`), never behind an open cursor. |
+| Idle handles and clients | `packages/db/src/cores/shared-file-handles.ts`, `pool-cache.ts` | Forgotten SQLite and DuckDB files staying open (closed after 10 idle minutes, or when the file is gone), and one Redis, MongoDB or ClickHouse client per connection ever used (at most 16, never closing one in use). |
 | Target lock | `packages/server/src/platform/guards/target-lock.ts` | Two people migrating the same schema at once. |
 | Rate limit | `packages/server/src/platform/guards/rate-limit.ts` | Endpoint floods. |
 | Idempotency | `writeIdempotency` middleware | A retried write applying twice. |

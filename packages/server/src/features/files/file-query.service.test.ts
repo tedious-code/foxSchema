@@ -9,11 +9,13 @@ import {
   parseJsonRecords,
   parseTextOffsets,
   pruneOrphanFileQueryConnections,
+  removeFileQueryDb,
   sanitizeTableName,
   fileQueryTempDir,
 } from './file-query.service';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
+import { ConnectionFactory } from '@foxschema/db';
 
 const require = createRequire(import.meta.url);
 
@@ -40,6 +42,18 @@ describe('file-query parsers', () => {
     expect(isFileQueryConnectionName('Prod Postgres')).toBe(false);
     expect(isFileQueryDbPath(join(fileQueryTempDir(), 'files-abc.db'))).toBe(true);
     expect(isFileQueryDbPath('/var/data/app.db')).toBe(false);
+  });
+
+  it('closes a deleted import that was queried, instead of leaving its file open', async () => {
+    const { dbPath, tableName } = materializeFileToSqlite({ format: 'csv', fileName: 'open.csv', content: 'id\n1\n' });
+    created.push(dbPath);
+    const handle = await ConnectionFactory.create('sqlite', { database: dbPath });
+    expect(await ConnectionFactory.executeOnConnection('sqlite', handle, `SELECT id FROM "${tableName}"`)).toEqual([{ id: 1 }]);
+    await ConnectionFactory.close('sqlite', handle);
+    expect(handle.open).toBe(true);
+    expect(removeFileQueryDb(dbPath)).toBe(true);
+    expect(handle.open).toBe(false);
+    expect(existsSync(dbPath)).toBe(false);
   });
 
   it('prunes Files: credentials whose temp DB file is missing', async () => {

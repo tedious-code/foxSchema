@@ -33,6 +33,7 @@ import {
   connectionFields,
   connectionFor,
   foxSchemaDrivers,
+  readFirstRows,
   releaseRunMemoryDatabase,
   withSession,
   type SqlRunner,
@@ -231,7 +232,7 @@ export class DbPollSourcePipe implements SourcePipe {
 
     const rawRows = await withSession(this.open, connection, false, (session) =>
       runQueryWithLimits(
-        () => session.query(text, params),
+        () => readFirstRows(session, text, params, config.maxRows),
         config.timeoutMs,
         context.signal,
         'DB watermark poll',
@@ -243,7 +244,7 @@ export class DbPollSourcePipe implements SourcePipe {
       return;
     }
 
-    const rows = rawRows.slice(0, config.maxRows).map(sanitizeRow);
+    const rows = rawRows.map(sanitizeRow);
     const nextWatermark = computeNextWatermark(rows, config.watermarkColumn);
     const cursor =
       nextWatermark !== undefined

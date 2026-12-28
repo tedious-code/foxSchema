@@ -113,4 +113,44 @@ describe('delegated SQLite sessions on one file', () => {
     await call('sqlClose', { sessionId: b });
     expect(rows).toEqual([]);
   });
+
+  it('hands a result over in batches, and leaves nothing open when the child stops early', async () => {
+    const { call } = harness();
+    const { sessionId } = await call<{ sessionId: string }>('sqlOpen', {
+      dialect: 'sqlite',
+      option: { database: file },
+      dedicated: false,
+    });
+    type Batch = { rows: { i: number }[]; done: boolean };
+    const sql = 'WITH RECURSIVE s(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM s WHERE i < 25) SELECT i FROM s';
+    const read = (extra = {}) => call<Batch>('sqlRead', { sessionId, sql, params: [], batchSize: 10, ...extra });
+    const temp = () =>
+      call('sqlQuery', { sessionId, sql: 'SELECT name FROM sqlite_temp_master', params: [] });
+
+    const seen: number[] = [];
+    let batch = await read();
+    while (!batch.done) {
+      expect(batch.rows.length).toBeLessThanOrEqual(10);
+      seen.push(...batch.rows.map((row) => row.i));
+      batch = await call<Batch>('sqlReadNext', { sessionId });
+    }
+    expect(seen).toEqual(Array.from({ length: 25 }, (_, i) => i + 1));
+
+    await read();
+    expect(await temp()).toEqual([]);
+    expect(await call<Batch>('sqlReadNext', { sessionId })).toEqual({ rows: [], done: true });
+    expect((await read({ maxRows: 4 })).rows).toHaveLength(4);
+
+    // The shared handle outlives the session: a read it left open must not.
+    await read();
+    await call('sqlClose', { sessionId });
+    const again = await call<{ sessionId: string }>('sqlOpen', { dialect: 'sqlite', option: { database: file }, dedicated: false });
+    expect(
+      await call('sqlQuery', { sessionId: again.sessionId, sql: 'SELECT name FROM sqlite_temp_master', params: [] })
+    ).toEqual([]);
+    await expect(
+      call('sqlRead', { sessionId: again.sessionId, sql: "ATTACH 'x.db' AS x", params: [], batchSize: 1 })
+    ).rejects.toThrow(/attach/i);
+    await call('sqlClose', { sessionId: again.sessionId });
+  });
 });

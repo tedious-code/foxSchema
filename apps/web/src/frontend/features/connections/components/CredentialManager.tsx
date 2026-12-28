@@ -34,15 +34,15 @@ interface Props {
 type CredTab = 'database' | 'cloud';
 
 const DIALECT_STYLES: Record<string, { badge: string; dot: string }> = {
-  postgres: { badge: 'bg-blue-950/60 text-blue-300 border-blue-700/50', dot: 'bg-blue-400' },
+  postgres: { badge: 'bg-blue-950/80 text-blue-200 border-blue-700/60', dot: 'bg-blue-400' },
   mysql: { badge: 'bg-orange-950/60 text-orange-300 border-orange-700/50', dot: 'bg-orange-400' },
   mariadb: { badge: 'bg-amber-950/60 text-amber-300 border-amber-700/50', dot: 'bg-amber-400' },
   db2: { badge: 'bg-cyan-950/60 text-cyan-300 border-cyan-700/50', dot: 'bg-cyan-400' },
   sqlserver: { badge: 'bg-sky-950/60 text-sky-300 border-sky-700/50', dot: 'bg-sky-400' },
   oracle: { badge: 'bg-rose-950/60 text-rose-300 border-rose-700/50', dot: 'bg-rose-400' },
   sqlite: { badge: 'bg-emerald-950/60 text-emerald-300 border-emerald-700/50', dot: 'bg-emerald-400' },
-  redis: { badge: 'bg-red-950/60 text-red-300 border-red-700/50', dot: 'bg-red-400' },
-  mongodb: { badge: 'bg-lime-950/60 text-lime-300 border-lime-700/50', dot: 'bg-lime-400' },
+  redis: { badge: 'bg-red-950/80 text-red-200 border-red-700/60', dot: 'bg-red-400' },
+  mongodb: { badge: 'bg-lime-950/80 text-lime-200 border-lime-700/60', dot: 'bg-lime-400' },
 };
 
 function formatDate(iso: string): string {

@@ -8,7 +8,7 @@ or `TestIds` for the same tree with autocomplete. `{name}` marks a part filled i
 time; "in FilterPicker" marks an ID a shared component draws from the prop written here.
 How to write a test with them: [WRITING_E2E.md](WRITING_E2E.md).
 
-Every control has a test ID: **1417** buttons, text boxes, selects and textareas.
+Every control has a test ID: **1420** buttons, text boxes, selects and textareas.
 
 ## access
 
@@ -769,6 +769,7 @@ Every control has a test ID: **1417** buttons, text boxes, selects and textareas
   - `deploy-confirm-dialog` · div · Execute sync script?
   - `deploy-dont-ask-again` · input
   - `deploy-omitted-indexes` · p
+  - `deploy-target-name` · span
 - **MigrationProgressPanel** · `features/compare/components/MigrationProgressPanel.tsx`
   - `migration-clear-migration-progress` · button · Dismiss migration results
   - `migration-collapse-progress` · button
@@ -950,9 +951,14 @@ Every control has a test ID: **1417** buttons, text boxes, selects and textareas
   - `drift-accept` · button · Accept as baseline
   - `drift-alerts` · ul
   - `drift-check` · button · Check now
+  - `drift-check-feedback` · span
   - `drift-delete` · button · Delete
+  - `drift-delete-cancel` · button · Cancel
+  - `drift-delete-confirm` · button · Delete monitor
+  - `drift-delete-dialog` · div · Delete drift monitor?
   - `drift-edit` · button · Edit
   - `drift-empty` · div in EmptyState · Nothing is watched yet
+  - `drift-empty-new` · button · New monitor
   - `drift-error` · p
   - `drift-failure` · div
   - `drift-history` · button
@@ -1055,7 +1061,7 @@ Every control has a test ID: **1417** buttons, text boxes, selects and textareas
   - `lokee-capture-btn` · button · Read the live schema and record it as a new version
   - `lokee-capture-connection` · select · Live connection to snapshot into this history
   - `lokee-compare-versions-btn` · button · Diff Original against Target
-  - `lokee-database-select` · select · History database
+  - `lokee-database-select` · select
   - `lokee-history-compare-bar` · div
   - `lokee-history-swap-btn` · button · Swap Original and Target
   - `lokee-original-version` · select · Baseline version (like Compare's Original Server)
@@ -1712,7 +1718,9 @@ Every control has a test ID: **1417** buttons, text boxes, selects and textareas
   - `sql-result-compare-page-next-{statementIndex}` · button · Next
   - `sql-result-compare-page-prev-{statementIndex}` · button · Prev
   - `sql-result-compare-page-size-{statementIndex}` · select · Rows per compare page
+  - `sql-result-compare-pane-header-{connectionId}` · div
   - `sql-result-compare-skip-trigger-{statementIndex}` · input
+  - `sql-result-compare-stale-{statementIndex}` · span
   - `sql-result-compare-sync-scroll-{statementIndex}` · input
   - `sql-result-compare-sync-scroll-modal-{statementIndex}` · input
   - `sql-result-compare-toggle-{statementIndex}` · input

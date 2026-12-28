@@ -82,7 +82,7 @@ const LIGHT_NEUTRAL: Record<number, number> = {
 // Exported so features that pick their own palette can assert they only use
 // families the theme actually manages. A family missing from here keeps its
 // literal light value in light mode — light text on a light surface, invisible.
-export const COLORED = ['cyan', 'emerald', 'rose', 'amber', 'indigo', 'purple', 'teal', 'yellow', 'sky', 'violet', 'pink', 'orange'];
+export const COLORED = ['cyan', 'emerald', 'rose', 'amber', 'indigo', 'purple', 'teal', 'yellow', 'sky', 'violet', 'pink', 'orange', 'blue', 'red', 'lime'];
 // Neutral "tone" families.
 export const TONE_FAMILIES: ToneId[] = ['slate', 'gray', 'zinc', 'stone', 'neutral'];
 

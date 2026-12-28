@@ -685,7 +685,7 @@ export const ServerConfigModal: React.FC<Props> = ({
               data-testid="server-config-non-default-toggle"
               checked={nonDefaultOnly}
               onChange={(e) => setNonDefaultOnly(e.target.checked)}
-              className="h-3.5 w-3.5 accent-amber-400"
+              className="h-3.5 w-3.5 rounded border-slate-600 bg-slate-950 accent-sky-500 cursor-pointer"
             />
             <span>Non-default only</span>
           </label>

@@ -111,15 +111,34 @@ export function databaseLocation(database: {
   return [database.host, path].filter(Boolean).join('/');
 }
 
-export function lokeeDatabaseLabel(database: {
-  id: string;
-  dialect: string;
-  host?: string;
-  database?: string;
-  schema?: string;
-  versionCount?: number;
-}): string {
-  const where = databaseLocation(database) || database.id.slice(0, 8);
+export function matchSavedConnectionName(
+  database: { dialect: string; host?: string | null; database?: string | null },
+  connections: readonly { name?: string; dialect: string; host?: string | null; database?: string | null }[]
+): string | undefined {
+  const same = (a?: string | null, b?: string | null) =>
+    (a ?? '').trim().toLowerCase() === (b ?? '').trim().toLowerCase();
+  const hit = connections.find(
+    (c) =>
+      same(c.dialect, database.dialect) &&
+      same(c.host, database.host) &&
+      same(c.database, database.database)
+  );
+  const name = hit?.name?.trim();
+  return name || undefined;
+}
+
+export function lokeeDatabaseLabel(
+  database: {
+    id: string;
+    dialect: string;
+    host?: string;
+    database?: string;
+    schema?: string;
+    versionCount?: number;
+  },
+  friendlyName?: string
+): string {
+  const where = friendlyName?.trim() || databaseLocation(database) || database.id.slice(0, 8);
   const schema = database.schema ? ` · ${database.schema}` : '';
   const versions =
     typeof database.versionCount === 'number' ? ` (${database.versionCount} v)` : '';

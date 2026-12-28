@@ -75,6 +75,9 @@ export function ConnectionChip({
   const pickerSummary = selected
     ? `${selected.name || '(unnamed)'} · ${dialectLabel(selected.dialect)}`
     : '— Saved —';
+  const isFileSelected = selected?.dialect === 'sqlite' || selected?.dialect === 'duckdb';
+  const displaySummary =
+    summary && isFileSelected && selected?.name?.trim() ? selected.name.trim() : summary;
 
   return (
     <div
@@ -129,12 +132,12 @@ export function ConnectionChip({
           <span className="truncate">Add connection</span>
         </button>
       )}
-      {summary && (
+      {displaySummary && (
         <span
           className={`pointer-events-none hidden min-w-0 max-w-[7rem] truncate font-mono text-[10px] font-medium xl:inline ${tone.summary}`}
-          title={summary}
+          title={summary ?? displaySummary}
         >
-          {summary}
+          {displaySummary}
         </span>
       )}
       <button

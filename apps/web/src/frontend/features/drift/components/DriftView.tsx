@@ -7,13 +7,15 @@
  * checked.
  */
 import React, { useCallback, useEffect, useState } from 'react';
-import { Loader2, Plus } from 'lucide-react';
+import { createPortal } from 'react-dom';
+import { AlertTriangle, CheckCircle2, Loader2, Plus } from 'lucide-react';
 import type { DriftAlertSummary, DriftMonitor, DriftMonitorInput, DriftOverview } from '@foxschema/shared';
 import { useAuthStore } from '@/platform/authStore';
 import { toast } from '@/platform/toastStore';
 import { apiListConnections, type SavedConnectionSummary } from '@/shared/api/authApi';
 import { EmptyState } from '@/shared/components/controls';
 import { panelCls } from '@/shared/components/surfaces';
+import { useEscapeKey } from '@/shared/lib/useEscapeKey';
 import {
   acceptMonitor,
   checkMonitor,
@@ -47,14 +49,21 @@ export function DriftView(): React.ReactElement {
   const [editing, setEditing] = useState<DriftMonitor | 'new' | null>(null);
   const [alertId, setAlertId] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState<DriftMonitor | null>(null);
+  const [checkedFeedback, setCheckedFeedback] = useState<Record<string, string>>({});
   const linked = useLinkedAlert((s) => s.alertId);
 
-  const load = useCallback(async () => {
+  useEscapeKey(() => setConfirmDelete(null), confirmDelete !== null && busy === null);
+
+  const load = useCallback(async (): Promise<DriftOverview | null> => {
     try {
-      setData(await fetchDrift());
+      const overview = await fetchDrift();
+      setData(overview);
       setError(null);
+      return overview;
     } catch (e: unknown) {
       setError(errorText(e));
+      return null;
     }
   }, []);
 
@@ -80,15 +89,39 @@ export function DriftView(): React.ReactElement {
   };
 
   /** Run an action on one monitor, then show what the server now says. */
-  const act = async (id: string, failure: string, work: () => Promise<unknown>) => {
+  const act = async (id: string, failure: string, work: () => Promise<unknown>): Promise<DriftOverview | null> => {
     setBusy(id);
+    let ok = true;
     try {
       await work();
     } catch (e: unknown) {
+      ok = false;
       toast({ tone: 'warning', title: failure, body: errorText(e) });
     }
-    await load();
+    const overview = await load();
     setBusy(null);
+    return ok ? overview : null;
+  };
+
+  const checkNow = async (m: DriftMonitor) => {
+    const overview = await act(m.id, 'The check could not start', () => checkMonitor(m.id));
+    if (!overview) return;
+    const updated = overview.monitors.find((row) => row.id === m.id);
+    if (!updated) return;
+    if (updated.status === 'ok') {
+      setCheckedFeedback((prev) => ({ ...prev, [m.id]: 'Checked just now — no drift' }));
+      toast({ tone: 'success', title: 'Checked just now — no drift', body: m.name });
+    } else if (updated.status === 'drift') {
+      const msg = `Checked just now — ${updated.openChanges} change${updated.openChanges === 1 ? '' : 's'} detected`;
+      setCheckedFeedback((prev) => ({ ...prev, [m.id]: msg }));
+      toast({ tone: 'warning', title: msg, body: m.name });
+    } else if (updated.status === 'failed') {
+      setCheckedFeedback((prev) => ({ ...prev, [m.id]: 'Checked just now — check failed' }));
+      toast({ tone: 'warning', title: 'Check failed', body: updated.lastError || m.name });
+    } else {
+      setCheckedFeedback((prev) => ({ ...prev, [m.id]: 'Check queued' }));
+      toast({ tone: 'info', title: 'Check started', body: m.name });
+    }
   };
 
   const save = async (input: DriftMonitorInput) => {
@@ -148,6 +181,18 @@ export function DriftView(): React.ReactElement {
               ? 'Create a monitor to hear when someone changes a schema outside your process.'
               : 'Someone who may manage drift alerts can create a monitor.'
           }
+          action={
+            canManage ? (
+              <button
+                type="button"
+                data-testid="drift-empty-new"
+                onClick={() => void openForm('new')}
+                className="inline-flex items-center gap-1.5 rounded-md bg-amber-400 px-3 py-1.5 text-[12px] font-bold on-accent-fg cursor-pointer hover:brightness-105 transition"
+              >
+                <Plus className="h-3.5 w-3.5" /> New monitor
+              </button>
+            ) : undefined
+          }
         />
       )}
       {data?.monitors.map((m) => (
@@ -156,22 +201,73 @@ export function DriftView(): React.ReactElement {
           monitor={m}
           canManage={canManage}
           busy={busy === m.id || m.checking}
+          checkedNote={checkedFeedback[m.id]}
           onOpenAlert={setAlertId}
           onEdit={() => void openForm(m)}
-          onCheck={() => void act(m.id, 'The check could not start', () => checkMonitor(m.id))}
+          onCheck={() => void checkNow(m)}
           onAccept={() => {
             if (window.confirm(`Make the schema as it is now the baseline of "${m.name}"? The changes found so far stop counting as drift.`)) {
               void act(m.id, 'Nothing was accepted', () => acceptMonitor(m.id));
             }
           }}
           onToggle={() => void act(m.id, 'Could not change the monitor', () => setMonitorEnabled(m.id, !m.enabled))}
-          onDelete={() => {
-            if (window.confirm(`Delete "${m.name}" and its alerts? This cannot be undone.`)) {
-              void act(m.id, 'Could not delete the monitor', () => deleteMonitor(m.id));
-            }
-          }}
+          onDelete={() => setConfirmDelete(m)}
         />
       ))}
+      {confirmDelete &&
+        createPortal(
+          <div
+            data-testid="drift-delete-dialog"
+            className="modal-overlay"
+            onClick={() => {
+              if (!busy) setConfirmDelete(null);
+            }}
+          >
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="drift-delete-title"
+              className="w-full max-w-[420px] rounded-xl border border-slate-700/80 bg-slate-900 shadow-2xl overflow-hidden"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-center gap-2.5 border-b border-slate-800 bg-slate-950 px-5 py-3.5">
+                <AlertTriangle className="h-4 w-4 shrink-0 text-rose-400" />
+                <h2 id="drift-delete-title" className="text-sm font-bold text-slate-100">
+                  Delete drift monitor?
+                </h2>
+              </div>
+              <div className="px-5 py-4 text-xs leading-relaxed text-slate-300">
+                Delete <span className="font-semibold text-slate-100">“{confirmDelete.name}”</span> and all of its
+                recorded alerts? This cannot be undone.
+              </div>
+              <div className="flex justify-end gap-2 border-t border-slate-800 bg-slate-950 px-5 py-3">
+                <button
+                  type="button"
+                  data-testid="drift-delete-cancel"
+                  disabled={busy === confirmDelete.id}
+                  onClick={() => setConfirmDelete(null)}
+                  className="rounded-md border border-slate-700 px-3 py-1.5 text-xs font-semibold text-slate-300 hover:bg-slate-800 disabled:opacity-40 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  data-testid="drift-delete-confirm"
+                  disabled={busy === confirmDelete.id}
+                  onClick={async () => {
+                    const target = confirmDelete;
+                    setConfirmDelete(null);
+                    await act(target.id, 'Could not delete the monitor', () => deleteMonitor(target.id));
+                  }}
+                  className="rounded-md border border-rose-500/50 bg-rose-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-rose-500 disabled:opacity-40 cursor-pointer"
+                >
+                  Delete monitor
+                </button>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
       {editing && (
         <DriftMonitorForm
           monitor={editing === 'new' ? undefined : editing}
@@ -189,6 +285,7 @@ function MonitorCard({
   monitor: m,
   canManage,
   busy,
+  checkedNote,
   onOpenAlert,
   onEdit,
   onCheck,
@@ -199,6 +296,7 @@ function MonitorCard({
   monitor: DriftMonitor;
   canManage: boolean;
   busy: boolean;
+  checkedNote?: string;
   onOpenAlert: (id: string) => void;
   onEdit: () => void;
   onCheck: () => void;
@@ -249,6 +347,16 @@ function MonitorCard({
         </span>
         {!m.enabled && <span className="text-[11px] font-semibold text-slate-400">Paused</span>}
         {busy && <Loader2 aria-label="Checking" className="h-3.5 w-3.5 animate-spin text-slate-500" />}
+        {!busy && checkedNote && (
+          <span
+            role="status"
+            data-testid="drift-check-feedback"
+            className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-300"
+          >
+            <CheckCircle2 className="h-3 w-3 shrink-0" />
+            {checkedNote}
+          </span>
+        )}
       </div>
       <p className="text-[12px] text-slate-400">
         {m.connectionName ?? 'A deleted connection'}

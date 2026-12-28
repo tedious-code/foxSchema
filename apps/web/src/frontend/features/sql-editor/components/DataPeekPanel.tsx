@@ -922,6 +922,9 @@ export const DataPeekPanel: React.FC = () => {
       onClick={closeDataPeek}
     >
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Data peek"
         className="flex flex-col w-[min(99vw,1680px)] h-[min(96vh,980px)] rounded-xl border border-slate-700 bg-slate-900 shadow-2xl overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >

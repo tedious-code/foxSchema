@@ -611,6 +611,7 @@ const DesiredRow: React.FC<{
               type="checkbox"
               checked={req.permissions.includes(p)}
               onChange={() => togglePerm(p)}
+              className="h-3.5 w-3.5 rounded border-slate-600 bg-slate-950 accent-sky-500 cursor-pointer"
             />
             {p}
           </label>

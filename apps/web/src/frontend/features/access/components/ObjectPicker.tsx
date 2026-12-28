@@ -63,6 +63,7 @@ export const ObjectPicker: React.FC<{
                 data-testid={`${testId}-item-${name}`}
                 checked={selected.includes(name)}
                 onChange={() => toggle(name)}
+                className="h-3.5 w-3.5 rounded border-slate-600 bg-slate-950 accent-sky-500 cursor-pointer"
               />
               <span className="truncate">{name}</span>
             </label>

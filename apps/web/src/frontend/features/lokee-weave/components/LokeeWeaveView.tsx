@@ -34,6 +34,7 @@ import { useUiStore } from '@/platform/uiStore';
 import { useLokeeHistoryStore } from '@/features/lokee-weave/store/lokeeHistoryStore';
 import {
   databaseLocation,
+  matchSavedConnectionName,
   resolveHistoryCompare,
   sortVersionsNewestFirst,
 } from '@/features/lokee-weave/lib/historyCompare';
@@ -58,9 +59,9 @@ const EMPTY_DTO: VersionGraphDTO = {
   truncatedObjects: false,
 };
 
-function describe(database: LokeeDatabase | undefined): string | undefined {
+function describe(database: LokeeDatabase | undefined, friendlyName?: string): string | undefined {
   if (!database) return undefined;
-  const where = databaseLocation(database);
+  const where = friendlyName || databaseLocation(database);
   // ` · schema`, not `.schema`: a SQLite path already ends in `.db`, so the
   // dotted form rendered as `/tmp/app.db.main` and read like a file extension.
   const schema = database.schema ? ` · ${database.schema}` : '';
@@ -306,10 +307,10 @@ export function LokeeWeaveView({
     };
   }, [showGraph, activeId, versionLimit, reloadToken, lokeeEpoch]);
 
-  const subtitle = useMemo(
-    () => describe(databases.find((d) => d.id === activeId)),
-    [databases, activeId]
-  );
+  const subtitle = useMemo(() => {
+    const db = databases.find((d) => d.id === activeId);
+    return describe(db, db ? matchSavedConnectionName(db, connections) : undefined);
+  }, [databases, activeId, connections]);
 
   const refresh = useCallback(() => setReloadToken((n) => n + 1), []);
 

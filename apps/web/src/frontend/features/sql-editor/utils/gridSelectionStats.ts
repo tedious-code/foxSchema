@@ -105,7 +105,8 @@ function distinctKey(value: unknown): string {
 export function computeGridSelectionStats(
   rows: readonly (readonly unknown[])[],
   order: readonly number[],
-  selection: readonly GridRange[]
+  selection: readonly GridRange[],
+  resolveCellValue?: (viewRow: number, srcCol: number, rawValue: unknown) => unknown
 ): GridSelectionStats | null {
   if (selection.length === 0 || rows.length === 0 || order.length === 0) return null;
 
@@ -142,7 +143,8 @@ export function computeGridSelectionStats(
         colSet.add(visualCol);
 
         const srcCol = order[visualCol]!;
-        const value = rowData?.[srcCol];
+        const rawValue = rowData?.[srcCol];
+        const value = resolveCellValue ? resolveCellValue(row, srcCol, rawValue) : rawValue;
         if (value === null || value === undefined) {
           nullCount++;
           continue;

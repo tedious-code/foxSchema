@@ -29,6 +29,11 @@ import {
 } from 'lucide-react';
 import { SQL_ICON_STROKE } from '@/shared/lib/iconStyle';
 import { writeClipboard } from '@/shared/utils/clipboard';
+import {
+  filterCoveredIndexSuggestions,
+  type ExplainTableMetadata,
+} from '../../lib/explainPlan';
+import { useSqlEditorStore } from '../../state/useSqlEditorStore';
 import { ExplainDiagramView } from './ExplainDiagramView';
 
 export type ExplainWarningKindLike =
@@ -516,6 +521,7 @@ export const ExplainPlanModal: React.FC<ExplainPlanModalProps> = ({
   onCopyIndexSql,
 }) => {
   const titleId = useId();
+  const schemaCache = useSqlEditorStore((s) => s.schemaCache);
   const [mode, setMode] = useState<'diagram' | 'tree' | 'raw'>('diagram');
   const [copied, setCopied] = useState(false);
   const [copiedIndexId, setCopiedIndexId] = useState<string | null>(null);
@@ -551,6 +557,19 @@ export const ExplainPlanModal: React.FC<ExplainPlanModalProps> = ({
     setFocusedNodeId(null);
     setCopiedIndexId(null);
   }, [plan, open]);
+
+  // Warm schema metadata for active destinations in an effect (never during render)
+  // so Missing Index Advisor can filter out columns already covered by PKs or indexes.
+  useEffect(() => {
+    if (!open || !plan?.suggestedIndexes?.length) return;
+    const state = useSqlEditorStore.getState();
+    for (const id of state.activeConnectionIds()) {
+      const entry = state.schemaCache[id];
+      if (!entry || (entry.status !== 'ready' && entry.status !== 'loading')) {
+        void state.ensureSchema(id);
+      }
+    }
+  }, [open, plan?.suggestedIndexes?.length]);
 
   useEffect(() => {
     if (!focusedNodeId || mode === 'raw') return;
@@ -627,6 +646,27 @@ export const ExplainPlanModal: React.FC<ExplainPlanModalProps> = ({
     return buildSqlSegments(sql, sqlHighlights);
   }, [sql, trimmedSql.length, sqlHighlights]);
 
+  const suggestedIndexes = useMemo(() => {
+    const raw = plan?.suggestedIndexes ?? [];
+    if (raw.length === 0) return raw;
+    const tables: ExplainTableMetadata[] = [];
+    const activeIds = new Set(useSqlEditorStore.getState().activeConnectionIds());
+    // Prefer active destination schemas first, then any other loaded cache entries.
+    for (const id of activeIds) {
+      const entry = schemaCache[id];
+      if (entry?.status === 'ready' && entry.tables) {
+        tables.push(...entry.tables);
+      }
+    }
+    for (const [id, entry] of Object.entries(schemaCache)) {
+      if (activeIds.has(id)) continue;
+      if (entry?.status === 'ready' && entry.tables) {
+        tables.push(...entry.tables);
+      }
+    }
+    return filterCoveredIndexSuggestions(raw, tables);
+  }, [plan?.suggestedIndexes, schemaCache]);
+
   if (!open) return null;
 
   const summary = plan?.summary;
@@ -635,7 +675,6 @@ export const ExplainPlanModal: React.FC<ExplainPlanModalProps> = ({
   const joinCount = summary?.joinCount ?? 0;
   const subqueryCount = summary?.subqueryCount ?? 0;
   const hotspots = plan?.hotspots ?? [];
-  const suggestedIndexes = plan?.suggestedIndexes ?? [];
   const hasHotspotAlert = hotspots.some((h) => h.heat === 'hot');
   const isAnalyzed = Boolean(plan?.analyzed);
   const canCopy = Boolean(plan?.rawText && !loading);

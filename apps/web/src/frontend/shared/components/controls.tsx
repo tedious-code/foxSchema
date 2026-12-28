@@ -10,7 +10,7 @@ import React from 'react';
 import { sectionLabelCls } from '@/shared/components/surfaces';
 
 export const inputCls =
-  'w-full rounded-md border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-[12px] text-slate-100 outline-none accent-focus';
+  'w-full rounded-md border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-[12px] text-slate-100 placeholder:text-slate-400 outline-none accent-focus';
 
 /** The micro-label above a control. Exported because two panels had their own copy. */
 /**
@@ -60,16 +60,18 @@ export const Segmented: React.FC<{
   </div>
 );
 
-export const EmptyState: React.FC<{ title: string; body: string; testId?: string }> = ({
-  title,
-  body,
-  testId,
-}) => (
+export const EmptyState: React.FC<{
+  title: string;
+  body: string;
+  testId?: string;
+  action?: React.ReactNode;
+}> = ({ title, body, testId, action }) => (
   <div
     data-testid={testId}
     className="rounded-md border border-slate-800 bg-slate-900/40 px-4 py-6 text-center"
   >
     <p className="text-sm font-bold text-slate-300">{title}</p>
-    <p className="mt-1 text-[11px] text-slate-500 max-w-md mx-auto">{body}</p>
+    <p className="mt-1 text-[11px] text-slate-400 max-w-md mx-auto">{body}</p>
+    {action && <div className="mt-3 flex justify-center">{action}</div>}
   </div>
 );

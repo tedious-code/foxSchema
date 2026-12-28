@@ -1097,6 +1097,118 @@ describe('Cross-Dialect Missing Index Advisor & Fresher-Friendly Summaries', () 
       'CREATE INDEX `idx_orders_customer_id` ON `orders` (`customer_id`);'
     );
   });
+
+  it('skips suggesting indexes on columns already covered by a Primary Key or existing index', () => {
+    const sql =
+      "SELECT c.id, c.name, o.id AS order_id, o.total FROM demo_a.customers c JOIN demo_a.orders o ON o.customer_id = c.id WHERE o.status = 'pending';";
+    const pgPlan = [
+      {
+        Plan: {
+          'Node Type': 'Hash Join',
+          'Join Type': 'Inner',
+          'Hash Cond': '(o.customer_id = c.id)',
+          'Total Cost': 25.0,
+          'Plan Rows': 5,
+          Plans: [
+            {
+              'Node Type': 'Seq Scan',
+              'Relation Name': 'orders',
+              Alias: 'o',
+              Filter: "(status = 'pending'::text)",
+              'Total Cost': 15.0,
+              'Plan Rows': 5,
+            },
+            {
+              'Node Type': 'Hash',
+              'Total Cost': 8.0,
+              'Plan Rows': 10,
+              Plans: [
+                {
+                  'Node Type': 'Seq Scan',
+                  'Relation Name': 'customers',
+                  Alias: 'c',
+                  'Total Cost': 8.0,
+                  'Plan Rows': 10,
+                },
+              ],
+            },
+          ],
+        },
+      },
+    ];
+
+    const schemaTables = [
+      {
+        name: 'customers',
+        schema: 'demo_a',
+        primaryKey: { columns: ['id'] },
+        columns: [
+          { name: 'id', primaryKey: true },
+          { name: 'name', primaryKey: false },
+        ],
+        indices: [],
+      },
+      {
+        name: 'orders',
+        schema: 'demo_a',
+        primaryKey: { columns: ['id'] },
+        columns: [
+          { name: 'id', primaryKey: true },
+          { name: 'customer_id', primaryKey: false },
+          { name: 'status', primaryKey: false },
+          { name: 'total', primaryKey: false },
+        ],
+        indices: [
+          { columns: ['customer_id', 'created_at'] },
+          { columns: ['total'], filter: 'total > 0' },
+        ],
+      },
+    ];
+
+    const parsed = parseExplainResult(
+      'postgres',
+      okResult(['QUERY PLAN'], [[JSON.stringify(pgPlan)]]),
+      sql,
+      { schemaTables }
+    );
+
+    // customers.id is already the Primary Key — must NOT be suggested
+    expect(parsed.suggestedIndexes.find((s) => s.table.includes('customers'))).toBeUndefined();
+    // orders(status, customer_id) is NOT covered by (customer_id, created_at) because leading column differs
+    const ordersSug = parsed.suggestedIndexes.find((s) => s.table.includes('orders'));
+    expect(ordersSug).toBeDefined();
+    expect(ordersSug!.columns).toContain('status');
+
+    // Leading-column prefix match on existing index (customer_id, created_at) suppresses (customer_id)
+    const fakeCustomerIdScan = [
+      {
+        id: 'n-orders',
+        label: 'Seq Scan',
+        relation: 'orders',
+        warning: 'seq-scan' as const,
+        details: 'Filter: (customer_id = 1)',
+        children: [],
+      },
+    ];
+    expect(
+      inferSuggestedIndexes('postgres', 'SELECT * FROM demo_a.orders WHERE customer_id = 1', fakeCustomerIdScan, schemaTables)
+    ).toHaveLength(0);
+
+    // Partial index with filter does NOT suppress a full index suggestion
+    const fakeTotalScan = [
+      {
+        id: 'n-orders-total',
+        label: 'Seq Scan',
+        relation: 'orders',
+        warning: 'seq-scan' as const,
+        details: 'Filter: (total = 100)',
+        children: [],
+      },
+    ];
+    expect(
+      inferSuggestedIndexes('postgres', 'SELECT * FROM demo_a.orders WHERE total = 100', fakeTotalScan, schemaTables)
+    ).toHaveLength(1);
+  });
 });
 
 describe('PostgreSQL SubPlan advice', () => {

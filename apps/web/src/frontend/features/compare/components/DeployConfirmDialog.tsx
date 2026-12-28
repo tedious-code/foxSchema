@@ -1,10 +1,13 @@
 import React from 'react';
 import { createPortal } from 'react-dom';
 import { AlertCircle, Play } from 'lucide-react';
+import { useEscapeKey } from '@/shared/lib/useEscapeKey';
 
 interface Props {
   open: boolean;
   dialect: string;
+  /** Friendly target connection or database name shown in the confirmation summary. */
+  targetLabel?: string;
   count: number;
   /** Index changes of the deployed tables that were not ticked. */
   omittedIndexCount?: number;
@@ -15,7 +18,8 @@ interface Props {
 }
 
 /** Final "are you sure?" gate before a migration runs against the target. */
-export const DeployConfirmDialog: React.FC<Props> = ({ open, dialect, count, omittedIndexCount = 0, dontAskAgain, onToggleDontAsk, onCancel, onConfirm }) => {
+export const DeployConfirmDialog: React.FC<Props> = ({ open, dialect, targetLabel, count, omittedIndexCount = 0, dontAskAgain, onToggleDontAsk, onCancel, onConfirm }) => {
+  useEscapeKey(onCancel, open);
   if (!open) return null;
   return createPortal(
     <div
@@ -24,17 +28,31 @@ export const DeployConfirmDialog: React.FC<Props> = ({ open, dialect, count, omi
       onClick={onCancel}
     >
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="deploy-confirm-title"
         className="w-full max-w-[440px] bg-slate-900 border border-slate-800 rounded-xl shadow-2xl overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="px-6 py-4 border-b border-slate-800 bg-slate-950/40 flex items-center gap-2.5">
           <AlertCircle className="w-5 h-5 text-amber-400 shrink-0" />
-          <h2 className="text-slate-100 font-bold text-base">Execute sync script?</h2>
+          <h2 id="deploy-confirm-title" className="text-slate-100 font-bold text-base">Execute sync script?</h2>
         </div>
         <div className="p-6 space-y-3">
           <p className="text-sm text-slate-300 leading-relaxed">
             This runs the generated migration against the{' '}
             <span className="font-bold text-purple-300">target</span> database
+            {targetLabel ? (
+              <>
+                {' '}
+                <span
+                  data-testid="deploy-target-name"
+                  className="font-semibold font-mono text-xs text-purple-200 bg-purple-950/50 border border-purple-500/30 rounded px-1.5 py-0.5 break-all"
+                >
+                  {targetLabel}
+                </span>
+              </>
+            ) : null}
             {' '}(<span className="font-mono text-xs">{dialect.toUpperCase()}</span>), applying{' '}
             <span className="font-bold text-slate-100">{count}</span> object change{count === 1 ? '' : 's'}.
             This cannot be undone automatically.

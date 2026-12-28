@@ -382,6 +382,18 @@ provider list has loaded.
 - **`ORDER BY` works in paged results on MariaDB, TiDB and CockroachDB.** Data
   Peek and the SQL editor showed the rows unsorted.
 
+## Safer: SSL connections check who they talk to
+
+With SSL on, Fox did not check the server's certificate on MySQL, MariaDB, TiDB and
+Redshift, so someone between Fox and the database could pose as it and read the password.
+
+- New connections to these engines check the certificate and the server's name. Untick
+  **Check the server's certificate** for a self-signed one on a network you trust.
+- Saved connections keep working as they were. **Credentials** marks the ones that are
+  not checked: edit them and tick the box.
+- A pasted address with `sslmode=verify-full`, or MySQL's `ssl-mode=VERIFY_IDENTITY`,
+  turns the check on. It used to turn on SSL alone.
+
 ## Steadier: less memory, and a quick return after a crash
 
 - A code cell that forgets its `LIMIT` no longer loads a whole table into Fox's memory:

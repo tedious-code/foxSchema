@@ -28,6 +28,23 @@ claude mcp add foxschema -- foxschema mcp --connection dev
 VS Code calls the outer key `servers`. Repeat a name to share more than one:
 `--connection dev staging`.
 
+**Running Fox from source?** There is no `foxschema` command then, so give the
+full paths. From the root of the checkout, after `npm install`:
+
+```bash
+npx tsx apps/cli/src/index.ts connections list
+claude mcp add --scope user foxschema -- "$PWD/node_modules/.bin/tsx" "$PWD/apps/cli/src/index.ts" mcp --connection dev
+claude mcp get foxschema
+```
+
+- The last line should say **Connected**. Start a new Claude Code session to use it.
+- `--scope user` shares it with every folder. Without it, only this one.
+- The terminal commands do not see connections saved under `npm run dev`, which
+  has its own database. If the list lacks the one you want, add it with
+  `npx tsx apps/cli/src/index.ts connections add`.
+- It runs the code in that checkout: moving the folder or switching to a branch
+  without `mcp` breaks it.
+
 | Tool | What the AI can do |
 |------|--------------------|
 | `list_connections` | See the connections you named |

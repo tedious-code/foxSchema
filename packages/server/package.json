@@ -19,7 +19,7 @@
   },
   "dependencies": {
     "@fastify/cors": "11.4.3",
-    "@fastify/rate-limit": "11.3.0",
+    "@fastify/rate-limit": "11.3.1",
     "@fastify/static": "11.0.0",
     "@foxschema/ai": "*",
     "@foxschema/db": "*",
@@ -32,7 +32,7 @@
     "@sentry/node": "11.29.0",
     "esbuild": "0.28.2",
     "fastify": "5.12.10",
-    "isomorphic-git": "1.45.14",
+    "isomorphic-git": "1.45.16",
     "pino": "10.4.0",
     "tsx": "4.23.16",
     "zod": "4.6.7"

@@ -60,6 +60,14 @@ export class AssistantGuards {
     );
   }
 
+  /** Re-checked between tool rounds so one long chat cannot blow past the daily token cap. */
+  async checkDailyTokens(scope: WorkspaceScope, pendingTokens = 0): Promise<void> {
+    const [used, limits] = await Promise.all([this.deps.activity.usage(scope), this.deps.settings.limits()]);
+    if (used.tokens + pendingTokens >= limits.dailyTokens) {
+      throw new ServiceError('rate_limited', 'Everyone together has used the AI tokens allowed in 24 hours. An admin can change the limit.');
+    }
+  }
+
   /** Anything the AI feature makes one database do. */
   database<T>(target: string, work: () => Promise<T>): Promise<T> {
     return this.hold(`database:${target}`, AT_ONCE.database, 'This database is busy with other AI requests. Try again in a moment.', work);

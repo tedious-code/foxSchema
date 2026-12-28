@@ -44,8 +44,10 @@ import { useAuthStore } from '@/platform/authStore';
 import { useUiStore } from '@/platform/uiStore';
 import { toast } from '../lib/notify';
 import type { z } from 'zod';
+import { connectionCredentialId } from '@foxschema/shared';
 import type { WorkflowDef, pipeSchema, pipelineSchema } from '@foxschema/workflow-engine/definitions';
 import { api, type RunStartResult } from '../api/engineClient';
+import { workflowConnections } from '../api/workflowApi';
 import type { KnowsEveryField } from '../lib/engineShapes';
 import {
   useCatalog,
@@ -1195,6 +1197,7 @@ function Designer() {
       setValidationIssue(null);
       setLayoutPending(new Set(canvases.map((pipeline) => pipeline.id)));
       pendingBaselineRef.current = true;
+      useWorkflowUiStore.getState().setPendingDraftConnections([]);
       setView('designer');
     },
     [portsByType, setEdges, setNodes, setView, setWorkflowId],
@@ -1219,6 +1222,29 @@ function Designer() {
     setBusy(true);
     try {
       const doc = toDocument();
+      const pending = useWorkflowUiStore.getState().pendingDraftConnections;
+      if (pending.length > 0) {
+        const usedIds = new Set(
+          doc.pipelines.flatMap((pipeline) =>
+            pipeline.pipes.flatMap((pipe) => (typeof pipe.credentialId === 'string' ? [pipe.credentialId] : [])),
+          ),
+        );
+        const needed = pending.filter((c) => usedIds.has(connectionCredentialId(c.id)));
+        if (needed.length > 0) {
+          const linked = await Promise.allSettled(needed.map((c) => workflowConnections.grant(c.id)));
+          invalidateEngineQueries('credentials');
+          const missing = needed.filter((_, i) => linked[i]!.status === 'rejected');
+          if (missing.length > 0) {
+            const why = linked.find((r) => r.status === 'rejected')!.reason as Error;
+            useWorkflowUiStore.getState().setPendingDraftConnections(missing);
+            toast.error(`Workflows may not use ${missing.map((c) => c.name).join(', ')} yet`, {
+              description: `${why.message} Pick the connection again in the step before you save.`,
+            });
+            return false;
+          }
+        }
+        useWorkflowUiStore.getState().setPendingDraftConnections([]);
+      }
       await api.save(workflowId, doc);
       setSavedSnapshot(JSON.stringify(doc));
       setValidationIssue(null);
@@ -1254,11 +1280,14 @@ function Designer() {
 
   const incomingDraft = useWorkflowUiStore((state) => state.incomingDraft);
   const takeDraft = useCallback(() => {
-    const { incomingDraft: draft, setIncomingDraft } = useWorkflowUiStore.getState();
+    const { incomingDraft: draft, incomingDraftConnections, setIncomingDraft, setPendingDraftConnections } =
+      useWorkflowUiStore.getState();
     setIncomingDraft(null);
     if (!draft) return;
     try {
       applyDocument(draft as SavedWorkflow);
+      // Connections from an AI draft are granted only when the user explicitly saves.
+      setPendingDraftConnections(incomingDraftConnections);
       // Saved nowhere yet, so there is nothing to be the same as.
       pendingBaselineRef.current = false;
       setSavedSnapshot('');

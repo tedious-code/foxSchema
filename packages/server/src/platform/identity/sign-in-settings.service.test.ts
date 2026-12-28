@@ -64,7 +64,7 @@ afterEach(() => {
 
 describe('SSO providers', () => {
   it('stores a provider from the screen, encrypted, and never shows its secret again', async () => {
-    expect(await settings.providers()).toEqual([]);
+    expect((await settings.providers()).map((p) => p.id)).toEqual(['clerk']); // Fox's own
     await settings.saveProvider('github', { clientId: 'gh-id', clientSecret: 'gh-very-secret' });
 
     const github = await settings.provider('github');
@@ -378,7 +378,6 @@ describe("Clerk's page as the sign-in page", () => {
   const OTHER = 'https://fox.acme.com';
 
   it("uses Fox's own Clerk app without any keys, only at the addresses registered with it", async () => {
-    expect(await settings.provider('clerk')).toBeNull();
     await expect(settings.setClerkSignInPage(true, OTHER)).rejects.toThrow(/not at https:\/\/fox\.acme\.com/);
     await settings.setClerkSignInPage(true, WEB);
     expect(await settings.provider('clerk')).toMatchObject({ builtIn: true, clientSecret: '' });
@@ -387,8 +386,10 @@ describe("Clerk's page as the sign-in page", () => {
     expect(await settings.signInPage(OTHER)).toBeNull();
     // The Clerk card is for an app of one's own, and there is none.
     expect((await settings.summary()).providers.find((p) => p.id === 'clerk')?.configured).toBe(false);
+    // Off is Fox's own page, which offers it beside the password form.
     await settings.setClerkSignInPage(false, WEB);
-    expect(await settings.provider('clerk')).toBeNull();
+    expect(await settings.signInPage(WEB)).toBeNull();
+    expect(await settings.provider('clerk')).toMatchObject({ builtIn: true });
   });
 
   it('prefers an own Clerk app at any address, and turning that off does not move people to the built-in one', async () => {
@@ -399,7 +400,6 @@ describe("Clerk's page as the sign-in page", () => {
     expect(await settings.provider('clerk')).toMatchObject({ clientId: 'c' });
     await settings.removeProvider('clerk');
     expect(await settings.signInPage(WEB)).toBeNull();
-    expect(await settings.provider('clerk')).toBeNull();
   });
 
   it('does not fall back to the built-in app when an own one is only half set', async () => {

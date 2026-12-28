@@ -15,6 +15,7 @@ vault  ←  server, web (serving entry only), cli, workflow-engine
 ```
 
 Enforced by `packages/sql/src/purity.test.ts`, `packages/shared/src/purity.test.ts`,
+`packages/ai/src/purity.test.ts`, `packages/vault/src/purity.test.ts`,
 `packages/ui-shared/src/ui-shared.test.ts`.
 
 ## Server (`packages/server/src`)

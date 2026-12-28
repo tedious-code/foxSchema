@@ -697,6 +697,20 @@ Tips:
   Catalog checks (NOT NULL, ranges, UUID, JSON, length) run in the form.
   Engine CHECK / FK / uniqueness still fail at execute time. Subquery `FROM`,
   joins, and `UNION` result grids stay read-only.
+- **Stop** — while a run is in flight, **Stop** (or **⌘.** / **Ctrl+.**) appears
+  next to Run. On PostgreSQL, YugabyteDB, CockroachDB, Redshift, MySQL, MariaDB,
+  TiDB and Oracle, Fox asks the database to cancel the statement; anything already
+  finished is kept. On the other engines Fox only stops waiting, so the statement
+  may still finish there. An open transaction on that tab stays open: `COMMIT` or
+  `ROLLBACK` it. A code cell that was already running may still finish; Stop then
+  says so.
+- **Explain** — inspect the execution plan of a read-only `SELECT` on the checked
+  destinations (writes, DDL and a pasted `EXPLAIN ANALYZE` are refused). The
+  result is a flowchart with cost/time hotspots, join and subquery warnings, and
+  suggested indexes you can copy. Tick **Actual timing** only where the engine
+  supports a read-only `EXPLAIN ANALYZE` (PostgreSQL family except CockroachDB
+  and Redshift, MySQL, DuckDB, SQL Server / Azure SQL via `SHOWPLAN_XML`).
+  MariaDB, TiDB and CockroachDB get a plain `EXPLAIN`.
 - **Format** (`⌘⇧F` / `Ctrl+Shift+F`) — pretty-print the buffer (SQL and JS/TS
   cells). **⌘S** / **Ctrl+S** bookmarks the active query; **⌘⇧S** / **Ctrl+Shift+S**
   toggles Safe mode; **⌘Enter** / **Ctrl+Enter** runs the selection or the
@@ -784,13 +798,19 @@ Tips:
   size line to preview columns and rows.
 - **Max rows / Rows/page** — caps how many rows each statement returns per page (default
   200). Use **Next** / **Prev** on a result grid to page through more rows;
-  visited pages stay cached in memory so going back does not re-query the server.
-  Sibling result grids from the same Run sync vertical scroll by row index.
+  visited pages stay cached in memory so going back does not re-query the server
+  (at most five pages per statement; pages farthest from the one you are on are
+  dropped). Sibling result grids from the same Run sync vertical scroll by row index.
   **Last Id** (keyset) paging is used only for a single-table query whose
   `ORDER BY` is covered by a unique key. Subqueries, joins, `UNION` / set
   operations, and `CROSS` / `OUTER APPLY` fall back to `OFFSET` (Next/Prev still
   work; they just are not seek-based).
-- **Code cells (JS / TS / Node)** — mix SQL with local transforms in the same buffer. Fence
+  On a result grid, **Find** (`⌘F` / `Ctrl+F`) searches cell text; **Grid | Record**
+  (`Alt+V`) shows one row at a time. Double-click a cell to stage an edit; the bar
+  at the bottom commits or discards every staged change. Safe mode confirms those
+  writes. Staged edits use their own connection: they do not join the tab's
+  open transaction.
+- **Code cells (JS / TS / Node / Python)** — mix SQL with local transforms in the same buffer. Fence
   a cell with `-- @js` / `-- @ts` … `-- @end` (runs in the browser; inner semicolons are fine)
   or `-- @node` / `-- @nodets` … `-- @end` (runs on the FoxSchema **Node** server). You can use
   local `let`/`const`/`var`, **functions**, loops (`for`, `while`, `for…of`), **`async`/`await`**,
@@ -801,9 +821,21 @@ Tips:
   cells lodash comes without `template` / `templateSettings`, which compile strings into code. Prefer `//`
   comments inside cells (`--` is the JS decrement operator). Cells are **isolated**
   (imports/functions do not carry to the next cell; use `last` / `vars` to pass data).
-  The cell receives `last` (previous statement’s grid) and `vars` (Variables **including
+  JS / TS / Node cells receive `last` (previous statement’s grid) and `vars` (Variables **including
   secrets**, plus App Secrets vault entries for the Run). **You must `return`** either
-  `{ columns, rows }` or an array of plain objects. Python is not available yet.
+  `{ columns, rows }` or an array of plain objects.
+
+  **Python** (`-- @py` / `-- @python` … `-- @end`) runs in your browser through
+  Pyodide (WebAssembly). There is no Python on the Fox server, and no `sql`
+  bridge: transform the previous grid, then show a table. Use `last["records"]`
+  for rows as dicts, or end with an expression, `result = …`, or `print(…)`.
+  Secrets in Variables are not passed in. The first run downloads the WASM
+  (up to 30 seconds); later runs time out after 10 seconds unless you set a
+  longer cell timeout. Output is capped (256 KB of stdout, 4 MB of JSON).
+  Python cannot call Fox's API or other sites. In a production install the page
+  will not load Pyodide unless you set `FOX_PYODIDE_CDN=1` (pinned
+  `cdn.jsdelivr.net/pyodide/v0.27.5`). **Bookmarks → Add samples** includes
+  ★ Sample · SQL → Python transform.
 
   In the SQL Editor sidebar, **Bookmarks → Add samples** installs ready-made ★ Sample
   scripts (also under `docs/guides/examples/sql-editor/`) — including API POST with
@@ -832,8 +864,9 @@ Tips:
   > total; statement text up to 100,000 characters; `sql` parameters up to 4 MB and
   > the returned result up to 8 MB. If the request goes away before the cell finishes
   > — the tab is closed or reloaded, or a reverse proxy in front of FoxSchema times it
-  > out — the server stops the run. (The editor has no Stop button for a running
-  > cell.) `console.log` inside a Node cell goes nowhere — return what you want to see.
+  > out — the server stops the run. **Stop** next to Run also aborts that request;
+  > a cell that was already running may still finish, and the result says so.
+  > `console.log` inside a Node cell goes nowhere — return what you want to see.
   >
   > What a cell **can** do is make HTTP requests from the server with `fetch` (public
   > addresses only — loopback, private and cloud-metadata addresses are refused,
@@ -884,6 +917,20 @@ Tips:
     return { id: r[0], name: r[1], n: Number(r[0]) * 2 };
   }
   return _.map(last.rows, doubleRow);
+  -- @end
+  ```
+
+  Python (browser; no `sql` bridge):
+
+  ```sql
+  SELECT id, email FROM user;
+
+  -- @py
+  records = (last or {}).get("records", [])
+  [
+      {"id": int(r["id"]), "domain": str(r["email"]).split("@")[-1]}
+      for r in records
+  ]
   -- @end
   ```
 
@@ -1942,6 +1989,16 @@ history). Pick a saved connection instead.
 and allows 120 SQL requests a minute per user. Results before the refused
 batch stay; the run names the statement that was refused. Wait a minute, or
 run fewer Destinations at once.
+
+**Stop says the statement may still finish.** Fox can ask PostgreSQL, YugabyteDB,
+CockroachDB, Redshift, MySQL, MariaDB, TiDB and Oracle to cancel. On SQL Server,
+Azure SQL, SQLite, DuckDB, ClickHouse, Redis, MongoDB and Db2 it only stops
+waiting. Check the database if a write must not complete.
+
+**Python cell will not run.** `-- @py` needs Web Workers and, on a production
+install, `FOX_PYODIDE_CDN=1` so the page may load the pinned Pyodide WASM. The
+first run can take up to 30 seconds. Python has no `sql` bridge and does not
+receive secret variables.
 
 **Top-SQL Profiler empty / “not available”.** On PostgreSQL / YugabyteDB enable
 `pg_stat_statements` (`shared_preload_libraries` and `CREATE EXTENSION`). On

@@ -53,7 +53,7 @@ and Safe mode — next to Schema Sync in the same UI.
 | | |
 |--|--|
 | Multi-destination Run | By-cred / Side-by-side result grids |
-| Notebook cells | SQL + `@js` / `@ts` / `@node` with `Out [n]` |
+| Notebook cells | SQL + `@js` / `@ts` / `@node` / `@py` with `Out [n]` |
 | Data Peek | Cmd/Ctrl-click Schema tables · click rust FK cells in results |
 | Peek tools | WHERE / ORDER BY / LIMIT · Prev/Next · arrange · resize |
 | Variables | `${{name}}`, `@set`, session secrets |
@@ -85,7 +85,7 @@ docker run -d -p 3210:3210 -v foxschema_data:/data 5nickels/foxschema:latest
 ```bash
 foxschema                 # start local UI and open the browser
 foxschema stop
-foxschema serve             # foreground server for an app that starts and stops it (the desktop app)
+foxschema serve             # foreground server for a program that starts and stops Fox
 foxschema shortcut        # Desktop icon
 foxschema doctor
 foxschema compare --source a --target b

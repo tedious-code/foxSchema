@@ -56,7 +56,7 @@ Homebrew install steps live only in [install.md](guides/install.md#homebrew-maco
 | Repo layout, dialects, migration flow | [ARCHITECTURE.md](architecture/ARCHITECTURE.md) |
 | Where code lives, and where a change belongs | [CODE_MAP.md](architecture/CODE_MAP.md) |
 | Every feature, its routes, tables and tests | [FEATURE_MAP.md](architecture/FEATURE_MAP.md) |
-| HTTP server, logging, what is never logged | [BACKEND_ARCHITECTURE.md](architecture/BACKEND_ARCHITECTURE.md) |
+| HTTP server, logging, Sentry, what is never logged | [BACKEND_ARCHITECTURE.md](architecture/BACKEND_ARCHITECTURE.md) |
 | Feature folders and how to add one | [FEATURE-MODULE-GUIDE.md](architecture/FEATURE-MODULE-GUIDE.md) |
 | Which feature may import which | [FEATURE-DEPENDENCY-RULES.md](architecture/FEATURE-DEPENDENCY-RULES.md) |
 | Dialect hooks | [packages/sql/src/providers/DIALECTS.md](../packages/sql/src/providers/DIALECTS.md) |

@@ -109,6 +109,17 @@ The rules for which email each provider is trusted for are in
       `sk_` key in the code, a release or a log.
 - [ ] Codes and session tokens are stored only as hashes.
 
+## 7b. AI and error reporting
+
+- [ ] An AI provider URL is https, or http only on a private host; never a
+      cloud-metadata address (`parseBaseUrl` in `packages/ai`).
+- [ ] The assistant does not run SQL the person did not allow (`safe-select`).
+      Activity records who asked and who allowed a query, not the question or
+      the rows.
+- [ ] `SENTRY_DSN` is opt-in. SQL, credentials and row data must stay scrubbed
+      (`packages/server/src/platform/logger/sentry.ts`). The server DSN is never
+      sent to the browser; use `SENTRY_FRONTEND_DSN` for that.
+
 ## 8. Data and migrations
 
 - [ ] Metadata database migrations are append-only

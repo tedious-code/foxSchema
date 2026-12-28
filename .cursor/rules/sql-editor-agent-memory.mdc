@@ -8,7 +8,7 @@ alwaysApply: true
 Base: `main` @ `0.2.317` · Feature merge: PR #121 · Blank-page harden: PR #120
 
 ## Product context
-FoxSchema = schema diff/migration + SQL Editor + workspaces. Destinations checklist, Schema explorer, Monaco, code cells (`-- @js` / `-- @ts` / `-- @node` / `-- @nodets`), table blueprint, bookmarks/samples, Grants, Backup & Restore, Git migrations. Workflow engine runs in-process in the FoxSchema API (`FOXFLOW_ENCRYPTION_KEY` on `dev:api`).
+FoxSchema = schema diff/migration + SQL Editor + workspaces. Destinations checklist, Schema explorer, Monaco, code cells (`-- @js` / `-- @ts` / `-- @node` / `-- @nodets` / `-- @py`), table blueprint, bookmarks/samples, Grants, Backup & Restore, Git migrations. Workflow engine runs in-process in the FoxSchema API (`FOXFLOW_ENCRYPTION_KEY` on `dev:api`).
 
 ## Feature-module architecture (#498–#504, built 2026-10-10)
 - **One feature folder per side**, composed in one static registry:
@@ -48,13 +48,15 @@ FoxSchema = schema diff/migration + SQL Editor + workspaces. Destinations checkl
 - **Virtual docs**: update models in place (`setValue`) — do not dispose/recreate on every keystroke.
 - **Markers**: `foxscriptDiagnostics.ts` → `setModelMarkers`.
 - **Semantic tokens**: `foxscriptSemanticTokens.ts` — SQL blocks only; `refreshFoxscriptSemanticTokens` on cache change.
-- **Execution**: maps to existing `execute` / statement text. Do **not** replace the runner with a plan interpreter unless behavior-preserving. Deferred: `@python`, “never execute raw source”.
+- **Execution**: maps to existing `execute` / statement text. Do **not** replace the runner with a plan interpreter unless behavior-preserving. `-- @py` / `-- @python` run in the browser (Pyodide WASM worker); they have no `sql` bridge and never run on the server. Deferred: “never execute raw source”.
 - **Monarch flag**: module-local ready flag only — never write onto Monaco ESM exports.
 
 ## Notebook cells + Data peek + Node `sql` bridge
 - One Monaco buffer; cell banding + the run rail left of the editor (`StatementRunGutter`: `In [n]` number, per-cell ▶, include checkbox); results `Out [n]:`.
 - Data peek: `DataPeekPanel` from SqlEditorView; FK rust `#9a3412`; `tablePreview.ts` + store APIs.
 - Node bridge: worker has **no DB handle**; `sql\`...\`` → `cell-query` / `cell-query-result`; bind params only; `sql.raw` sole unescaped path; no cross-call transactions.
+- **Stop** (`cancelRun`): aborts the in-flight request; `statement-cancel.service.ts` asks PostgreSQL-family / MySQL-family / Oracle to cancel. Other engines: stop waiting.
+- **Explain**: `lib/explainPlan.ts` wraps read-only SQL; SQL Server uses `POST /sql/explain`.
 - SQLite: read-write open, `.run()` for non-SELECT; `resolveFkReferencedColumns` needs real identifier strings.
 
 ## FilterPicker / Home grouping (#426)
@@ -67,4 +69,4 @@ FoxSchema = schema diff/migration + SQL Editor + workspaces. Destinations checkl
 - Vitest baseline on tip **0.2.317**: **6105 passed** | 1 expected fail | 139 skipped.
 - Lint / security lint clean as of 2026-10-10.
 - Drag rail props: never spread `isDragging` / `isDragOver` onto DOM nodes (React 19) — destructure first (#461).
-- Skipped larger follow-ups: batch N×M `/sql/execute`; `sql.transaction()`; shared `liveConnectionIds` helper; FoxScript TS worker diagnostics; `@python`.
+- Skipped larger follow-ups: batch N×M `/sql/execute`; `sql.transaction()`; shared `liveConnectionIds` helper; FoxScript TS worker diagnostics.

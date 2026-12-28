@@ -413,6 +413,47 @@ describe('SSO routes security hardening', () => {
     }
   });
 
+  it("always offers a way in with SSO beside the password form, which lets no stranger in", async () => {
+    const offered = async () => (await call('GET', '/auth/sso/providers')).json?.providers;
+    // An app of this install's own is offered as before, never beside Fox's.
+    await call('DELETE', '/admin/sign-in/providers/clerk', undefined, adminCookie);
+    expect(await offered()).toEqual([{ id: 'github', label: 'GitHub' }]);
+    expect((await call('GET', '/auth/sso/clerk/start')).status).toBe(404);
+    await call('DELETE', '/admin/sign-in/providers/github', undefined, adminCookie);
+    try {
+      const builtIn = { id: 'clerk', label: 'Google, GitHub or Microsoft' };
+      expect(await offered()).toEqual([{ ...builtIn, unavailable: true }]);
+      vi.stubEnv('APP_PUBLIC_URL', 'http://localhost:3210');
+      expect(await offered()).toEqual([{ ...builtIn, unavailable: false }]);
+      expect((await call('GET', '/auth/setup')).json?.signInPage).toBeNull();
+
+      const signIn = async (email: string) => {
+        const start = await call('GET', '/auth/sso/clerk/start');
+        const state = new URL(start.location).searchParams.get('state')!;
+        vi.stubGlobal('fetch', async (url: string | URL) =>
+          Response.json(
+            String(url).endsWith('/oauth/token')
+              ? { access_token: 'at' }
+              : { email, email_verified: true, user_id: `user_${email}` }
+          )
+        );
+        return call('GET', `/auth/sso/clerk/callback?code=ok&state=${encodeURIComponent(state)}`, undefined, start.cookies[0]);
+      };
+      // Anyone can sign up at Fox's Clerk app: "any verified email" was not said about it.
+      vi.stubEnv('SSO_AUTO_PROVISION', 'on');
+      vi.stubEnv('SSO_ALLOWED_DOMAINS', '*');
+      expect(decodeURIComponent((await signIn('stranger@other.org')).location)).toContain('No account for stranger@other.org');
+      vi.stubEnv('SSO_CLERK_SIGN_IN_PAGE', 'on');
+      expect((await signIn('chosen@other.org')).cookies.some((c) => c.startsWith('sid='))).toBe(true);
+      vi.stubEnv('SSO_CLERK_SIGN_IN_PAGE', 'off');
+      expect(await offered()).toEqual([]);
+    } finally {
+      vi.unstubAllEnvs();
+      await call('PUT', '/admin/sign-in/providers/github', { clientId: 'gh_client', clientSecret: 'gh_secret' }, adminCookie);
+      await call('PUT', '/admin/sign-in/providers/clerk', { clientId: 'clerk_oauth_id', clientSecret: 'clerk_oauth_secret', issuer: 'https://clerk.foxschema.com' }, adminCookie);
+    }
+  });
+
   it('a second tab starting a sign-in does not break the one under way in the first', async () => {
     const start = async (cookie = '') => {
       const res = await call('GET', '/auth/sso/clerk/start', undefined, cookie);

@@ -687,16 +687,17 @@ const EasySignInSection: React.FC<{
         onChange={(e) =>
           void run(
             () => apiSetClerkSignInPage(e.target.checked),
-            e.target.checked ? 'Sign-in with Google, GitHub, Microsoft and email is on.' : 'Fox shows its own sign-in page again.'
+            e.target.checked ? 'Fox now opens the Clerk sign-in page first.' : 'Fox shows its own sign-in page again.'
           )
         }
       />
-      Let people sign in with these
+      Open this sign-in page first
     </label>
     <p id="sign-in-clerk-page-help" className="text-[11px] text-slate-500 leading-snug">
       {page.works ? (
         <>
-          Fox opens the Clerk sign-in page{page.builtIn ? '' : ' of your own Clerk app'}. Fox passwords keep working at{' '}
+          Off: Fox&apos;s sign-in page shows email and password, and a button for these. On: Fox goes straight to the
+          Clerk sign-in page{page.builtIn ? '' : ' of your own Clerk app'}, and Fox passwords keep working at{' '}
           <code className="text-slate-400">/?password=1</code>.
         </>
       ) : (

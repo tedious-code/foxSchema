@@ -156,8 +156,10 @@ without its UNIQUE rule. If that happened to you, drop the empty table and renam
 
 ## Sign in with Google, GitHub, Microsoft or email
 
-One switch, **Let people sign in with these** (profile menu → App users & roles →
-Sign-in), makes Clerk's page Fox's sign-in page. There are no keys to enter. It
+The sign-in page always shows both ways in: email and password, and a **Google,
+GitHub or Microsoft** button. One switch, **Open this sign-in page first** (profile
+menu → App users & roles → Sign-in), opens Clerk's page instead. The button signs in
+people who already have an account; it does not create one. There are no keys to enter. It
 works at `https://web.foxschema.com` and `http://localhost:3210`; other addresses
 need a Clerk app of their own (`SSO_CLERK_*`). Fox passwords keep working at
 `/?password=1`, and signing out opens the sign-in page again.
@@ -458,3 +460,10 @@ on PostgreSQL and YugabyteDB it runs as one transaction. Before, a script could 
 with **Execute** and fail in `psql`. Views, triggers and routines still need your
 client's own separators when you run the file outside Fox: `GO` in `sqlcmd`,
 `DELIMITER` in `mysql`, `/` in SQL*Plus.
+
+## Fixed: rolling back a changed view or routine
+
+On the **Migration SQL** tab, the **Down (Rollback)** script put back the new text of a
+changed view, function, procedure or trigger instead of the old one. It now restores
+what the target had. If you saved a rollback script earlier that covers one of these,
+make it again before you need it, while the target still has the old version.

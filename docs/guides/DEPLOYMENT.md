@@ -353,10 +353,11 @@ another machine needs the one-time code from the server log. Complete setup
 before exposing a new deployment, and still keep internet-facing installs behind
 TLS and, ideally, a VPN or your platform's access controls.
 
-**The simple way:** an admin turns on **Let people sign in with these** (Access
-control → Sign-in), or the server sets `SSO_CLERK_SIGN_IN_PAGE=on`. People then
-sign in with Google, GitHub, Microsoft or email on Clerk's page, through Fox's
-own Clerk app. That app is a public OAuth client with PKCE, so there is no secret
+**The simple way:** nothing to set. The sign-in page shows email and password, and
+a **Google, GitHub or Microsoft** button that goes through Fox's own Clerk app. To
+open Clerk's page first instead, an admin turns on **Open this sign-in page first**
+(Access control → Sign-in), or the server sets `SSO_CLERK_SIGN_IN_PAGE=on`; `off`
+removes the button. That app is a public OAuth client with PKCE, so there is no secret
 to set or leak. It works only at `https://web.foxschema.com`,
 `http://localhost:3210` and `http://localhost:5173`.
 
@@ -388,7 +389,7 @@ automatic accounts are on:
 | Variable | Default | Meaning |
 |---|---|---|
 | `EDITION` | `community` | `enterprise`: the **Sign-in** tab also offers sign-in apps of your own (Enterprise SSO). It changes only what the tab shows: `SSO_*` works in every edition. |
-| `SSO_CLERK_SIGN_IN_PAGE` | off | `on`: opening Fox goes straight to Clerk's sign-in page (also the first switch on the **Sign-in** tab). Without `SSO_CLERK_*` it uses Fox's own Clerk app, which works only at `https://web.foxschema.com`, `http://localhost:3210` and `http://localhost:5173`. Fox passwords still work at `/?password=1`. |
+| `SSO_CLERK_SIGN_IN_PAGE` | none | `off`: no button for Fox's own Clerk app. `on`: opening Fox goes straight to Clerk's sign-in page (also the first switch on the **Sign-in** tab). Without `SSO_CLERK_*` it uses Fox's own Clerk app, which works only at `https://web.foxschema.com`, `http://localhost:3210` and `http://localhost:5173`. Fox passwords still work at `/?password=1`. |
 | `SSO_AUTO_PROVISION` | off | `on`: a verified SSO sign-in without an account gets a **Viewer** account and a personal workspace. |
 | `SSO_ALLOWED_DOMAINS` | none | The email domains that may get one, such as `acme.com, acme.io`. Without it `SSO_AUTO_PROVISION` stays off. `*` allows any verified email: only when the provider limits who can sign in. |
 | `FOX_ALLOW_LOCAL_ISSUER` | off | `1`: accept a Clerk issuer on `localhost` / `127.0.0.1` with `NODE_ENV=production`. For testing. |

@@ -6,6 +6,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { WorkflowConnectionSummary } from '@foxschema/shared';
+import { useAssistant } from '@/features/assistant';
 import { workflowConnections } from '../api/workflowApi';
 import { FoxSchemaAskAiEditor } from './FoxSchemaAskAiEditor';
 
@@ -27,6 +28,18 @@ const PROD: WorkflowConnectionSummary = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  useAssistant.setState({
+    status: {
+      enabled: true,
+      connectionIds: ['conn-prod'],
+      defaultModel: 'claude-opus-5-6',
+      models: [
+        { id: 'claude-opus-5-6', label: 'Claude Opus 5.6', provider: 'Anthropic' },
+        { id: 'claude-sonnet-5-6', label: 'Claude Sonnet 5.6', provider: 'Anthropic' },
+        { id: 'x1/small', label: 'small', provider: 'Local AI' },
+      ],
+    },
+  });
   vi.mocked(workflowConnections.list).mockResolvedValue([PROD]);
   vi.mocked(workflowConnections.grant).mockResolvedValue({
     ok: true,
@@ -35,7 +48,7 @@ beforeEach(() => {
 });
 
 describe('FoxSchemaAskAiEditor', () => {
-  it('links the picked connection, keeps the records within 50, and refuses a secret', async () => {
+  it('links the picked connection, keeps the records within 50, picks a model, and refuses a secret', async () => {
     const onConfigChange = vi.fn();
     const config = { connectionId: '', instruction: 'Use {{ secrets.KEY }}' };
     render(<FoxSchemaAskAiEditor config={config} onConfigChange={onConfigChange} />);
@@ -48,8 +61,17 @@ describe('FoxSchemaAskAiEditor', () => {
     expect(screen.getByTestId('workflow-ask-ai-secret-error')).toBeTruthy();
     fireEvent.change(screen.getByTestId('workflow-ask-ai-max-records'), { target: { value: '500' } });
     expect(onConfigChange).toHaveBeenLastCalledWith({ ...config, maxRecords: 50 });
-    fireEvent.change(screen.getByTestId('workflow-ask-ai-mode'), { target: { value: 'deep' } });
-    expect(onConfigChange).toHaveBeenLastCalledWith({ ...config, mode: 'deep' });
+    fireEvent.change(screen.getByTestId('workflow-ask-ai-model'), { target: { value: 'x1/small' } });
+    expect(onConfigChange).toHaveBeenLastCalledWith({ ...config, model: 'x1/small' });
+  });
+
+  it('defaults legacy mode config to workspace default and clears legacy mode on change', () => {
+    const onConfigChange = vi.fn();
+    render(<FoxSchemaAskAiEditor config={{ connectionId: 'conn-prod', instruction: 'Hi', mode: 'deep' }} onConfigChange={onConfigChange} />);
+    const select = screen.getByTestId('workflow-ask-ai-model') as HTMLSelectElement;
+    expect(select.value).toBe('');
+    fireEvent.change(select, { target: { value: 'claude-sonnet-5-6' } });
+    expect(onConfigChange).toHaveBeenCalledWith({ connectionId: 'conn-prod', instruction: 'Hi', model: 'claude-sonnet-5-6' });
   });
 
   it('does not name a connection that could not be linked', async () => {

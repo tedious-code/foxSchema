@@ -15,11 +15,13 @@ vi.mock('../api/authApi', () => ({
 }));
 
 import { SsoButtons, resetSsoProvidersCache } from './SsoButtons';
+import { useAuthStore } from '@/platform/authStore';
 
 describe('SsoButtons', () => {
   beforeEach(() => {
     fetchSsoProvidersStrict.mockReset();
     resetSsoProvidersCache();
+    useAuthStore.setState({ signInPage: null });
   });
 
   it('retries transient fetch failures so Google and GitHub buttons still appear', async () => {
@@ -55,5 +57,12 @@ describe('SsoButtons', () => {
     render(<SsoButtons />);
     expect(screen.getByTestId('auth-sso-buttons-continue-google')).toBeTruthy();
     expect(screen.getByTestId('auth-sso-buttons-continue-github')).toBeTruthy();
+  });
+
+  it('shows Clerk SSO immediately when signInPage is clerk even before providers load', () => {
+    useAuthStore.setState({ signInPage: 'clerk' });
+    fetchSsoProvidersStrict.mockReturnValue(new Promise(() => {}));
+    render(<SsoButtons />);
+    expect(screen.getByTestId('auth-sso-buttons-continue-clerk')).toBeTruthy();
   });
 });

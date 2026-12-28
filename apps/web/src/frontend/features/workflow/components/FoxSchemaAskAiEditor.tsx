@@ -6,9 +6,12 @@
  * Inspector editor for `transform.foxschema.ai` — one question to FoxSchema's AI
  * assistant about the records of the step before it.
  */
+import { useAssistant } from '@/features/assistant';
 import { SavedConnectionPicker, resolveRawId, useSavedConnections } from './SavedConnectionPicker';
 import { hasSecretTemplate } from '../lib/secretTemplate';
 import { Input } from './controls';
+
+const LEGACY_MODES = new Set(['auto', 'fast', 'save', 'standard', 'deep']);
 
 interface Props {
   config: Record<string, unknown>;
@@ -17,8 +20,21 @@ interface Props {
 
 export function FoxSchemaAskAiEditor({ config, onConfigChange }: Props) {
   const saved = useSavedConnections();
+  const status = useAssistant((s) => s.status);
   const instruction = typeof config.instruction === 'string' ? config.instruction : '';
   const maxRecords = typeof config.maxRecords === 'number' ? config.maxRecords : 20;
+  const rawModel = typeof config.model === 'string' ? config.model.trim() : '';
+  const selectedModel = rawModel && !LEGACY_MODES.has(rawModel) ? rawModel : '';
+  const defaultChoice = status.models.find((m) => m.id === status.defaultModel) ?? status.models[0];
+  const providers = [...new Set(status.models.map((m) => m.provider))];
+  const groupByProvider = providers.length > 1;
+  const isCustomOrUnavailable = selectedModel !== '' && !status.models.some((m) => m.id === selectedModel);
+
+  const handleModelChange = (value: string) => {
+    const { mode: _legacyMode, model: _prevModel, ...rest } = config;
+    onConfigChange(value ? { ...rest, model: value } : rest);
+  };
+
   return (
     <div className="sql-pipe-editor">
       <SavedConnectionPicker
@@ -53,16 +69,32 @@ export function FoxSchemaAskAiEditor({ config, onConfigChange }: Props) {
         value={maxRecords}
         onChange={(ev) => onConfigChange({ ...config, maxRecords: Math.min(50, Math.max(1, Math.floor(Number(ev.target.value)) || 1)) })}
       />
-      <label>Mode</label>
+      <label>Model</label>
       <select
-        aria-label="Mode"
-        data-testid="workflow-ask-ai-mode"
-        value={config.mode === 'standard' || config.mode === 'deep' ? config.mode : 'save'}
-        onChange={(ev) => onConfigChange({ ...config, mode: ev.target.value })}
+        aria-label="Model"
+        data-testid="workflow-ask-ai-model"
+        value={selectedModel}
+        onChange={(ev) => handleModelChange(ev.target.value)}
       >
-        <option value="save">Save: low cost</option>
-        <option value="standard">Standard</option>
-        <option value="deep">Deep think</option>
+        <option value="">Workspace default{defaultChoice ? ` (${defaultChoice.label})` : ''}</option>
+        {isCustomOrUnavailable && <option value={selectedModel}>{selectedModel} (unavailable)</option>}
+        {groupByProvider
+          ? providers.map((provider) => (
+              <optgroup key={provider} label={provider}>
+                {status.models
+                  .filter((m) => m.provider === provider)
+                  .map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.label}
+                    </option>
+                  ))}
+              </optgroup>
+            ))
+          : status.models.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.label}
+              </option>
+            ))}
       </select>
       <div className="hint">
         Each run sends the first records to the AI your admin set up, without asking anyone. An admin has to allow it in

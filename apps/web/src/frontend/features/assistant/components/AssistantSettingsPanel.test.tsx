@@ -48,7 +48,6 @@ beforeEach(() => {
       { id: 'claude-opus-5-6', label: 'Claude Opus 5.6', provider: 'Anthropic' },
       { id: 'x1/small', label: 'small', provider: 'Local AI' },
     ],
-    modes: { fast: 'claude-opus-5-6', save: 'claude-opus-5-6', deep: 'claude-opus-5-6' },
     connections: [
       { id: 'a', name: 'shop', dialect: 'postgres', allowed: true },
       { id: 'b', name: 'payroll', dialect: 'mysql', allowed: false },
@@ -119,12 +118,10 @@ describe('AssistantSettingsPanel', () => {
     await waitFor(() => expect(screen.queryByTestId('admin-ai-other-key')).toBeNull());
   });
 
-  it('gives a mode another model, and shows which modes use an AI', async () => {
+  it('lets an admin pick the default model', async () => {
     render(<AssistantSettingsPanel />);
-    fireEvent.change(await screen.findByTestId('admin-ai-mode-save'), { target: { value: 'x1/small' } });
-    await waitFor(() => expect(save).toHaveBeenCalledWith({ modes: { save: 'x1/small' } }));
-    expect(screen.getByTestId('admin-ai-provider-claude').textContent).toContain('Standard, Fastest, Save, Deep think');
-    expect(screen.getByTestId('admin-ai-provider-x1').textContent).toContain('No mode');
+    fireEvent.change(await screen.findByTestId('admin-ai-model'), { target: { value: 'x1/small' } });
+    await waitFor(() => expect(save).toHaveBeenCalledWith({ model: 'x1/small' }));
   });
 
   it('keeps reading rows off until the admin turns it on, and shows who allowed what', async () => {

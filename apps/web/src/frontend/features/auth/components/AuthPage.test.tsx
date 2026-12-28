@@ -42,7 +42,7 @@ vi.mock('@/shared/api/authApi', () => ({
   apiLogout: vi.fn(async () => undefined),
   apiPutPreferences: vi.fn(async () => ({})),
 }));
-vi.mock('./SsoButtons', () => ({ SsoButtons: () => null }));
+vi.mock('./SsoButtons', () => ({ SsoButtons: () => <div data-testid="auth-sso-buttons-stub" /> }));
 vi.mock('../api/authApi', () => ({
   apiCancelSsoLink: (...a: unknown[]) => apiCancelSsoLink(...a),
   apiPendingSsoLink: () => apiPendingSsoLink(),
@@ -463,75 +463,48 @@ describe("Clerk's page as the sign-in page", () => {
     return render(<AuthPage />);
   };
 
-  it('goes straight there when Fox is opened, once, even in StrictMode', async () => {
+  it('always shows both the password login form and SSO buttons instead of auto-redirecting', async () => {
+    await open('/');
+    expect(startSso).not.toHaveBeenCalled();
+    expect(screen.getByTestId('auth-login-form')).toBeTruthy();
+    expect(screen.getByTestId('auth-sso-buttons-stub')).toBeTruthy();
+  });
+
+  it('stays on the login form after signing out and still shows SSO', async () => {
+    (await open('/')).unmount();
+    await act(() => useAuthStore.getState().logout());
     window.history.replaceState(null, '', '/');
-    apiSetupState.mockResolvedValue({ setupRequired: false, setupEmail: null, setupCodeRequired: false, signInPage: 'clerk' });
-    apiMe.mockResolvedValue(null);
-    await useAuthStore.getState().init();
-    render(
-      <React.StrictMode>
-        <AuthPage />
-      </React.StrictMode>
-    );
-    expect(startSso).toHaveBeenCalledTimes(1);
-    expect(startSso).toHaveBeenCalledWith('clerk', { replace: true });
-    expect(screen.getByTestId('auth-clerk-opening')).toBeTruthy();
-    expect(screen.queryByTestId('auth-login-form')).toBeNull();
+    render(<AuthPage />);
+    expect(startSso).not.toHaveBeenCalled();
+    expect(screen.getByTestId('auth-login-form')).toBeTruthy();
+    expect(screen.getByTestId('auth-sso-buttons-stub')).toBeTruthy();
   });
 
-  it('goes there again however soon Fox is reopened', async () => {
-    (await open()).unmount();
-    startSso.mockClear();
-    await open();
-    expect(startSso).toHaveBeenCalledTimes(1);
-  });
-
-  it('does not go round in circles when the browser did not keep the session', async () => {
+  it('shows the session notice on ?signed_in=1 alongside the login form and SSO', async () => {
     await open('/?signed_in=1');
     expect(startSso).not.toHaveBeenCalled();
     expect(screen.getByText(/did not keep it/)).toBeTruthy();
     expect(window.location.search).toBe('');
-    fireEvent.click(screen.getByTestId('auth-clerk-continue'));
-    expect(startSso).toHaveBeenCalledWith('clerk', { replace: true });
+    expect(screen.getByTestId('auth-login-form')).toBeTruthy();
+    expect(screen.getByTestId('auth-sso-buttons-stub')).toBeTruthy();
   });
 
-  it('goes there after signing out', async () => {
-    (await open('/?password=1')).unmount();
-    await act(() => useAuthStore.getState().logout());
-    window.history.replaceState(null, '', '/');
-    render(<AuthPage />);
-    expect(startSso).toHaveBeenCalledTimes(1);
-    expect(startSso).toHaveBeenCalledWith('clerk', { replace: true });
-  });
-
-  it('says so and waits for a click after signing out when the server does not answer', async () => {
-    (await open('/?password=1')).unmount();
-    apiSetupState.mockRejectedValueOnce(new Error('offline'));
-    await act(() => useAuthStore.getState().logout());
-    window.history.replaceState(null, '', '/');
-    render(<AuthPage />);
-    expect(useAuthStore.getState().status).toBe('anon');
-    expect(screen.getByRole('heading', { name: 'You are signed out' })).toBeTruthy();
-    expect(startSso).not.toHaveBeenCalled();
-  });
-
-  it('shows why a sign-in failed instead of trying again, and offers the password form', async () => {
+  it('shows why an SSO sign-in failed alongside the login form and SSO', async () => {
     await open('/?sso_error=No+account+for+ana%40example.com');
     expect(startSso).not.toHaveBeenCalled();
     expect(screen.getByText(/No account for ana@example.com/)).toBeTruthy();
     expect(window.location.search).toBe('');
-    fireEvent.click(screen.getByTestId('auth-clerk-use-password'));
     expect(screen.getByTestId('auth-login-form')).toBeTruthy();
-    expect(screen.queryByText(/No account for ana@example.com/)).toBeNull();
+    expect(screen.getByTestId('auth-sso-buttons-stub')).toBeTruthy();
   });
 
   it.each([
-    ['/?password=1', {}, 'auth-login-form'],
-    ['/', { demo: { on: true, hint: 'demo / demo' } }, 'auth-clerk-signin'],
-    ['/', { signInPage: null }, 'auth-login-form'],
-  ])('stays in Fox at %s with %j', async (path, setup, shown) => {
+    ['/?password=1', {}],
+    ['/', { demo: { on: true, hint: 'demo / demo' } }],
+    ['/', { signInPage: null }],
+  ])('always renders auth-login-form at %s with %j', async (path, setup) => {
     await open(path, setup);
     expect(startSso).not.toHaveBeenCalled();
-    expect(screen.getByTestId(shown)).toBeTruthy();
+    expect(screen.getByTestId('auth-login-form')).toBeTruthy();
   });
 });

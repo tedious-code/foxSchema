@@ -16,7 +16,7 @@ import type { TableSchema } from '@foxschema/db';
 import { createHash, randomUUID } from 'node:crypto';
 import { getProviderSettings } from '@foxschema/db';
 import { hasSqlDialect, sqlStatementCategories } from '@foxschema/sql';
-import { aiOf, askAi, pickModel, type Block, type ModelAnswer, type ModelRequest, type Tokens } from '@foxschema/ai';
+import { aiOf, askAi, resolveModel, type Block, type ModelAnswer, type ModelRequest, type Tokens } from '@foxschema/ai';
 import {
   ASSISTANT_MAX_ERROR,
   ASSISTANT_MAX_QUESTION,
@@ -116,7 +116,10 @@ export interface WorkflowQuestion {
   instruction: string;
   records: readonly Record<string, unknown>[];
   total: number;
-  mode: 'save' | 'standard' | 'deep';
+  /** Specific model id; omitted or a legacy mode name resolves to the workspace default model. */
+  model?: string;
+  /** @deprecated Legacy field accepted from older saved workflows; falls back to the workspace default model. */
+  mode?: string;
   signal?: AbortSignal;
 }
 
@@ -412,14 +415,15 @@ export class AssistantService {
 
   /** A workflow step's question. `scope` is whoever lent the connection to workflows; it counts as theirs. */
   askForWorkflow(scope: WorkspaceScope, question: WorkflowQuestion): Promise<{ answer: string; model: string; recordsSent: number; recordsTotal: number }> {
-    const { connectionId, instruction, records, total, mode, signal } = question;
+    const { connectionId, instruction, records, total, model, mode, signal } = question;
     return this.deps.guards.admit(scope, async () => {
       await this.requireAllowed(scope, connectionId);
       if (!(await this.deps.settings.workflowsMaySend())) {
         throw new ServiceError('forbidden', 'Workflows may not send records to the AI. An admin can allow it in App users & roles → AI.');
       }
-      const [{ modes }, connections] = await Promise.all([this.deps.settings.status(scope), this.deps.connections.list(scope)]);
-      const { label, ...target } = await this.deps.settings.access(modes[mode]);
+      const [{ defaultModel }, connections] = await Promise.all([this.deps.settings.status(scope), this.deps.connections.list(scope)]);
+      const modelId = resolveModel(model ?? mode, defaultModel);
+      const { label, ...target } = await this.deps.settings.access(modelId);
       this.deps.guards.refuseWhileDown(target.provider);
       const sent: string[] = [];
       let size = 0;
@@ -443,7 +447,7 @@ export class AssistantService {
       const { content, tokens } = await this.deps.guards.call(target.provider, () =>
         ask({
           ...target,
-          effort: mode === 'deep' ? 'high' : 'medium',
+          effort: 'medium',
           system: WORKFLOW_SYSTEM,
           tools: [],
           messages: [{ role: 'user', content: [{ type: 'text', text }] }],
@@ -487,20 +491,18 @@ export class AssistantService {
   }
 
   /** The model for this message. Within a chat it can change, but not to another company's. */
-  private async pick(scope: WorkspaceScope, message: AssistantMessage, before?: Chat['level']) {
-    const { modes } = await this.deps.settings.status(scope);
-    const picked = pickModel(message.choice ?? 'auto', message, modes, before);
-    return { ...picked, provider: (await this.deps.settings.access(picked.model)).provider };
+  private async pick(scope: WorkspaceScope, message: AssistantMessage) {
+    const { defaultModel } = await this.deps.settings.status(scope);
+    const model = resolveModel(message.choice, defaultModel);
+    return { model, provider: (await this.deps.settings.access(model)).provider };
   }
 
   private async choose(scope: WorkspaceScope, chat: Chat, message: AssistantMessage): Promise<void> {
-    const { provider, model, effort, level } = await this.pick(scope, message, chat.level);
+    const { provider, model } = await this.pick(scope, message);
     if (aiOf(model) !== aiOf(chat.model)) {
-      // Auto stays with the AI it began with.
-      if (level) return;
       throw new ServiceError('conflict', `This chat is with ${chat.provider}. Start a new one to use ${provider}.`);
     }
-    Object.assign(chat, { model, effort, ...(level ? { level } : {}) });
+    chat.model = model;
   }
 
   private async labelOf(chat: Chat): Promise<string> {
@@ -512,7 +514,7 @@ export class AssistantService {
 
   private async start(scope: WorkspaceScope, message: AssistantMessage, resolved: Resolved, may: { design: boolean }): Promise<Chat> {
     const { connectionId } = message;
-    const { provider, model, effort } = await this.pick(scope, message);
+    const { provider, model } = await this.pick(scope, message);
     // Before the structure is read: that is work for the database.
     this.deps.guards.refuseWhileDown(provider);
     const [mayAskForRows, connections, tables] = await Promise.all([
@@ -526,7 +528,6 @@ export class AssistantService {
       target: targetOf(resolved),
       provider,
       model,
-      effort,
       system: system(getProviderSettings(resolved.dialect).label, mayAskForRows, may.design),
       tools: [FIND_TABLES, OFF_TOPIC, ...(may.design ? WORKFLOW_TOOLS : []), ...(mayAskForRows ? [RUN_QUERY] : [])],
       tables,
@@ -581,7 +582,7 @@ export class AssistantService {
       const { content, tokens } = await this.deps.guards.call(chat.provider, () =>
         ask({
           ...target,
-          effort: chat.effort,
+          effort: 'medium',
           system: chat.system,
           tools: chat.tools,
           messages: chat.messages,

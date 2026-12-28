@@ -8,7 +8,7 @@ or `TestIds` for the same tree with autocomplete. `{name}` marks a part filled i
 time; "in FilterPicker" marks an ID a shared component draws from the prop written here.
 How to write a test with them: [WRITING_E2E.md](WRITING_E2E.md).
 
-Every control has a test ID: **1420** buttons, text boxes, selects and textareas.
+Every control has a test ID: **1419** buttons, text boxes, selects and textareas.
 
 ## access
 
@@ -482,7 +482,6 @@ Every control has a test ID: **1420** buttons, text boxes, selects and textareas
   - `profile-menu-trigger` · button
   - `profile-preferences` · button · Preferences
   - `profile-role` · p
-  - `profile-send-feedback` · button · Report a bug or send feedback
   - `profile-sign-out` · button · Sign out
   - `profile-sign-out-others` · button · Sign out other sessions
 - **ServiceStatusCard** · `app/shell/ServiceStatusCard.tsx`
@@ -546,14 +545,14 @@ Every control has a test ID: **1420** buttons, text boxes, selects and textareas
   - `admin-ai-other-save` · button · Add
   - `admin-ai-other-url` · input · Address
 - **AiChoice** · `features/assistant/components/AiChoice.tsx`
-  - `sql-ai-choice` · select · AI mode or model
+  - `sql-ai-choice` · select · AI model
   - `sql-ai-choice-note` · span
 - **AiProviders** · `features/assistant/components/AiProviders.tsx`
-  - `{r.id}` · select · passed in by the parent
   - `admin-ai-key` · input in PasswordInput · Claude API key
   - `admin-ai-key-link` · a
   - `admin-ai-key-reveal` · button in PasswordInput · Hold to show password
   - `admin-ai-key-save` · button · Save
+  - `admin-ai-model` · select · Default model
   - `admin-ai-provider-claude` · li
   - `admin-ai-remove-claude` · button · Remove
   - `admin-ai-result-claude` · p
@@ -582,7 +581,7 @@ Every control has a test ID: **1420** buttons, text boxes, selects and textareas
   - `sql-ai-blocked` · p
   - `sql-ai-busy` · p
   - `sql-ai-close` · button · Close AI chat
-  - `sql-ai-connection` · select · Choose a connection
+  - `sql-ai-connection` · select · Choose a database
   - `sql-ai-connections` · p
   - `sql-ai-decline` · button · Don't run
   - `sql-ai-detach` · button · Remove what is attached
@@ -598,6 +597,7 @@ Every control has a test ID: **1420** buttons, text boxes, selects and textareas
   - `sql-ai-off-topic` · p
   - `sql-ai-other-ai` · p
   - `sql-ai-panel` · aside · AI chat
+  - `sql-ai-pick-connection` · section · Choose a database for the AI
   - `sql-ai-problem` · div
   - `sql-ai-question` · textarea · Message to the AI
   - `sql-ai-quick-{id}` · button
@@ -2557,7 +2557,7 @@ Every control has a test ID: **1420** buttons, text boxes, selects and textareas
   - `foxschema-ask-ai-connection-trigger` · button in FilterPicker
   - `workflow-ask-ai-instruction` · textarea · What to do with the records
   - `workflow-ask-ai-max-records` · Input · Records to send
-  - `workflow-ask-ai-mode` · select · Mode
+  - `workflow-ask-ai-model` · select · Model
   - `workflow-ask-ai-secret-error` · div
 - **FoxSchemaCompareEditor** · `features/workflow/components/FoxSchemaCompareEditor.tsx`
   - `foxschema-compare-source-connection-backdrop` · div in FilterPicker · Filter by name, dialect, host…

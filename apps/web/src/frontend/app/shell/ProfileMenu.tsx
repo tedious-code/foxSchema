@@ -1,6 +1,6 @@
 import React, { lazy, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { LogOut, Palette, ArrowUpCircle, Globe, Shield, MonitorX, Bug, UserPlus } from 'lucide-react';
+import { LogOut, Palette, ArrowUpCircle, Globe, Shield, MonitorX, UserPlus } from 'lucide-react';
 import { apiSignOutOthers } from '@/shared/api/authApi';
 import { toast } from '@/platform/toastStore';
 import { useAuthStore } from '@/platform/authStore';
@@ -10,13 +10,9 @@ import { useAnchoredPopover } from '@/shared/lib/useAnchoredPopover';
 import { maybeToastUpdateAvailable } from '@/app/shell/updateToast';
 import { MountWhenOpened } from '@/shared/components/MountWhenOpened';
 import { loadAdminAccessPanel } from '@/features/admin';
-import { loadFeedbackDialog } from '@/features/feedback';
 
 // Admins only, and only on a click: loaded on the first open.
 const AdminAccessPanel = lazy(loadAdminAccessPanel);
-
-// Only on a click, like the admin panel: nobody pays for it on first load.
-const FeedbackDialog = lazy(loadFeedbackDialog);
 
 export function ProfileMenu(): React.ReactElement | null {
   const { user, logout, launch } = useAuthStore();
@@ -27,7 +23,6 @@ export function ProfileMenu(): React.ReactElement | null {
   const setRegisterDialogOpen = useAuthStore((s) => s.setRegisterDialogOpen);
   const [open, setOpen] = useState(false);
   const [showAdmin, setShowAdmin] = useState(false);
-  const [showFeedback, setShowFeedback] = useState(false);
   const [update, setUpdate] = useState<UpdateInfo | null>(null);
   const ref = useRef<HTMLDivElement>(null);
   // Beside the avatar, not below it: the avatar sits at the foot of the left
@@ -137,19 +132,6 @@ export function ProfileMenu(): React.ReactElement | null {
           </button>
           )}
 
-          <button
-            type="button"
-            data-testid="profile-send-feedback"
-            onClick={(e) => {
-              e.stopPropagation();
-              setOpen(false);
-              setShowFeedback(true);
-            }}
-            className="w-full flex items-center gap-2 px-4 py-3 text-sm font-semibold text-slate-300 hover:text-slate-100 hover:bg-slate-800/60 transition cursor-pointer"
-          >
-            <Bug className="w-4 h-4" /> Report a bug or send feedback
-          </button>
-
           <a
             href="https://foxschema.com"
             target="_blank"
@@ -211,10 +193,6 @@ export function ProfileMenu(): React.ReactElement | null {
       </button>
 
       {menu}
-
-      <MountWhenOpened open={showFeedback}>
-        <FeedbackDialog open={showFeedback} onClose={() => setShowFeedback(false)} />
-      </MountWhenOpened>
 
       <MountWhenOpened open={showAdmin}>
         <AdminAccessPanel open={showAdmin} onClose={() => setShowAdmin(false)} />

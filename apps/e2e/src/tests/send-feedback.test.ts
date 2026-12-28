@@ -66,9 +66,8 @@ describe('Send feedback', () => {
     expect(await driver.locator(byTestId('feedback-dialog')).count()).toBe(0);
   });
 
-  it('opens from the profile menu and sends a pre-filled issue to GitHub in a new tab', async () => {
-    await clickWhen(driver, byTestId('profile-menu-trigger'));
-    await clickWhen(driver, byTestId('profile-send-feedback'));
+  it('opens from the toolbar and sends a pre-filled issue to GitHub in a new tab', async () => {
+    await clickWhen(driver, byTestId('toolbar-feedback-btn'));
     await waitFor(driver, byTestId('feedback-dialog'), 15_000);
 
     // The details it would add are on screen before anything is sent.

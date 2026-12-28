@@ -27,14 +27,23 @@ const setUp = (config: Record<string, unknown> = {}) => {
 
 describe('transform.foxschema.ai', () => {
   it('asks once for the whole input, with the first records and their total', async () => {
-    const { askAi, context } = setUp({ maxRecords: 3 });
+    const { askAi, context } = setUp({ maxRecords: 3, model: 'claude-sonnet-5-6' });
     const session = new FoxSchemaAskAiPipe().session(context);
     await session.push(batch([{ n: 1n }, { n: 2 }]));
     await session.push(batch([{ n: 3 }, { n: 4 }, { n: 5 }], 'b2'));
     const out = (await session.end()) as RecordBatch;
     expect(askAi).toHaveBeenCalledTimes(1);
-    expect(askAi.mock.calls[0]![0]).toMatchObject({ instruction: 'Sum up Monday of nightly', records: [{ n: '1' }, { n: 2 }, { n: 3 }], total: 5, mode: 'save' });
+    expect(askAi.mock.calls[0]![0]).toMatchObject({ instruction: 'Sum up Monday of nightly', records: [{ n: '1' }, { n: 2 }, { n: 3 }], total: 5, model: 'claude-sonnet-5-6' });
     expect(out.records).toEqual([{ answer: 'Fine.', model: 'M', recordsSent: 3, recordsTotal: 5 }]);
+  });
+
+  it('omits model when using workspace default and accepts legacy saved mode config', async () => {
+    const { askAi, context } = setUp({ mode: 'save' });
+    const session = new FoxSchemaAskAiPipe().session(context);
+    await session.push(batch([{ n: 1 }]));
+    await session.end();
+    expect(askAi).toHaveBeenCalledTimes(1);
+    expect(askAi.mock.calls[0]![0]).not.toHaveProperty('model');
   });
 
   it('asks nothing, and costs nothing, without records', async () => {
@@ -52,7 +61,7 @@ describe('transform.foxschema.ai', () => {
 
   it('may ask only about the connection it names', async () => {
     const { bridge, pipe, askAi } = setUp();
-    const question = { instruction: 'x', records: [{}], total: 1, mode: 'save' as const };
+    const question = { instruction: 'x', records: [{}], total: 1 };
     await expect(scopeFoxSchemaBridgeToPipe(bridge, pipe).askAi({ connectionId: 'c2', ...question })).rejects.toThrow(/may not read/);
     expect(askAi).not.toHaveBeenCalled();
   });

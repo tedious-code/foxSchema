@@ -100,7 +100,8 @@ export const foxschemaAskAiParamsSchema = z
     instruction: z.string().min(1).max(ASK_AI_MAX_INSTRUCTION),
     records: z.array(z.record(z.string(), z.unknown())).min(1).max(ASK_AI_MAX_RECORDS),
     total: z.number().int().min(1),
-    mode: z.enum(['save', 'standard', 'deep']),
+    model: z.string().max(300).optional(),
+    mode: z.string().max(50).optional(),
   })
   .strict();
 

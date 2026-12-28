@@ -10,13 +10,13 @@
  * only when the person puts it there. A query the AI wants to run is shown in
  * full and waits for a click; the click names the request, not the SQL.
  */
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { AlertTriangle, Database, Loader2, Plus, Send, Sparkles, Square, X } from 'lucide-react';
 import { ASSISTANT_MAX_ERROR, ASSISTANT_MAX_QUESTION, ASSISTANT_MAX_REPORT, ASSISTANT_MAX_SQL, type AssistantItem, type AssistantUsed } from '@foxschema/shared';
 import { useAuthStore } from '@/platform/authStore';
 import { useAssistant } from '../state/assistantStore';
 import { useChat, type Entry } from '../state/chatStore';
-import { AiChoice, isKnown, providersFor } from './AiChoice';
+import { AiChoice, defaultChoice, isKnown, providerFor } from './AiChoice';
 import { DraftSql } from './DraftSql';
 import { DraftWorkflow } from './DraftWorkflow';
 import { Risks } from './Risks';
@@ -134,6 +134,17 @@ const QUICK = [
 
 const DRAFT_WORKFLOW = 'Make a workflow that copies the table … from … to …. It must be safe to run twice, and check the row counts at the end.';
 
+/** Match a single allowed connection named in the user's message, if unambiguous. */
+function matchConnectionInText(
+  text: string,
+  choices: ReadonlyArray<{ id: string; name: string }> | undefined
+): { id: string; name: string } | null {
+  if (!choices || choices.length === 0 || !text.trim()) return null;
+  const hay = text.toLowerCase();
+  const hits = choices.filter((c) => c.name.trim().length > 0 && hay.includes(c.name.trim().toLowerCase()));
+  return hits.length === 1 ? hits[0]! : null;
+}
+
 const tokens = (n: number): string => n.toLocaleString();
 const Used: React.FC<{ used: AssistantUsed }> = ({ used }) => (
   <p
@@ -155,12 +166,14 @@ export const AssistantPanel: React.FC<AssistantPanelProps> = (props) => {
   const close = useAssistant((s) => s.close);
   const chat = useChat();
   const { entries, attached, busy, problem } = chat;
+  const fallback = defaultChoice(status);
   const gone = status.models.length > 0 && !isKnown(chat.choice, status);
   useEffect(() => {
-    if (gone) useChat.setState({ choice: 'auto' });
-  }, [gone]);
+    if (gone && fallback) useChat.setState({ choice: fallback });
+  }, [gone, fallback]);
   const end = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLTextAreaElement>(null);
+  const [pickingConnection, setPickingConnection] = useState(false);
 
   // "Ask AI" on a screen: put it in the box. A chat about another database cannot take it.
   useEffect(() => {
@@ -181,24 +194,48 @@ export const AssistantPanel: React.FC<AssistantPanelProps> = (props) => {
   }, [asked, taken]);
   useEffect(() => {
     end.current?.scrollIntoView?.({ block: 'end' });
-  }, [entries, busy, problem, attached]);
+  }, [entries, busy, problem, attached, pickingConnection]);
 
   // A chat keeps its own connection, whatever is checked now.
   const connectionId = chat.connectionId ?? connection?.id ?? null;
   const target = connectionId ? `${connectionName(connectionId)}${chat.schema ? ` (${chat.schema})` : ''}` : '';
   const elsewhere = chat.connectionId !== null && connection !== null && connection.id !== chat.connectionId;
   const allowed = connectionId !== null && status.connectionIds.includes(connectionId);
+  const canPickConnection = connectionId === null && (choices?.length ?? 0) > 0;
   const waiting = entries.some((e) => e.from === 'ai' && e.item.kind === 'request' && !e.answer);
-  const receivers = chat.provider ? [chat.provider] : providersFor(chat.choice, status);
-  // Auto stays with the AI the chat began with.
-  const otherAi = chat.provider !== null && chat.choice !== 'auto' && !providersFor(chat.choice, status).includes(chat.provider);
+  const activeChoice = isKnown(chat.choice, status) ? chat.choice : fallback;
+  const selectedProvider = providerFor(activeChoice, status);
+  const receivers = chat.provider ? [chat.provider] : selectedProvider ? [selectedProvider] : [];
+  const otherAi = chat.provider !== null && selectedProvider !== null && selectedProvider !== chat.provider;
   const total = entries.reduce((n, e) => n + (e.from === 'fox' ? e.used.input + e.used.output : 0), 0);
   // Never cut: a script with its end missing would get a wrong answer.
   const tooLong =
     (attached?.sql?.length ?? 0) > ASSISTANT_MAX_SQL ? ASSISTANT_MAX_SQL : (attached?.report?.length ?? 0) > ASSISTANT_MAX_REPORT ? ASSISTANT_MAX_REPORT : null;
-  const ready = allowed && !busy && !otherAi && tooLong === null && (chat.text.trim() !== '' || attached !== null);
+  const ready = (allowed || canPickConnection) && !busy && !otherAi && tooLong === null && (chat.text.trim() !== '' || attached !== null);
   const send = () => {
-    if (ready && connectionId) void chat.send(connectionId, passwordFor);
+    if (!ready) return;
+    if (connectionId) {
+      setPickingConnection(false);
+      void chat.send(connectionId, passwordFor);
+      return;
+    }
+    if (choices && choices.length === 1) {
+      const only = choices[0]!;
+      setPickingConnection(false);
+      useChat.setState({ connectionId: only.id });
+      void chat.send(only.id, passwordFor);
+      return;
+    }
+    const matched = matchConnectionInText(chat.text, choices);
+    if (matched) {
+      setPickingConnection(false);
+      useChat.setState({ connectionId: matched.id });
+      void chat.send(matched.id, passwordFor);
+      return;
+    }
+    if (choices && choices.length > 1) {
+      setPickingConnection(true);
+    }
   };
 
   const show = (entry: Entry, i: number) => {
@@ -324,6 +361,7 @@ export const AssistantPanel: React.FC<AssistantPanelProps> = (props) => {
           aria-label="New chat"
           title="New chat"
           onClick={() => {
+            setPickingConnection(false);
             chat.reset();
             box.current?.focus();
           }}
@@ -378,6 +416,39 @@ export const AssistantPanel: React.FC<AssistantPanelProps> = (props) => {
           </button>
         )}
         {entries.map(show)}
+        {pickingConnection && connectionId === null && choices && choices.length > 0 && (
+          <section
+            data-testid="sql-ai-pick-connection"
+            aria-label="Choose a database for the AI"
+            className="space-y-2 rounded-lg border border-sky-500/40 bg-sky-950/20 px-3 py-2.5"
+          >
+            <p className="flex items-center gap-1.5 text-xs font-semibold text-slate-100">
+              <Database className="h-3.5 w-3.5 shrink-0 text-sky-300" /> Which database should I use for this?
+            </p>
+            <select
+              data-testid="sql-ai-connection"
+              aria-label="Choose a database"
+              value=""
+              onChange={(e) => {
+                const chosen = e.target.value;
+                if (!chosen) return;
+                setPickingConnection(false);
+                useChat.setState({ connectionId: chosen });
+                if (chat.text.trim() !== '' || attached !== null) {
+                  void chat.send(chosen, passwordFor);
+                }
+              }}
+              className="w-full rounded-md border border-slate-700 bg-slate-900 px-2 py-1.5 text-xs text-slate-200 outline-none accent-focus"
+            >
+              <option value="">Choose a connection…</option>
+              {choices.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+          </section>
+        )}
         {busy && (
           <p data-testid="sql-ai-busy" className="flex items-center gap-1.5 text-xs text-slate-400">
             <Loader2 className="h-3.5 w-3.5 animate-spin" /> Thinking…
@@ -478,32 +549,14 @@ export const AssistantPanel: React.FC<AssistantPanelProps> = (props) => {
             </button>
           )}
         </div>
-        <AiChoice status={status} value={chat.choice} onChange={chat.choose} />
-        {choices && entries.length === 0 && (
-          <label className="flex items-center gap-2 text-[11px] text-slate-400">
-            About
-            <select
-              data-testid="sql-ai-connection"
-              value={connectionId ?? ''}
-              onChange={(e) => {
-                // What is attached belongs to the database it came from.
-                chat.reset();
-                useChat.setState({ connectionId: e.target.value || null });
-              }}
-              className="min-w-0 flex-1 rounded-md border border-slate-700 bg-slate-900 px-2 py-1 text-xs text-slate-200 outline-none accent-focus"
-            >
-              <option value="">Choose a connection</option>
-              {choices.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
-        {connectionId === null ? (
+        <AiChoice status={status} value={activeChoice} onChange={chat.choose} />
+        {connectionId === null && !canPickConnection ? (
           <p className="text-[11px] text-amber-300">
-            {choices ? 'Choose a connection first' : 'Check a destination first'}, so the AI knows which tables to use.
+            {choices ? 'Allow a connection in App users & roles → AI first.' : 'Check a destination first, so the AI knows which tables to use.'}
+          </p>
+        ) : connectionId === null && canPickConnection ? (
+          <p data-testid="sql-ai-sends" className="text-[11px] text-slate-500">
+            Ask a question — Fox will only ask which database to use when needed. AI can be wrong.
           </p>
         ) : !allowed ? (
           <p data-testid="sql-ai-not-allowed" className="flex items-start gap-1.5 text-[11px] text-amber-300">
@@ -512,7 +565,7 @@ export const AssistantPanel: React.FC<AssistantPanelProps> = (props) => {
           </p>
         ) : otherAi ? (
           <p data-testid="sql-ai-other-ai" className="text-[11px] text-amber-300">
-            This chat is with {chat.provider}. Start a new one to use {providersFor(chat.choice, status).join(' or ')}.
+            This chat is with {chat.provider}. Start a new one to use {selectedProvider}.
           </p>
         ) : (
           <p data-testid="sql-ai-sends" className="text-[11px] text-slate-500">

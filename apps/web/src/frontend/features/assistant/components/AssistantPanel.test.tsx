@@ -21,7 +21,7 @@ const AIS = {
     { id: 'claude-haiku-5-5', label: 'Claude Haiku 5.5', provider: 'Anthropic' },
     { id: 'x1/small', label: 'small', provider: 'Local AI' },
   ],
-  modes: { fast: 'claude-haiku-5-5', save: 'claude-haiku-5-5', deep: 'claude-opus-5-6', standard: 'claude-opus-5-6' },
+  defaultModel: 'claude-opus-5-6',
 };
 const send = vi.fn();
 const answer = vi.fn();
@@ -60,7 +60,7 @@ beforeEach(() => {
   send.mockReset();
   answer.mockReset();
   useChat.getState().reset();
-  useChat.getState().choose('auto');
+  useChat.getState().choose('claude-opus-5-6');
   useAssistant.setState({ status: { enabled: true, connectionIds: ['c1'], ...AIS }, open: true, asked: null, openWorkflow: null });
   useAuthStore.setState({ can: () => true });
 });
@@ -73,7 +73,7 @@ describe('AssistantPanel', () => {
     expect(disabled('sql-ai-send')).toBe(true);
     await say(' top customers ');
     // The editor's SQL is not on screen in the chat, so it is not sent.
-    expect(send.mock.calls[0]![0]).toEqual({ connectionId: 'c1', choice: 'auto', text: 'top customers' });
+    expect(send.mock.calls[0]![0]).toEqual({ connectionId: 'c1', choice: 'claude-opus-5-6', text: 'top customers' });
     expect(id('sql-ai-changes')).toBeTruthy();
     expect(p.onInsert).not.toHaveBeenCalled();
     fireEvent.click(id('sql-ai-insert'));
@@ -103,11 +103,11 @@ describe('AssistantPanel', () => {
     render(<AssistantPanel {...props()} />);
     expect(id('sql-ai-mine').textContent).toBe('one');
     await say('two');
-    expect(send.mock.calls[1]![0]).toEqual({ chatId: 'chat1', connectionId: 'c1', choice: 'auto', text: 'two' });
+    expect(send.mock.calls[1]![0]).toEqual({ chatId: 'chat1', connectionId: 'c1', choice: 'claude-opus-5-6', text: 'two' });
     fireEvent.click(id('sql-ai-new-chat'));
     gone('sql-ai-mine');
     await say('three');
-    expect(send.mock.calls[2]![0]).toEqual({ connectionId: 'c1', choice: 'auto', text: 'three' });
+    expect(send.mock.calls[2]![0]).toEqual({ connectionId: 'c1', choice: 'claude-opus-5-6', text: 'three' });
   });
 
   it('sends on Enter, but not on Shift+Enter or while a word is being composed', async () => {
@@ -216,10 +216,13 @@ describe('AssistantPanel', () => {
     gone('sql-ai-other-ai');
   });
 
-  it('goes back to Auto when the remembered model is gone', () => {
+  it('falls back to the default model when the remembered model is gone or a legacy mode', () => {
     useChat.setState({ choice: 'x9/removed' });
-    render(<AssistantPanel {...props()} />);
-    expect((id('sql-ai-choice') as HTMLSelectElement).value).toBe('auto');
+    const { rerender } = render(<AssistantPanel {...props()} />);
+    expect((id('sql-ai-choice') as HTMLSelectElement).value).toBe('claude-opus-5-6');
+    useChat.setState({ choice: 'auto' });
+    rerender(<AssistantPanel {...props()} />);
+    expect((id('sql-ai-choice') as HTMLSelectElement).value).toBe('claude-opus-5-6');
   });
 
   it('puts a quick question about the editor SQL in the box, and sends nothing', () => {
@@ -261,7 +264,7 @@ describe('AssistantPanel', () => {
     gone('sql-ai-attached');
     fireEvent.click(id('sql-ai-attach'));
     await say('explain');
-    expect(send.mock.calls[0]![0]).toEqual({ connectionId: 'c1', choice: 'auto', text: 'explain', sql: 'SELECT 1' });
+    expect(send.mock.calls[0]![0]).toEqual({ connectionId: 'c1', choice: 'claude-opus-5-6', text: 'explain', sql: 'SELECT 1' });
     gone('sql-ai-attached');
   });
 
@@ -279,7 +282,7 @@ describe('AssistantPanel', () => {
     expect(send).not.toHaveBeenCalled();
     fireEvent.change(id('sql-ai-error'), { target: { value: 'bad value' } });
     await act(async () => void fireEvent.click(id('sql-ai-send')));
-    expect(send.mock.calls[0]![0]).toEqual({ connectionId: 'c1', choice: 'auto', sql: 'SELEC 2', error: 'bad value' });
+    expect(send.mock.calls[0]![0]).toEqual({ connectionId: 'c1', choice: 'claude-opus-5-6', sql: 'SELEC 2', error: 'bad value' });
     fireEvent.click(id('sql-ai-replace'));
     expect(put).toHaveBeenCalledWith('SELECT 2');
   });
@@ -292,7 +295,7 @@ describe('AssistantPanel', () => {
     act(() => useAssistant.getState().ask({ connectionId: 'c2', sql: 'SELEC 2', error: 'syntax' }));
     gone('sql-ai-mine');
     await act(async () => void fireEvent.click(id('sql-ai-send')));
-    expect(send.mock.calls[1]![0]).toEqual({ connectionId: 'c2', choice: 'auto', sql: 'SELEC 2', error: 'syntax' });
+    expect(send.mock.calls[1]![0]).toEqual({ connectionId: 'c2', choice: 'claude-opus-5-6', sql: 'SELEC 2', error: 'syntax' });
   });
 
   it('lays out a long one-line draft, and shows it as it came when it cannot', async () => {
@@ -342,7 +345,7 @@ describe('beside other screens', () => {
     expect(id('sql-ai-attached-sql').textContent).toBe('DROP TABLE a');
     expect(send).not.toHaveBeenCalled();
     await act(async () => void fireEvent.click(id('sql-ai-send')));
-    expect(send.mock.calls[0]![0]).toEqual({ connectionId: 'c1', choice: 'auto', schema: 'sales', text: 'Why?', sql: 'DROP TABLE a', error: 'locked', report: 'Outcome: failed' });
+    expect(send.mock.calls[0]![0]).toEqual({ connectionId: 'c1', choice: 'claude-opus-5-6', schema: 'sales', text: 'Why?', sql: 'DROP TABLE a', error: 'locked', report: 'Outcome: failed' });
     // No editor here to put the draft in.
     gone('sql-ai-insert');
     gone('sql-ai-replace');
@@ -364,14 +367,31 @@ describe('beside other screens', () => {
     expect(disabled('sql-ai-send')).toBe(false);
   });
 
-  it('asks which connection it is about, and drops what came from another', () => {
+  it('hides the connection dropdown until needed, then asks inline and sends once chosen', async () => {
+    useAssistant.setState({ status: { enabled: true, connectionIds: ['c1', 'c2'], ...AIS }, open: true, asked: null, openWorkflow: null });
+    send.mockResolvedValue(reply(text('Done')));
     render(<AssistantPanel {...elsewhere({ choices: [{ id: 'c1', name: 'shop' }, { id: 'c2', name: 'payroll' }] })} />);
-    type('hello');
-    expect(disabled('sql-ai-send')).toBe(true);
-    act(() => useAssistant.getState().ask({ connectionId: 'c1', sql: 'SELECT secret' }));
-    fireEvent.change(id('sql-ai-connection'), { target: { value: 'c2' } });
-    gone('sql-ai-attached');
+    gone('sql-ai-connection');
+    type('Show top rows');
+    expect(disabled('sql-ai-send')).toBe(false);
+    fireEvent.click(id('sql-ai-send'));
+    expect(send).not.toHaveBeenCalled();
+    expect(id('sql-ai-pick-connection').textContent).toContain('Which database');
+    await act(async () => void fireEvent.change(id('sql-ai-connection'), { target: { value: 'c2' } }));
     expect(useChat.getState().connectionId).toBe('c2');
+    expect(send).toHaveBeenCalledWith(expect.objectContaining({ connectionId: 'c2', text: 'Show top rows' }), expect.any(String), expect.any(AbortSignal));
+    gone('sql-ai-pick-connection');
+  });
+
+  it('auto-selects a connection when the user names it uniquely in the message', async () => {
+    useAssistant.setState({ status: { enabled: true, connectionIds: ['c1', 'c2'], ...AIS }, open: true, asked: null, openWorkflow: null });
+    send.mockResolvedValue(reply(text('Found tables')));
+    render(<AssistantPanel {...elsewhere({ choices: [{ id: 'c1', name: 'shop' }, { id: 'c2', name: 'payroll' }] })} />);
+    gone('sql-ai-connection');
+    await say('List tables in payroll');
+    expect(useChat.getState().connectionId).toBe('c2');
+    expect(send).toHaveBeenCalledWith(expect.objectContaining({ connectionId: 'c2', text: 'List tables in payroll' }), expect.any(String), expect.any(AbortSignal));
+    gone('sql-ai-pick-connection');
   });
 });
 

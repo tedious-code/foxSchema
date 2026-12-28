@@ -3,14 +3,12 @@
  * Copyright 2024-2026 Huy Phan <huyplb@gmail.com>
  * SPDX-License-Identifier: Apache-2.0
  *
- * Admin → AI → Providers: each AI with its key's state, its models, the modes
- * that use it and a free connection test, and the model behind each mode.
+ * Admin → AI → Providers: each AI with its key's state, its models and a free
+ * connection test, and the default model for new chats and workflows.
  */
 import React, { useState } from 'react';
 import {
   ASSISTANT_MODELS,
-  ASSISTANT_MODES,
-  CLAUDE_PROVIDER,
   type AssistantProviderInput,
   type AssistantKeyState,
   type AssistantSettings,
@@ -32,7 +30,6 @@ interface AiCardProps {
   good: boolean;
   pausedSec?: number;
   models: string[];
-  usedFor: string[];
   busy: boolean;
   onRemove?: () => void;
   children?: React.ReactNode;
@@ -44,7 +41,7 @@ function verdict({ notListed, keyChecked }: AssistantTest, needsKey: boolean): s
   return parts.join(' ');
 }
 
-const AiCard: React.FC<AiCardProps> = ({ id, name, address, state, good, pausedSec, models, usedFor, busy, onRemove, children }) => {
+const AiCard: React.FC<AiCardProps> = ({ id, name, address, state, good, pausedSec, models, busy, onRemove, children }) => {
   const [testing, setTesting] = useState(false);
   const [result, setResult] = useState<{ text: string; ok: boolean } | null>(null);
   const testId = id || 'claude';
@@ -99,8 +96,6 @@ const AiCard: React.FC<AiCardProps> = ({ id, name, address, state, good, pausedS
         )}
         <dt>Models</dt>
         <dd>{models.join(', ')}</dd>
-        <dt>Used for</dt>
-        <dd>{usedFor.length ? usedFor.join(', ') : 'No mode. People can still pick its models.'}</dd>
       </dl>
       {children}
     </li>
@@ -119,15 +114,8 @@ interface AiProvidersProps {
 
 export const AiProviders: React.FC<AiProvidersProps> = ({ settings, busy, onSave, onAdd, onRemove }) => {
   const [apiKey, setApiKey] = useState('');
-  const { claude, others, models, modes } = settings;
-  const routes = [
-    { id: 'admin-ai-model', label: 'Standard', model: settings.model, input: (id: string): AssistantSettingsInput => ({ model: id }) },
-    ...ASSISTANT_MODES.flatMap((m) =>
-      m.id === 'auto' ? [] : [{ id: `admin-ai-mode-${m.id}`, label: m.label, model: modes[m.id], input: (id: string): AssistantSettingsInput => ({ modes: { [m.id]: id } }) }]
-    ),
-  ];
-  const usedFor = (provider: string) => routes.filter((r) => models.find((m) => m.id === r.model)?.provider === provider).map((r) => r.label);
-  const standard = ASSISTANT_MODELS.find((m) => m.id === settings.model);
+  const { claude, others, models } = settings;
+  const selectedClaude = ASSISTANT_MODELS.find((m) => m.id === settings.model);
 
   return (
     <>
@@ -139,7 +127,6 @@ export const AiProviders: React.FC<AiProvidersProps> = ({ settings, busy, onSave
           good={claude.key === 'saved'}
           pausedSec={claude.pausedSec}
           models={ASSISTANT_MODELS.map((m) => m.label)}
-          usedFor={usedFor(CLAUDE_PROVIDER)}
           busy={busy}
           onRemove={
             claude.key === 'none'
@@ -193,7 +180,6 @@ export const AiProviders: React.FC<AiProvidersProps> = ({ settings, busy, onSave
             good={o.key !== 'unreadable'}
             pausedSec={o.pausedSec}
             models={o.models}
-            usedFor={usedFor(o.name)}
             busy={busy}
             onRemove={() => onRemove(o.id, o.name)}
           >
@@ -210,23 +196,28 @@ export const AiProviders: React.FC<AiProvidersProps> = ({ settings, busy, onSave
 
       {models.length > 0 && (
         <section className={cardCls}>
-          <h3 className={labelCls}>Model for each mode</h3>
-          {routes.map((r) => (
-            <label key={r.id} className="flex items-center justify-between gap-3 text-xs text-slate-200">
-              {r.label}
-              <select data-testid={r.id} value={r.model} disabled={busy} onChange={(e) => void onSave(r.input(e.target.value), 'Model saved.')} className={`${inputCls} !w-64`}>
-                {models.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.label} ({m.provider})
-                  </option>
-                ))}
-              </select>
-            </label>
-          ))}
+          <h3 className={labelCls}>Default model</h3>
+          <label className="flex items-center justify-between gap-3 text-xs text-slate-200">
+            Default model
+            <select
+              data-testid="admin-ai-model"
+              aria-label="Default model"
+              value={settings.model}
+              disabled={busy}
+              onChange={(e) => void onSave({ model: e.target.value }, 'Default model saved.')}
+              className={`${inputCls} !w-64`}
+            >
+              {models.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.label} ({m.provider})
+                </option>
+              ))}
+            </select>
+          </label>
           <p className="text-[11px] text-slate-500">
-            Auto uses Save, Standard or Deep think, by the message. People can also pick one model themselves. A chat never moves to another
+            Selected by default for new chats and workflow Ask AI steps. People can pick any available model themselves. A chat never moves to another
             company&apos;s AI, also not when its own is not answering.
-            {standard && ` ${standard.label}: ${standard.note}`}
+            {selectedClaude && ` ${selectedClaude.label}: ${selectedClaude.note}`}
           </p>
         </section>
       )}

@@ -21,7 +21,6 @@ import { apiAnnounceSetupCode } from '@/shared/api/authApi';
 import { Brand } from '@/shared/components/Brand';
 import { PasswordInput } from '@/shared/components/PasswordInput';
 import { SsoButtons } from './SsoButtons';
-import { ClerkRedirect, ClerkSignIn } from './ClerkSignIn';
 import { AuthError } from './AuthError';
 import { NewPasswordFields, NewsOptIn, newPasswordError, useCapsLock, CapsLockHint } from './NewPasswordFields';
 import { ForgotPasswordView, RedeemCodeView } from './PasswordRecovery';
@@ -34,11 +33,6 @@ function readSsoError(): string | null {
   if (typeof window === 'undefined') return null;
   const err = new URLSearchParams(window.location.search).get('sso_error');
   return err || null;
-}
-
-/** `?password=1`: Fox's own sign-in form, when Clerk's page is the usual one. */
-function wantsPasswordForm(): boolean {
-  return typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('password') === '1';
 }
 
 interface PendingSsoLink {
@@ -107,14 +101,13 @@ const TITLES: Record<View | 'setup' | 'due' | 'signedOut', { title: string; subt
 };
 
 export const AuthPage: React.FC = () => {
-  const { status, setupState, launch, signInPage, openSignInPage, demo, error } = useAuthStore();
+  const { status, setupState, launch } = useAuthStore();
   const settingUp = status === 'setup' && !!setupState;
   const [linkCode, setLinkCode] = useState(linkCodeOnce);
   const [pendingSsoLink, setPendingSsoLink] = useState<PendingSsoLink | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [view, setView] = useState<View>(linkCode ? 'code' : hasSsoLinkQuery() ? 'link' : 'signin');
   const [ssoError, setSsoError] = useState<string | null>(readSsoError);
-  const [passwordForm, setPasswordForm] = useState(wantsPasswordForm);
   const loadingLink = view === 'link' && !pendingSsoLink;
   // Drop `?sso_error` from the address bar once shown, so a reload is clean.
   useEffect(() => {
@@ -165,12 +158,7 @@ export const AuthPage: React.FC = () => {
     setView(next);
   };
 
-  const onClerk = !settingUp && view === 'signin' && signInPage === 'clerk' && !passwordForm;
-  const clerkMessage = error || ssoError || notice;
-  if (onClerk && openSignInPage && !clerkMessage) return <ClerkRedirect />;
-
-  const signedOut = onClerk && !openSignInPage && !clerkMessage && !demo?.on;
-  const heading = TITLES[settingUp ? (launch ? 'due' : 'setup') : signedOut ? 'signedOut' : view];
+  const heading = TITLES[settingUp ? (launch ? 'due' : 'setup') : view];
 
   return (
     <div className="min-h-screen flex items-center justify-center bg-slate-950 text-slate-100 p-4">
@@ -210,17 +198,6 @@ export const AuthPage: React.FC = () => {
             <ForgotPasswordView initialEmail={email} onBack={() => go('signin')} onHaveCode={() => go('code')} />
           ) : view === 'code' ? (
             <RedeemCodeView key={linkCode} initialCode={linkCode} onBack={() => go('signin')} />
-          ) : onClerk ? (
-            <ClerkSignIn
-              message={clerkMessage}
-              onPassword={() => {
-                clearError();
-                setSsoError(null);
-                setNotice(null);
-                setPasswordForm(true);
-              }}
-              onHaveCode={() => go('code')}
-            />
           ) : (
             <SignInForm
               email={email}

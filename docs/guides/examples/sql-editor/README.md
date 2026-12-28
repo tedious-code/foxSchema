@@ -23,3 +23,6 @@ They use `UNION ALL` demo rows so they run without a `user` table.
 | `21-js-faker-random-data.sql` | Random rows from `@faker-js/faker` (seeded) |
 | `22-node-faker-insert.sql` | Node cell seeding a table via the `sql` bridge |
 | `23-js-faker-mask-rows.sql` | Mask real rows, seeded per id so values stay stable |
+
+Python (`-- @py`) is an in-app sample only (**★ Sample · SQL → Python transform**):
+it runs in the browser via Pyodide, with no file under this folder.

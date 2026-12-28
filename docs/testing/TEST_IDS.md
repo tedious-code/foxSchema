@@ -8,7 +8,7 @@ or `TestIds` for the same tree with autocomplete. `{name}` marks a part filled i
 time; "in FilterPicker" marks an ID a shared component draws from the prop written here.
 How to write a test with them: [WRITING_E2E.md](WRITING_E2E.md).
 
-Every control has a test ID: **1416** buttons, text boxes, selects and textareas.
+Every control has a test ID: **1417** buttons, text boxes, selects and textareas.
 
 ## access
 
@@ -581,6 +581,8 @@ Every control has a test ID: **1416** buttons, text boxes, selects and textareas
   - `sql-ai-elsewhere` · p
   - `sql-ai-error` · textarea
   - `sql-ai-failed` · p
+  - `sql-ai-hid` · p
+  - `sql-ai-left-out` · p
   - `sql-ai-looked` · p
   - `sql-ai-mine` · div
   - `sql-ai-new-chat` · button · New chat
@@ -621,6 +623,8 @@ Every control has a test ID: **1416** buttons, text boxes, selects and textareas
   - `sql-ai-workflow-links` · p
   - `sql-ai-workflow-open` · button · Open in designer
   - `sql-ai-workflow-step` · li
+- **Risks** · `features/assistant/components/Risks.tsx`
+  - `sql-ai-risks` · section
 
 ## auth
 
@@ -874,6 +878,8 @@ Every control has a test ID: **1416** buttons, text boxes, selects and textareas
   - `conn-schema-input-toggle` · button in Autocomplete
   - `conn-ssl-ca-input` · textarea · Absolute path to .arm / .pem / .crt, or paste the PEM. Not a Java .jks.
   - `conn-ssl-enabled` · input
+  - `conn-ssl-verify` · input
+  - `conn-ssl-verify-hint` · p
   - `conn-test-{status}` · div
   - `conn-test-btn` · button · Test Connection
   - `conn-url-apply` · button · Fill
@@ -882,6 +888,7 @@ Every control has a test ID: **1416** buttons, text boxes, selects and textareas
   - `conn-username-input` · input
 - **CredentialManager** · `features/connections/components/CredentialManager.tsx`
   - `cred-add-btn` · button · Add Credential
+  - `cred-cert-unchecked-{id}` · span · SSL is on, but Fox does not check that this is really your database. Edit the connection and turn on “Check the server's certificate”.
   - `cred-clear-filters` · button · Clear filters
   - `cred-close-btn` · button · Close saved credentials
   - `cred-delete-{id}` · button · Delete

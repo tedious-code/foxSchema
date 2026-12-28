@@ -167,6 +167,76 @@ describe('ConnectionModal', () => {
     expect(screen.getByTestId('conn-url-hint').textContent).toMatch(/PostgreSQL/);
   });
 
+  const verifyBox = () => screen.queryByTestId('conn-ssl-verify') as HTMLInputElement | null;
+
+  it('checks the server certificate by default once SSL is on, where that can be turned off', () => {
+    for (const [dialect, offered] of [
+      ['mysql', true], ['mariadb', true], ['tidb', true], ['redshift', true],
+      ['postgres', false], ['cockroachdb', false], ['sqlserver', false], ['redis', false],
+    ] as const) {
+      const { unmount } = render(<ConnectionModal open mode="credential" dialect={dialect} onClose={() => undefined} onSaveCredential={vi.fn()} />);
+      expect(verifyBox(), dialect).toBeNull();
+      fireEvent.click(screen.getByTestId('conn-ssl-enabled'));
+      expect(verifyBox()?.checked, dialect).toBe(offered ? true : undefined);
+      unmount();
+    }
+  });
+
+  it('keeps a saved connection made before the check working, says it is unchecked, and lets the check be turned on', async () => {
+    const onSaveCredential = vi.fn();
+    const edit = () =>
+      render(
+        <ConnectionModal
+          open
+          mode="credential"
+          dialect="mysql"
+          initialName="Old MySQL"
+          initialHasPassword
+          initialOptions={{ host: 'db.local', port: 3306, database: 'app', username: 'fox', schema: 'app', ssl: { enabled: true } }}
+          onClose={() => undefined}
+          onSaveCredential={onSaveCredential}
+        />
+      );
+    const { unmount } = edit();
+    expect(verifyBox()?.checked).toBe(false);
+    expect(screen.getByTestId('conn-ssl-verify-hint').textContent).toMatch(/Not checked/);
+    fireEvent.click(screen.getByTestId('conn-save-btn'));
+    await waitFor(() => expect(onSaveCredential).toHaveBeenCalledTimes(1));
+    // Not `false`: a changed setting would make the server ask for the password again.
+    expect(onSaveCredential.mock.calls[0]![0].option.ssl.rejectUnauthorized).toBeUndefined();
+    unmount();
+
+    edit();
+    fireEvent.click(verifyBox()!);
+    fireEvent.click(screen.getByTestId('conn-save-btn'));
+    await waitFor(() => expect(onSaveCredential).toHaveBeenCalledTimes(2));
+    expect(onSaveCredential.mock.calls[1]![0].option.ssl.rejectUnauthorized).toBe(true);
+  });
+
+  it('does not carry a turned-off check to another engine', () => {
+    render(<ConnectionModal open mode="credential" dialect="mysql" onClose={() => undefined} onSaveCredential={vi.fn()} />);
+    fireEvent.click(screen.getByTestId('conn-ssl-enabled'));
+    fireEvent.click(verifyBox()!);
+    expect(verifyBox()?.checked).toBe(false);
+    fireEvent.change(screen.getByTestId('conn-dialect-select'), { target: { value: 'redshift' } });
+    expect(verifyBox()?.checked).toBe(true);
+  });
+
+  it.each([
+    ['redshift', 'postgresql://a:b@h/d?sslmode=verify-full', true],
+    ['redshift', 'postgresql://a:b@h/d?sslmode=verify-ca', true],
+    ['mysql', 'mysql://a:b@h/d?ssl-mode=VERIFY_IDENTITY', true],
+    ['mysql', 'mysql://a:b@h/d?ssl-mode=REQUIRED', false],
+  ] as const)('Quick fill on %s: %s turns SSL on and the check to %s when it was off', (dialect, url, checked) => {
+    render(<ConnectionModal open mode="credential" dialect={dialect} onClose={() => undefined} onSaveCredential={vi.fn()} />);
+    fireEvent.click(screen.getByTestId('conn-ssl-enabled'));
+    fireEvent.click(verifyBox()!);
+    fireEvent.change(screen.getByTestId('conn-url-input'), { target: { value: url } });
+    fireEvent.click(screen.getByTestId('conn-url-apply'));
+    expect((screen.getByTestId('conn-ssl-enabled') as HTMLInputElement).checked).toBe(true);
+    expect(verifyBox()?.checked).toBe(checked);
+  });
+
   it('Quick fill keeps CockroachDB, YugabyteDB or Redshift for a postgresql:// URL, with its own default port', () => {
     for (const [dialect, port] of [['cockroachdb', '26257'], ['yugabytedb', '5433'], ['redshift', '5439']] as const) {
       const { unmount } = render(<ConnectionModal open mode="credential" dialect={dialect} onClose={() => undefined} onSaveCredential={vi.fn()} />);

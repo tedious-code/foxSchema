@@ -14,7 +14,7 @@ const SAYS: Record<AssistantActivity['action'], { text: string; cls: string }> =
   approved: { text: 'allowed a query', cls: 'text-amber-300' },
   declined: { text: 'did not allow a query', cls: 'text-slate-300' },
   off_topic: { text: 'asked about something else', cls: 'text-slate-300' },
-  blocked: { text: 'Fox blocked a query', cls: 'text-rose-300' },
+  blocked: { text: 'Blocked by Fox', cls: 'text-rose-300' },
 };
 
 export const AssistantActivityList: React.FC = () => {

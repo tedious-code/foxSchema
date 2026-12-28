@@ -1094,6 +1094,10 @@ export const TestIds = {
       /** p */
       sqlAiFailed: 'sql-ai-failed',
       /** p */
+      sqlAiHid: 'sql-ai-hid',
+      /** p */
+      sqlAiLeftOut: 'sql-ai-left-out',
+      /** p */
       sqlAiLooked: 'sql-ai-looked',
       /** div */
       sqlAiMine: 'sql-ai-mine',
@@ -1173,6 +1177,10 @@ export const TestIds = {
       sqlAiWorkflowOpen: 'sql-ai-workflow-open',
       /** li */
       sqlAiWorkflowStep: 'sql-ai-workflow-step',
+    },
+    Risks: {
+      /** section */
+      sqlAiRisks: 'sql-ai-risks',
     },
   },
   auth: {
@@ -1667,6 +1675,10 @@ export const TestIds = {
       connSslCaInput: 'conn-ssl-ca-input',
       /** input */
       connSslEnabled: 'conn-ssl-enabled',
+      /** input */
+      connSslVerify: 'conn-ssl-verify',
+      /** p */
+      connSslVerifyHint: 'conn-ssl-verify-hint',
       /** div */
       connTest: (status: string | number) => `conn-test-${status}`,
       /** button · Test Connection */
@@ -1683,6 +1695,8 @@ export const TestIds = {
     CredentialManager: {
       /** button · Add Credential */
       credAddBtn: 'cred-add-btn',
+      /** span · SSL is on, but Fox does not check that this is really your database. Edit the connection and turn on “Check the server's certificate”. */
+      credCertUnchecked: (id: string | number) => `cred-cert-unchecked-${id}`,
       /** button · Clear filters */
       credClearFilters: 'cred-clear-filters',
       /** button · Close saved credentials */
@@ -6237,6 +6251,8 @@ export type TestId =
   | 'conn-schema-input-toggle'
   | 'conn-ssl-ca-input'
   | 'conn-ssl-enabled'
+  | 'conn-ssl-verify'
+  | 'conn-ssl-verify-hint'
   | `conn-test-${string}`
   | 'conn-test-btn'
   | 'conn-url-apply'
@@ -6246,6 +6262,7 @@ export type TestId =
   | `connection-chip-${string}`
   | 'continue-on-error-checkbox'
   | 'cred-add-btn'
+  | `cred-cert-unchecked-${string}`
   | 'cred-clear-filters'
   | 'cred-close-btn'
   | `cred-delete-${string}`
@@ -7167,7 +7184,9 @@ export type TestId =
   | 'sql-ai-elsewhere'
   | 'sql-ai-error'
   | 'sql-ai-failed'
+  | 'sql-ai-hid'
   | 'sql-ai-insert'
+  | 'sql-ai-left-out'
   | 'sql-ai-looked'
   | 'sql-ai-mine'
   | 'sql-ai-new-chat'
@@ -7184,6 +7203,7 @@ export type TestId =
   | 'sql-ai-request'
   | 'sql-ai-request-answer'
   | 'sql-ai-request-sql'
+  | 'sql-ai-risks'
   | 'sql-ai-rows'
   | 'sql-ai-send'
   | 'sql-ai-sends'

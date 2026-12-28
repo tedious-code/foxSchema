@@ -15,6 +15,7 @@ import { randomUUID } from 'node:crypto';
 import { connectionCredentialId, type AssistantItem, type AssistantWorkflowStep } from '@foxschema/shared';
 import { sqlStatementCategories } from '@foxschema/sql';
 import { ServiceError } from '../../platform/contracts/actor';
+import { runsPrograms } from './assistant-safety';
 import { hidesText } from './safe-select';
 
 /** A connection the AI may put in a workflow, by the name it was given. */
@@ -188,6 +189,7 @@ export async function buildWorkflow(input: unknown, connections: readonly DraftC
         used.set(connection.id, connection);
       }
       const sql = typeof config.sql === 'string' ? config.sql : undefined;
+      if (sql !== undefined && runsPrograms(sql)) refuse(`${at}: SQL in a draft may not run programs on the server.`);
       const changes = connection !== undefined && (known.role === 'sink' || (sql !== undefined && changesData(sql, connection.dialect)));
       const code = (Array.isArray(config.columnMapping) ? config.columnMapping : []).flatMap((c: unknown) =>
         isObject(c) && c.expression !== undefined ? [`${String(c.targetColumn)} = ${String(c.expression)}`] : []

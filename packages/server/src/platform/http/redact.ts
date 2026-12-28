@@ -25,9 +25,10 @@ const CENSOR = '***';
  * `scheme://user:secret@host` → `scheme://user:***@host`.
  *
  * The user survives: knowing *which* account failed is most of the diagnostic
- * value, and it is not the secret.
+ * value, and it is not the secret. The lengths are bounded: without them, one
+ * long word made this take seconds, with the whole server waiting.
  */
-const URL_USERINFO = /([a-z][a-z0-9+.-]*:\/\/)([^:/?#\s@]+):([^@\s]+)@/gi;
+const URL_USERINFO = /([a-z][a-z0-9+.-]{0,30}:\/\/)([^:/?#\s@]{1,512}):([^@\s]{1,4096})@/gi;
 
 /**
  * `password=secret`, `pwd=secret`, `passwd=secret` — ODBC, JDBC and Db2 DSNs.

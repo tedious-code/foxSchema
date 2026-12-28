@@ -28,8 +28,19 @@ review and run, and Safe mode still asks before a write.
 - When it asks for rows, you see the exact query and allow it once or not at all.
   The server runs only that query, only if it is a plain `SELECT` on that schema.
 - Admins see who asked, which queries the AI wanted, and who allowed them.
+- Fox itself warns about risky SQL, in what you send and in each draft: a missing
+  `WHERE`, dropped data, long locks, changed permissions, files or other servers.
+- **Fix syntax** and **Make it safer** join the buttons for the SQL in the editor.
+- Passwords and keys Fox recognises are hidden before anything goes to the AI.
+- The AI cannot use SSH or run commands. Fox leaves terminal commands, SQL that runs
+  programs on the server, and the AI's own instructions out of answers.
 
 See the [user guide](../guides/user-guide.md#ask-ai).
+
+## Fixed: one long word could freeze the server
+
+Sending an error or text with a very long word made Fox take seconds to look for
+passwords in it, and everyone else waited.
 
 ## Safer: the encryption key moves to your system keychain
 
@@ -381,6 +392,18 @@ provider list has loaded.
   names (Oracle and Db2 `ID`, PostgreSQL `id`), and copies true/false to SQLite.
 - **`ORDER BY` works in paged results on MariaDB, TiDB and CockroachDB.** Data
   Peek and the SQL editor showed the rows unsorted.
+
+## Safer: SSL connections check who they talk to
+
+With SSL on, Fox did not check the server's certificate on MySQL, MariaDB, TiDB and
+Redshift, so someone between Fox and the database could pose as it and read the password.
+
+- New connections to these engines check the certificate and the server's name. Untick
+  **Check the server's certificate** for a self-signed one on a network you trust.
+- Saved connections keep working as they were. **Credentials** marks the ones that are
+  not checked: edit them and tick the box.
+- A pasted address with `sslmode=verify-full`, or MySQL's `ssl-mode=VERIFY_IDENTITY`,
+  turns the check on. It used to turn on SSL alone.
 
 ## Steadier: less memory, and a quick return after a crash
 

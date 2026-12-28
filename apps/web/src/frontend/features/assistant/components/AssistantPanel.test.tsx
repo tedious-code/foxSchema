@@ -49,7 +49,7 @@ const type = (value: string) => fireEvent.change(id('sql-ai-question'), { target
 const USED = { model: 'Claude Haiku 5.5', provider: 'Anthropic', input: 0, cached: 0, output: 0, seconds: 0 };
 const reply = (...items: AssistantItem[]) => ({ chatId: 'chat1', items, used: USED });
 const text = (t: string): AssistantItem => ({ kind: 'text', text: t });
-const draft = (sql: string, changes = false): AssistantItem => ({ kind: 'sql', sql, changes });
+const draft = (sql: string, changes = false): AssistantItem => ({ kind: 'sql', sql, changes, risks: [] });
 const request: AssistantItem = { kind: 'request', requestId: 'r1', sql: 'SELECT count(*) FROM t', reason: 'To count.', maxRows: 50, databaseReadOnly: true, sendsTo: 'Anthropic' };
 const say = async (words: string) => {
   type(words);
@@ -78,6 +78,21 @@ describe('AssistantPanel', () => {
     expect(p.onInsert).not.toHaveBeenCalled();
     fireEvent.click(id('sql-ai-insert'));
     expect(p.onInsert).toHaveBeenCalledWith('SELECT 2');
+  });
+
+  it('shows what Fox found risky in the SQL sent and in the draft, and what it hid or left out', async () => {
+    const risk = { severity: 'error' as const, message: 'DELETE with no WHERE.', fix: 'Add a WHERE.' };
+    send.mockResolvedValue(
+      reply({ kind: 'risks', risks: [risk] }, { kind: 'hid' }, { kind: 'sql', sql: 'DELETE FROM t', changes: true, risks: [risk] }, { kind: 'left_out', why: 'commands for a terminal.' })
+    );
+    render(<AssistantPanel {...props()} />);
+    await say('x');
+    const shown = screen.getAllByTestId('sql-ai-risks');
+    expect(shown.map((s) => s.getAttribute('aria-label'))).toEqual(['Fox checked your SQL', 'Fox checked this draft']);
+    expect(shown[1]!.textContent).toContain('DELETE with no WHERE. Add a WHERE.');
+    expect(screen.getAllByRole('img', { name: 'High risk' })).toHaveLength(2);
+    expect(id('sql-ai-hid').textContent).toContain('***');
+    expect(id('sql-ai-left-out').textContent).toBe('Fox left out commands for a terminal.');
   });
 
   it('goes on with the same chat, keeps it when closed, and forgets it on New chat', async () => {

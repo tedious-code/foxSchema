@@ -452,6 +452,15 @@ with what Fox said.
   accept a grant on a column but ignore it.
 - A grant or revoke that fails now says why in the window you ran it from.
 
+## Fixed: a downloaded migration script runs by hand
+
+The script on the **Migration SQL** tab now follows the order Fox itself uses, so a
+new view comes after the columns it reads. It also sets the target schema first, and
+on PostgreSQL and YugabyteDB it runs as one transaction. Before, a script could work
+with **Execute** and fail in `psql`. Views, triggers and routines still need your
+client's own separators when you run the file outside Fox: `GO` in `sqlcmd`,
+`DELIMITER` in `mysql`, `/` in SQL*Plus.
+
 ## Fixed: rolling back a changed view or routine
 
 On the **Migration SQL** tab, the **Down (Rollback)** script put back the new text of a

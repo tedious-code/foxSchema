@@ -1,5 +1,4 @@
 import React, { useEffect, useState } from 'react';
-import { useAuthStore } from '@/platform/authStore';
 import { fetchSsoProvidersStrict, startSso, type SsoProvider, type SsoProviderId } from '../api/authApi';
 
 const GoogleIcon: React.FC = () => (
@@ -50,7 +49,6 @@ export function resetSsoProvidersCache(): void {
 
 /** "Continue with…" buttons for configured SSO providers. Renders nothing if none. */
 export const SsoButtons: React.FC = () => {
-  const signInPage = useAuthStore((s) => s.signInPage);
   const [providers, setProviders] = useState<SsoProvider[]>(() => cachedProviders ?? []);
 
   useEffect(() => {
@@ -81,12 +79,7 @@ export const SsoButtons: React.FC = () => {
     };
   }, []);
 
-  const visibleProviders =
-    signInPage === 'clerk' && !providers.some((p) => p.id === 'clerk')
-      ? [...providers, { id: 'clerk' as const, label: 'Clerk' }]
-      : providers;
-
-  if (visibleProviders.length === 0) return null;
+  if (providers.length === 0) return null;
 
   return (
     <div className="flex flex-col gap-3">
@@ -96,16 +89,23 @@ export const SsoButtons: React.FC = () => {
         <span className="h-px flex-1 bg-slate-800" />
       </div>
       <div className="flex flex-col gap-2">
-        {visibleProviders.map((p) => (
+        {providers.map((p) => (
           <button data-testid={`auth-sso-buttons-continue-${p.id}`}
             key={p.id}
             type="button"
+            disabled={p.unavailable}
+            aria-describedby={p.unavailable ? 'auth-sso-unavailable' : undefined}
             onClick={() => startSso(p.id)}
-            className="flex items-center justify-center gap-2.5 bg-slate-950 hover:bg-slate-800 border border-slate-700 hover:border-slate-600 rounded-md py-2.5 text-sm font-semibold text-slate-200 transition cursor-pointer"
+            className="flex items-center justify-center gap-2.5 bg-slate-950 hover:bg-slate-800 border border-slate-700 hover:border-slate-600 rounded-md py-2.5 text-sm font-semibold text-slate-200 transition cursor-pointer disabled:opacity-50 disabled:pointer-events-none"
           >
             {ICONS[p.id]} Continue with {p.label}
           </button>
         ))}
+        {providers.some((p) => p.unavailable) && (
+          <p id="auth-sso-unavailable" className="text-center text-xs text-slate-500">
+            Not available at this address. Use your email and password.
+          </p>
+        )}
       </div>
     </div>
   );

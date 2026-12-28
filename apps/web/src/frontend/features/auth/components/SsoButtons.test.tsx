@@ -15,13 +15,11 @@ vi.mock('../api/authApi', () => ({
 }));
 
 import { SsoButtons, resetSsoProvidersCache } from './SsoButtons';
-import { useAuthStore } from '@/platform/authStore';
 
 describe('SsoButtons', () => {
   beforeEach(() => {
     fetchSsoProvidersStrict.mockReset();
     resetSsoProvidersCache();
-    useAuthStore.setState({ signInPage: null });
   });
 
   it('retries transient fetch failures so Google and GitHub buttons still appear', async () => {
@@ -59,10 +57,12 @@ describe('SsoButtons', () => {
     expect(screen.getByTestId('auth-sso-buttons-continue-github')).toBeTruthy();
   });
 
-  it('shows Clerk SSO immediately when signInPage is clerk even before providers load', () => {
-    useAuthStore.setState({ signInPage: 'clerk' });
-    fetchSsoProvidersStrict.mockReturnValue(new Promise(() => {}));
+  it('shows the button at an address it cannot return to, but says so and does not start', async () => {
+    fetchSsoProvidersStrict.mockResolvedValue([{ id: 'clerk', label: 'Google, GitHub or Microsoft', unavailable: true }]);
     render(<SsoButtons />);
-    expect(screen.getByTestId('auth-sso-buttons-continue-clerk')).toBeTruthy();
+    const button = (await screen.findByTestId('auth-sso-buttons-continue-clerk')) as HTMLButtonElement;
+    expect(button.textContent).toContain('Continue with Google, GitHub or Microsoft');
+    expect(button.disabled).toBe(true);
+    expect(screen.getByText(/Not available at this address/)).toBeTruthy();
   });
 });

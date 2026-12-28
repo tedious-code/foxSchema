@@ -83,15 +83,18 @@ machine itself, the code is skipped only when the browser opened Fox as
 `localhost`, `127.0.0.1` or `[::1]`; any other name for it asks for the code.
 After that, only an administrator can add people by default; there is no open self-registration.
 
-**Sign in with Google, GitHub, Microsoft or email:** an administrator opens
-account menu → **App users & roles** → **Sign-in** and turns on **Let people sign in
-with these**. There are no keys to enter: opening Fox then goes straight to the
-Clerk sign-in page. This works at `https://web.foxschema.com` and
-`http://localhost:3210`; any other address needs a Clerk app of your own (below).
-Which buttons the page shows is set in the Clerk app, not in Fox. Signing out of
-Fox opens that page again and signs you out of Clerk too. It does not sign you out
-of Google, GitHub or Microsoft themselves. If Clerk is unavailable, a Fox password
-still works at `/?password=1`.
+**Sign in with Google, GitHub or Microsoft:** the sign-in page shows email and
+password, and a button for these below it. There are no keys to enter. The button
+opens the Clerk sign-in page, and signs in people who already have an account in
+Fox. It works at `https://web.foxschema.com` and
+`http://localhost:3210`. At any other address it is greyed out, and you need a sign-in
+app of your own (below), whose button then takes its place.
+
+To skip Fox's page, an administrator opens account menu → **App users & roles** →
+**Sign-in** and turns on **Open this sign-in page first**. Which buttons the page shows
+is set in the Clerk app, not in Fox. Signing out of Fox opens that page again and signs
+you out of Clerk too. It does not sign you out of Google, GitHub or Microsoft
+themselves. If Clerk is unavailable, a Fox password still works at `/?password=1`.
 
 Email for invites, the public URL and demo mode are under **Advanced**.
 
@@ -1955,7 +1958,7 @@ duplicate, and unindexed-FK findings from the loaded schema.
 **Sign-in buttons vanished.** They stay on the page once the providers list has
 loaded, including through a brief network error. Installs that used the Fox
 sign-in service (Google and GitHub through foxschema.com) lost those two buttons
-when it was removed: turn on **Let people sign in with these** instead.
+when it was removed: use **Continue with Google, GitHub or Microsoft** on the sign-in page instead.
 A first visit with an empty cache still waits on `GET /api/auth/sso/providers`;
 if that never succeeds, check Access control → Sign-in (or `SSO_*`).
 

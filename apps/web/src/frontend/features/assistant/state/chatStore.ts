@@ -37,7 +37,7 @@ interface ChatState {
   entries: Entry[];
   text: string;
   attached: Attachment | null;
-  /** A mode or a model's id, for the next message. Remembered in this browser. */
+  /** Model id for the next message (empty falls back to the workspace default). Remembered in this browser. */
   choice: string;
   /** Whose AI this chat is with; null before its first answer. */
   provider: string | null;
@@ -55,9 +55,9 @@ interface ChatState {
 const CHOICE_KEY = 'foxschema-ai-choice';
 const remembered = (): string => {
   try {
-    return localStorage.getItem(CHOICE_KEY) || 'auto';
+    return localStorage.getItem(CHOICE_KEY) || '';
   } catch {
-    return 'auto';
+    return '';
   }
 };
 
@@ -142,7 +142,7 @@ export const useChat = create<ChatState>((set, get) => {
           const reply = await sendOnce(
             {
               connectionId,
-              choice,
+              ...(choice ? { choice } : {}),
               ...(chatId ? { chatId } : {}),
               ...(password ? { password } : {}),
               ...(text.trim() ? { text: text.trim() } : {}),

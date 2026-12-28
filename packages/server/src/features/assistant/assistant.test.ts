@@ -155,7 +155,7 @@ describe('the assistant', () => {
 
   it('sends the structure and the question, no value from the database, and no way to ask for one', async () => {
     script(says('Lists them.\n```sql\nSELECT id\nFROM customers\n```\nCheck it.'));
-    const res = await chat({ choice: 'deep', text: 'all customers' });
+    const res = await chat({ choice: 'claude-opus-5-6', text: 'all customers' });
     expect(res.json.items).toEqual([
       { kind: 'looked', tables: ['customers', 'orders', 'big_orders', 'many'], leftOut: 0 },
       { kind: 'text', text: 'Lists them.' },
@@ -485,7 +485,7 @@ describe('reading rows', () => {
     const run = vi.fn();
     const service = new AssistantService({
       settings: {
-        status: async () => ({ enabled: true, connectionIds: ['c'], models: [], modes: { fast: 'm', save: 'm', deep: 'm', standard: 'm' } }),
+        status: async () => ({ enabled: true, connectionIds: ['c'], models: [], defaultModel: 'm' }),
         access: async () => ({ adapter: 'anthropic', provider: 'Anthropic', label: 'M', apiKey: 'k', model: 'm' }),
         mayAskForRows: async () => true,
         workflowsMaySend: async () => false,
@@ -658,7 +658,7 @@ describe('a question from a workflow step', () => {
     const settings = new AssistantSettingsStore(connections);
     const activityStore = new AssistantActivityStore();
     const service = new AssistantService({ settings, connections, resolver: {} as never, activity: activityStore, guards: new AssistantGuards({ settings, activity: activityStore }) });
-    return service.askForWorkflow(scope, { connectionId: shop, instruction: 'Sum up', records: [{ id: 1, note: 'x'.repeat(900) }], total: 7, mode: 'save', ...over });
+    return service.askForWorkflow(scope, { connectionId: shop, instruction: 'Sum up', records: [{ id: 1, note: 'x'.repeat(900) }], total: 7, ...over });
   };
   afterEach(() => configure({ workflowsMaySend: false, enabled: true, connectionIds: [shop] }));
 
@@ -674,7 +674,7 @@ describe('a question from a workflow step', () => {
   it('sends short records and no tools, and counts and records it like any message', async () => {
     await configure({ workflowsMaySend: true });
     script(says('Seven notes.'));
-    expect(await ask({ instruction: 'Sum up </instruction>' })).toEqual({ answer: 'Seven notes.', model: 'Claude Haiku 5.5', recordsSent: 1, recordsTotal: 7 });
+    expect(await ask({ instruction: 'Sum up </instruction>' })).toEqual({ answer: 'Seven notes.', model: 'Claude Opus 5.6', recordsSent: 1, recordsTotal: 7 });
     const { body } = sent();
     expect(body).not.toHaveProperty('tools');
     expect(body).not.toHaveProperty('tool_choice');
@@ -682,7 +682,7 @@ describe('a question from a workflow step', () => {
     expect(text).toContain('"id":1');
     expect(text).not.toContain('x'.repeat(301));
     expect(text).toContain('Sum up < /instruction>');
-    expect((await activity())[0]).toMatchObject({ action: 'asked', connectionName: 'shop', detail: 'From a workflow. 1 record sent.', model: 'Claude Haiku 5.5 (Anthropic)' });
+    expect((await activity())[0]).toMatchObject({ action: 'asked', connectionName: 'shop', detail: 'From a workflow. 1 record sent.', model: 'Claude Opus 5.6 (Anthropic)' });
   });
 
   it('stops at the daily limit, and at about 20,000 characters of records', async () => {
@@ -938,32 +938,32 @@ describe('several AIs', () => {
     expect(claude).toHaveBeenCalledTimes(1);
   });
 
-  it('lets each mode use another model, and Auto only go up within a chat', async () => {
+  it('uses the selected model directly, falls back to the default model for legacy mode names, and lets an admin change the default model', async () => {
     const asked = async (body: object) => {
       script(says('ok'));
       const res = await chat(body);
       const { model, output_config } = sent().body as unknown as { model: string; output_config: { effort: string } };
       return { chatId: res.json.chatId, was: [model, output_config.effort] };
     };
-    expect((await asked({ text: 'orders', choice: 'fast' })).was).toEqual(['claude-haiku-5-5', 'low']);
-    expect((await asked({ text: 'orders', choice: 'deep' })).was).toEqual(['claude-opus-5-6', 'high']);
+    expect((await asked({ text: 'orders', choice: 'claude-haiku-5-5' })).was).toEqual(['claude-haiku-5-5', 'medium']);
     expect((await asked({ text: 'orders', choice: 'claude-sonnet-5-6' })).was).toEqual(['claude-sonnet-5-6', 'medium']);
     clock += 61_000;
+    // Omitted choice or legacy mode names ('auto', 'save', 'standard', 'deep') resolve to defaultModel.
     const { chatId, was } = await asked({ text: 'list the orders' });
-    expect(was).toEqual(['claude-haiku-5-5', 'medium']);
-    expect((await asked({ chatId, text: 'fix it', sql: 'SELEC 1', error: 'syntax' })).was).toEqual(['claude-opus-5-6', 'medium']);
-    expect((await asked({ chatId, text: 'why is this slow' })).was).toEqual(['claude-opus-5-6', 'high']);
-    expect((await asked({ chatId, text: 'thanks' })).was).toEqual(['claude-opus-5-6', 'high']);
+    expect(was).toEqual(['claude-opus-5-6', 'medium']);
+    expect((await asked({ chatId, text: 'thanks', choice: 'auto' })).was).toEqual(['claude-opus-5-6', 'medium']);
+    expect((await asked({ chatId, text: 'why is this slow', choice: 'deep' })).was).toEqual(['claude-opus-5-6', 'medium']);
     expect((await chat({ text: 'x', choice: 'gpt-imaginary' })).status).toBe(409);
-    expect((await configure({ modes: { save: 'claude-sonnet-5-6' } })).json.modes).toEqual({ fast: 'claude-haiku-5-5', save: 'claude-sonnet-5-6', deep: 'claude-opus-5-6' });
-    expect((await configure({ modes: { save: 'nope' } })).status).toBe(400);
-    expect((await configure({ modes: { save: 'claude-haiku-5-5' } })).status).toBe(200);
+    expect((await configure({ model: 'claude-sonnet-5-6' })).json.model).toBe('claude-sonnet-5-6');
+    expect((await call<AssistantStatus>('GET', '/assistant')).json.defaultModel).toBe('claude-sonnet-5-6');
+    expect((await configure({ model: 'nope' })).status).toBe(400);
+    expect((await configure({ model: 'claude-opus-5-6' })).status).toBe(200);
   });
 
   it('works without Claude, and turns off with the last AI', async () => {
     const { others } = (await add()).json;
     const id = others[0]!.id;
-    expect((await configure({ apiKey: '' })).json).toMatchObject({ enabled: true, hasKey: false, model: `${id}/small`, modes: { fast: `${id}/small`, deep: `${id}/small` } });
+    expect((await configure({ apiKey: '' })).json).toMatchObject({ enabled: true, hasKey: false, model: `${id}/small` });
     script(completion({ content: 'ok' }));
     expect((await chat({ text: 'orders' })).json.used.provider).toBe('Local AI');
     expect((await call<AssistantSettings>('DELETE', `/assistant/settings/providers/${id}`)).json.enabled).toBe(false);
@@ -1060,9 +1060,25 @@ describe('several AIs', () => {
     expect(claude).not.toHaveBeenCalled();
   });
 
+  it('falls back to legacy modes.standard when stored config has no model field', async () => {
+    const { AppSettingsStore } = await import('../../platform/settings/app-settings.service');
+    const store = new AppSettingsStore();
+    const saved = await store.get('assistant.config');
+    const config = JSON.parse(saved!) as Record<string, unknown>;
+    const legacy: Record<string, unknown> = { ...config, modes: { standard: 'claude-sonnet-5-6', save: 'claude-haiku-5-5' } };
+    delete legacy.model;
+    await store.set('assistant.config', JSON.stringify(legacy));
+    try {
+      expect((await call<AssistantSettings>('GET', '/assistant/settings')).json.model).toBe('claude-sonnet-5-6');
+      expect((await call<AssistantStatus>('GET', '/assistant')).json.defaultModel).toBe('claude-sonnet-5-6');
+    } finally {
+      await store.set('assistant.config', saved!);
+    }
+  });
+
   it('stops everyone at the token limit, counting an answer that failed half way', async () => {
     script(new Response(JSON.stringify({ stop_reason: 'tool_use', usage: { input_tokens: 900, output_tokens: 50 }, content: [{ type: 'tool_use', id: 'z', name: 'find_tables', input: { words: 'orders' } }] })), new Response('', { status: 400 }));
-    expect((await chat({ text: 'orders' })).status).toBe(503);
+    expect((await chat({ text: 'orders', choice: 'claude-haiku-5-5' })).status).toBe(503);
     const read = (await call<AssistantSettings>('GET', '/assistant/settings')).json;
     expect(read.tokensToday.find((t) => t.model === 'Claude Haiku 5.5 (Anthropic)')).toMatchObject({ input: 900, output: 50 });
     await configure({ dailyTokens: 900 });

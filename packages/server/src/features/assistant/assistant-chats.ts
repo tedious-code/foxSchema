@@ -10,7 +10,7 @@
  * back: it holds a chat's id, which works only for the person who started it.
  */
 import { randomUUID } from 'node:crypto';
-import type { Block, Effort, Level, Turn } from '@foxschema/ai';
+import type { Block, Turn } from '@foxschema/ai';
 import type { TableSchema } from '@foxschema/db';
 import type { WorkspaceScope } from '../../platform/http/scope';
 
@@ -38,10 +38,8 @@ export interface Chat {
   readonly target: string;
   /** Whose AI this is. It never changes: another one would be handed this chat's rows. */
   readonly provider: string;
-  /** Asked last, and what Auto made of the messages so far. */
+  /** Model selected for this chat. */
   model: string;
-  effort: Effort;
-  level?: Level;
   /** Instructions and tools stay as they began: history is tied to them. */
   readonly system: string;
   readonly tools: readonly object[];
@@ -60,7 +58,7 @@ export interface Chat {
   usedAt: number;
 }
 
-export type NewChat = Pick<Chat, 'connection' | 'schema' | 'target' | 'provider' | 'model' | 'effort' | 'system' | 'tools'> & { tables: TableSchema[] };
+export type NewChat = Pick<Chat, 'connection' | 'schema' | 'target' | 'provider' | 'model' | 'system' | 'tools'> & { tables: TableSchema[] };
 
 const namesOf = (tables: TableSchema[]): ReadonlySet<string> => new Set(tables.map((t) => t.name.toLowerCase()));
 

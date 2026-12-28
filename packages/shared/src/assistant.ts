@@ -46,26 +46,12 @@ export interface AssistantModelChoice {
   provider: string;
 }
 
-/** The model behind each mode. */
-export interface AssistantModes {
-  fast: string;
-  save: string;
-  deep: string;
-}
-
-export const ASSISTANT_MODES = [
-  { id: 'auto', label: 'Auto', note: 'Fox picks: the Save model for a simple question, the standard one for SQL and errors, Deep think for slow queries and design.' },
-  { id: 'fast', label: 'Fastest', note: 'Thinks least. For quick, simple queries.' },
-  { id: 'save', label: 'Save', note: 'The low-cost model.' },
-  { id: 'deep', label: 'Deep think', note: 'Thinks longest. For hard queries, tuning and design. Uses the most tokens.' },
-] as const;
-
 /** What the editor needs to know: on, for which of this workspace's connections, and which AIs. */
 export interface AssistantStatus {
   enabled: boolean;
   connectionIds: string[];
   models: AssistantModelChoice[];
-  modes: AssistantModes & { standard: string };
+  defaultModel: string;
 }
 
 /** One message from the person. Without `chatId` it starts a chat. */
@@ -82,7 +68,7 @@ export interface AssistantMessage {
   error?: string;
   /** What a Fox screen shows, such as a health report. */
   report?: string;
-  /** A mode or a model's id; `auto` when left out. */
+  /** A model's id; the workspace default model when left out. */
   choice?: string;
 }
 
@@ -288,7 +274,6 @@ export interface AssistantSettings {
   others: AssistantProvider[];
   /** Every model that can be chosen now. */
   models: AssistantModelChoice[];
-  modes: AssistantModes;
   /** This workspace's connections, and whether the assistant may use each. */
   connections: Array<{ id: string; name: string; dialect: string; allowed: boolean }>;
 }
@@ -303,7 +288,6 @@ export interface AssistantSettingsInput {
   dailyPerPerson?: number;
   dailyTotal?: number;
   dailyTokens?: number;
-  modes?: Partial<AssistantModes>;
   /** By model id; null removes a price. */
   prices?: Record<string, AssistantPrice | null>;
   connectionIds?: string[];

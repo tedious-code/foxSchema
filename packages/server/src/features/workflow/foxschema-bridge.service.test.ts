@@ -46,7 +46,7 @@ describe('createFoxSchemaBridge', () => {
       lokee: { updateVersionMeta: vi.fn() },
       assistant: { askForWorkflow },
     });
-    const question = { instruction: 'Sum up', records: [{ a: 1 }], total: 1, mode: 'save' as const };
+    const question = { instruction: 'Sum up', records: [{ a: 1 }], total: 1, model: 'claude-sonnet-5-6' };
     expect((await bridge.askAi({ connectionId: 'foxschema-conn-a', ...question })).answer).toBe('Fine.');
     expect(askForWorkflow).toHaveBeenCalledWith(scope, { connectionId: 'conn-a', ...question });
     for (const gone of [undefined, { ...lent, sqlCategories: [] }]) {

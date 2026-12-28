@@ -4,24 +4,25 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { costOf, notListed, pickModel, SERVICES, parseBaseUrl, askAi } from './index';
+import { aiOf, costOf, notListed, resolveModel, SERVICES, parseBaseUrl, askAi } from './index';
 import { callAi, isMetadataIp, createAiPinnedLookup } from './core/ai-http';
 
-const models = { fast: 'f', save: 's', standard: 'n', deep: 'd' };
-
-describe('the router', () => {
-  it.each([
-    [{ text: 'list the orders' }, 's'],
-    [{ text: 'fix it', error: 'syntax' }, 'n'],
-    [{ text: 'why is this slow' }, 'd'],
-  ])('Auto takes %j to %s', (message, model) => {
-    expect(pickModel('auto', message, models).model).toBe(model);
+describe('model resolution', () => {
+  it('returns the requested model id directly', () => {
+    expect(resolveModel('claude-sonnet-5-6', 'claude-opus-5-6')).toBe('claude-sonnet-5-6');
+    expect(resolveModel('x1/any', 'claude-opus-5-6')).toBe('x1/any');
   });
 
-  it('takes a mode or a model as it was chosen, and Auto never goes down', () => {
-    expect(pickModel('fast', { text: 'why is this slow' }, models)).toEqual({ model: 'f', effort: 'low' });
-    expect(pickModel('x1/any', {}, models).model).toBe('x1/any');
-    expect(pickModel('auto', { text: 'thanks' }, models, 'deep').model).toBe('d');
+  it.each([undefined, '', '  ', 'auto', 'fast', 'save', 'standard', 'deep'])(
+    'falls back to the default model for %j',
+    (choice) => {
+      expect(resolveModel(choice, 'claude-opus-5-6')).toBe('claude-opus-5-6');
+    }
+  );
+
+  it('extracts provider prefix with aiOf', () => {
+    expect(aiOf('claude-opus-5-6')).toBe('');
+    expect(aiOf('x1/small')).toBe('x1');
   });
 });
 

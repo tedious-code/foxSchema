@@ -28,8 +28,10 @@ export const foxSchemaAskAiConfigSchema = z.object({
     .refine((text) => !hasForbiddenSecretTemplate(text), { message: 'must not reference {{secrets.*}}' }),
   /** How many records are sent, from the first. The answer also gets their total. */
   maxRecords: z.number().int().min(1).max(ASK_AI_MAX_RECORDS).default(20),
-  /** `save`: the low-cost model. `deep`: the one that thinks longest. */
-  mode: z.enum(['save', 'standard', 'deep']).default('save'),
+  /** Specific model id; omitted uses the workspace default model. */
+  model: z.string().max(300).optional(),
+  /** @deprecated Legacy field from older saved workflows; ignored in favour of `model` / workspace default. */
+  mode: z.string().max(50).optional(),
 });
 
 /** As it crosses to the FoxSchema process: a bigint and a date become text. */
@@ -96,7 +98,7 @@ export class FoxSchemaAskAiPipe implements TransformPipe {
           instruction: interpolate(config.instruction, workflowTemplateScope(context)).slice(0, ASK_AI_MAX_INSTRUCTION),
           records: jsonSafe(records),
           total,
-          mode: config.mode,
+          ...(config.model ? { model: config.model } : {}),
           signal: context.signal,
         });
         return { ...done, records: [{ ...answer }] };

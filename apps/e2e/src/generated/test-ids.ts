@@ -911,8 +911,6 @@ export const TestIds = {
       profilePreferences: 'profile-preferences',
       /** p */
       profileRole: 'profile-role',
-      /** button · Report a bug or send feedback */
-      profileSendFeedback: 'profile-send-feedback',
       /** button · Sign out */
       profileSignOut: 'profile-sign-out',
       /** button · Sign out other sessions */
@@ -1031,7 +1029,7 @@ export const TestIds = {
       adminAiOtherUrl: 'admin-ai-other-url',
     },
     AiChoice: {
-      /** select · AI mode or model */
+      /** select · AI model */
       sqlAiChoice: 'sql-ai-choice',
       /** span */
       sqlAiChoiceNote: 'sql-ai-choice-note',
@@ -1045,6 +1043,8 @@ export const TestIds = {
       adminAiKeyReveal: 'admin-ai-key-reveal',
       /** button · Save */
       adminAiKeySave: 'admin-ai-key-save',
+      /** select · Default model */
+      adminAiModel: 'admin-ai-model',
       /** li */
       adminAiProviderClaude: 'admin-ai-provider-claude',
       /** button · Remove */
@@ -1095,7 +1095,7 @@ export const TestIds = {
       sqlAiBusy: 'sql-ai-busy',
       /** button · Close AI chat */
       sqlAiClose: 'sql-ai-close',
-      /** select · Choose a connection */
+      /** select · Choose a database */
       sqlAiConnection: 'sql-ai-connection',
       /** p */
       sqlAiConnections: 'sql-ai-connections',
@@ -1127,6 +1127,8 @@ export const TestIds = {
       sqlAiOtherAi: 'sql-ai-other-ai',
       /** aside · AI chat */
       sqlAiPanel: 'sql-ai-panel',
+      /** section · Choose a database for the AI */
+      sqlAiPickConnection: 'sql-ai-pick-connection',
       /** div */
       sqlAiProblem: 'sql-ai-problem',
       /** textarea · Message to the AI */
@@ -4859,8 +4861,8 @@ export const TestIds = {
       workflowAskAiInstruction: 'workflow-ask-ai-instruction',
       /** Input · Records to send */
       workflowAskAiMaxRecords: 'workflow-ask-ai-max-records',
-      /** select · Mode */
-      workflowAskAiMode: 'workflow-ask-ai-mode',
+      /** select · Model */
+      workflowAskAiModel: 'workflow-ask-ai-model',
       /** div */
       workflowAskAiSecretError: 'workflow-ask-ai-secret-error',
     },
@@ -5819,6 +5821,7 @@ export type TestId =
   | 'admin-ai-key-link'
   | 'admin-ai-key-reveal'
   | 'admin-ai-key-save'
+  | 'admin-ai-model'
   | 'admin-ai-other-cancel'
   | 'admin-ai-other-filter'
   | 'admin-ai-other-find'
@@ -7047,7 +7050,6 @@ export type TestId =
   | 'profile-menu-trigger'
   | 'profile-preferences'
   | 'profile-role'
-  | 'profile-send-feedback'
   | 'profile-sign-out'
   | 'profile-sign-out-others'
   | 'report-connection'
@@ -7241,6 +7243,7 @@ export type TestId =
   | 'sql-ai-off-topic'
   | 'sql-ai-other-ai'
   | 'sql-ai-panel'
+  | 'sql-ai-pick-connection'
   | 'sql-ai-problem'
   | 'sql-ai-question'
   | `sql-ai-quick-${string}`
@@ -7923,7 +7926,7 @@ export type TestId =
   | `workflow-aggregate-remove-${string}`
   | 'workflow-ask-ai-instruction'
   | 'workflow-ask-ai-max-records'
-  | 'workflow-ask-ai-mode'
+  | 'workflow-ask-ai-model'
   | 'workflow-ask-ai-secret-error'
   | 'workflow-canvas-add-samples'
   | 'workflow-canvas-browse-workflows'

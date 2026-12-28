@@ -64,7 +64,10 @@ export interface FoxSchemaAskAiInput {
   records: Record<string, unknown>[];
   /** How many records there were, of which `records` are the first. */
   total: number;
-  mode: 'save' | 'standard' | 'deep';
+  /** Specific model id; when omitted (or a legacy mode name), FoxSchema uses the workspace default model. */
+  model?: string;
+  /** @deprecated Legacy field accepted from older saved workflows; falls back to the workspace default model. */
+  mode?: string;
   signal?: AbortSignal;
 }
 

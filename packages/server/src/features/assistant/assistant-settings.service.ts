@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: Apache-2.0
  *
  * The assistant's settings: whether it is on, which AIs it may ask with whose
- * keys, which model each mode uses, and the connections it may be asked about.
+ * keys, the default model, and the connections it may be asked about.
  *
  * A key is encrypted with the install key, never returned, and never sent to
  * another address than the one it was saved with. Everything belongs to the
@@ -23,7 +23,6 @@ import {
   CLAUDE_PROVIDER,
   type AssistantKeyState,
   type AssistantModelChoice,
-  type AssistantModes,
   type AssistantPrice,
   type AssistantProvider,
   type AssistantProviderInput,
@@ -49,7 +48,8 @@ interface StoredConfig {
   dailyPerPerson?: number;
   dailyTotal?: number;
   dailyTokens?: number;
-  modes?: Partial<AssistantModes>;
+  /** Legacy field from installs before AI modes were removed; read-only fallback. */
+  modes?: Record<string, unknown>;
   /** Claude's key, encrypted. */
   apiKey?: string;
   others?: Array<AssistantProvider & { apiKey: string }>;
@@ -61,8 +61,6 @@ interface StoredConfig {
 const recordName = (m: { label: string; provider: string }): string => `${m.label} (${m.provider})`;
 
 const MAX_OTHERS = 10;
-const MODES = ['fast', 'save', 'deep'] as const;
-const HAIKU = 'claude-haiku-5-5';
 
 const invalid = (message: string): ServiceError => new ServiceError('invalid_input', message);
 
@@ -113,15 +111,11 @@ function parsePrices(value: unknown): Record<string, AssistantPrice | null> {
 
 /** Checked input: only what the caller sent, each part of the right kind. */
 export function parseSettingsInput(body: unknown): AssistantSettingsInput {
-  const { enabled, apiKey, model, modes, mayAskForRows, workflowsMaySend, dailyPerPerson, dailyTotal, dailyTokens, prices, connectionIds } = (body ?? {}) as Record<string, unknown>;
+  const { enabled, apiKey, model, mayAskForRows, workflowsMaySend, dailyPerPerson, dailyTotal, dailyTokens, prices, connectionIds } = (body ?? {}) as Record<string, unknown>;
   if (enabled !== undefined && typeof enabled !== 'boolean') throw invalid('enabled must be true or false.');
   if (mayAskForRows !== undefined && typeof mayAskForRows !== 'boolean') throw invalid('mayAskForRows must be true or false.');
   if (workflowsMaySend !== undefined && typeof workflowsMaySend !== 'boolean') throw invalid('workflowsMaySend must be true or false.');
   if (model !== undefined && typeof model !== 'string') throw invalid('Choose one of the listed models.');
-  const chosen = (modes ?? {}) as Record<string, unknown>;
-  if (typeof chosen !== 'object' || Object.entries(chosen).some(([k, v]) => !MODES.includes(k as 'fast') || typeof v !== 'string')) {
-    throw invalid('Choose one of the listed models for each mode.');
-  }
   const key = apiKey === undefined ? undefined : parseKey(apiKey);
   const limits = [
     [dailyPerPerson, ASSISTANT_DAILY_MAX],
@@ -144,7 +138,6 @@ export function parseSettingsInput(body: unknown): AssistantSettingsInput {
     ...(dailyPerPerson === undefined ? {} : { dailyPerPerson: dailyPerPerson as number }),
     ...(dailyTotal === undefined ? {} : { dailyTotal: dailyTotal as number }),
     ...(dailyTokens === undefined ? {} : { dailyTokens: dailyTokens as number }),
-    ...(modes === undefined ? {} : { modes: chosen as Partial<AssistantModes> }),
     ...(prices === undefined ? {} : { prices: parsePrices(prices) }),
     ...(key === undefined ? {} : { apiKey: key }),
     ...(connectionIds === undefined ? {} : { connectionIds: [...new Set(connectionIds as string[])] }),
@@ -192,14 +185,13 @@ export class AssistantSettingsStore {
     return [...claude, ...this.others(config).flatMap((o) => o.models.map((m) => ({ id: `${o.id}/${m}`, label: m, provider: o.name })))];
   }
 
-  /** The model behind each mode. One that is gone falls back to the standard one. */
-  private modes(config: StoredConfig, models: AssistantModelChoice[]): AssistantModes & { standard: string } {
-    const known = (id: string | undefined) => models.some((m) => m.id === id);
-    const standard = known(config.model) ? config.model! : (models[0]?.id ?? ASSISTANT_MODELS[0]!.id);
-    const low = known(HAIKU) ? HAIKU : standard;
-    const { fast = low, save = low, deep = standard } = config.modes ?? {};
-    const or = (id: string) => (known(id) ? id : standard);
-    return { fast: or(fast), save: or(save), deep: or(deep), standard };
+  /** The default model. Falls back to legacy `modes.standard` or the first available model. */
+  private defaultModel(config: StoredConfig, models: AssistantModelChoice[]): string {
+    const known = (id: unknown): id is string => typeof id === 'string' && models.some((m) => m.id === id);
+    if (known(config.model)) return config.model;
+    const legacyStandard = config.modes && typeof config.modes === 'object' ? config.modes.standard : undefined;
+    if (known(legacyStandard)) return legacyStandard;
+    return models[0]?.id ?? ASSISTANT_MODELS[0]!.id;
   }
 
   async limits(): Promise<Pick<AssistantSettings, 'dailyPerPerson' | 'dailyTotal' | 'dailyTokens'>> {
@@ -219,13 +211,12 @@ export class AssistantSettingsStore {
       this.connections.list(scope),
     ]);
     const models = this.models(config);
-    const { standard, ...modes } = this.modes(config, models);
+    const model = this.defaultModel(config, models);
     const prices = this.pricesOf(config);
     return {
       enabled: config.enabled === true,
       hasKey: !!this.decrypt(config.apiKey),
-      model: standard,
-      modes,
+      model,
       models,
       claude: { key: this.keyState(config.apiKey) },
       others: (config.others ?? []).map(({ id, name, baseUrl, models: chosen, apiKey }) => ({ id, name, baseUrl, models: chosen, key: this.keyState(apiKey) })),
@@ -241,18 +232,18 @@ export class AssistantSettingsStore {
   }
 
   async write(scope: WorkspaceScope, input: AssistantSettingsInput): Promise<void> {
-    const { apiKey, connectionIds, modes, prices, ...plain } = input;
+    const { apiKey, connectionIds, prices, ...plain } = input;
     const config = await this.config();
     const next: StoredConfig = {
       ...config,
       ...plain,
-      ...(modes ? { modes: { ...config.modes, ...modes } } : {}),
       ...(apiKey ? { apiKey: encryptSecret(apiKey) } : {}),
     };
     if (apiKey === '') delete next.apiKey;
+    delete next.modes;
     const models = this.models(next);
     if (input.enabled && models.length === 0) throw invalid('Add an API key before turning the assistant on.');
-    if ([input.model, ...Object.values(modes ?? {})].some((id) => id !== undefined && !models.some((m) => m.id === id))) {
+    if (input.model !== undefined && !models.some((m) => m.id === input.model)) {
       throw invalid('Choose one of the listed models.');
     }
     if (prices) {
@@ -306,9 +297,9 @@ export class AssistantSettingsStore {
   async status(scope: WorkspaceScope): Promise<AssistantStatus> {
     const config = await this.config();
     const models = this.models(config);
-    const modes = this.modes(config, models);
-    if (config.enabled !== true || models.length === 0) return { enabled: false, connectionIds: [], models: [], modes };
-    return { enabled: true, connectionIds: [...(await this.allowed(scope))], models, modes };
+    const defaultModel = this.defaultModel(config, models);
+    if (config.enabled !== true || models.length === 0) return { enabled: false, connectionIds: [], models: [], defaultModel: '' };
+    return { enabled: true, connectionIds: [...(await this.allowed(scope))], models, defaultModel };
   }
 
   async mayAskForRows(): Promise<boolean> {

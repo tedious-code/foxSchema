@@ -79,14 +79,10 @@ describe('ProfileMenu', () => {
     expect(await screen.findByTestId('admin-access-panel')).toBeTruthy();
   });
 
-  it('opens Send feedback from the avatar menu, for any signed-in role', async () => {
-    useAuthStore.setState({ user: { ...useAuthStore.getState().user!, role: 'viewer', permissions: [] } });
+  it('omits the duplicate Send feedback item from the avatar menu', () => {
     render(<ProfileMenu />);
     fireEvent.click(screen.getByTestId('profile-menu-trigger'));
-    fireEvent.click(screen.getByTestId('profile-send-feedback'));
-    // Loaded on the first open; the menu closes behind it.
-    expect(await screen.findByTestId('feedback-dialog')).toBeTruthy();
-    expect(screen.queryByTestId('profile-menu-dropdown')).toBeNull();
+    expect(screen.queryByTestId('profile-send-feedback')).toBeNull();
   });
 
   it('hides Access control when the signed-in role cannot manage app users', () => {

@@ -25,7 +25,7 @@ export interface Question {
 
 type OpenWorkflow = (document: Record<string, unknown>, connections: ReadonlyArray<{ id: string; name: string }>) => Promise<void>;
 
-const OFF: AssistantStatus = { enabled: false, connectionIds: [], models: [], modes: { fast: '', save: '', deep: '', standard: '' } };
+const OFF: AssistantStatus = { enabled: false, connectionIds: [], models: [], defaultModel: '' };
 
 interface AssistantState {
   status: AssistantStatus;

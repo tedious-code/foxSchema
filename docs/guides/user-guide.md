@@ -1040,17 +1040,8 @@ With SQL in the editor, an empty chat also offers **Explain**, **Fix syntax**,
 **Find problems**, **Make it safer**, **Make it faster** and **Sample data**. They fill
 the message box; you still press **Send**.
 
-**Choose the AI** under the message box. Fox remembers your choice in this browser.
-
-| | |
-| --- | --- |
-| Auto | Fox picks by fixed rules: the Save model for a simple question, the standard one for SQL and errors, Deep think for slow queries and design. In a chat it only goes up |
-| Fastest | Thinks least |
-| Save | The low-cost model |
-| Deep think | Thinks longest and uses the most tokens |
-| A model | Any model of an AI your admin added |
-
-How long it thinks can be set for Claude only; for other AIs a mode just picks the model.
+**Choose the AI model** under the message box. Fox starts new chats on the workspace's
+default model and remembers your chosen model in this browser.
 A chat stays with one company's AI, so rows you allowed for one never go to another:
 start a new chat to change. Under each answer Fox shows the model, the tokens read and
 written, and the seconds it took; the top of the chat shows the total.
@@ -1141,12 +1132,12 @@ the rest.
 5. Only if you want it, turn on **Let workflows send records to the AI**, for the
    [Ask AI step](workflow.md#ask-ai). No one is asked while a workflow runs.
 
-**Providers** shows each AI with the state of its key, its models and the modes that use
-it. **Test** checks that the AI answers, takes the key and lists your models. It asks no
+**Providers** shows each AI with the state of its key and its models.
+**Test** checks that the AI answers, takes the key and lists your models. It asks no
 question, so it costs nothing. Some AIs list their models to anyone; Fox then says that
-the test cannot tell whether the key is right. **Model for each mode** sets what Standard,
-Fastest, Save and Deep think use. Fox never moves a chat to another company's AI, also
-not when its own is not answering.
+the test cannot tell whether the key is right. **Default model** sets the model selected
+by default for new chats and workflow Ask AI steps. Fox never moves a chat to another
+company's AI, also not when its own is not answering.
 
 **Usage and cost** adds up messages and tokens by day (UTC), person and model, for the
 last 7, 30 or 90 days and everyone on this Fox. To see a cost, type in what each model

@@ -11,12 +11,12 @@ import { describe, expect, it } from 'vitest';
 import { hasAccessModel } from './intent.js';
 
 describe('hasAccessModel', () => {
-  it.each(['postgres', 'mysql', 'mariadb', 'sqlserver', 'db2', 'oracle', 'azuresql', 'tidb', 'cockroachdb', 'yugabytedb', 'redshift'])(
+  it.each(['postgres', 'mysql', 'mariadb', 'sqlserver', 'db2', 'oracle', 'azuresql', 'tidb', 'cockroachdb', 'yugabytedb', 'redshift', 'clickhouse'])(
     '%s has its own privilege model',
     (d) => expect(hasAccessModel(d)).toBe(true)
   );
 
-  it.each(['sqlite', 'duckdb', 'clickhouse', 'mongodb', 'redis', ''])('%s falls back', (d) =>
+  it.each(['sqlite', 'duckdb', 'mongodb', 'redis', ''])('%s falls back', (d) =>
     expect(hasAccessModel(d)).toBe(false)
   );
 });

@@ -97,14 +97,11 @@ describe('the reasons this table owns', () => {
    * Deriving the flag and guessing one sentence for all of them regressed this
    * once already: SQLite was told "Fox Schema has no permission builder yet",
    * which implies one could be built. It cannot — SQLite has no grants at all.
-   * The previous test checked ClickHouse only, so the inversion slipped past.
    *
    * Written as a table that must cover every refusing engine, so adding one
    * forces the question rather than inheriting whichever sentence came last.
    */
   const ACCESS_BLAME: Record<string, { names: RegExp; notThe: RegExp }> = {
-    // Fox Schema's gap: ClickHouse really does accept GRANT.
-    clickhouse: { names: /Fox Schema has no permission builder/i, notThe: /ClickHouse has no/i },
     // The engine's own nature: a file's permissions are the access control.
     sqlite: { names: /SQLite has no grants/i, notThe: /Fox Schema has no permission builder/i },
     duckdb: { names: /DuckDB has no grants/i, notThe: /Fox Schema has no permission builder/i },

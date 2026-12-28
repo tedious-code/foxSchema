@@ -75,13 +75,41 @@ function requestLabel(req: PermissionRequest): string {
   return `${verb} ${perms} on ${objectLabel(req)}`;
 }
 
+/** Engines' own names for a privilege, as `privilegeNames` calls it. */
+const SAME_PRIVILEGE: Record<string, string> = {
+  SELECTIN: 'SELECT',
+  INSERTIN: 'INSERT',
+  UPDATEIN: 'UPDATE',
+  DELETEIN: 'DELETE',
+  EXECUTEIN: 'EXECUTE',
+  CREATEIN: 'CREATE',
+  ALTERIN: 'ALTER',
+  DROPIN: 'DROP',
+  'ALTER UPDATE': 'UPDATE',
+  'ALTER DELETE': 'DELETE',
+  'CREATE TABLE': 'CREATE',
+  'CREATE VIEW': 'CREATE',
+  'ALTER COLUMN': 'ALTER',
+  'ALTER INDEX': 'ALTER',
+  'ALTER CONSTRAINT': 'ALTER',
+  'ALTER TTL': 'ALTER',
+  'ALTER SETTINGS': 'ALTER',
+  'DROP TABLE': 'DROP',
+  'DROP VIEW': 'DROP',
+};
+
+function privilegeName(privilege: string): string {
+  const name = (privilege || '').trim().toUpperCase();
+  return SAME_PRIVILEGE[name] ?? name;
+}
+
 function catalogKey(p: DbPrivilege): string {
   return [
     norm(p.grantee),
-    (p.privilege || '').trim().toUpperCase(),
+    privilegeName(p.privilege),
     (p.objectType || '').trim().toUpperCase(),
     norm(p.objectSchema ?? ''),
-    norm(p.objectName ?? ''),
+    norm(p.objectName ?? '') + (p.columnName ? ` (${norm(p.columnName)})` : ''),
     p.state === 'deny' ? 'deny' : 'grant',
   ].join('|');
 }
@@ -110,8 +138,10 @@ function requestKeys(req: PermissionRequest): string[] {
     );
   }
   if (scope.type === 'columns') {
-    return privs.map((priv) =>
-      [grantee, priv, 'TABLE', norm(scope.schema), norm(scope.table), state].join('|')
+    return scope.columns.flatMap((column) =>
+      privs.map((priv) =>
+        [grantee, priv, 'COLUMN', norm(scope.schema), `${norm(scope.table)} (${norm(column)})`, state].join('|')
+      )
     );
   }
   if (scope.type === 'sequences') {
@@ -140,6 +170,29 @@ function schemaDesireCoversTable(req: PermissionRequest, priv: DbPrivilege): boo
   if (norm(priv.objectSchema ?? '') !== norm(req.scope.schema)) return false;
   const want = new Set(privilegeNames(req.permissions));
   return want.has((priv.privilege || '').trim().toUpperCase());
+}
+
+/**
+ * The catalog's own way of naming a database-wide grant: MySQL and ClickHouse
+ * list `db.*` as a schema, SQL Server and Db2 name no database at all because
+ * the connection is already in it.
+ */
+function wholeDatabaseRow(
+  req: PermissionRequest,
+  key: string,
+  catalog: ReadonlyMap<string, DbPrivilege>,
+  expected: Map<string, PermissionRequest>
+): DbPrivilege | undefined {
+  if (req.scope.type !== 'database') return undefined;
+  const [grantee, privilege, , , database, state] = key.split('|');
+  for (const place of [`DATABASE||`, `SCHEMA|${database}|`]) {
+    const other = [grantee, privilege, place, state].join('|');
+    const row = catalog.get(other);
+    if (!row) continue;
+    expected.set(other, req);
+    return row;
+  }
+  return undefined;
 }
 
 function principalPrivileges(
@@ -171,7 +224,7 @@ export function diffAccessDesired(
     if (req.action === 'revoke') continue;
     for (const key of requestKeys(req)) {
       expected.set(key, req);
-      const live = catalog.get(key);
+      const live = catalog.get(key) ?? wholeDatabaseRow(req, key, catalog, expected);
       if (live) {
         const matched =
           req.action === 'deny' ? live.state === 'deny' : live.state !== 'deny';
@@ -252,7 +305,9 @@ export function buildAccessReconciliationSql(
         action: 'revoke',
         permissions: permissionsForPrivilege(p.privilege),
         scope:
-          p.objectName && p.objectSchema
+          p.columnName && p.objectName && p.objectSchema
+            ? { type: 'columns', schema: p.objectSchema, table: p.objectName, columns: [p.columnName] }
+            : p.objectName && p.objectSchema
             ? {
                 type: 'tables',
                 schema: p.objectSchema,

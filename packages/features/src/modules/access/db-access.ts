@@ -76,6 +76,8 @@ export interface DbPrivilege {
   objectType: DbPrivilegeObjectType;
   objectSchema: string | null;
   objectName: string | null;
+  /** The one column a COLUMN row is about; `objectName` is its table. */
+  columnName?: string;
   grantable: boolean;
   grantor: string | null;
   /** SQL Server DENY vs GRANT. Null on engines without DENY. */
@@ -86,6 +88,12 @@ export interface DbPrivilege {
    * fixed role confers without any row saying so (SQL Server `db_owner`).
    */
   source?: 'derived' | 'implied';
+  /**
+   * With `state: 'deny'`: takes a part back out of this grantee's own wider
+   * grant (ClickHouse partial revoke). Unlike a DENY, the same access held
+   * through another role still counts.
+   */
+  exception?: true;
 }
 
 export interface DbAccessGrantArgs {
@@ -95,6 +103,8 @@ export interface DbAccessGrantArgs {
   objectType: DbPrivilegeObjectType | string;
   objectSchema?: string | null;
   objectName?: string | null;
+  /** With `objectType: 'COLUMN'`: the column. */
+  columnName?: string | null;
   grantee: string;
   granteeKind?: DbPrincipalKind;
   withGrantOption?: boolean;
@@ -290,14 +300,18 @@ export function buildDbAccessPrivilegeQueries(opts: {
         mysqlPrivilegesQuery({ schemaFilter: filter, global: true, roles: fam, routines: !tidb, grantTables: tidb }),
         mysqlPrivilegesQuery({ schemaFilter: filter, global: true, roles: null }),
         mysqlPrivilegesQuery({ schemaFilter: filter, global: false, roles: null }),
-      ].map((sql) => ({ sql, params: filter ? [schema, schema] : [] }));
+      ].map((sql) => ({ sql, params: filter ? [schema, schema, schema] : [] }));
     return schema ? [...ladder(true), ...ladder(false)] : ladder(false);
   }
   if (fam === 'sqlserver') return [{ sql: MSSQL_PRIVILEGES, params: [] }];
   if (fam === 'oracle') {
     return [{ sql: ORACLE_PRIVILEGES_DBA, params: [] }, { sql: ORACLE_PRIVILEGES_ALL, params: [] }];
   }
-  if (fam === 'db2') return [{ sql: DB2_PRIVILEGES, params: [] }];
+  if (fam === 'db2') {
+    // SELECTIN and its kin are columns of SCHEMAAUTH from 11.5 on; an older
+    // server answers the second form, without schema-wide grants.
+    return [{ sql: DB2_PRIVILEGES, params: [] }, { sql: DB2_PRIVILEGES_BASE, params: [] }];
+  }
   if (fam === 'clickhouse') return [{ sql: CLICKHOUSE_PRIVILEGES, params: [] }];
   return [{ sql: GENERIC_PRIVILEGES, params: [] }];
 }
@@ -330,15 +344,20 @@ export function normalizeDbPrivileges(rows: ReadonlyArray<Record<string, unknown
     const privilege = asString(pick(row, 'privilege', 'privilege_type', 'permission_name', 'access_type', 'granted_role'));
     if (!grantee || !privilege) continue;
     const stateRaw = asString(pick(row, 'state', 'state_desc')).toLowerCase();
+    const objectType = normalizeObjectType(pick(row, 'object_type', 'class_desc', 'objecttype'));
+    // The queries name a column the way GRANT does: `SELECT (id)`.
+    const onColumn = objectType === 'COLUMN' ? /^(.+?) \((.+)\)$/.exec(privilege) : null;
     out.push({
       grantee,
-      privilege,
-      objectType: normalizeObjectType(pick(row, 'object_type', 'class_desc', 'objecttype')),
+      privilege: onColumn ? onColumn[1]! : privilege,
+      ...(onColumn ? { columnName: onColumn[2]! } : {}),
+      objectType,
       objectSchema: emptyToNull(asString(pick(row, 'object_schema', 'table_schema', 'owner', 'database', 'tabschema'))),
       objectName: emptyToNull(asString(pick(row, 'object_name', 'table_name', 'tabname', 'table'))),
       grantable: asBool(pick(row, 'grantable', 'is_grantable', 'grant_option', 'admin_option')) === true,
       grantor: emptyToNull(stripQuotes(asString(pick(row, 'grantor')))),
-      state: stateRaw.includes('deny') ? 'deny' : stateRaw ? 'grant' : null,
+      state: stateRaw.includes('deny') || stateRaw === 'except' ? 'deny' : stateRaw ? 'grant' : null,
+      ...(stateRaw === 'except' ? { exception: true as const } : {}),
     });
   }
   return out;
@@ -590,8 +609,17 @@ export function buildGrantRevokeSql(args: DbAccessGrantArgs): { sql: string } | 
   const ident = (name: string) => quoteSqlIdentifier(name, args.dialect);
   const granteeSql = formatDbGrantee(args.dialect, grantee, args.granteeKind ?? 'user');
   const objectSql = qualifyObject(args.dialect, objectType, args.objectSchema, args.objectName);
-  const privSql = privilegeSql(fam, privilege);
   const action = args.action === 'grant' ? 'grant' : 'revoke';
+  const column = objectType === 'COLUMN' ? (args.columnName ?? '').trim() : '';
+  if (objectType === 'COLUMN' && !column) return { error: 'column name is required.' };
+  if (column && action === 'revoke' && (fam === 'oracle' || fam === 'db2')) {
+    // Both refuse a column list here (ORA-01750, SQL0104N): the statement
+    // that works takes the privilege off the whole table, so say so.
+    return {
+      error: `${fam === 'oracle' ? 'Oracle' : 'Db2'} cannot revoke one column. Revoke ${privilege.toUpperCase()} on the whole table, then grant back the columns to keep.`,
+    };
+  }
+  const privSql = privilegeSql(fam, privilege) + (column ? ` (${ident(column)})` : '');
   const grantOption = action === 'grant' && args.withGrantOption ? grantOptionClause(fam) : '';
   /** The schema or database being addressed, for the clauses that name one. */
   const namedObject = () => ident(args.objectName || args.objectSchema || '');
@@ -898,6 +926,10 @@ LEFT JOIN information_schema.routines r
  AND r.specific_name = g.specific_name
 WHERE g.routine_schema NOT IN ('pg_catalog', 'information_schema')`;
 
+/*
+ * table_privileges, not role_table_grants: the second leaves out grants to
+ * PUBLIC, so a table everyone could read was shown as one nobody could.
+ */
 const PG_PRIVILEGES = `
 SELECT grantee,
        privilege_type AS privilege,
@@ -906,8 +938,22 @@ SELECT grantee,
        table_name AS object_name,
        CASE WHEN is_grantable = 'YES' THEN 1 ELSE 0 END AS grantable,
        grantor
-FROM information_schema.role_table_grants
+FROM information_schema.table_privileges
 WHERE table_schema NOT IN ('pg_catalog', 'information_schema')
+UNION ALL
+SELECT CASE WHEN x.grantee = 0 THEN 'PUBLIC' ELSE pg_get_userbyid(x.grantee) END,
+       x.privilege_type || ' (' || a.attname || ')',
+       'COLUMN',
+       n.nspname,
+       c.relname,
+       CASE WHEN x.is_grantable THEN 1 ELSE 0 END,
+       pg_get_userbyid(x.grantor)
+FROM pg_attribute a
+JOIN pg_class c ON c.oid = a.attrelid
+JOIN pg_namespace n ON n.oid = c.relnamespace
+CROSS JOIN LATERAL aclexplode(a.attacl) x
+WHERE a.attacl IS NOT NULL AND NOT a.attisdropped
+  AND n.nspname NOT IN ('pg_catalog', 'information_schema')
 UNION ALL
 SELECT CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE pg_get_userbyid(a.grantee) END,
        a.privilege_type,
@@ -954,7 +1000,7 @@ SELECT grantee,
        table_name AS object_name,
        CASE WHEN is_grantable = 'YES' THEN 1 ELSE 0 END AS grantable,
        grantor
-FROM information_schema.role_table_grants
+FROM information_schema.table_privileges
 WHERE table_schema NOT IN ('pg_catalog', 'information_schema')
 UNION ALL
 SELECT grantee,
@@ -1081,6 +1127,14 @@ FROM information_schema.TABLE_PRIVILEGES${inSchema}`,
        CASE WHEN IS_GRANTABLE = 'YES' THEN 1 ELSE 0 END,
        NULL
 FROM information_schema.SCHEMA_PRIVILEGES${inSchema}`,
+    `SELECT GRANTEE,
+       CONCAT(PRIVILEGE_TYPE, ' (', COLUMN_NAME, ')'),
+       'COLUMN',
+       TABLE_SCHEMA,
+       TABLE_NAME,
+       CASE WHEN IS_GRANTABLE = 'YES' THEN 1 ELSE 0 END,
+       NULL
+FROM information_schema.COLUMN_PRIVILEGES${inSchema}`,
   ];
   if (opts.global) {
     parts.push(`SELECT GRANTEE,
@@ -1176,6 +1230,15 @@ JOIN (${names(MYSQL_TABLE_PRIVILEGES)}) p ON FIND_IN_SET(p.name, t.Table_priv) >
        NULL
 FROM mysql.db d
 JOIN (${names(MYSQL_DB_PRIVILEGE_COLUMNS.map(([n]) => n))}) p ON ${dbColumn} = 'Y'${schemaFilter ? '\nWHERE d.DB = ?' : ''}`,
+    `SELECT CONCAT('''', c.User, '''@''', c.Host, ''''),
+       CONCAT(UPPER(p.name), ' (', c.Column_name, ')') COLLATE utf8mb4_bin,
+       'COLUMN',
+       c.Db,
+       c.Table_name,
+       0,
+       NULL
+FROM mysql.columns_priv c
+JOIN (${names(['Select', 'Insert', 'Update', 'References'])}) p ON FIND_IN_SET(p.name, c.Column_priv) > 0${schemaFilter ? '\nWHERE c.Db = ?' : ''}`,
   ];
 }
 
@@ -1246,12 +1309,25 @@ ORDER BY CASE WHEN dp.type IN ('R', 'A', 'G') THEN 0 ELSE 1 END, dp.name
  * database's. A database on the server default, SQL_Latin1_General_CP1_CI_AS,
  * failed the UNION with a collation conflict, so no privileges were read at all.
  */
+/*
+ * `major_id` is an object id only for class 1. Read as one for a schema grant
+ * it named nothing, so "SELECT on schema sales" reached the screens with no
+ * schema and counted for no table; for a permission on a user or a type
+ * (class 4, 6 …) CONTROL looked like CONTROL of the whole database.
+ */
 const MSSQL_PRIVILEGES = `
 SELECT dp.name AS grantee,
-       p.permission_name COLLATE DATABASE_DEFAULT AS privilege,
-       p.class_desc COLLATE DATABASE_DEFAULT AS object_type,
-       OBJECT_SCHEMA_NAME(p.major_id) AS object_schema,
-       OBJECT_NAME(p.major_id) AS object_name,
+       p.permission_name COLLATE DATABASE_DEFAULT
+         + CASE WHEN p.class = 1 AND p.minor_id > 0
+                THEN ' (' + COL_NAME(p.major_id, p.minor_id) COLLATE DATABASE_DEFAULT + ')' ELSE '' END AS privilege,
+       CASE WHEN p.class = 1 AND p.minor_id > 0 THEN 'COLUMN'
+            WHEN p.class = 1 THEN 'TABLE'
+            WHEN p.class = 0 THEN 'DATABASE'
+            WHEN p.class = 3 THEN 'SCHEMA'
+            ELSE 'OTHER' END AS object_type,
+       CASE WHEN p.class = 1 THEN OBJECT_SCHEMA_NAME(p.major_id)
+            WHEN p.class = 3 THEN SCHEMA_NAME(p.major_id) END AS object_schema,
+       CASE WHEN p.class = 1 THEN OBJECT_NAME(p.major_id) END AS object_name,
        CASE WHEN p.state = 'W' THEN 1 ELSE 0 END AS grantable,
        gp.name AS grantor,
        p.state_desc COLLATE DATABASE_DEFAULT AS state
@@ -1296,6 +1372,10 @@ const ORACLE_PRIVILEGES_DBA = `
 SELECT GRANTEE, PRIVILEGE, 'TABLE' AS object_type, OWNER AS object_schema, TABLE_NAME AS object_name,
        CASE WHEN GRANTABLE = 'YES' THEN 1 ELSE 0 END AS grantable, GRANTOR
 FROM DBA_TAB_PRIVS
+UNION ALL
+SELECT GRANTEE, PRIVILEGE || ' (' || COLUMN_NAME || ')', 'COLUMN', OWNER, TABLE_NAME,
+       CASE WHEN GRANTABLE = 'YES' THEN 1 ELSE 0 END, GRANTOR
+FROM DBA_COL_PRIVS
 UNION ALL
 SELECT GRANTEE, GRANTED_ROLE, 'ROLE', NULL, GRANTED_ROLE,
        CASE WHEN ADMIN_OPTION = 'YES' THEN 1 ELSE 0 END, NULL
@@ -1396,7 +1476,7 @@ WHERE R.ROLENAME NOT LIKE 'SYS%'
 ORDER BY R.ROLENAME
 `.trim();
 
-const DB2_PRIVILEGES = `
+const DB2_PRIVILEGES_BASE = `
 SELECT TRIM(GRANTEE) AS grantee, 'CONNECT' AS privilege, 'DATABASE' AS object_type,
        NULL AS object_schema, NULL AS object_name,
        CASE WHEN CONNECTAUTH = 'G' THEN 1 ELSE 0 END AS grantable, TRIM(GRANTOR) AS grantor
@@ -1431,7 +1511,34 @@ UNION ALL
 SELECT TRIM(GRANTEE), TRIM(ROLENAME), 'ROLE', NULL, TRIM(ROLENAME), 0, NULL
 FROM SYSCAT.ROLEAUTH
 WHERE ROLENAME NOT LIKE 'SYS%'
+UNION ALL
+SELECT TRIM(GRANTEE), 'CONTROL', 'TABLE', TRIM(TABSCHEMA), TRIM(TABNAME), 0, TRIM(GRANTOR)
+FROM SYSCAT.TABAUTH WHERE CONTROLAUTH = 'Y'
+UNION ALL
+SELECT TRIM(GRANTEE), 'DBADM', 'DATABASE', NULL, NULL, 0, TRIM(GRANTOR)
+FROM SYSCAT.DBAUTH WHERE DBADMAUTH = 'Y'
+UNION ALL
+SELECT TRIM(GRANTEE), 'DATAACCESS', 'DATABASE', NULL, NULL, 0, TRIM(GRANTOR)
+FROM SYSCAT.DBAUTH WHERE DATAACCESSAUTH = 'Y'
+UNION ALL
+SELECT TRIM(GRANTEE), CASE PRIVTYPE WHEN 'U' THEN 'UPDATE' ELSE 'REFERENCES' END || ' (' || COLNAME || ')',
+       'COLUMN', TRIM(TABSCHEMA), TRIM(TABNAME),
+       CASE WHEN GRANTABLE = 'G' THEN 1 ELSE 0 END, TRIM(GRANTOR)
+FROM SYSCAT.COLAUTH
 `.trim();
+
+/**
+ * Plus the schema-wide grants. `GRANT SELECTIN ON SCHEMA` is what the builder
+ * writes for "read everything in this schema", and nothing read it back.
+ */
+const DB2_PRIVILEGES = [
+  DB2_PRIVILEGES_BASE,
+  ...['SELECTIN', 'INSERTIN', 'UPDATEIN', 'DELETEIN', 'EXECUTEIN', 'CREATEIN', 'ALTERIN', 'DROPIN'].map(
+    (p) => `SELECT TRIM(GRANTEE), '${p}', 'SCHEMA', TRIM(SCHEMANAME), NULL,
+       CASE WHEN ${p}AUTH = 'G' THEN 1 ELSE 0 END, TRIM(GRANTOR)
+FROM SYSCAT.SCHEMAAUTH WHERE ${p}AUTH IN ('Y', 'G')`
+  ),
+].join('\nUNION ALL\n');
 
 /**
  * Memberships live in system.role_grants, which the first version never read,
@@ -1470,15 +1577,18 @@ SELECT name, 'role', 0, '', '' FROM system.roles
  * A grant with no database is `ON *.*`. The NULL used to fall through the
  * `database != ''` test to 'SYSTEM', so every instance-wide grant read as a
  * system authority. Role memberships come from system.role_grants.
+ * `REVOKE … ON db.t` after `GRANT … ON db.*` is kept as a row of its own
+ * (is_partial_revoke), which was read as a second grant.
  */
 const CLICKHOUSE_PRIVILEGES = `
 SELECT ifNull(user_name, role_name) AS grantee,
-       toString(access_type) AS privilege,
-       multiIf(ifNull(table, '') != '', 'TABLE', ifNull(database, '') != '', 'SCHEMA', 'GLOBAL') AS object_type,
+       concat(toString(access_type), if(ifNull(column, '') != '', concat(' (', ifNull(column, ''), ')'), '')) AS privilege,
+       multiIf(ifNull(column, '') != '', 'COLUMN', ifNull(table, '') != '', 'TABLE', ifNull(database, '') != '', 'SCHEMA', 'GLOBAL') AS object_type,
        nullIf(ifNull(database, ''), '') AS object_schema,
        nullIf(ifNull(table, ''), '') AS object_name,
        grant_option AS grantable,
-       NULL AS grantor
+       NULL AS grantor,
+       if(is_partial_revoke, 'EXCEPT', 'GRANT') AS state
 FROM system.grants
 UNION ALL
 SELECT ifNull(user_name, role_name),
@@ -1487,7 +1597,8 @@ SELECT ifNull(user_name, role_name),
        NULL,
        granted_role_name,
        with_admin_option,
-       NULL
+       NULL,
+       'GRANT'
 FROM system.role_grants
 `.trim();
 

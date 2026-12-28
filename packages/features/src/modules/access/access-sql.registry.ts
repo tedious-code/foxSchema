@@ -15,6 +15,7 @@ import { oracleAccessSql } from '../../providers/oracle/oracle.access-sql.js';
 import { db2AccessSql } from '../../providers/db2/db2.access-sql.js';
 import { cockroachDbAccessSql } from '../../providers/cockroachDb/cockroachdb.access-sql.js';
 import { yugabyteDbAccessSql } from '../../providers/yugabyteDb/yugabytedb.access-sql.js';
+import { clickHouseAccessSql } from '../../providers/clickHouse/clickhouse.access-sql.js';
 import { tiDbAccessSql } from '../../providers/tiDb/tidb.access-sql.js';
 
 /** Maps a dialect name (case-insensitive) to its GRANT/REVOKE strategy. */
@@ -31,11 +32,12 @@ export const ACCESS_SQL_MAP: Record<string, AccessSqlDialect> = {
   azuresql: azureSqlAccessSql,
   oracle: oracleAccessSql,
   db2: db2AccessSql,
+  clickhouse: clickHouseAccessSql,
 };
 
 /**
  * Resolve GRANT/REVOKE SQL for a dialect id.
- * Unregistered engines (ClickHouse, SQLite, …) use PostgreSQL syntax; the
+ * Unregistered engines (SQLite, …) use PostgreSQL syntax; the
  * facade warning tells the reader to check it.
  */
 export function resolveAccessSql(dialect: string): AccessSqlDialect {

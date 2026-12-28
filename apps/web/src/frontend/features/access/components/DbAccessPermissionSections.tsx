@@ -241,7 +241,8 @@ export const DbAccessPermissionSections: React.FC<Props> = ({
   const privsForObject = (schema: string, name: string): AccessPermission[] => {
     const found = new Set<AccessPermission>();
     for (const p of privileges) {
-      if (p.objectType === 'ROLE') continue;
+      // A column grant is not the table's.
+      if (p.objectType === 'ROLE' || p.objectType === 'COLUMN') continue;
       const schemaMatch =
         !p.objectSchema || !schema || p.objectSchema.toLowerCase() === schema.toLowerCase();
       const nameMatch = (p.objectName ?? '').toLowerCase() === name.toLowerCase();

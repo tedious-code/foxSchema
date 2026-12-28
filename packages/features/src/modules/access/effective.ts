@@ -49,6 +49,8 @@ export interface EffectiveObject {
   objectType: DbPrivilegeObjectType;
   schema: string | null;
   name: string | null;
+  /** Set when the grant is on this one column of `name`, not the whole table. */
+  column?: string;
   permissions: EffectiveEntry[];
 }
 
@@ -88,6 +90,39 @@ const PRIVILEGE_TO_PERMISSIONS: Record<string, AccessPermission[]> = {
   INDEX: ['alter-object'],
   TRIGGER: ['alter-object'],
   TRUNCATE: ['delete'],
+  // Oracle: READ is SELECT without row locks; the ANY forms reach every schema
+  // but the server's own.
+  READ: ['read'],
+  'SELECT ANY TABLE': ['read'],
+  'READ ANY TABLE': ['read'],
+  'INSERT ANY TABLE': ['insert'],
+  'UPDATE ANY TABLE': ['update'],
+  'DELETE ANY TABLE': ['delete'],
+  'ALTER ANY TABLE': ['alter-object'],
+  'DROP ANY TABLE': ['drop-object'],
+  'CREATE ANY TABLE': ['create-object'],
+  'EXECUTE ANY PROCEDURE': ['execute-function', 'execute-procedure'],
+  // Db2's schema-wide forms and its data authority.
+  SELECTIN: ['read'],
+  INSERTIN: ['insert'],
+  UPDATEIN: ['update'],
+  DELETEIN: ['delete'],
+  EXECUTEIN: ['execute-function', 'execute-procedure'],
+  CREATETAB: ['create-object'],
+  DATAACCESS: ['read', 'insert', 'update', 'delete', 'execute-function', 'execute-procedure'],
+  'CREATE TABLE': ['create-object'],
+  'CREATE VIEW': ['create-object'],
+  // ClickHouse changes rows with ALTER TABLE … UPDATE/DELETE.
+  'ALTER UPDATE': ['update'],
+  'ALTER DELETE': ['delete'],
+  'ALTER TABLE': ['alter-object', 'update', 'delete'],
+  'ALTER COLUMN': ['alter-object'],
+  'ALTER INDEX': ['alter-object'],
+  'ALTER CONSTRAINT': ['alter-object'],
+  'ALTER TTL': ['alter-object'],
+  'ALTER SETTINGS': ['alter-object'],
+  'DROP TABLE': ['drop-object'],
+  'DROP VIEW': ['drop-object'],
 };
 
 /** Privileges that confer everything — spelled differently per engine. */
@@ -146,8 +181,70 @@ export function resolveRoleChain(
 }
 
 function objectKey(p: DbPrivilege): string {
-  return `${p.objectType}\u0000${p.objectSchema ?? ''}\u0000${p.objectName ?? ''}`;
+  return `${p.objectType}\u0000${p.objectSchema ?? ''}\u0000${p.objectName ?? ''}\u0000${p.columnName ?? ''}`;
 }
+
+/** The place a grant or an object is about. */
+type Place = Pick<DbPrivilege, 'objectType' | 'objectSchema' | 'objectName' | 'columnName'>;
+
+/** Schemas the server keeps for itself; Oracle's ANY privileges stop at them. */
+const SERVER_SCHEMAS = new Set(['sys', 'information_schema', 'pg_catalog']);
+
+/** Does something said about `outer` also hold for `inner`, which is inside it or is it? */
+function covers(outer: Place, inner: Place, privilege = ''): boolean {
+  const same = (a: string | null | undefined, b: string | null | undefined) => key(a ?? '') === key(b ?? '');
+  switch (outer.objectType) {
+    case 'GLOBAL':
+      return true;
+    case 'DATABASE':
+      return inner.objectType !== 'GLOBAL';
+    case 'SYSTEM':
+      return / ANY /i.test(privilege) && !SERVER_SCHEMAS.has(key(inner.objectSchema ?? ''));
+    case 'SCHEMA':
+      return (
+        !!inner.objectSchema &&
+        same(outer.objectSchema ?? outer.objectName, inner.objectSchema) &&
+        inner.objectType !== 'DATABASE'
+      );
+    case 'COLUMN':
+      return (
+        inner.objectType === 'COLUMN' &&
+        same(outer.objectSchema, inner.objectSchema) &&
+        same(outer.objectName, inner.objectName) &&
+        same(outer.columnName, inner.columnName)
+      );
+    default:
+      return (
+        (outer.objectType === inner.objectType || (outer.objectType === 'TABLE' && inner.objectType === 'COLUMN')) &&
+        same(outer.objectSchema, inner.objectSchema) &&
+        same(outer.objectName, inner.objectName)
+      );
+  }
+}
+
+/**
+ * Is this grant of `permission` on `place` taken away again?
+ *
+ * A DENY said about anything `place` is inside counts, not only one on `place`
+ * itself: SQL Server refuses a table read when the schema is denied. An
+ * `exception` only cuts into its own holder's grants.
+ */
+function isDenied(
+  place: Place,
+  permission: AccessPermission,
+  grantee: string,
+  denials: readonly DbPrivilege[]
+): boolean {
+  return denials.some(
+    (d) =>
+      (!d.exception || key(d.grantee) === key(grantee)) &&
+      permissionsForPrivilege(d.privilege).includes(permission) &&
+      covers(d, place, d.privilege)
+  );
+}
+
+/** What everyone holds: PUBLIC in Postgres, Oracle and Db2, `public` in SQL Server. */
+const EVERYONE = 'public';
 
 export interface ResolveEffectiveOptions {
   principal: string;
@@ -177,7 +274,6 @@ export function resolveEffectiveAccess(opts: ResolveEffectiveOptions): Effective
 
   const schemaFilter = opts.schema ? key(opts.schema) : null;
   const byObject = new Map<string, EffectiveObject>();
-  const denials = new Map<string, Set<AccessPermission>>();
 
   const relevant = privileges.filter((p) => {
     if (!holders.has(key(p.grantee))) return false;
@@ -185,13 +281,12 @@ export function resolveEffectiveAccess(opts: ResolveEffectiveOptions): Effective
     return true;
   });
 
-  // Denials first: a later grant must not overwrite a deny recorded after it.
-  for (const priv of relevant) {
-    if (priv.state !== 'deny') continue;
-    const set = denials.get(objectKey(priv)) ?? new Set<AccessPermission>();
-    for (const perm of permissionsForPrivilege(priv.privilege)) set.add(perm);
-    denials.set(objectKey(priv), set);
-  }
+  const superuser = principals.find((p) => key(p.name) === key(principal))?.superuser === true;
+  // Collected first: a later grant must not overwrite a deny recorded after it.
+  // Everyone's denials count too, and none binds a superuser.
+  const denials = superuser
+    ? []
+    : privileges.filter((p) => p.state === 'deny' && (holders.has(key(p.grantee)) || key(p.grantee) === EVERYONE));
 
   for (const priv of relevant) {
     const perms = permissionsForPrivilege(priv.privilege);
@@ -204,6 +299,7 @@ export function resolveEffectiveAccess(opts: ResolveEffectiveOptions): Effective
         objectType: priv.objectType,
         schema: priv.objectSchema,
         name: priv.objectName,
+        ...(priv.columnName ? { column: priv.columnName } : {}),
         permissions: ACCESS_PERMISSIONS.map((permission) => ({
           permission,
           granted: false,
@@ -214,13 +310,15 @@ export function resolveEffectiveAccess(opts: ResolveEffectiveOptions): Effective
     }
 
     const chain = holders.get(key(priv.grantee)) ?? [];
-    const denied = denials.get(k);
 
     for (const perm of perms) {
       const slot = entry.permissions.find((e) => e.permission === perm);
       if (!slot) continue;
-      if (denied?.has(perm)) {
-        slot.granted = false;
+      if (isDenied(priv, perm, priv.grantee, denials)) {
+        // An exception leaves the same access through another role standing.
+        if (denials.some((d) => !d.exception && permissionsForPrivilege(d.privilege).includes(perm) && covers(d, priv, d.privilege))) {
+          slot.granted = false;
+        }
         if (!slot.sources.some((s) => s.kind === 'denied')) {
           slot.sources.push({
             kind: 'denied',
@@ -249,6 +347,19 @@ export function resolveEffectiveAccess(opts: ResolveEffectiveOptions): Effective
     return s !== 0 ? s : (a.name ?? '').localeCompare(b.name ?? '');
   });
 
+  // What everyone may do is this principal's too. Counted, not listed: Oracle
+  // grants PUBLIC thousands of its own objects, which would bury the rest.
+  const everyone = privileges.filter(
+    (p) =>
+      key(p.grantee) === EVERYONE &&
+      !holders.has(EVERYONE) &&
+      p.state !== 'deny' &&
+      p.objectName &&
+      !SERVER_SCHEMAS.has(key(p.objectSchema ?? '')) &&
+      (!schemaFilter || key(p.objectSchema ?? '') === schemaFilter) &&
+      permissionsForPrivilege(p.privilege).length > 0
+  );
+
   // Summary is a union: holding a permission anywhere counts, which is the
   // question the header tiles answer ("can this principal read at all?").
   const summary: EffectiveEntry[] = ACCESS_PERMISSIONS.map((permission) => {
@@ -271,8 +382,11 @@ export function resolveEffectiveAccess(opts: ResolveEffectiveOptions): Effective
     inheritedRoles,
     objects,
     summary,
-    findings: buildFindings(summary, objects, inheritedRoles),
-    warnings: buildWarnings(objects),
+    findings: [
+      ...(superuser ? ['Superuser: the server skips every permission check for this account, so the grants listed do not limit it.'] : []),
+      ...buildFindings(summary, objects, inheritedRoles),
+    ],
+    warnings: [...buildWarnings(objects), ...everyoneWarning(everyone)],
   };
 }
 
@@ -286,7 +400,19 @@ function buildFindings(
   const writes = (['insert', 'update', 'delete'] as const).filter(has);
 
   if (has('read')) {
-    out.push(`Can read ${objects.length} object${objects.length === 1 ? '' : 's'}.`);
+    // Per place it was granted: a schema is not one object, and holding only
+    // UPDATE on a table is not reading it.
+    const readable = objects.filter((o) => o.permissions.some((p) => p.permission === 'read' && p.granted));
+    const wide = readable.filter((o) => CONTAINERS.has(o.objectType)).length;
+    const named = new Set(
+      readable.filter((o) => !CONTAINERS.has(o.objectType)).map((o) => key(`${o.schema}.${o.name}`))
+    ).size;
+    const count = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
+    out.push(
+      wide === 0
+        ? `Can read ${count(named, 'object')}.`
+        : `Can read whole schemas or databases (${count(wide, 'grant')})${named > 0 ? `, and ${count(named, 'object')} granted by name` : ''}.`
+    );
   }
   out.push(
     writes.length === 0
@@ -320,6 +446,16 @@ function buildWarnings(objects: readonly EffectiveObject[]): string[] {
     out.push('Schema-level grants also cover objects created later, which are not listed here.');
   }
   return out;
+}
+
+/** What this principal can also do because everyone can. */
+function everyoneWarning(rows: readonly DbPrivilege[]): string[] {
+  const names = [...new Set(rows.map((p) => [p.objectSchema, p.objectName].filter(Boolean).join('.')))];
+  if (names.length === 0) return [];
+  const shown = names.slice(0, 3).join(', ');
+  return [
+    `Everyone, this account included, also has access to ${names.length} object${names.length === 1 ? '' : 's'} through PUBLIC: ${shown}${names.length > 3 ? ', …' : ''}. These are not listed here.`,
+  ];
 }
 
 // --- Access Report ----------------------------------------------------------
@@ -389,7 +525,8 @@ export function buildAccessReport(opts: {
       privileges,
       schema: opts.schema,
     });
-    const { accessType, risk } = classify(effective);
+    const { accessType, risk } =
+      p.superuser === true ? ({ accessType: 'Full Access', risk: 'critical' } as const) : classify(effective);
     // A principal with nothing is noise in a review table.
     if (accessType === 'None' && effective.objects.length === 0) continue;
 
@@ -406,7 +543,13 @@ export function buildAccessReport(opts: {
       objectCount: effective.objects.length,
     });
 
-    if (accessType === 'Full Access') {
+    if (p.superuser === true) {
+      findings.push({
+        severity: 'critical',
+        principal: p.name,
+        message: `${p.name} is a superuser: the server skips every permission check for it.`,
+      });
+    } else if (accessType === 'Full Access') {
       findings.push({
         severity: 'critical',
         principal: p.name,
@@ -455,9 +598,21 @@ export function buildAccessReport(opts: {
   };
 }
 
+/** What can be done to a table's rows, and to a routine. */
+const DATA: ReadonlySet<AccessPermission> = new Set<AccessPermission>(['read', 'insert', 'update', 'delete']);
+const RUN: ReadonlySet<AccessPermission> = new Set<AccessPermission>(['execute-function', 'execute-procedure']);
+
+/** Rows whose `objectName` is not an object in a schema. */
+const CONTAINERS: ReadonlySet<DbPrivilegeObjectType> = new Set<DbPrivilegeObjectType>(['ROLE', 'DATABASE', 'SCHEMA', 'GLOBAL', 'SYSTEM']);
+
 /**
  * Who can reach one object — the inverse question, and the one a reviewer asks
  * when something looks exposed.
+ *
+ * Every grant that covers the object counts: on the table, on its schema or
+ * database, on the whole server, to everyone through PUBLIC, and none at all
+ * for a superuser. Matching the table's own rows alone answered "nobody" for a
+ * table a whole role could read through its schema.
  */
 export function principalsWithAccessTo(opts: {
   principals: readonly DbPrincipal[];
@@ -465,20 +620,51 @@ export function principalsWithAccessTo(opts: {
   schema: string | null;
   object: string;
 }): Array<{ principal: string; kind: DbPrincipal['kind']; permissions: AccessPermission[] }> {
+  // Which kind of object it is, as the grants on it say; a table if none does.
+  const own = opts.privileges.filter(
+    (p) =>
+      p.objectName &&
+      key(p.objectName) === key(opts.object) &&
+      (!opts.schema || !p.objectSchema || key(p.objectSchema) === key(opts.schema)) &&
+      !CONTAINERS.has(p.objectType)
+  );
+  // With no schema given, one table per schema that names it in a grant.
+  const schemas = opts.schema
+    ? [opts.schema]
+    : [
+        ...new Set(own.map((p) => p.objectSchema ?? '')),
+      ];
+  const kinds = new Set(own.map((p) => (p.objectType === 'COLUMN' ? 'TABLE' : p.objectType)));
+  // SQL Server and Oracle list a procedure's grants like a table's.
+  const runs = own.some((p) => /^EXECUTE$/i.test(p.privilege.trim()));
+  const possible = ACCESS_PERMISSIONS.filter((perm) =>
+    perm === 'alter-object' || perm === 'drop-object' ? true : (runs ? RUN : DATA).has(perm)
+  );
+  const places = (schemas.length > 0 ? schemas : ['']).flatMap((schema) =>
+    [...(kinds.size > 0 ? kinds : ['TABLE' as const])].map(
+      (objectType): Place => ({ objectType, objectSchema: schema || null, objectName: opts.object })
+    )
+  );
+  // One pass over the grants, then only the few that matter per principal.
+  const matching = opts.privileges.filter(
+    (p) => p.objectType !== 'ROLE' && places.some((place) => covers(p, place, p.privilege))
+  );
+
   const out: Array<{ principal: string; kind: DbPrincipal['kind']; permissions: AccessPermission[] }> = [];
   for (const p of opts.principals) {
-    const effective = resolveEffectiveAccess({
-      principal: p.name,
-      principals: opts.principals,
-      privileges: opts.privileges,
-    });
-    const match = effective.objects.find(
-      (o) =>
-        key(o.name ?? '') === key(opts.object) &&
-        (!opts.schema || key(o.schema ?? '') === key(opts.schema))
+    const holders = new Set([key(p.name), EVERYONE, ...resolveRoleChain(p.name, opts.principals).keys()]);
+    const mine = matching.filter((m) => holders.has(key(m.grantee)));
+    const denials = p.superuser === true ? [] : mine.filter((m) => m.state === 'deny');
+    const permissions = possible.filter(
+      (perm) =>
+        p.superuser === true ||
+        mine.some(
+          (m) =>
+            m.state !== 'deny' &&
+            permissionsForPrivilege(m.privilege).includes(perm) &&
+            places.some((place) => covers(m, place, m.privilege) && !isDenied(place, perm, m.grantee, denials))
+        )
     );
-    if (!match) continue;
-    const permissions = match.permissions.filter((e) => e.granted).map((e) => e.permission);
     if (permissions.length > 0) out.push({ principal: p.name, kind: p.kind, permissions });
   }
   return out;

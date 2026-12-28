@@ -40,6 +40,7 @@ import { useAuthStore } from '@/platform/authStore';
 import { EmptyState, Segmented, inputCls, labelCls } from '@/shared/components/controls';
 import { useEscapeKey } from '@/shared/lib/useEscapeKey';
 import { type DbAccessConfirmRequest } from './DbAccessPermissionSections';
+import { AskAiButton } from '@/features/assistant';
 import { PermissionInspector } from './PermissionInspector';
 import { SectionLabel } from '@/shared/components/surfaces';
 import {
@@ -631,7 +632,25 @@ export const AccessPermissionPanel: React.FC<{
               <pre className="text-[11px] font-mono text-slate-300 bg-slate-950 border border-slate-800 rounded px-2 py-2 mb-4 overflow-x-auto whitespace-pre-wrap">
                 {confirm.sql}
               </pre>
+              {/* Here as well: the panel's own line is behind this window. */}
+              {error && (
+                <p role="alert" data-testid="access-permission-confirm-error" className="mb-3 text-[11px] text-rose-300">
+                  {error}
+                </p>
+              )}
               <div className="flex flex-wrap justify-end gap-2">
+                <AskAiButton
+                  data-testid="access-permission-ai"
+                  connectionId={connectionId}
+                  label={error ? 'Help me fix this' : undefined}
+                  className="mr-auto"
+                  onAsk={() => setConfirm(null)}
+                  question={() =>
+                    error
+                      ? { sql: confirm.sql, error, text: 'This grant or revoke failed. Why, and what is the smallest change that makes it work?' }
+                      : { sql: confirm.sql, text: 'Explain what this lets the account do or no longer do. Is it more than it needs, and how do I undo it?' }
+                  }
+                />
                 <button data-testid="access-permission-cancel"
                   type="button"
                   className="px-3 py-1.5 text-xs font-semibold text-slate-400 hover:text-slate-200"

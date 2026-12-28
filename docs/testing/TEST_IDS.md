@@ -32,11 +32,13 @@ Every control has a test ID: **1417** buttons, text boxes, selects and textareas
   - `access-permission-account-members` · ul
   - `access-permission-account-name` · dd
   - `access-permission-add-connection` · button · Add your first connection
+  - `access-permission-ai` · button in AskAiButton
   - `access-permission-allow-all` · p
   - `access-permission-alteration-{a}` · li
   - `access-permission-apply` · button
   - `access-permission-cancel` · button · Cancel
   - `access-permission-confirm` · div
+  - `access-permission-confirm-error` · p
   - `access-permission-confirm-run` · button
   - `access-permission-connection` · select · Choose a saved connection…
   - `access-permission-drop-safety` · div
@@ -65,6 +67,8 @@ Every control has a test ID: **1417** buttons, text boxes, selects and textareas
   - `access-report` · div · Access overview
   - `report-connection` · select · Choose a saved connection…
   - `report-error` · div
+  - `report-error-ai` · button in AskAiButton
+  - `report-explain-ai` · button in AskAiButton
   - `report-findings` · section · High-risk findings ( )
   - `report-load` · button
   - `report-object-query` · input · table name, e.g. payments
@@ -73,6 +77,7 @@ Every control has a test ID: **1417** buttons, text boxes, selects and textareas
   - `report-tiles` · div
   - `report-unsupported` · div
   - `report-who` · div
+  - `report-who-ai` · button in AskAiButton
 - **AccessView** · `features/access/components/AccessView.tsx`
   - `access-add-connection` · button · Add connection
   - `access-connection` · select · Choose a saved connection…
@@ -134,6 +139,7 @@ Every control has a test ID: **1417** buttons, text boxes, selects and textareas
   - `diff-copy-sql` · button · Copy SQL
   - `diff-desired-{index}` · div
   - `diff-empty` · div in EmptyState
+  - `diff-explain-ai` · button in AskAiButton
   - `diff-load-catalog` · button · Load catalog
   - `diff-load-error` · span
   - `diff-permission-{index}-{p}` · input
@@ -162,6 +168,8 @@ Every control has a test ID: **1417** buttons, text boxes, selects and textareas
   - `inspector-chain` · section · Why does this principal have access?
   - `inspector-connection` · select · Choose a saved connection…
   - `inspector-error` · div
+  - `inspector-error-ai` · button in AskAiButton
+  - `inspector-explain-ai` · button in AskAiButton
   - `inspector-findings` · section · Findings
   - `inspector-load` · button
   - `inspector-principal` · input in Autocomplete · Pick a user or role

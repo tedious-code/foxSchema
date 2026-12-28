@@ -23,6 +23,7 @@ import { useSqlEditorStore } from '@/features/sql-editor/state';
 import { fetchDbAccess } from '@/shared/api/schemaApi';
 import { writeClipboard } from '@/shared/utils/clipboard';
 import { connectionOptionLabel } from '@/shared/lib/dialectLabel';
+import { AskAiButton } from '@/features/assistant';
 
 const STATUS_STYLE: Record<string, string> = {
   match: 'text-emerald-300 bg-emerald-500/10 border-emerald-500/30',
@@ -434,6 +435,18 @@ export const PermissionDiff: React.FC<{
                   {reconciliation.error}
                 </p>
               ) : null}
+              <AskAiButton
+                data-testid="diff-explain-ai"
+                connectionId={connectionId}
+                question={() => ({
+                  ...(previewSql ? { sql: previewSql } : {}),
+                  report: [
+                    `Wanted access of ${principalName} compared with what ${dialect} granted: ${diff.summary.match} match, ${diff.summary.missing} missing, ${diff.summary.extra} extra, ${diff.summary.denied} denied`,
+                    ...diff.entries.map((e) => `- ${e.status}: ${e.label}`),
+                  ].join('\n'),
+                  text: 'Explain the differences and what this SQL changes. Is it safe to run, and how do I undo it?',
+                })}
+              />
             </>
           )}
         </div>

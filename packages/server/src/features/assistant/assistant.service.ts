@@ -216,9 +216,19 @@ export function parseDecision(body: unknown): AssistantDecision {
   return { chatId, requestId, approve, ...(password ? { password } : {}) };
 }
 
-/** Kept from closing its own tag early. */
-const section = (tag: string, text: string): string =>
-  text ? `<${tag}>\n${text.replaceAll(`</${tag}`, `< /${tag}`)}\n</${tag}>` : '';
+/** Kept from closing its own tag early, regardless of letter case. */
+const section = (tag: string, text: string): string => {
+  if (!text) return '';
+  const needle = `</${tag.toLowerCase()}`;
+  const lower = text.toLowerCase();
+  let out = '';
+  let from = 0;
+  for (let at = lower.indexOf(needle, from); at !== -1; at = lower.indexOf(needle, from)) {
+    out += `${text.slice(from, at)}< /${tag}`;
+    from = at + needle.length;
+  }
+  return `<${tag}>\n${out}${text.slice(from)}\n</${tag}>`;
+};
 
 const clip = (text: string, max: number): string => (text.length <= max ? text : `${text.slice(0, max)}…`);
 
@@ -233,11 +243,15 @@ function bringsDirective(draft: string, own: string): boolean {
 }
 
 const cellText = (value: unknown): string =>
-  value === null || value === undefined ? 'NULL' : clip(typeof value === 'string' ? value : JSON.stringify(value), MAX_CELL);
+  value === null || value === undefined ? 'NULL' : clip(redactCredentials(typeof value === 'string' ? value : JSON.stringify(value)), MAX_CELL);
 
 /** A record's value: numbers and booleans stay what they are, the rest is short text. */
 const plain = (value: unknown): unknown =>
-  value === null || value === undefined ? null : typeof value === 'number' || typeof value === 'boolean' ? value : clip(typeof value === 'string' ? value : (JSON.stringify(value) ?? ''), MAX_CELL);
+  value === null || value === undefined
+    ? null
+    : typeof value === 'number' || typeof value === 'boolean'
+      ? value
+      : clip(redactCredentials(typeof value === 'string' ? value : (JSON.stringify(value) ?? '')), MAX_CELL);
 
 type Resolved = Awaited<ReturnType<ConnectionResolver['resolveRef']>>;
 
@@ -265,7 +279,7 @@ export class AssistantService {
       connections: Pick<ConnectionStore, 'list'>;
       resolver: ConnectionResolver;
       activity: Pick<AssistantActivityStore, 'record' | 'finish' | 'spent'>;
-      guards: Pick<AssistantGuards, 'admit' | 'database' | 'call' | 'refuseWhileDown'>;
+      guards: Pick<AssistantGuards, 'admit' | 'database' | 'call' | 'refuseWhileDown' | 'checkDailyTokens'>;
       chats?: ChatStore;
       ask?: (request: ModelRequest) => Promise<ModelAnswer>;
       run?: typeof runAgentQuery;
@@ -314,7 +328,7 @@ export class AssistantService {
         );
       }
       parts.push(
-        section('sql', message.sql ?? ''),
+        section('sql', redactCredentials(message.sql ?? '')),
         section('error', redactCredentials(message.error ?? '')),
         section('report', redactCredentials(message.report ?? '')),
         section('message', message.text ?? '')
@@ -544,8 +558,11 @@ export class AssistantService {
     let maxRounds = MAX_ROUNDS;
     for (let round = 0; ; round += 1) {
       signal?.throwIfAborted();
-      // Turning the assistant off stops a chat between two steps, not at its next message.
-      if (round > 0) await this.requireAllowed(scope, chat.connection.id);
+      // Turning the assistant off or hitting the daily token cap stops a chat between two steps, not at its next message.
+      if (round > 0) {
+        await this.requireAllowed(scope, chat.connection.id);
+        await this.deps.guards.checkDailyTokens(scope, spent.input + spent.output);
+      }
       const { label: _label, ...target } = await this.deps.settings.access(chat.model);
       const ask = this.deps.ask ?? askAi;
       const { content, tokens } = await this.deps.guards.call(chat.provider, () =>

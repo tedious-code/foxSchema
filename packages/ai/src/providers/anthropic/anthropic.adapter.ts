@@ -8,7 +8,7 @@
  * Plain `fetch`, no SDK: it is one endpoint.
  */
 import { AiError } from '../../core/ai-error';
-import { callAi, count } from '../../core/ai-http';
+import { callAi, count, MODELS_MAX_BYTES } from '../../core/ai-http';
 import type { AiAdapter, Block, ModelAnswer, ModelRequest, Tokens } from '../../core/types';
 
 const API_VERSION = '2026-10-21';
@@ -27,7 +27,13 @@ const headers = (apiKey: string): Record<string, string> => ({
 });
 
 async function listModels({ provider, apiKey }: { provider: string; apiKey: string }): Promise<string[]> {
-  const answer = await callAi<{ data?: Array<{ id?: unknown }> }>(provider, endpoint('/v1/models?limit=1000'), { headers: headers(apiKey) });
+  const answer = await callAi<{ data?: Array<{ id?: unknown }> }>(
+    provider,
+    endpoint('/v1/models?limit=1000'),
+    { headers: headers(apiKey) },
+    undefined,
+    { maxBytes: MODELS_MAX_BYTES }
+  );
   return (Array.isArray(answer?.data) ? answer.data : []).flatMap((m) => (typeof m?.id === 'string' ? [m.id] : []));
 }
 

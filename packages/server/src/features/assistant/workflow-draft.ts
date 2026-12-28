@@ -146,12 +146,24 @@ const idOf = (value: unknown, what: string): string => {
 
 const changesData = (sql: string, dialect: string): boolean => sqlStatementCategories(sql, dialect).some((category) => category !== 'read');
 
+/** Check raw string keys and leaves before JSON escaping can mask `\r`, `\b`, or `\f`. */
+function hasHiddenText(value: unknown): boolean {
+  if (typeof value === 'string') return hidesText(value);
+  if (Array.isArray(value)) return value.some(hasHiddenText);
+  if (isObject(value)) {
+    for (const [k, v] of Object.entries(value)) {
+      if (hidesText(k) || hasHiddenText(v)) return true;
+    }
+  }
+  return false;
+}
+
 /** The checked draft, or a `ServiceError` that tells the AI what to put right. */
 export async function buildWorkflow(input: unknown, connections: readonly DraftConnection[]): Promise<Extract<AssistantItem, { kind: 'workflow' }>> {
   if (!isObject(input)) return refuse('Send the workflow as an object.');
   const whole = JSON.stringify(input);
-  // JSON writes a control character as an escape.
-  if (hidesText(whole) || /\\u00[01]/.test(whole)) refuse('The workflow holds hidden characters.');
+  // Check raw string leaves as well as the JSON form so `\r`, `\b`, `\f` cannot slip past JSON.stringify.
+  if (hasHiddenText(input) || hidesText(whole) || /\\u00[01]/.test(whole)) refuse('The workflow holds hidden characters.');
   if (/\{\{\s*secrets\b/i.test(whole)) refuse('A drafted workflow may not use secrets.');
   const name = text(input.name, 'name', 100);
   const steps: AssistantWorkflowStep[] = [];

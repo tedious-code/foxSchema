@@ -11,7 +11,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import { AiError } from '../../core/ai-error';
-import { callAi, count } from '../../core/ai-http';
+import { callAi, count, isMetadataHost, MODELS_MAX_BYTES } from '../../core/ai-http';
 import type { AiAdapter, AiTarget, Block, ModelAnswer, ModelRequest, Turn } from '../../core/types';
 
 interface ToolCall {
@@ -31,6 +31,8 @@ interface Completion {
 
 /** An answer as the AI wrote it. Gemini refuses a tool call that comes back without its signature. */
 const ORIGINAL = 'original_message';
+/** Defensive cap matching the Anthropic adapter so a runaway response cannot exhaust budget. */
+const MAX_TOKENS = 16_000;
 
 const invalid = (message: string): AiError => new AiError('invalid_input', message);
 
@@ -41,7 +43,7 @@ const isOwnNetwork = (host: string): boolean =>
   /\.(local|internal|lan)$/.test(host) ||
   /^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)[\d.]+$/.test(host);
 /** Where cloud machines keep their own credentials. */
-const isMetadata = (host: string): boolean => /^(169\.254\.|\[(fe80|::ffff:|fd00:ec2:)|metadata\.)/.test(host);
+const isMetadata = (host: string): boolean => isMetadataHost(host);
 
 export function parseBaseUrl(value: unknown): string {
   let url: URL;
@@ -65,7 +67,13 @@ const headers = (apiKey: string): Record<string, string> => ({
 
 /** The models this key may use. Costs nothing: no question is asked. */
 async function listModels({ provider, baseUrl, apiKey }: AiTarget): Promise<string[]> {
-  const answer = await callAi<{ data?: Array<{ id?: unknown }> }>(provider, `${baseUrl}/models`, { headers: headers(apiKey) });
+  const answer = await callAi<{ data?: Array<{ id?: unknown }> }>(
+    provider,
+    `${baseUrl}/models`,
+    { headers: headers(apiKey) },
+    undefined,
+    { maxBytes: MODELS_MAX_BYTES }
+  );
   const ids = Array.isArray(answer?.data) ? answer.data.map((m) => m?.id) : [];
   const names = ids.filter((id): id is string => typeof id === 'string' && isModelName(id));
   return [...new Set(names)].sort().slice(0, 1_000);
@@ -103,6 +111,7 @@ async function ask(request: ModelRequest): Promise<ModelAnswer> {
       headers: headers(apiKey),
       body: JSON.stringify({
         model,
+        max_tokens: MAX_TOKENS,
         messages: [{ role: 'system', content: system }, ...messages.flatMap(toMessages)],
         // Not every one knows `tool_choice: none`; without tools there is nothing to call.
         ...(mustAnswer

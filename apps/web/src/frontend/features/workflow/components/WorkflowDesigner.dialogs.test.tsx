@@ -15,6 +15,14 @@ import { WorkflowDesigner } from './WorkflowDesigner';
 vi.mock('../api/engineClient', () => ({
   api: {
     getWorkflow: vi.fn(),
+    save: vi.fn(async () => ({ ok: true })),
+  },
+}));
+
+const grantConnection = vi.fn(async (id: string) => ({ ok: true, credentialId: `foxschema-${id}` }));
+vi.mock('../api/workflowApi', () => ({
+  workflowConnections: {
+    grant: (id: string) => grantConnection(id),
   },
 }));
 
@@ -201,5 +209,44 @@ describe('a workflow drafted by the AI', () => {
     fireEvent.click(await screen.findByTestId('workflow-incoming-open'));
     await waitFor(() => expect(useWorkflowUiStore.getState().workflowId).toBe('copy-2'));
     expect(screen.queryByTestId('workflow-incoming-dialog')).toBeNull();
+  });
+
+  it('defers granting draft connections until the user clicks Save', async () => {
+    const draftWithConn = {
+      id: 'copy-conn',
+      name: 'Copy with conn',
+      pipelines: [
+        {
+          id: 'copy',
+          name: 'Copy',
+          pipes: [
+            {
+              id: 'read',
+              role: 'source',
+              type: 'source.db.sql',
+              credentialId: 'foxschema-conn-a',
+              config: { sql: 'SELECT 1' },
+            },
+          ],
+          edges: [],
+        },
+      ],
+    };
+    render(<WorkflowDesigner />);
+    act(() =>
+      useWorkflowUiStore.getState().setIncomingDraft(draftWithConn, [
+        { id: 'conn-a', name: 'shop' },
+        { id: 'conn-unused', name: 'unused' },
+      ]),
+    );
+    await waitFor(() => expect(useWorkflowUiStore.getState().workflowId).toBe('copy-conn'));
+    // Opening the draft must not grant any connection.
+    expect(grantConnection).not.toHaveBeenCalled();
+
+    // Saving grants only the connection still referenced by the workflow.
+    fireEvent.click(screen.getByTestId('workflow-designer-save'));
+    await waitFor(() => expect(api.save).toHaveBeenCalled());
+    expect(grantConnection).toHaveBeenCalledTimes(1);
+    expect(grantConnection).toHaveBeenCalledWith('conn-a');
   });
 });

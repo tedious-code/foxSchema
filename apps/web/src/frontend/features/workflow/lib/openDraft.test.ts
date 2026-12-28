@@ -19,18 +19,14 @@ beforeEach(() => {
 });
 
 describe('openWorkflowDraft', () => {
-  it('links exactly the draft\'s connections and hands it to the designer', async () => {
-    grant.mockResolvedValue({ ok: true });
+  it('hands the draft and its connections to the designer without eagerly granting connections', async () => {
     await openWorkflowDraft({ id: 'w' }, [{ id: 'a', name: 'shop' }, { id: 'b', name: 'mart' }]);
-    expect(grant.mock.calls).toEqual([['a'], ['b']]);
+    expect(grant).not.toHaveBeenCalled();
     expect(useWorkflowUiStore.getState().incomingDraft).toEqual({ id: 'w' });
+    expect(useWorkflowUiStore.getState().incomingDraftConnections).toEqual([
+      { id: 'a', name: 'shop' },
+      { id: 'b', name: 'mart' },
+    ]);
     expect(error).not.toHaveBeenCalled();
-  });
-  it('still opens it, and says which connection could not be linked', async () => {
-    grant.mockResolvedValueOnce({ ok: true }).mockRejectedValueOnce(new Error('Not yours.'));
-    await openWorkflowDraft({ id: 'w' }, [{ id: 'a', name: 'shop' }, { id: 'b', name: 'mart' }]);
-    expect(error.mock.calls[0]![0]).toContain('mart');
-    expect(error.mock.calls[0]![0]).not.toContain('shop');
-    expect(useWorkflowUiStore.getState().incomingDraft).toEqual({ id: 'w' });
   });
 });

@@ -12,6 +12,7 @@ import { join, resolve, relative, isAbsolute } from 'node:path';
 import { tmpdir } from 'node:os';
 import { randomUUID } from 'node:crypto';
 import { quoteSqlIdentifier, errorMessage } from '@foxschema/sql';
+import { ConnectionFactory } from '@foxschema/db';
 import { coerceCell, inferColumnTypes, type InferredSqlType } from './file-infer';
 
 const nodeRequire = createRequire(import.meta.url);
@@ -75,6 +76,7 @@ export function isFileQueryDbPath(path: string | undefined | null): boolean {
 export function removeFileQueryDb(path: string): boolean {
   if (!isFileQueryDbPath(path)) return false;
   try {
+    ConnectionFactory.closeFile('sqlite', path);
     // eslint-disable-next-line security/detect-non-literal-fs-filename -- confined to fileQueryTempDir(); any caller-supplied path has passed isFileQueryDbPath, which resolves and rejects anything outside it
     unlinkSync(path);
     return true;
@@ -95,6 +97,7 @@ export function cleanupStaleFileQueryDbs(now = Date.now()): number {
       // eslint-disable-next-line security/detect-non-literal-fs-filename -- confined to fileQueryTempDir(); any caller-supplied path has passed isFileQueryDbPath, which resolves and rejects anything outside it
       const age = now - statSync(path).mtimeMs;
       if (age > TTL_MS) {
+        ConnectionFactory.closeFile('sqlite', path);
         // eslint-disable-next-line security/detect-non-literal-fs-filename -- confined to fileQueryTempDir(); any caller-supplied path has passed isFileQueryDbPath, which resolves and rejects anything outside it
         unlinkSync(path);
         removed++;

@@ -22,6 +22,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import * as z from 'zod';
 import {
   assertSafeSqliteSql,
+  firstKeyword,
   makeSqlQuery,
   maxInsertRows,
   quoteQualifiedName,
@@ -34,6 +35,7 @@ import {
 } from '@foxschema/sql';
 import { getPath } from '../../common/index.js';
 import type { PipeContext, RecordBatch, SinkPipe, SourcePipe } from '../../registry/index.js';
+import { BatchSpool } from '../batch-spool.js';
 import {
   batchSizeField,
   definePipeMetadata,
@@ -155,19 +157,67 @@ export function assertSecretAllowsSql(
 /** Every statement the session runs goes past {@link assertSqlAllowed} first. */
 function guardedSession(session: SqlSession, connection: SqlConnection): SqlSession {
   if (!connection.sqlCategories) return session;
+  const { read } = session;
   return {
     query: (sql, params) => {
       assertSqlAllowed(connection, sql);
       return session.query(sql, params);
     },
+    ...(read
+      ? {
+          read: (sql, params, options) => {
+            assertSqlAllowed(connection, sql);
+            return read.call(session, sql, params, options);
+          },
+        }
+      : {}),
     transaction: (work) => session.transaction(work),
     close: () => session.close(),
   };
 }
 
+/** Rows per batch, and how many of the first rows to keep (all, when absent). */
+export interface SqlReadOptions {
+  batchSize: number;
+  maxRows?: number;
+}
+
+/** A statement's rows in batches, from a session of either kind. */
+export async function* readRows(
+  session: SqlSession,
+  sql: string,
+  params: readonly unknown[],
+  options: SqlReadOptions,
+): AsyncGenerator<Record<string, unknown>[]> {
+  if (session.read) {
+    yield* session.read(sql, params, options);
+    return;
+  }
+  const rows = await session.query(sql, params);
+  const end = Math.min(rows.length, options.maxRows ?? Infinity);
+  for (let at = 0; at < end; at += options.batchSize) yield rows.slice(at, Math.min(at + options.batchSize, end));
+}
+
+/** The first `maxRows` rows of a statement. */
+export async function readFirstRows(
+  session: SqlSession,
+  sql: string,
+  params: readonly unknown[],
+  maxRows: number,
+): Promise<Record<string, unknown>[]> {
+  let rows: Record<string, unknown>[] = [];
+  for await (const batch of readRows(session, sql, params, { batchSize: maxRows, maxRows })) rows = rows.concat(batch);
+  return rows;
+}
+
 /** One open database session. */
 export interface SqlSession {
   query(sql: string, params: readonly unknown[]): Promise<Record<string, unknown>[]>;
+  /**
+   * The same rows a batch at a time, for a result too large to hold. Absent
+   * where the session can only read whole; {@link readRows} works with both.
+   */
+  read?(sql: string, params: readonly unknown[], options: SqlReadOptions): AsyncGenerator<Record<string, unknown>[]>;
   /** Runs `work` in a transaction where the dialect can roll one back; otherwise just runs it. */
   transaction<T>(work: () => Promise<T>): Promise<T>;
   close(): Promise<void>;
@@ -437,6 +487,7 @@ export const foxSchemaDrivers: SqlRunner = async ({ dialect, schema, option, run
   }
   const canRollBack = db.dialectSupportsTransactionalRollback(dialect);
   const query = await faithfulQuery(db, adapter, handle);
+  const read = await faithfulRead(db, adapter, handle, dialect);
   // Sessions on one SQLite or DuckDB file, or on one shared handle, take turns
   // with their transactions (sessionGateFor).
   const gate = sessionGateFor(dialect, option as Record<string, unknown>, handle);
@@ -444,6 +495,7 @@ export const foxSchemaDrivers: SqlRunner = async ({ dialect, schema, option, run
   let gateDetached = false;
   return {
     query: (sql, params) => gate.run(session, () => query(sql, params)),
+    ...(read ? { read: (sql, params, options) => gate.each(session, read(sql, params, options)) } : {}),
     async transaction(work) {
       if (!canRollBack) return work();
       await gate.begin(session, () => adapter.beginTransaction(handle));
@@ -541,6 +593,38 @@ export async function faithfulQuery(
     };
   }
   return (sql, params) => adapter.query<Record<string, unknown>>(handle, sql, params);
+}
+
+/**
+ * {@link faithfulQuery}, a batch of rows at a time. Undefined where the values
+ * need a driver option that batched reading does not have (Redshift): such a
+ * session reads whole.
+ */
+async function faithfulRead(
+  db: FoxSchemaDb,
+  adapter: ReturnType<FoxSchemaDb['getAdapter']>,
+  handle: unknown,
+  dialect: string,
+): Promise<SqlSession['read'] | undefined> {
+  if (adapter === db.getAdapter('postgres')) {
+    const types = await pgTypesKeepingTemporalText();
+    return (sql, params, options) =>
+      db.readPgBatches(handle, { text: sql, values: params.map(postgresParam), types }, options);
+  }
+  if (adapter === db.getAdapter('redshift')) return undefined;
+  if (adapter === db.getAdapter('mysql')) {
+    const query = await faithfulQuery(db, adapter, handle as never);
+    return (sql, params, options) =>
+      // A CALL's records are its result sets, not the rows of one: read whole.
+      firstKeyword(sql) === 'call'
+        ? readRows({ query } as SqlSession, sql, params, options)
+        : db.readMysqlBatches(
+            handle,
+            { sql, values: params.map(mysqlParam), supportBigNumbers: true, typeCast: mysqlTemporalTypeCast },
+            options,
+          );
+  }
+  return (sql, params, options) => db.ConnectionFactory.readBatches(dialect, handle, sql, params, options);
 }
 
 export const connectionFields = {
@@ -817,21 +901,21 @@ export class SqlSourcePipe implements SourcePipe {
     const connection = await connectionFor(context, config);
     const scope = templateScope(context);
 
-    const rows = await withSession(this.open, connection, config.transaction, async (session) => {
-      let last: Record<string, unknown>[] = [];
-      for (const statement of statements) {
-        const { text, params } = bindTemplate(splitTemplate(statement), scope, connection.dialect);
-        last = await session.query(text, params);
-      }
-      return last;
-    });
-
-    for (let offset = 0; offset < rows.length; offset += config.batchSize) {
-      yield {
-        id: `${context.pipe.id}:0:${offset}`,
-        partitionId: '0',
-        records: rows.slice(offset, offset + config.batchSize),
-      };
+    const spool = new BatchSpool();
+    try {
+      await withSession(this.open, connection, config.transaction, async (session) => {
+        const bound = statements.map((statement) => bindTemplate(splitTemplate(statement), scope, connection.dialect));
+        const last = bound.pop()!;
+        for (const { text, params } of bound) await session.query(text, params);
+        let offset = 0;
+        for await (const records of readRows(session, last.text, last.params, { batchSize: config.batchSize })) {
+          await spool.add({ id: `${context.pipe.id}:0:${offset}`, partitionId: '0', records });
+          offset += records.length;
+        }
+      });
+      yield* spool.batches();
+    } finally {
+      await spool.close();
     }
   }
 }

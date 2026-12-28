@@ -34,6 +34,7 @@ import {
   connectionFields,
   connectionFor,
   foxSchemaDrivers,
+  readFirstRows,
   releaseRunMemoryDatabase,
   statementsOf,
   withSession,
@@ -645,11 +646,11 @@ export class SqlLookupTransformPipe implements TransformPipe {
           matchedRows = cached;
         } else {
           const rawRows = await runQueryWithLimits(
-            () => session.query(text, params),
+            () => readFirstRows(session, text, params, rowLimit),
             config.timeoutMs,
             context.signal,
           );
-          matchedRows = rawRows.slice(0, rowLimit).map(sanitizeRow);
+          matchedRows = rawRows.map(sanitizeRow);
           if (cache && cacheKey !== undefined) {
             cache.set(cacheKey, matchedRows);
           }

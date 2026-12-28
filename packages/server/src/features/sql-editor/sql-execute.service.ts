@@ -323,7 +323,11 @@ export async function runStatements(
       const pushUnwrappedOk = async () => {
         // Positional first: it is the only path that survives a join whose
         // tables share a column name. Drivers without it keep the old one.
-        const positional = ConnectionFactory.executePositional(dialect, connection, sql, params);
+        // It cannot be paged, so the driver is told to keep no more rows than
+        // the grid shows, and one to know there were more. The statement still
+        // runs to its end.
+        const keep = maxRows + 1;
+        const positional = ConnectionFactory.executePositional(dialect, connection, sql, params, keep);
         const shaped = positional
           ? shapePositional(await positional, maxRows)
           : shapeRows(
@@ -331,7 +335,8 @@ export async function runStatements(
                 dialect,
                 connection,
                 sql,
-                params
+                params,
+                keep
               ),
               maxRows
             );

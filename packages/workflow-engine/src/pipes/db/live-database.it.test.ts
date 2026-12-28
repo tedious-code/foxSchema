@@ -10,6 +10,7 @@ import { PostgresSinkPipe } from './postgres.js';
 import { PostgresSourcePipe } from './postgres-source.js';
 import { MysqlSinkPipe } from './mysql.js';
 import { MysqlSourcePipe } from './mysql-source.js';
+import { foxSchemaDrivers, SqlSourcePipe, type SqlRunner } from './sql.js';
 import type { PipeContext, RecordBatch } from '../../registry/index.js';
 
 /**
@@ -258,4 +259,51 @@ live('live databases', () => {
     expect(rows[0]!.amount).toBe('1042.55');
     expect(String(rows[0]!.seen_at)).toContain('.123456');
   }, 60_000);
+
+  /** Rows of every kind whose value the batched read must not change. */
+  const mixedRows = {
+    postgres: `SELECT i AS id, i::bigint + 9007199254740993 AS big, i * 1.5 AS amount, 'r' || i AS label,
+      NULL AS gap, decode('00ff', 'hex') AS bytes, jsonb_build_object('i', i) AS doc, ARRAY[i, i + 1] AS list,
+      timestamptz '2026-01-02 03:04:05.123456+00' + i * interval '1 second' AS at
+      FROM generate_series(1, 2500) i`,
+    mysql: `WITH RECURSIVE s(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM s WHERE i < 2500)
+      SELECT /*+ SET_VAR(cte_max_recursion_depth = 5000) */ i AS id, i + 9007199254740993 AS big, i * 1.5 AS amount,
+      CONCAT('r', i) AS label, NULL AS gap, x'00ff' AS bytes, JSON_OBJECT('i', i) AS doc,
+      TIMESTAMP('2026-01-02 03:04:05.123456') AS at FROM s`,
+  };
+
+  it.each(['postgres', 'mysql'] as const)(
+    'reads a %s result in batches with the values of a whole read',
+    async (dialect) => {
+      const connection = { dialect, option: { connectionString: dialect === 'postgres' ? POSTGRES : MYSQL } };
+      const context = {
+        ...contextFor({ sql: mixedRows[dialect], batchSize: 1_000 }, 'source'),
+        credentials: { revealSecret: async () => connection },
+      } as unknown as PipeContext;
+      context.pipe.credentialId = 'db';
+      let batched = 0;
+      const collect = async (open: SqlRunner) => {
+        const batches: RecordBatch[] = [];
+        for await (const batch of new SqlSourcePipe(open).read(context)) batches.push(batch);
+        return batches;
+      };
+      const read = await collect(async (...args) => {
+        const session = await foxSchemaDrivers(...args);
+        return {
+          ...session,
+          async *read(...query) {
+            for await (const rows of session.read!(...query)) {
+              batched += 1;
+              yield rows;
+            }
+          },
+        };
+      });
+      const whole = await collect(async (...args) => ({ ...(await foxSchemaDrivers(...args)), read: undefined }));
+      expect(batched).toBe(3);
+      expect(read.map((batch) => batch.records.length)).toEqual([1_000, 1_000, 500]);
+      expect(read).toEqual(whole);
+    },
+    60_000,
+  );
 });

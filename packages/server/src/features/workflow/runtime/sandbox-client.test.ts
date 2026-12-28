@@ -708,6 +708,9 @@ export class ProbePipe {
       const shopDbPath = join(tempDir, 'shop.db');
       const db = new DatabaseSync(shopDbPath);
       db.exec('CREATE TABLE items (name TEXT); INSERT INTO items VALUES (\'wrench\');');
+      // More rows than one batch, so they cross the channel in several.
+      db.exec(`WITH RECURSIVE s(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM s WHERE i < 3000)
+               INSERT INTO items SELECT 'item ' || i FROM s`);
       db.close();
 
       const { runtimeConfig } = runtimeSettings('enabled');
@@ -785,7 +788,9 @@ export class ProbePipe {
       });
       expect(sseRes.statusCode).toBe(200);
       expect(sseRes.body).toContain('event: end');
-      expect(fs.readFileSync(join(process.env.FOXFLOW_FILES_DIR!, 'shop.csv'), 'utf8')).toContain('wrench');
+      const written = fs.readFileSync(join(process.env.FOXFLOW_FILES_DIR!, 'shop.csv'), 'utf8').trim().split(/\r?\n/);
+      expect(written).toEqual(['name', 'wrench', ...Array.from({ length: 3_000 }, (_, i) => `item ${i + 1}`)]);
+      expect(fs.readdirSync(process.env.FOXFLOW_FILES_DIR!)).toEqual(['shop.csv']);
 
       // GET /runs filters via single batch getRunLinkedConnections RPC.
       const batchSpy = vi.spyOn(backend, 'getRunLinkedConnections');

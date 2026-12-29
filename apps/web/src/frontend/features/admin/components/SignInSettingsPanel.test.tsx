@@ -17,6 +17,7 @@ const apiSaveDemoMode = vi.fn();
 const apiSetGoogleCloudAtSignIn = vi.fn();
 const apiSaveSsoAutoProvision = vi.fn();
 const apiSetClerkSignInPage = vi.fn();
+const apiSetSelfRegistration = vi.fn();
 
 vi.mock('@/shared/api/authApi', () => ({
   apiSignInSettings: (...a: unknown[]) => apiSignInSettings(...a),
@@ -30,6 +31,7 @@ vi.mock('@/shared/api/authApi', () => ({
   apiSetGoogleCloudAtSignIn: (...a: unknown[]) => apiSetGoogleCloudAtSignIn(...a),
   apiSaveSsoAutoProvision: (...a: unknown[]) => apiSaveSsoAutoProvision(...a),
   apiSetClerkSignInPage: (...a: unknown[]) => apiSetClerkSignInPage(...a),
+  apiSetSelfRegistration: (...a: unknown[]) => apiSetSelfRegistration(...a),
 }));
 
 import { SignInSettingsPanel } from './SignInSettingsPanel';
@@ -64,11 +66,13 @@ beforeEach(() => {
     autoProvision: { enabled: false, allowedDomains: [], source: null },
     enterpriseSso: true,
     clerkSignInPage: { enabled: false, source: null, builtIn: true, works: true },
+    selfRegistration: { enabled: false, source: null },
   });
   apiSaveDemoMode.mockReset().mockResolvedValue(undefined);
   apiSetGoogleCloudAtSignIn.mockReset().mockResolvedValue(undefined);
   apiSaveSsoAutoProvision.mockReset().mockResolvedValue(undefined);
   apiSetClerkSignInPage.mockReset().mockResolvedValue(undefined);
+  apiSetSelfRegistration.mockReset().mockResolvedValue(undefined);
 });
 
 describe('sign-in settings', () => {
@@ -362,6 +366,27 @@ describe('SignInSettingsPanel · Clerk OIDC & SSO auto-provisioning', () => {
 
     await waitFor(() => expect(issuerInput.value).toBe('https://acme.clerk.accounts.dev'));
     expect(secretInput.value).toBe('');
+  });
+
+  it('toggles email & password self-registration and disables when pinned by FOX_SELF_REGISTRATION', async () => {
+    const first = render(<SignInSettingsPanel />);
+    const toggle = (await screen.findByTestId('admin-signin-self-registration')) as HTMLInputElement;
+    expect(toggle.checked).toBe(false);
+    expect(toggle.disabled).toBe(false);
+    expect(screen.getByTestId('sign-in-self-registration').textContent).toMatch(/Viewer/);
+    fireEvent.click(toggle);
+    await waitFor(() => expect(apiSetSelfRegistration).toHaveBeenCalledWith(true));
+    first.unmount();
+
+    apiSignInSettings.mockResolvedValue({
+      ...(await apiSignInSettings()),
+      selfRegistration: { enabled: true, source: 'env' },
+    });
+    render(<SignInSettingsPanel />);
+    const lockedToggle = (await screen.findByTestId('admin-signin-self-registration')) as HTMLInputElement;
+    expect(lockedToggle.checked).toBe(true);
+    expect(lockedToggle.disabled).toBe(true);
+    expect(screen.getByTestId('sign-in-self-registration').textContent).toMatch(/FOX_SELF_REGISTRATION/);
   });
 
   it('normalizes case, leading @, and duplicates in allowed domains so Save domains is not stuck enabled', async () => {

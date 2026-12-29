@@ -291,8 +291,79 @@ describe('first-run setup over HTTP', () => {
   });
 
   it('keeps self-registration closed', async () => {
+    expect((await call('GET', '/auth/setup')).json.selfRegistration).toBe(false);
     const res = await call('POST', '/auth/register', { email: 'walk-in@example.com', password: 'walk-in-pass' });
     expect(res.status).toBe(403);
+    expect(res.json.error).toBe('Accounts are created by an administrator. Ask yours to add you.');
+  });
+
+  it('allows admin-toggleable self-registration with least-privilege role, password policy, and duplicate checks', async () => {
+    // Enable self-registration as admin.
+    const enable = await call(
+      'PUT',
+      '/admin/sign-in/self-registration',
+      { enabled: true },
+      { cookie: adminCookie }
+    );
+    expect(enable.status).toBe(200);
+    expect((await call('GET', '/auth/setup')).json.selfRegistration).toBe(true);
+
+    // Rejects weak passwords.
+    const weak = await call('POST', '/auth/register', {
+      email: 'weak@example.com',
+      password: 'password123',
+    });
+    expect(weak.status).toBe(400);
+
+    // Creates a non-admin account, sets session cookie, and ignores any caller-supplied role: 'admin'.
+    const registered = await call('POST', '/auth/register', {
+      email: 'signup-user@example.com',
+      password: 'amber-forest-42',
+      role: 'admin',
+      news: false,
+    });
+    expect(registered.status).toBe(200);
+    expect(registered.json.user.email).toBe('signup-user@example.com');
+    expect(registered.json.user.role).toBe('viewer');
+    expect(registered.cookie).toMatch(/^sid=/);
+
+    // Newly registered user has a valid session and personal workspace.
+    const me = await call('GET', '/auth/me', undefined, { cookie: registered.cookie });
+    expect(me.status).toBe(200);
+    expect(me.json.user.email).toBe('signup-user@example.com');
+    expect(me.json.user.role).toBe('viewer');
+    expect(me.json.workspace).toMatchObject({ personal: true });
+
+    // Non-admin cannot toggle self-registration.
+    const forbiddenToggle = await call(
+      'PUT',
+      '/admin/sign-in/self-registration',
+      { enabled: false },
+      { cookie: registered.cookie }
+    );
+    expect(forbiddenToggle.status).toBe(403);
+
+    // Duplicate email returns 409 conflict.
+    const dup = await call('POST', '/auth/register', {
+      email: 'SIGNUP-USER@example.com',
+      password: 'amber-forest-99',
+    });
+    expect(dup.status).toBe(409);
+
+    // Disabling self-registration closes /auth/register again.
+    const disable = await call(
+      'PUT',
+      '/admin/sign-in/self-registration',
+      { enabled: false },
+      { cookie: adminCookie }
+    );
+    expect(disable.status).toBe(200);
+    expect((await call('GET', '/auth/setup')).json.selfRegistration).toBe(false);
+    const closed = await call('POST', '/auth/register', {
+      email: 'after-close@example.com',
+      password: 'amber-forest-77',
+    });
+    expect(closed.status).toBe(403);
   });
 
   it('lets an admin add an account that can then sign in, and nobody else add one', async () => {

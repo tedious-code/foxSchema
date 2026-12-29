@@ -31,6 +31,7 @@ const ENV_KEYS = [
   'SSO_CLERK_ISSUER',
   'SSO_AUTO_PROVISION',
   'SSO_ALLOWED_DOMAINS',
+  'FOX_SELF_REGISTRATION',
   'FOX_ALLOW_LOCAL_ISSUER',
   'NODE_ENV',
   'SMTP_HOST',
@@ -459,6 +460,33 @@ describe('opt-in SSO auto-provisioning settings', () => {
     expect(await settings.autoProvision()).toEqual({ enabled: false, allowedDomains: [], source: 'env' });
     process.env.SSO_ALLOWED_DOMAINS = '*';
     expect(await settings.autoProvision()).toEqual({ enabled: true, allowedDomains: ['*'], source: 'env' });
+  });
+});
+
+describe('self-registration settings', () => {
+  it('defaults to disabled (invite-only) and persists admin toggles', async () => {
+    expect(await settings.selfRegistration()).toEqual({ enabled: false, source: null });
+    expect((await settings.summary()).selfRegistration).toEqual({ enabled: false, source: null });
+
+    await settings.setSelfRegistration(true);
+    expect(await settings.selfRegistration()).toEqual({ enabled: true, source: 'app' });
+    expect((await settings.summary()).selfRegistration).toEqual({ enabled: true, source: 'app' });
+
+    await settings.setSelfRegistration(false);
+    expect(await settings.selfRegistration()).toEqual({ enabled: false, source: 'app' });
+  });
+
+  it('honors FOX_SELF_REGISTRATION env var as read-only and refuses changes', async () => {
+    for (const onVal of ['on', 'true', 'TRUE']) {
+      process.env.FOX_SELF_REGISTRATION = onVal;
+      expect(await settings.selfRegistration()).toEqual({ enabled: true, source: 'env' });
+      await expect(settings.setSelfRegistration(false)).rejects.toThrow(/FOX_SELF_REGISTRATION/);
+    }
+    for (const offVal of ['off', 'false', 'FALSE']) {
+      process.env.FOX_SELF_REGISTRATION = offVal;
+      expect(await settings.selfRegistration()).toEqual({ enabled: false, source: 'env' });
+      await expect(settings.setSelfRegistration(true)).rejects.toThrow(/FOX_SELF_REGISTRATION/);
+    }
   });
 });
 

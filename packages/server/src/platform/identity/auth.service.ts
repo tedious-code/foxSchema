@@ -25,6 +25,7 @@ import {
   type PasswordCodePurpose,
 } from './auth-codes';
 import { ANY_DOMAIN } from './sign-in-settings.service';
+import { ServiceError } from '../contracts/actor';
 import { clearFailures, lockedFor, recordFailure } from './sign-in-throttle';
 import { AppSettingsStore } from '../settings/app-settings.service';
 
@@ -225,13 +226,45 @@ export class AuthModule {
   }
 
   /**
-   * An admin adds an account. There is no self-registration: once the first
-   * admin exists, people get in only when an admin adds them.
+   * An admin adds an account. Once the first admin exists, people get in only
+   * when an admin adds them or when an admin explicitly enables self-registration.
    */
   async createUser(email: string, password: string, role: AppRole): Promise<AuthUser> {
     const normalized = (email ?? '').trim().toLowerCase();
     validateCredentials(normalized, password);
     return this.insertUser(normalized, await hashPassword(password), role, true);
+  }
+
+  /**
+   * Self-registration (opt-in, admin-toggleable): ALWAYS creates a least-privilege
+   * non-admin (`viewer`) account with its own personal workspace and returns a
+   * session token. Never accepts a caller-supplied role.
+   */
+  async registerUser(email: string, password: string): Promise<{ user: AuthUser; token: string }> {
+    const normalized = (email ?? '').trim().toLowerCase();
+    validateCredentials(normalized, password);
+    const defaultRole: AppRole = 'viewer';
+    const store = await getStore();
+    const existing = await store.get('SELECT id FROM users WHERE email = ?', [normalized]);
+    if (existing) {
+      throw new ServiceError('conflict', 'An account with this email already exists.');
+    }
+    const id = randomUUID();
+    const passwordHash = await hashPassword(password);
+    try {
+      await store.run(
+        'INSERT INTO users (id, email, password_hash, created_at, app_role, password_set) VALUES (?, ?, ?, ?, ?, 1)',
+        [id, normalized, passwordHash, new Date().toISOString(), defaultRole]
+      );
+    } catch (err) {
+      if (isUniqueConstraintError(err)) {
+        throw new ServiceError('conflict', 'An account with this email already exists.');
+      }
+      throw err;
+    }
+    await ensurePersonalWorkspace(store, id, normalized, defaultRole);
+    const user = await this.toAuthUser({ id, email: normalized, onboarding_completed: 0, app_role: defaultRole });
+    return { user, token: await this.createSession(id) };
   }
 
   /**

@@ -39,6 +39,8 @@ export interface SetupState {
   demo?: DemoModeInfo;
   /** `clerk`: people sign in on Clerk's page. Absent from a server that predates it. */
   signInPage?: 'clerk' | null;
+  /** Whether email & password self-registration is enabled by an admin. */
+  selfRegistration?: boolean;
 }
 
 const NO_SETUP: SetupState = { setupRequired: false, setupEmail: null, setupCodeRequired: false };
@@ -138,6 +140,16 @@ export async function apiVerifyEmail(code: string): Promise<void> {
 
 export async function apiLogin(email: string, password: string): Promise<AuthUser> {
   const { user } = await api.post<{ user: AuthUser }>('/auth/login', { email, password }, EMPTY_OK);
+  return user;
+}
+
+/** Self-register a new non-admin account with email and password, and sign in. */
+export async function apiRegister(email: string, password: string, news = false): Promise<AuthUser> {
+  const { user } = await api.post<{ user: AuthUser }>(
+    '/auth/register',
+    { email, password, ...(news ? { news: true } : {}) },
+    EMPTY_OK
+  );
   return user;
 }
 
@@ -328,6 +340,8 @@ export interface SignInSettingsState {
     /** False when that app cannot send people back to this address. */
     works: boolean;
   };
+  /** Whether people may create their own non-admin email & password account. */
+  selfRegistration: { enabled: boolean; source: SettingSource | null };
 }
 
 export async function apiSignInSettings(): Promise<SignInSettingsState> {
@@ -384,6 +398,11 @@ export async function apiSetGoogleCloudAtSignIn(enabled: boolean): Promise<void>
 /** Whether opening Fox goes straight to Clerk's sign-in page. */
 export async function apiSetClerkSignInPage(enabled: boolean): Promise<void> {
   await api.put('/admin/sign-in/clerk-page', { enabled }, EMPTY_OK);
+}
+
+/** Whether people may create their own non-admin email & password account. */
+export async function apiSetSelfRegistration(enabled: boolean): Promise<void> {
+  await api.put('/admin/sign-in/self-registration', { enabled }, EMPTY_OK);
 }
 
 export async function apiSavePublicUrl(url: string): Promise<void> {

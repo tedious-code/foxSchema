@@ -16,6 +16,7 @@ const apiSetup = vi.fn();
 const apiAnnounceSetupCode = vi.fn();
 const apiMe = vi.fn();
 const apiLogin = vi.fn();
+const apiRegister = vi.fn();
 const apiForgotPassword = vi.fn();
 const apiInspectCode = vi.fn();
 const apiRedeemCode = vi.fn();
@@ -36,6 +37,7 @@ vi.mock('@/shared/api/authApi', () => ({
   },
   apiLaunch: vi.fn(async () => undefined),
   apiLogin: (...a: unknown[]) => apiLogin(...a),
+  apiRegister: (...a: unknown[]) => apiRegister(...a),
   apiForgotPassword: (...a: unknown[]) => apiForgotPassword(...a),
   apiInspectCode: (...a: unknown[]) => apiInspectCode(...a),
   apiRedeemCode: (...a: unknown[]) => apiRedeemCode(...a),
@@ -65,6 +67,7 @@ beforeEach(() => {
     apiAnnounceSetupCode,
     apiMe,
     apiLogin,
+    apiRegister,
     apiForgotPassword,
     apiInspectCode,
     apiRedeemCode,
@@ -77,7 +80,7 @@ beforeEach(() => {
   }
   apiCancelSsoLink.mockResolvedValue(undefined);
   apiPendingSsoLink.mockResolvedValue({ email: 'ana@example.com', provider: 'Clerk' });
-  useAuthStore.setState({ status: 'loading', user: null, error: null, busy: false, setupState: null });
+  useAuthStore.setState({ status: 'loading', user: null, error: null, busy: false, setupState: null, selfRegistration: false });
   window.history.replaceState(null, '', '/');
 });
 
@@ -195,6 +198,39 @@ describe('sign in', () => {
     fireEvent.keyUp(screen.getByLabelText(/^password$/i), { key: 'A' });
     expect(screen.getByTestId('caps-lock-hint')).toBeTruthy();
     spy.mockRestore();
+  });
+
+  it('offers sign-up when self-registration is enabled and validates before submitting', async () => {
+    apiRegister.mockResolvedValue({ ...ADMIN, email: 'newuser@example.com', role: 'viewer' });
+    useAuthStore.setState({ status: 'anon', setupState: null, selfRegistration: true });
+    render(<AuthPage />);
+
+    expect(screen.queryByText(/ask your administrator/i)).toBeNull();
+    fireEvent.click(screen.getByTestId('auth-signup-link'));
+    expect(screen.getByTestId('auth-signup-form')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: /create your account/i })).toBeTruthy();
+
+    type(/^email$/i, 'newuser@example.com');
+    type(/^password$/i, GOOD);
+    type(/confirm password/i, 'different-pass-42');
+    fireEvent.submit(screen.getByTestId('auth-signup-form'));
+    expect(screen.getAllByText(/do not match/i).length).toBeGreaterThan(0);
+    expect(apiRegister).not.toHaveBeenCalled();
+
+    type(/confirm password/i, GOOD);
+    fireEvent.click(screen.getByTestId('auth-news-opt-in'));
+    fireEvent.submit(screen.getByTestId('auth-signup-form'));
+    await waitFor(() => expect(apiRegister).toHaveBeenCalledWith('newuser@example.com', GOOD, true));
+    await waitFor(() => expect(useAuthStore.getState().status).toBe('ready'));
+  });
+
+  it('switches back from sign-up to sign-in', () => {
+    useAuthStore.setState({ status: 'anon', setupState: null, selfRegistration: true });
+    render(<AuthPage />);
+    fireEvent.click(screen.getByTestId('auth-signup-link'));
+    expect(screen.getByTestId('auth-signup-form')).toBeTruthy();
+    fireEvent.click(screen.getByTestId('auth-signin-link'));
+    expect(screen.getByTestId('auth-login-form')).toBeTruthy();
   });
 });
 

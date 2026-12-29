@@ -132,6 +132,11 @@ export interface ClerkSignInPage {
   builtIn: boolean;
 }
 
+export interface SelfRegistrationSummary {
+  enabled: boolean;
+  source: SettingSource | null;
+}
+
 export interface SignInSettingsSummary {
   publicUrl: string;
   publicUrlSource: SettingSource | null;
@@ -143,6 +148,8 @@ export interface SignInSettingsSummary {
   autoProvision: SsoAutoProvisionSummary;
   /** Whether Clerk's page is this install's sign-in page. */
   clerkSignInPage: ClerkSignInPage;
+  /** Whether people may create their own non-admin email & password account. */
+  selfRegistration: SelfRegistrationSummary;
 }
 
 interface StoredAutoProvision {
@@ -172,6 +179,7 @@ const PUBLIC_URL_KEY = 'auth.public_url';
 const GOOGLE_CLOUD_KEY = 'auth.sso.google.cloud';
 const AUTO_PROVISION_KEY = 'auth.sso.auto_provision';
 const CLERK_PAGE_KEY = 'auth.sso.clerk.sign_in_page';
+const SELF_REGISTRATION_KEY = 'auth.self_registration';
 const SECURITIES: SmtpSecurity[] = ['tls', 'starttls', 'none'];
 
 const CLERK_API_KEY_PREFIX = /^(pk_test_|pk_live_|sk_test_|sk_live_)/i;
@@ -834,6 +842,27 @@ export class SignInSettings {
     return { enabled, allowedDomains, source: 'app' };
   }
 
+  /**
+   * Whether people may create their own email & password account on the
+   * sign-in screen. Off by default (invite-only). FOX_SELF_REGISTRATION=on|off|true|false
+   * sets it on the server.
+   */
+  async selfRegistration(): Promise<SelfRegistrationSummary> {
+    const fromEnv = env('FOX_SELF_REGISTRATION').toLowerCase();
+    if (fromEnv === 'on' || fromEnv === 'true') return { enabled: true, source: 'env' };
+    if (fromEnv === 'off' || fromEnv === 'false') return { enabled: false, source: 'env' };
+    if (fromEnv) return { enabled: false, source: 'env' };
+    const stored = await this.settings.get(SELF_REGISTRATION_KEY);
+    return { enabled: stored === 'on', source: stored ? 'app' : null };
+  }
+
+  async setSelfRegistration(enabled: boolean): Promise<void> {
+    if (env('FOX_SELF_REGISTRATION')) {
+      throw new Error('Self-registration is set by FOX_SELF_REGISTRATION on the server.');
+    }
+    await this.settings.set(SELF_REGISTRATION_KEY, enabled ? 'on' : 'off');
+  }
+
   async summary(): Promise<SignInSettingsSummary> {
     const { url, source } = await this.publicUrl();
     const providers = await Promise.all(
@@ -874,6 +903,7 @@ export class SignInSettings {
       googleCloud: await this.googleCloudAtSignIn(),
       autoProvision: await this.autoProvision(),
       clerkSignInPage: await this.clerkSignInPage(),
+      selfRegistration: await this.selfRegistration(),
     };
   }
 }

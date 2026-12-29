@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { rmSync } from 'node:fs';
-import { clampMaxRows, shapePositional, shapeRows, runStatements } from './sql-execute.service';
+import { clampMaxRows, RESULT_LIMIT_MB, shapePositional, shapeRows, runStatements } from './sql-execute.service';
 import { syntaxProbeSql } from './sql-page-wrap.service';
 import { ConnectionFactory } from '@foxschema/db';
 
@@ -74,6 +74,33 @@ describe('runStatements against a real SQLite file', () => {
   afterAll(async () => {
     await ConnectionFactory.closeAll().catch(() => {});
     rmSync(dbPath, { force: true });
+  });
+
+  describe('the size limit', () => {
+    const run = (statements: string[], offset = 0, maxRows = 200) =>
+      runStatements('sqlite', { database: dbPath }, statements, maxRows, undefined, offset);
+    /** `n` rows of one megabyte. */
+    const large = (n: number) =>
+      `WITH RECURSIVE g(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM g WHERE i < ${n}) SELECT i, printf('%.*c', 1048576, 'x') AS v FROM g`;
+
+    it('keeps the rows that fit, says so, and offers no next page', async () => {
+      const [cut, after] = await run([large(100), 'SELECT 1 AS a']);
+      expect(cut).toMatchObject({ ok: true, rowCount: 63, truncated: true, hasNext: false, sizeLimitMb: RESULT_LIMIT_MB });
+      expect(cut!.ok && cut!.rows.at(-1)![0]).toBe(63);
+      expect(after).toMatchObject({ ok: true, rows: [[1]], truncated: false });
+      expect(after).not.toHaveProperty('sizeLimitMb');
+    });
+
+    it('covers every statement of the run together', async () => {
+      const results = await run([large(40), large(40)]);
+      expect(results).toMatchObject([{ rowCount: 40, truncated: false }, { rowCount: 23, sizeLimitMb: RESULT_LIMIT_MB }]);
+    });
+
+    it('does not count binary cells beyond what is shown', async () => {
+      const [result] = await run([large(100).replace("printf('%.*c', 1048576, 'x')", 'zeroblob(1048576)')]);
+      expect(result).toMatchObject({ ok: true, rowCount: 100, truncated: false });
+      expect(result!.ok && result!.rows[0]![1]).toBe(`0x${'00'.repeat(32)}…`);
+    });
   });
 
   it('reads no more rows of a RETURNING statement than the grid shows, and writes them all', async () => {

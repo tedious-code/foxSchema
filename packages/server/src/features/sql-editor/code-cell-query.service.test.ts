@@ -498,3 +498,14 @@ describe('a forgotten LIMIT', () => {
     expect(sent()[1]).toBe('SELECT 1 AS a UNION SELECT 2');
   });
 });
+
+describe('a result past the size limit', () => {
+  it('is refused, not cut, and not run again without the row limit', async () => {
+    vi.mocked(ConnectionFactory.executePositional).mockImplementation((_dialect, _connection, _sql, _params, _maxRows, budget) => {
+      budget!.take(['x'.repeat(100 * 1024 * 1024)]);
+      return Promise.resolve({ columns: ['v'], rows: [] });
+    });
+    await expect(runnerFor(editor)('SELECT v FROM t', [])).rejects.toThrow('more than 64 MB');
+    expect(ConnectionFactory.executePositional).toHaveBeenCalledTimes(1);
+  });
+});

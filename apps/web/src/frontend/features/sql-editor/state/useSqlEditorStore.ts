@@ -9,6 +9,7 @@ import { create } from 'zustand';
 import { redactSqlText } from '@foxschema/ui-shared';
 import { persist } from 'zustand/middleware';
 import { executeSql, type EditorSessionInfo, type SqlStatementResult } from '@/shared/api/sqlApi';
+import { hasNextPage } from '@/features/sql-editor/lib/nextPage';
 import { ApiError } from '@/shared/api/client';
 import {
   existingTabSessionId,
@@ -2000,7 +2001,7 @@ export const useSqlEditorStore = create<SqlEditorState>()(
             pageMeta[key] = {
               pageIndex: 0,
               pageSize: maxRows,
-              hasNext: pageable && Boolean(res.ok && (res.hasNext || res.truncated)),
+              hasNext: pageable && hasNextPage(res),
             };
           });
         }
@@ -2146,7 +2147,7 @@ export const useSqlEditorStore = create<SqlEditorState>()(
         };
 
         if (cached) {
-          applyResult(cached, Boolean(cached.ok && (cached.hasNext || cached.truncated)));
+          applyResult(cached, hasNextPage(cached));
           return;
         }
 
@@ -2185,7 +2186,7 @@ export const useSqlEditorStore = create<SqlEditorState>()(
             error: 'No result returned',
             durationMs: 0,
           };
-          applyResult(one, Boolean(one.ok && (one.hasNext || one.truncated)));
+          applyResult(one, hasNextPage(one));
         } catch (error: unknown) {
           if (error instanceof ApiError && error.status === 409) {
             setDestinationSession(tabId, connectionId, undefined);

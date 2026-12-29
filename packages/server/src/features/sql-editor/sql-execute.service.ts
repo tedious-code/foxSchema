@@ -1,4 +1,4 @@
-import { ConnectionFactory, getAdapter, type ConnectionOptions } from '@foxschema/db';
+import { ConnectionFactory, getAdapter, ReadBudget, type ConnectionOptions } from '@foxschema/db';
 import { errorMessage, isSubsetDialect } from '@foxschema/sql';
 import { redactCredentials } from '../../platform/http/redact';
 import { cancellerFor } from './statement-cancel.service';
@@ -34,6 +34,11 @@ export interface StatementResultOk {
   truncated: boolean;
   /** True when another page is available (page probe). */
   hasNext?: boolean;
+  /**
+   * The run reached RESULT_LIMIT_MB here, so rows are missing: `truncated` is
+   * true, and the next page would skip them, so `hasNext` is not.
+   */
+  sizeLimitMb?: number;
   durationMs: number;
 }
 export interface StatementResultErr {
@@ -101,6 +106,24 @@ export function isRunnableStatement(value: unknown): value is string {
   return typeof value === 'string' && value.trim() !== '' && value.length <= MAX_STATEMENT_LENGTH;
 }
 const MAX_ROWS_CAP = 5000;
+/**
+ * The most one run may return, all its statements together. A result past the
+ * process's memory ends the server for everyone, and one past about 500 MB
+ * cannot be sent as JSON, which can take six bytes for one character.
+ */
+export const RESULT_LIMIT_MB = 64;
+/** Bytes of a binary cell the grid shows. */
+const BINARY_SHOWN = 32;
+
+export function resultBudget(): ReadBudget {
+  // One byte more than is shown says that there were more.
+  return new ReadBudget(RESULT_LIMIT_MB * 1024 * 1024, BINARY_SHOWN + 1);
+}
+
+/** Mark a result the budget cut short. */
+function noteSizeLimit(result: StatementResultOk, budget: ReadBudget): StatementResultOk {
+  return budget.cut ? { ...result, truncated: true, hasNext: false, sizeLimitMb: RESULT_LIMIT_MB } : result;
+}
 const DEFAULT_MAX_ROWS = 200;
 
 export function clampMaxRows(v: unknown): number {
@@ -118,8 +141,8 @@ function serializeCell(v: unknown): unknown {
     // grid CRUD refuses tables with binary columns so this string is never written
     // back (see assessPeekEditability / columnTypeIsBinary).
     // Cut before converting: the hex of a large file would take twice its size.
-    const head = Buffer.from(v.buffer, v.byteOffset, Math.min(v.byteLength, 32)).toString('hex');
-    return `0x${head}${v.byteLength > 32 ? '…' : ''}`;
+    const head = Buffer.from(v.buffer, v.byteOffset, Math.min(v.byteLength, BINARY_SHOWN)).toString('hex');
+    return `0x${head}${v.byteLength > BINARY_SHOWN ? '…' : ''}`;
   }
   if (typeof v === 'object' && v !== null) {
     try {
@@ -230,6 +253,7 @@ export async function runStatements(
       ? await ConnectionFactory.create(dialect, optionWithSchema, { pooled: false })
       : await ConnectionFactory.create(dialect, optionWithSchema);
   let inTransaction = false;
+  const budget = resultBudget();
   const readOnly = run.readOnly ? readOnlySessionSql(dialect) : null;
   /** The read-only session is on, and must be put back before the connection goes. */
   let readOnlyOn = false;
@@ -331,7 +355,8 @@ export async function runStatements(
         // the grid shows, and one to know there were more. The statement still
         // runs to its end.
         const keep = maxRows + 1;
-        const positional = ConnectionFactory.executePositional(dialect, connection, sql, params, keep);
+        budget.start();
+        const positional = ConnectionFactory.executePositional(dialect, connection, sql, params, keep, budget);
         const shaped = positional
           ? shapePositional(await positional, maxRows)
           : shapeRows(
@@ -340,7 +365,8 @@ export async function runStatements(
                 connection,
                 sql,
                 params,
-                keep
+                keep,
+                budget
               ),
               maxRows
             );
@@ -352,12 +378,7 @@ export async function runStatements(
           const affected = ConnectionFactory.affectedRows?.(dialect, connection);
           if (affected !== undefined) shaped.rowCount = affected;
         }
-        results.push({
-          ok: true,
-          ...shaped,
-          hasNext: false,
-          durationMs: Date.now() - started,
-        });
+        results.push(noteSizeLimit({ ok: true, ...shaped, hasNext: false, durationMs: Date.now() - started }, budget));
       };
 
       // Non-SELECT/DDL/utility: never wrap (avoids a failed subquery attempt).
@@ -393,7 +414,8 @@ export async function runStatements(
       }
       const readPage = async (plan: PagePlan) => {
         const { skip = 0, keep } = plan.read ?? {};
-        const positional = ConnectionFactory.executePositional(dialect, connection, plan.sql, params, keep);
+        budget.start(skip);
+        const positional = ConnectionFactory.executePositional(dialect, connection, plan.sql, params, keep, budget);
         if (positional) {
           const { columns, rows } = await positional;
           return shapePositional({ columns, rows: skip > 0 ? rows.slice(skip) : rows }, maxRows + 1);
@@ -403,7 +425,8 @@ export async function runStatements(
           connection,
           plan.sql,
           params,
-          keep
+          keep,
+          budget
         );
         return shapeRows(skip > 0 ? rows.slice(skip) : rows, maxRows + 1);
       };
@@ -419,15 +442,20 @@ export async function runStatements(
           return;
         }
         const page = trimPageProbe(shaped, maxRows);
-        results.push({
-          ok: true,
-          columns: page.columns,
-          rows: page.rows,
-          rowCount: page.rowCount,
-          truncated: page.truncated,
-          hasNext: page.hasNext,
-          durationMs: Date.now() - started,
-        });
+        results.push(
+          noteSizeLimit(
+            {
+              ok: true,
+              columns: page.columns,
+              rows: page.rows,
+              rowCount: page.rowCount,
+              truncated: page.truncated,
+              hasNext: page.hasNext,
+              durationMs: Date.now() - started,
+            },
+            budget
+          )
+        );
       } catch (error: unknown) {
         const wrapMsg = errorMessage(error);
         // Redis and MongoDB page with LIMIT/OFFSET on the statement itself, not

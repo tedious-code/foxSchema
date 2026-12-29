@@ -18,6 +18,7 @@ import {
   type ConnectionOptions,
 } from '@foxschema/db';
 import { MAX_CELL_QUERY_ROWS } from './code-cell-bridge.service';
+import { RESULT_LIMIT_MB, resultBudget } from './sql-execute.service';
 import { withRowLimit } from './sql-page-wrap.service';
 import { discardConnection, enterReadOnly, leaveReadOnly, readOnlySessionSql } from './read-only-session.service';
 import type { CellQueryRunner } from './code-cell-execute.service';
@@ -224,6 +225,13 @@ function abortInFlightConnection(
  * Fail closed: silently returning a prefix lets a cell treat a partial SELECT
  * as complete (e.g. DELETE … WHERE id IN (…ids…)) and corrupt data.
  */
+/** The cell must see a complete result, so one past the size limit is refused, not cut. */
+class CellResultTooLarge extends Error {
+  constructor() {
+    super(`sql\`…\` returned more than ${RESULT_LIMIT_MB} MB. Read fewer rows or columns.`);
+  }
+}
+
 function refuseTooMany(count: number): void {
   if (count <= MAX_CELL_QUERY_ROWS) return;
   throw new Error(
@@ -338,18 +346,23 @@ export function makeCellQueryRunner(
         await enterReadOnly(resolved.dialect, connection, readOnly);
       }
       const run = async (statement: string) => {
-        const positional = ConnectionFactory.executePositional(resolved.dialect, connection, statement, params);
+        const budget = resultBudget();
+        const positional = ConnectionFactory.executePositional(resolved.dialect, connection, statement, params, undefined, budget);
         const query =
           positional ??
-          ConnectionFactory.executeOnConnection<Record<string, unknown>>(resolved.dialect, connection, statement, params);
+          ConnectionFactory.executeOnConnection<Record<string, unknown>>(
+            resolved.dialect, connection, statement, params, undefined, budget
+          );
         inFlightQuery = query;
-        return raceWithAbort<unknown>(query, signal);
+        const read = await raceWithAbort<unknown>(query, signal);
+        if (budget.cut) throw new CellResultTooLarge();
+        return read;
       };
       // The database stops one row past the cap: a forgotten LIMIT on a big
       // table would otherwise fill the server's memory before it is refused.
       const limited = withRowLimit(sql, resolved.dialect, MAX_CELL_QUERY_ROWS + 1);
       const result = await run(limited ?? sql).catch((error: unknown) => {
-        const canRetry = limited && !signal?.aborted && ConnectionFactory.transactionState(resolved.dialect, connection) !== 'failed';
+        const canRetry = limited && !(error instanceof CellResultTooLarge) && !signal?.aborted && ConnectionFactory.transactionState(resolved.dialect, connection) !== 'failed';
         if (!canRetry) throw error;
         // The limit may not fit this statement. If the statement itself is wrong, this gives its own error.
         return run(sql);

@@ -810,6 +810,9 @@ Tips:
   at the bottom commits or discards every staged change. Safe mode confirms those
   writes. Staged edits use their own connection: they do not join the tab's
   open transaction.
+- **Size limit** — one run returns at most 64 MB, all its statements together. A result
+  that reaches it keeps the rows that fit and says so under the grid; **Next** is off,
+  because it would skip the missing rows. Choose fewer columns or lower Rows/page.
 - **Code cells (JS / TS / Node / Python)** — mix SQL with local transforms in the same buffer. Fence
   a cell with `-- @js` / `-- @ts` … `-- @end` (runs in the browser; inner semicolons are fine)
   or `-- @node` / `-- @nodets` … `-- @end` (runs on the FoxSchema **Node** server). You can use

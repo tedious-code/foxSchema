@@ -34,3 +34,15 @@ describe('an empty result, read as its engine reads it (review S2)', () => {
     expect(grid.className).toContain('bg-slate-900/50');
   });
 });
+
+describe('a result stopped at the size limit', () => {
+  const cut = { ok: true as const, columns: ['v'], rows: [['x']], rowCount: 1, truncated: true, hasNext: false, durationMs: 1 };
+
+  it('says so, instead of pointing at a next page that would skip rows', () => {
+    const { rerender } = render(<DataGrid result={{ ...cut, sizeLimitMb: 64 }} dialect="postgres" />);
+    expect(screen.getByTestId('sql-result-size-limit').textContent).toContain('stopped at 64 MB');
+    expect(screen.queryByText(/use Next page/)).toBeNull();
+    rerender(<DataGrid result={cut} dialect="postgres" />);
+    expect(screen.getByText(/use Next page/)).toBeTruthy();
+  });
+});

@@ -84,7 +84,7 @@ function unquoteIdent(raw: string): string | null {
  * True when `sql` has a top-level `ORDER BY` (paren depth 0), ignoring
  * strings and comments. Same rules as the page wrap.
  */
-export function findTopLevelOrderByIndex(sql: string): number {
+function findTopLevelOrderByIndex(sql: string): number {
   let depth = 0;
   let i = 0;
   const n = sql.length;

@@ -3,7 +3,9 @@
  * Copyright 2024-2026 Huy Phan <huyplb@gmail.com>
  * SPDX-License-Identifier: Apache-2.0
  *
- * Wrap a statement so the engine returns a page (LIMIT/OFFSET).
+ * One page of a statement. The page goes onto the statement itself, so its
+ * column names stay as they are: a derived table (`SELECT * FROM (…)`) refuses
+ * two columns of one name on most engines, and an unnamed one on SQL Server.
  * Fetches `limit + 1` rows so the caller can detect `hasNext` without a COUNT.
  *
  * Alias must not start with `_` — DB2 treats `_…` as a conditional-compilation
@@ -11,8 +13,9 @@
  */
 
 import { isPageableStatement as isPageableSql, sqlStatementCount } from '@foxschema/db';
-import { isSubsetDialect, isTsqlDialect, pageSubsetSelect, placeholderStyleFor, quoteSqlIdentifier, renderPlaceholder } from '@foxschema/sql';
-import { findTopLevelOrderByIndex, isSafeSeekColumn, parseTopLevelOrderBy } from '@foxschema/features';
+import { dialectFamily, errorMessage, isSubsetDialect, isTsqlDialect, pageSubsetSelect, placeholderStyleFor, quoteSqlIdentifier, renderPlaceholder } from '@foxschema/sql';
+import { isSafeSeekColumn, parseTopLevelOrderBy } from '@foxschema/features';
+import { clauseAt, nameSelectColumns, orderByAt, statementBody, statementReadings, type StatementClauses } from './statement-clauses';
 
 /**
  * True when `sql` is one statement the wrappers below can page: a plain
@@ -65,95 +68,6 @@ export function clampOffset(v: unknown): number {
   return Math.min(n, 1_000_000);
 }
 
-/**
- * True when `sql` has a top-level `ORDER BY` (paren depth 0), ignoring
- * strings and comments. Used so T-SQL paging can append OFFSET/FETCH to the
- * original statement instead of nesting it in a derived table (SQL Server
- * rejects `ORDER BY` in a subquery without TOP/OFFSET).
- */
-export function hasTopLevelOrderBy(sql: string): boolean {
-  let depth = 0;
-  let i = 0;
-  const n = sql.length;
-  while (i < n) {
-    const ch = sql[i]!;
-    const next = sql[i + 1] ?? '';
-
-    if (ch === '-' && next === '-') {
-      i += 2;
-      while (i < n && sql[i] !== '\n') i++;
-      continue;
-    }
-    if (ch === '/' && next === '*') {
-      i += 2;
-      while (i < n - 1 && !(sql[i] === '*' && sql[i + 1] === '/')) i++;
-      i = Math.min(n, i + 2);
-      continue;
-    }
-    if (ch === "'") {
-      i++;
-      while (i < n) {
-        if (sql[i] === "'" && sql[i + 1] === "'") {
-          i += 2;
-          continue;
-        }
-        if (sql[i] === "'") {
-          i++;
-          break;
-        }
-        i++;
-      }
-      continue;
-    }
-    if (ch === '"') {
-      i++;
-      while (i < n) {
-        if (sql[i] === '"' && sql[i + 1] === '"') {
-          i += 2;
-          continue;
-        }
-        if (sql[i] === '"') {
-          i++;
-          break;
-        }
-        i++;
-      }
-      continue;
-    }
-    if (ch === '[') {
-      i++;
-      while (i < n && sql[i] !== ']') i++;
-      i = Math.min(n, i + 1);
-      continue;
-    }
-
-    if (ch === '(') {
-      depth++;
-      i++;
-      continue;
-    }
-    if (ch === ')') {
-      depth = Math.max(0, depth - 1);
-      i++;
-      continue;
-    }
-
-    if (depth === 0 && (ch === 'o' || ch === 'O')) {
-      // Word-boundary ORDER BY at top level.
-      if (/\border\s+by\b/i.test(sql.slice(i, i + 16))) {
-        const before = i === 0 ? ' ' : sql[i - 1]!;
-        if (!/[A-Za-z0-9_]/.test(before)) return true;
-      }
-    }
-    i++;
-  }
-  return false;
-}
-
-/**
- * Best-effort page wrap. Dialects without OFFSET still get a subquery + LIMIT
- * when offset is 0; non-zero offset uses the closest dialect syntax.
- */
 /** Dialects whose plain `EXPLAIN` parses and plans a statement without running it. */
 const EXPLAIN_PROBE_DIALECTS = new Set([
   'mysql',
@@ -187,53 +101,186 @@ const EXPLAIN_PROBE_DIALECTS = new Set([
  */
 export function syntaxProbeSql(sql: string, dialect: string): string | null {
   if (!EXPLAIN_PROBE_DIALECTS.has(dialect.toLowerCase())) return null;
-  const trimmed = sql.trim().replace(/;+\s*$/, '');
+  const trimmed = statementBody(sql, dialect);
   if (!trimmed) return null;
   return `EXPLAIN ${trimmed}`;
 }
 
-export function wrapSqlForPage(
+/** How to read one page of a statement. */
+export interface PagePlan {
+  /** What to send. */
+  sql: string;
+  /**
+   * Set when `sql` returns the rows before the page too: read no more than
+   * `keep` of them and drop the first `skip`.
+   */
+  read?: { skip: number; keep: number };
+  /** Set when the page is on the statement itself, so an error is about the statement and not about a wrapper. */
+  own?: boolean;
+  /** Set when the result is one text, cut one character past this many. */
+  maxText?: number;
+}
+
+/** Rows the server may read and drop to reach a page of a statement it cannot page any other way. */
+const MAX_SKIPPED_ROWS = 50_000;
+
+/** Characters of a `FOR JSON` / `FOR XML` result the server will hold. */
+const MAX_TEXT = 5_000_000;
+
+/**
+ * The statement in a derived table, for a clause the page cannot go beside.
+ * Its column names have to be different. On a new line, so a trailing comment
+ * cannot swallow the parenthesis.
+ */
+function derivedPage(statement: StatementClauses, dialect: string, offset: number, fetch: number): PagePlan {
+  if (isTsqlDialect(dialect)) {
+    const sql = `SELECT * FROM (${nameSelectColumns(statement)}\n) AS ${PAGE_ALIAS} ORDER BY (SELECT NULL) OFFSET ${offset} ROWS FETCH NEXT ${fetch} ROWS ONLY`;
+    return { sql };
+  }
+  const family = dialectFamily(dialect);
+  if (family === 'oracle') return { sql: `SELECT * FROM (${statement.body}\n) ${PAGE_ALIAS} ${rowsClause(offset, fetch)}` };
+  if (family === 'db2') return { sql: `SELECT * FROM (${statement.body}\n) AS ${PAGE_ALIAS} ${rowsClause(offset, fetch)}` };
+  return { sql: `SELECT * FROM (${statement.body}\n) AS ${PAGE_ALIAS} LIMIT ${fetch} OFFSET ${offset}` };
+}
+
+const rowsClause = (offset: number, fetch: number) => `OFFSET ${offset} ROWS FETCH NEXT ${fetch} ROWS ONLY`;
+
+/**
+ * The statement as it was written, for a driver that stops reading at
+ * `maxRows` instead of fetching the rest. Null when the page is too deep.
+ */
+function asWritten(sql: string, offset: number, fetch: number): PagePlan | null {
+  if (offset > MAX_SKIPPED_ROWS) return null;
+  return { sql, read: { skip: offset, keep: offset + fetch }, own: true };
+}
+
+/** SQL Server's page: OFFSET … FETCH, which needs an ORDER BY and bears no TOP, OPTION or FOR beside it. */
+function tsqlPage(statement: StatementClauses, dialect: string, offset: number, fetch: number, bound: boolean): PagePlan {
+  const { body, top } = statement;
+  const forAt = clauseAt(top, 'FOR');
+  if (['JSON', 'XML'].includes(top[forAt + 1]?.upper ?? '') && forAt >= 0) {
+    // One text made of every row, so no row limit bounds it (SET ROWCOUNT
+    // would cut the document short). Cut the text instead, and say so.
+    const select = top[clauseAt(top, 'SELECT')]?.start ?? 0;
+    const kind = top[forAt + 1]!.upper;
+    return {
+      sql: `${body.slice(0, select)}SELECT LEFT(CONVERT(nvarchar(max), (${body.slice(select)}\n)), ${MAX_TEXT + 1}) AS [${kind}]`,
+      read: { skip: offset, keep: offset + fetch },
+      own: true,
+      maxText: MAX_TEXT,
+    };
+  }
+  const ordered = orderByAt(top) >= 0;
+  const blocked =
+    forAt >= 0 ||
+    clauseAt(top, 'TOP', 'OFFSET', 'OPTION') >= 0 ||
+    // ORDER BY (SELECT NULL) is not in the SELECT list, which these require.
+    (!ordered && clauseAt(top, 'DISTINCT', 'UNION', 'EXCEPT', 'INTERSECT') >= 0);
+  if (!blocked) {
+    return { sql: `${body}\n${ordered ? '' : 'ORDER BY (SELECT NULL) '}${rowsClause(offset, fetch)}`, own: true };
+  }
+  const plan = asWritten(body, offset, fetch);
+  if (!plan) return derivedPage(statement, dialect, offset, fetch);
+  // ROWCOUNT stops the statement at that many rows whatever its clauses. Inside
+  // sp_executesql it ends with the call; a session that kept it would cut every
+  // later UPDATE short. A statement with parameters is sent that way already.
+  const counted = `SET ROWCOUNT ${plan.read!.keep};\n${body}`;
+  return { ...plan, sql: bound ? counted : `EXEC sys.sp_executesql N'${counted.replaceAll("'", "''")}'` };
+}
+
+/** Oracle and Db2: the page goes at the end unless the statement limits or locks its rows. */
+function fetchFirstPage(statement: StatementClauses, dialect: string, offset: number, fetch: number): PagePlan {
+  const { body, top } = statement;
+  const isolationAt = clauseAt(top.slice(1), 'WITH');
+  if (clauseAt(top, 'FETCH', 'OFFSET', 'LIMIT', 'FOR', 'OPTIMIZE') === -1 && isolationAt === -1) {
+    return { sql: `${body}\n${rowsClause(offset, fetch)}`, own: true };
+  }
+  return asWritten(body, offset, fetch) ?? derivedPage(statement, dialect, offset, fetch);
+}
+
+const integer = (text: string | undefined) => (text && /^\d{1,15}$/.test(text) ? Number(text) : null);
+
+/** The page inside the statement's own `LIMIT n`, `LIMIT n OFFSET m` or `LIMIT m, n` at its end; null for any other limit. */
+function pageWithinLimit({ body, top }: StatementClauses, offset: number, fetch: number): string | null {
+  const at = clauseAt(top, 'LIMIT');
+  const tail = top.slice(at + 1).map((token) => token.upper);
+  const [first, word, second] = tail;
+  const numbers = [integer(first), tail.length === 1 ? 0 : integer(second)] as const;
+  if (at === -1 || clauseAt(top.slice(0, at), 'OFFSET', 'FETCH') >= 0 || numbers.includes(null)) return null;
+  if (tail.length !== 1 && !(tail.length === 3 && (word === 'OFFSET' || word === ','))) return null;
+  const [count, start] = (word === ',' ? [numbers[1], numbers[0]] : numbers) as [number, number];
+  const rows = Math.max(0, Math.min(count - offset, fetch));
+  return `${body.slice(0, top[at]!.start)}LIMIT ${rows} OFFSET ${start + offset}`;
+}
+
+/** Everyone else: LIMIT … OFFSET. */
+function limitPage(statement: StatementClauses, dialect: string, offset: number, fetch: number): PagePlan {
+  const { body, top } = statement;
+  const family = dialectFamily(dialect);
+  // These two stop at the rows they are asked for, so they need no wrapper.
+  const wrapped = () =>
+    (family === 'sqlite' || family === 'duckdb' ? asWritten(body, offset, fetch) : null) ??
+    derivedPage(statement, dialect, offset, fetch);
+  // `(SELECT … LIMIT 5) LIMIT 9` is two limits, and ClickHouse gives a UNION's limit to its last SELECT.
+  if (top[0]?.upper === '(' || clauseAt(top, 'VALUES') === 0) return wrapped();
+  if (family === 'clickhouse' && clauseAt(top, 'UNION', 'EXCEPT', 'INTERSECT') >= 0) return wrapped();
+  if (clauseAt(top, 'LIMIT') >= 0) {
+    const sql = pageWithinLimit(statement, offset, fetch);
+    return sql ? { sql, own: true } : wrapped();
+  }
+  if (clauseAt(top, 'OFFSET', 'FETCH', 'INTO', 'PROCEDURE') >= 0) return wrapped();
+  // Clauses that come after a LIMIT.
+  const after =
+    family === 'clickhouse'
+      ? top.findIndex((t, i) => (t.upper === 'SETTINGS' && top[i + 2]?.upper === '=') || t.upper === 'FORMAT')
+      : top.findIndex(
+          (t, i) =>
+            (t.upper === 'FOR' && ['UPDATE', 'SHARE', 'NO', 'KEY'].includes(top[i + 1]?.upper ?? '')) ||
+            (t.upper === 'LOCK' && top[i + 1]?.upper === 'IN')
+        );
+  const limit = `LIMIT ${fetch} OFFSET ${offset}`;
+  if (after === -1) return { sql: `${body}\n${limit}`, own: true };
+  const start = top[after]!.start;
+  return { sql: `${body.slice(0, start)}${limit}\n${body.slice(start)}`, own: true };
+}
+
+/**
+ * How to read `limit` rows of `sql` from `offset`, and one more to know
+ * whether others follow. `bound` says the statement has parameters. Where the
+ * dialect's lexings of the text lead to different pages, the statement is
+ * nested whole, which does not depend on what its clauses are.
+ */
+export function planPage(sql: string, dialect: string, offset: number, limit: number, bound = false): PagePlan {
+  const fetch = limit + 1; // +1 probe row
+  // Redis and MongoDB read SQL through a small parser with no subqueries: the
+  // page goes onto the statement itself (query-subset.ts).
+  if (isSubsetDialect(dialect)) return { sql: pageSubsetSelect(statementBody(sql, dialect), offset, fetch), own: true };
+  const plan = (statement: StatementClauses) => {
+    if (isTsqlDialect(dialect)) return tsqlPage(statement, dialect, offset, fetch, bound);
+    if (['oracle', 'db2'].includes(dialectFamily(dialect))) return fetchFirstPage(statement, dialect, offset, fetch);
+    return limitPage(statement, dialect, offset, fetch);
+  };
+  const [first, ...others] = statementReadings(sql, dialect).map(plan);
+  if (first && others.every((other) => other.sql === first.sql)) return first;
+  return derivedPage({ body: statementBody(sql, dialect), top: [] }, dialect, offset, fetch);
+}
+
+/**
+ * Another way to read a page that failed, or null. Oracle before 23ai refuses
+ * FETCH beside two columns of one name (ORA-00918), which a join often has:
+ * its driver can stop at the page instead. The statement was refused before it
+ * ran, and one that is ambiguous itself gets the same error again.
+ */
+export function replanPage(
+  plan: PagePlan,
+  error: unknown,
   sql: string,
   dialect: string,
   offset: number,
   limit: number
-): string {
-  const trimmed = sql.trim().replace(/;+\s*$/, '');
-  const d = dialect.toLowerCase();
-  const inner = trimmed;
-  const fetchLimit = limit + 1; // +1 probe row
-
-  // Redis and MongoDB read SQL through a small parser with no subqueries: the
-  // page goes onto the statement itself (query-subset.ts).
-  if (isSubsetDialect(d)) return pageSubsetSelect(inner, offset, fetchLimit);
-
-  if (isTsqlDialect(d)) {
-    // SQL Server / Azure SQL require ORDER BY for OFFSET/FETCH.
-    // Prefer appending to a top-level ORDER BY so paging stays stable and the
-    // engine accepts the statement (ORDER BY inside a bare derived table is illegal).
-    const fetch = `OFFSET ${offset} ROWS FETCH NEXT ${fetchLimit} ROWS ONLY`;
-    if (hasTopLevelOrderBy(inner)) {
-      return `${inner} ${fetch}`;
-    }
-    return `SELECT * FROM (${inner}) AS ${PAGE_ALIAS} ORDER BY (SELECT NULL) ${fetch}`;
-  }
-  if (d === 'oracle') {
-    return `SELECT * FROM (${inner}) ${PAGE_ALIAS} OFFSET ${offset} ROWS FETCH NEXT ${fetchLimit} ROWS ONLY`;
-  }
-  if (d === 'db2') {
-    return `SELECT * FROM (${inner}) AS ${PAGE_ALIAS} OFFSET ${offset} ROWS FETCH FIRST ${fetchLimit} ROWS ONLY`;
-  }
-  // An ORDER BY inside a derived table is not binding, and MariaDB, TiDB and
-  // CockroachDB ignore it, so an ordered statement takes the page itself. A
-  // clause after its ORDER BY (its own LIMIT, FOR UPDATE, ClickHouse SETTINGS)
-  // leaves no room for that. On a new line, so a trailing comment cannot
-  // swallow the limit.
-  const orderAt = findTopLevelOrderByIndex(inner);
-  if (orderAt >= 0 && !/\b(limit|offset|fetch|for|lock|into|procedure|settings|format|with)\b/i.test(inner.slice(orderAt))) {
-    return `${inner}\nLIMIT ${fetchLimit} OFFSET ${offset}`;
-  }
-  // Postgres, MySQL, MariaDB, SQLite, Cockroach, Yugabyte, TiDB, DuckDB, ClickHouse-ish
-  return `SELECT * FROM (${inner}) AS ${PAGE_ALIAS} LIMIT ${fetchLimit} OFFSET ${offset}`;
+): PagePlan | null {
+  if (dialectFamily(dialect) !== 'oracle' || !plan.own || plan.read || !/\bORA-00918\b/.test(errorMessage(error))) return null;
+  return asWritten(statementBody(sql, dialect), offset, limit + 1);
 }
 
 /**
@@ -245,16 +292,18 @@ export function wrapSqlForPage(
 export function withRowLimit(sql: string, dialect: string, limit: number): string | null {
   if (!isPageableStatement(sql, dialect) || /\b(limit|fetch|top)\b/i.test(sql)) return null;
   const d = dialect.toLowerCase();
-  const statement = sql.trim().replace(/;+\s*$/, '');
+  const statement = statementBody(sql, dialect);
   if (isSubsetDialect(d)) return pageSubsetSelect(statement, 0, limit);
   // On a new line, so a trailing comment cannot swallow it.
   if (isTsqlDialect(d)) {
-    const order = hasTopLevelOrderBy(statement) ? '' : 'ORDER BY (SELECT NULL) ';
+    const order = isOrdered(sql, dialect) ? '' : 'ORDER BY (SELECT NULL) ';
     return `${statement}\n${order}OFFSET 0 ROWS FETCH NEXT ${limit} ROWS ONLY`;
   }
   if (d === 'oracle' || d === 'db2') return `${statement}\nFETCH FIRST ${limit} ROWS ONLY`;
   return `${statement}\nLIMIT ${limit}`;
 }
+
+const isOrdered = (sql: string, dialect: string) => statementReadings(sql, dialect).some(({ top }) => orderByAt(top) >= 0);
 
 /** Longest key a compare run orders by: more columns than this is not a key. */
 const MAX_ORDER_COLUMNS = 8;
@@ -290,13 +339,11 @@ export function wrapSqlForOrderedPage(
   limit: number
 ): string {
   const d = dialect.toLowerCase();
-  let inner = sql.trim().replace(/;+\s*$/, '');
+  const inner = statementBody(sql, dialect);
   const fetchLimit = limit + 1;
   const orderSql = orderBy.map((c) => quoteSqlIdentifier(c, dialect)).join(', ');
   if (isTsqlDialect(d)) {
-    const at = findTopLevelOrderByIndex(inner);
-    if (at >= 0 && !/\boffset\b/i.test(inner.slice(at))) inner = inner.slice(0, at).trimEnd();
-    return `SELECT * FROM (${inner}) AS ${PAGE_ALIAS} ORDER BY ${orderSql} OFFSET ${offset} ROWS FETCH NEXT ${fetchLimit} ROWS ONLY`;
+    return `SELECT * FROM (${tsqlDerived(sql, dialect)}) AS ${PAGE_ALIAS} ORDER BY ${orderSql} OFFSET ${offset} ROWS FETCH NEXT ${fetchLimit} ROWS ONLY`;
   }
   if (d === 'oracle') {
     return `SELECT * FROM (${inner}) ${PAGE_ALIAS} ORDER BY ${orderSql} OFFSET ${offset} ROWS FETCH NEXT ${fetchLimit} ROWS ONLY`;
@@ -305,6 +352,16 @@ export function wrapSqlForOrderedPage(
     return `SELECT * FROM (${inner}) AS ${PAGE_ALIAS} ORDER BY ${orderSql} OFFSET ${offset} ROWS FETCH FIRST ${fetchLimit} ROWS ONLY`;
   }
   return `SELECT * FROM (${inner}) AS ${PAGE_ALIAS} ORDER BY ${orderSql} LIMIT ${fetchLimit} OFFSET ${offset}`;
+}
+
+/** A T-SQL statement fit for a derived table: every column named, and no ORDER BY unless its own TOP or OFFSET needs it. */
+function tsqlDerived(sql: string, dialect: string): string {
+  const statement = statementReadings(sql, dialect)[0];
+  if (!statement) return statementBody(sql, dialect);
+  const { body, top } = statement;
+  const at = clauseAt(top, 'TOP', 'OFFSET') === -1 ? orderByAt(top) : -1;
+  if (at === -1) return nameSelectColumns(statement);
+  return nameSelectColumns({ body: body.slice(0, top[at]!.start).trimEnd(), top: top.slice(0, at) });
 }
 
 export interface SqlSeek {
@@ -368,7 +425,7 @@ export function wrapSqlForSeek(
   }
   const d = dialect.toLowerCase();
   const style = placeholderStyleFor(d);
-  const inner = sql.trim().replace(/;+\s*$/, '');
+  const inner = isTsqlDialect(d) ? tsqlDerived(sql, dialect) : statementBody(sql, dialect);
   const fetchLimit = limit + 1;
   const clauses: string[] = [];
   const seekParams: unknown[] = [];

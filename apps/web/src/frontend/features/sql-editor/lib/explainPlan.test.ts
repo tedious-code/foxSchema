@@ -269,7 +269,8 @@ describe('parseExplainResult', () => {
     expect(root.category).toBe('sort');
     expect(root.warning).toBe('temp-sort');
     expect(root.cost).toBe('25.10..26.35');
-    expect(root.costPct).toBe(100);
+    // Exclusive self-cost: Sort (26.35) minus Hash Join (20.50) = 5.85 / 26.35 = 22.2%
+    expect(root.costPct).toBe(22.2);
     expect(root.rows).toBe(500);
     expect(root.details).toContain('Sort Key: u.created_at DESC');
 
@@ -396,9 +397,10 @@ describe('parseExplainResult', () => {
     expect(root.category).toBe('join');
     expect(root.warning).toBe('costly-join');
     expect(root.heat).toBe('hot');
-    expect(root.costPct).toBe(100);
+    expect(root.costPct).toBe(16.7);
     expect(root.actualMs).toBe(180);
-    expect(root.timePct).toBe(90);
+    // Exclusive self-time: children (45 + 60 + 110) exceed parent cumulative 180 -> 0% self time
+    expect(root.timePct).toBe(0);
     expect(root.rowEstimateMismatch).toBe(true); // 50 est vs 1200 actual (>=10x & >=100 diff)
     expect(root.tuningTip).toContain('Nested Loop');
     expect(root.details).toContain('Buffers: hit=410 read=25');
@@ -414,7 +416,8 @@ describe('parseExplainResult', () => {
     expect(subPlan.heat).toBe('hot');
     expect(subPlan.actualLoops).toBe(500);
     expect(subPlan.actualMs).toBe(110); // 0.22 * 500
-    expect(subPlan.timePct).toBe(55);
+    // Exclusive self-time: 110ms minus child Seq Scan (0.2 * 500 = 100ms) = 10ms / 200ms = 5%
+    expect(subPlan.timePct).toBe(5);
 
     // Hotspots ranked hottest + highest timePct first, capped at 5
     expect(parsed.hotspots.length).toBeGreaterThanOrEqual(3);
@@ -583,14 +586,16 @@ describe('parseExplainResult', () => {
     expect(root.warning).toBe('costly-join');
     expect(root.heat).toBe('hot');
     expect(root.actualMs).toBe(60);
-    expect(root.timePct).toBe(100);
+    // Exclusive self-time: 60ms minus children (12ms + 19ms = 31ms) = 29ms / 60ms = 48.3%
+    expect(root.timePct).toBe(48.3);
     expect(root.actualRows).toBe(38);
     expect(root.actualLoops).toBe(1);
     expect(root.children).toHaveLength(2);
 
     const filterNode = root.children[0]!;
     expect(filterNode.actualMs).toBe(12);
-    expect(filterNode.timePct).toBe(20);
+    // Exclusive self-time: 12ms minus child Table scan (9ms) = 3ms / 60ms = 5%
+    expect(filterNode.timePct).toBe(5);
     expect(filterNode.children).toHaveLength(1);
 
     const scanNode = filterNode.children[0]!;
@@ -1233,5 +1238,137 @@ describe('PostgreSQL SubPlan advice', () => {
   it('still flags one that runs per outer row', () => {
     expect(planWith('(SubPlan 1)', {}).warning).toBe('correlated-subquery');
     expect(planWith('(SubPlan 1)', { 'Actual Loops': 500 }).warning).toBe('correlated-subquery');
+  });
+});
+
+describe('Exclusive self-cost & wrapper operator heat accuracy', () => {
+  it('uses exclusive selfCostNum for Postgres Limit -> Sort -> Seq Scan so Limit is not HOT 100%', () => {
+    const pgPlan = [
+      {
+        Plan: {
+          'Node Type': 'Limit',
+          'Startup Cost': 140.0,
+          'Total Cost': 140.5,
+          'Plan Rows': 10,
+          Plans: [
+            {
+              'Node Type': 'Sort',
+              'Startup Cost': 140.0,
+              'Total Cost': 140.4,
+              'Plan Rows': 1000,
+              'Sort Key': ['created_at DESC'],
+              Plans: [
+                {
+                  'Node Type': 'Seq Scan',
+                  'Relation Name': 'orders',
+                  'Startup Cost': 0.0,
+                  'Total Cost': 100.0,
+                  'Plan Rows': 5000,
+                },
+              ],
+            },
+          ],
+        },
+      },
+    ];
+
+    const parsed = parseExplainResult('postgres', okResult(['QUERY PLAN'], [[pgPlan]]));
+    const limitNode = parsed.nodes[0]!;
+    const sortNode = limitNode.children[0]!;
+    const scanNode = sortNode.children[0]!;
+
+    expect(limitNode.costPct).toBeLessThan(5);
+    expect(limitNode.heat).toBe('normal');
+    expect(sortNode.costPct).toBeCloseTo(28.8, 0);
+    expect(scanNode.costPct).toBeCloseTo(71.2, 0);
+    expect(scanNode.heat).toBe('hot');
+
+    // Limit must not appear in Top Bottlenecks at all
+    expect(parsed.hotspots.some((h) => h.nodeId === limitNode.id)).toBe(false);
+    expect(parsed.hotspots[0]?.nodeId).toBe(scanNode.id);
+  });
+
+  it('uses exclusive actualSelfMs on analyzed Postgres plans so parent wrappers are not HOT 100%', () => {
+    const pgPlan = [
+      {
+        Plan: {
+          'Node Type': 'Limit',
+          'Startup Cost': 0,
+          'Total Cost': 100,
+          'Plan Rows': 10,
+          'Actual Total Time': 100.0,
+          'Actual Rows': 10,
+          'Actual Loops': 1,
+          Plans: [
+            {
+              'Node Type': 'Seq Scan',
+              'Relation Name': 'events',
+              'Startup Cost': 0,
+              'Total Cost': 99.8,
+              'Plan Rows': 10000,
+              'Actual Total Time': 99.5,
+              'Actual Rows': 10000,
+              'Actual Loops': 1,
+            },
+          ],
+        },
+        'Execution Time': 100.0,
+      },
+    ];
+
+    const parsed = parseExplainResult('postgres', okResult(['QUERY PLAN'], [[pgPlan]]));
+    const limitNode = parsed.nodes[0]!;
+    const scanNode = limitNode.children[0]!;
+
+    expect(limitNode.timePct).toBeLessThan(5);
+    expect(limitNode.heat).toBe('normal');
+    expect(scanNode.timePct).toBeGreaterThan(95);
+    expect(scanNode.heat).toBe('hot');
+    expect(parsed.hotspots.some((h) => h.nodeId === limitNode.id)).toBe(false);
+  });
+
+  it('does not flag SQL Server Top / Compute Scalar / Stream Aggregate as HOT or advise indexes on Index Seek', () => {
+    const xml = `
+      <ShowPlanXML xmlns="http://schemas.microsoft.com/sqlserver/2004/07/showplan">
+        <BatchSequence><Batch><Statements><StmtSimple>
+          <QueryPlan>
+            <RelOp NodeId="0" PhysicalOp="Top" LogicalOp="Top" EstimateRows="10" EstimatedTotalSubtreeCost="1.05">
+              <Top>
+                <RelOp NodeId="1" PhysicalOp="Compute Scalar" LogicalOp="Compute Scalar" EstimateRows="10" EstimatedTotalSubtreeCost="1.04">
+                  <ComputeScalar>
+                    <RelOp NodeId="2" PhysicalOp="Stream Aggregate" LogicalOp="Aggregate" EstimateRows="10" EstimatedTotalSubtreeCost="1.03">
+                      <StreamAggregate>
+                        <RelOp NodeId="3" PhysicalOp="Index Seek" LogicalOp="Index Seek" EstimateRows="100" EstimatedTotalSubtreeCost="1.00">
+                          <IndexScan>
+                            <Object Database="[App]" Schema="[dbo]" Table="[orders]" Index="[IX_orders_customer]" />
+                          </IndexScan>
+                        </RelOp>
+                      </StreamAggregate>
+                    </RelOp>
+                  </ComputeScalar>
+                </RelOp>
+              </Top>
+            </RelOp>
+          </QueryPlan>
+        </StmtSimple></Statements></Batch></BatchSequence>
+      </ShowPlanXML>
+    `;
+
+    const parsed = parseExplainResult('sqlserver', okResult(['XML'], [[xml]]));
+    const topNode = parsed.nodes[0]!;
+    const computeNode = topNode.children[0]!;
+    const aggNode = computeNode.children[0]!;
+    const seekNode = aggNode.children[0]!;
+
+    expect(topNode.heat).toBe('normal');
+    expect(computeNode.heat).toBe('normal');
+    expect(aggNode.heat).toBe('normal');
+
+    for (const h of parsed.hotspots) {
+      expect(h.nodeId).not.toBe(topNode.id);
+      expect(h.nodeId).not.toBe(computeNode.id);
+      expect(h.tuningTip).not.toMatch(/verify supporting indexes exist/i);
+    }
+    expect(seekNode.tuningTip ?? '').not.toMatch(/verify supporting indexes exist/i);
   });
 });

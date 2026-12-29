@@ -9,6 +9,7 @@ import type {
   TableSchema,
 } from '../lib/types';
 import { nonSecretFingerprint, type ColumnDropScan, type DbPrincipal, type DbPrivilege, type EarlyWarningReport } from '@foxschema/ui-shared';
+import { emitDriverReady } from '../lib/driverEvents';
 import { getApiBase, parseJsonBody, parseJsonResponse } from './apiBase';
 
 // Re-exported for existing callers; the one copy lives in `@foxschema/sql`.
@@ -683,6 +684,12 @@ export async function testConnection(ref: ConnectionRef): Promise<{ version?: st
   const data = await api.post<{ success: boolean; version?: string; error?: string }>(`/connection/test`, ref);
   if (!data.success) {
     throw new Error(data.error ?? 'Connection test returned false');
+  }
+
+  // A successful connection proves the dialect's driver is installed and working.
+  invalidateCache('driver:');
+  if (ref.dialect) {
+    emitDriverReady(ref.dialect);
   }
 
   return { version: data.version };

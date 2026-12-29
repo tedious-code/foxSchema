@@ -19,11 +19,13 @@ vi.mock('@/shared/api/schemaApi', () => ({
   invalidateCache: (...args: unknown[]) => invalidateCache(...args),
 }));
 
+import { emitDriverReady } from './driverEvents';
 import {
   checkDriverStatus,
   clearDriverStatus,
   driverStatusOf,
   installDriverFor,
+  markDriverReady,
   missingDriverPackage,
 } from './driverStatus';
 
@@ -113,5 +115,62 @@ describe('missingDriverPackage', () => {
     ).toBeNull();
     expect(missingDriverPackage('pgstattuple is not installed')).toBeNull();
     expect(missingDriverPackage(undefined)).toBeNull();
+  });
+});
+
+describe('markDriverReady & connection-test cache refresh', () => {
+  it('marks the dialect and sibling dialects on the same package ready and invalidates the driver cache', async () => {
+    server({ mysql: 'mysql2', mariadb: 'mysql2', postgres: 'pg' }, new Set());
+    await Promise.all(['mysql', 'mariadb', 'postgres'].map((d) => checkDriverStatus(d)));
+    expect(driverStatusOf('mysql').info?.installed).toBe(false);
+    expect(driverStatusOf('mariadb').info?.installed).toBe(false);
+
+    markDriverReady('mysql');
+
+    expect(invalidateCache).toHaveBeenCalledWith('driver:');
+    expect(driverStatusOf('mysql')).toMatchObject({
+      checkFailed: false,
+      installing: false,
+      installError: '',
+    });
+    expect(driverStatusOf('mysql').info?.installed).toBe(true);
+    expect(driverStatusOf('mariadb').info?.installed).toBe(true);
+    expect(driverStatusOf('postgres').info?.installed).toBe(false);
+  });
+
+  it('prevents a stale in-flight checkDriverStatus from overwriting a newer markDriverReady', async () => {
+    let resolveStale!: (info: DriverInfo) => void;
+    checkDriver.mockImplementationOnce(
+      () =>
+        new Promise<DriverInfo>((resolve) => {
+          resolveStale = resolve;
+        })
+    );
+
+    const staleCheck = checkDriverStatus('mssql');
+    markDriverReady('mssql');
+    expect(driverStatusOf('mssql').info?.installed).toBe(true);
+
+    resolveStale({
+      provider: 'mssql',
+      packageName: 'mssql',
+      installed: false,
+      installCommand: 'npm install mssql',
+    });
+    await staleCheck;
+
+    expect(driverStatusOf('mssql').info?.installed).toBe(true);
+  });
+
+  it('automatically marks the dialect ready when a connection test succeeds', async () => {
+    server({ oracle: 'oracledb' }, new Set());
+    await checkDriverStatus('oracle');
+    expect(driverStatusOf('oracle').info?.installed).toBe(false);
+
+    emitDriverReady('oracle');
+
+    expect(driverStatusOf('oracle').info?.installed).toBe(true);
+    expect(driverStatusOf('oracle').installing).toBe(false);
+    expect(driverStatusOf('oracle').installError).toBe('');
   });
 });

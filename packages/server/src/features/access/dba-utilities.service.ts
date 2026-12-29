@@ -27,6 +27,19 @@ export type DbaUtilityProbeFailure = {
   status: number;
 };
 
+function isMissingRedshiftTableInfoError(error: unknown): boolean {
+  const code =
+    typeof error === 'object' && error !== null && 'code' in error
+      ? String((error as { code?: unknown }).code ?? '')
+      : '';
+  if (code === '42P01' || code === '42501') return true;
+  const msg = error instanceof Error ? error.message : String(error ?? '');
+  return (
+    /svv_table_info/i.test(msg) &&
+    /(does not exist|permission denied|not authorized|undefined table)/i.test(msg)
+  );
+}
+
 export async function probeDbaUtility(opts: {
   dialect: string;
   option: ConnectionOptions;
@@ -84,6 +97,53 @@ export async function probeDbaUtility(opts: {
     }
     return { ok: true, value: { ...base, sizes: normalizeObjectSizeRows(raw) } };
   } catch (error: unknown) {
+    // Redshift's svv_table_info is missing on PostgreSQL stand-ins and restricted
+    // accounts (42P01 / 42501). Fall back to PostgreSQL catalog sizes (or an empty
+    // list) so the Schema sidebar loads cleanly instead of returning HTTP 500.
+    if (
+      opts.dialect.trim().toLowerCase() === 'redshift' &&
+      opts.kind === 'sizes' &&
+      isMissingRedshiftTableInfoError(error)
+    ) {
+      const fallback = buildDbaUtilityQuery({
+        dialect: 'postgres',
+        kind: 'sizes',
+        schema: opts.schema,
+      });
+      if (!('error' in fallback)) {
+        try {
+          const fallbackRaw = await ConnectionFactory.executeQuery<Record<string, unknown>>(
+            opts.dialect,
+            opts.option,
+            fallback.sql,
+            fallback.params
+          );
+          return {
+            ok: true,
+            value: {
+              kind: 'sizes',
+              mode: 'estimated',
+              support,
+              sizes: normalizeObjectSizeRows(fallbackRaw),
+              warning: 'Redshift svv_table_info was unavailable; fell back to PostgreSQL catalog sizes.',
+            },
+          };
+        } catch {
+          // Fall through to empty sizes response below.
+        }
+      }
+      return {
+        ok: true,
+        value: {
+          kind: 'sizes',
+          mode: 'estimated',
+          support,
+          sizes: [],
+          warning: 'Redshift svv_table_info was unavailable; table sizes could not be loaded.',
+        },
+      };
+    }
+
     const rawMessage = error instanceof Error ? error.message : 'DBA utility probe failed';
     const message = redactCredentials(rawMessage);
     // A privileged view refused is not a broken database, and the raw code says

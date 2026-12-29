@@ -171,8 +171,8 @@ describe('ConnectionModal', () => {
 
   it('checks the server certificate by default once SSL is on, where that can be turned off', () => {
     for (const [dialect, offered] of [
-      ['mysql', true], ['mariadb', true], ['tidb', true], ['redshift', true],
-      ['postgres', false], ['cockroachdb', false], ['sqlserver', false], ['redis', false],
+      ['mysql', true], ['mariadb', true], ['tidb', true], ['redshift', true], ['sqlserver', true],
+      ['postgres', false], ['cockroachdb', false], ['redis', false],
     ] as const) {
       const { unmount } = render(<ConnectionModal open mode="credential" dialect={dialect} onClose={() => undefined} onSaveCredential={vi.fn()} />);
       expect(verifyBox(), dialect).toBeNull();
@@ -356,8 +356,90 @@ describe('ConnectionModal', () => {
     render(<ConnectionModal open dialect="sqlserver" onClose={() => undefined} onSave={() => undefined} />);
     fireEvent.click(screen.getByTestId('conn-test-btn'));
     await waitFor(() => expect(screen.getByTestId('conn-test-failed')).toBeTruthy());
+    expect(screen.getByTestId('conn-test-failed').textContent).toContain('Connection Failed');
     expect(screen.getByTestId('conn-test-failed').textContent).toContain("Login failed for user 'sa'.");
     expect(vi.mocked(testConnection).mock.calls.at(-1)![0]).not.toHaveProperty('baseConnectionId');
+  });
+
+  it('SQL Server: offers Check the server certificate when SSL is on, warns when unchecked, and wires rejectUnauthorized', () => {
+    const onSave = vi.fn();
+    render(<ConnectionModal open dialect="sqlserver" onClose={() => undefined} onSave={onSave} />);
+    expect(verifyBox()).toBeNull();
+    fireEvent.click(screen.getByTestId('conn-ssl-enabled'));
+    expect(verifyBox()?.checked).toBe(true);
+    expect(screen.getByTestId('conn-ssl-verify-hint').textContent).not.toMatch(/Not checked/);
+
+    fireEvent.click(verifyBox()!);
+    expect(verifyBox()?.checked).toBe(false);
+    expect(screen.getByTestId('conn-ssl-verify-hint').textContent).toMatch(/Not checked/);
+
+    fireEvent.click(screen.getByTestId('conn-save-btn'));
+    expect(onSave).toHaveBeenCalledTimes(1);
+    expect(onSave.mock.calls[0][0].ssl).toMatchObject({ enabled: true, rejectUnauthorized: false });
+    expect(onSave.mock.calls[0][0].connectionString).toContain('Encrypt=True;TrustServerCertificate=True;');
+  });
+
+  it('shows Check the form (not Connection Failed) for client-side validation errors', () => {
+    const onSave = vi.fn();
+    render(<ConnectionModal open dialect="sqlite" onClose={() => undefined} onSave={onSave} />);
+    fireEvent.click(screen.getByTestId('conn-save-btn'));
+    expect(onSave).not.toHaveBeenCalled();
+    const banner = screen.getByTestId('conn-test-failed');
+    expect(banner.textContent).toContain('Check the form');
+    expect(banner.textContent).not.toContain('Connection Failed');
+    expect(banner.textContent).toMatch(/database file path/i);
+  });
+
+  it('allows saving passwordless CockroachDB credentials without unchecking Save password', async () => {
+    const onSaveCredential = vi.fn().mockResolvedValue(undefined);
+    render(
+      <ConnectionModal
+        open
+        mode="credential"
+        dialect="cockroachdb"
+        onClose={() => undefined}
+        onSaveCredential={onSaveCredential}
+      />,
+    );
+    fireEvent.change(screen.getByTestId('conn-username-input'), { target: { value: 'root' } });
+    fireEvent.change(screen.getByTestId('conn-database-input'), { target: { value: 'defaultdb' } });
+    fireEvent.click(screen.getByTestId('conn-save-btn'));
+    await waitFor(() => expect(onSaveCredential).toHaveBeenCalledOnce());
+    expect(onSaveCredential.mock.calls[0][0]).toMatchObject({
+      dialect: 'cockroachdb',
+      savePassword: false,
+    });
+    expect(onSaveCredential.mock.calls[0][0].option.password).toBeUndefined();
+  });
+
+  it('allows saving a blank-password credential after Test Connection succeeds, and shows Check the form otherwise', async () => {
+    const onSaveCredential = vi.fn().mockResolvedValue(undefined);
+    const { unmount } = render(
+      <ConnectionModal
+        open
+        mode="credential"
+        dialect="postgres"
+        onClose={() => undefined}
+        onSaveCredential={onSaveCredential}
+      />,
+    );
+    // Without testing, blank password with Save password checked shows a form validation error.
+    fireEvent.click(screen.getByTestId('conn-save-btn'));
+    expect(onSaveCredential).not.toHaveBeenCalled();
+    expect(screen.getByTestId('conn-test-failed').textContent).toContain('Check the form');
+    expect(screen.getByTestId('conn-test-failed').textContent).not.toContain('Connection Failed');
+
+    // Once Test Connection succeeds with a blank password, saving works cleanly with savePassword: false.
+    vi.mocked(fetchSchemaList).mockResolvedValueOnce(['public']);
+    fireEvent.click(screen.getByTestId('conn-test-btn'));
+    await waitFor(() => expect(screen.getByTestId('conn-test-success')).toBeTruthy());
+    fireEvent.click(screen.getByTestId('conn-save-btn'));
+    await waitFor(() => expect(onSaveCredential).toHaveBeenCalledOnce());
+    expect(onSaveCredential.mock.calls[0][0]).toMatchObject({
+      dialect: 'postgres',
+      savePassword: false,
+    });
+    unmount();
   });
 });
 

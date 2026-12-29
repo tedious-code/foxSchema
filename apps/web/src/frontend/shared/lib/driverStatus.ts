@@ -14,6 +14,7 @@
  */
 import { useEffect, useSyncExternalStore } from 'react';
 import { checkDriver, installDriver, invalidateCache } from '@/shared/api/schemaApi';
+import { onDriverReady } from './driverEvents';
 import type { DriverCheck } from '@/shared/lib/types';
 
 export interface DriverStatus {
@@ -32,8 +33,16 @@ let state: Record<string, DriverStatus> = {};
 const listeners = new Set<() => void>();
 /** In-flight installs by package: MySQL and MariaDB both install mysql2. */
 const installs = new Map<string, Promise<boolean>>();
+/** Per-dialect generation counter so stale checkDriverStatus responses cannot overwrite newer ready states. */
+const generations = new Map<string, number>();
 
 const keyOf = (dialect: string) => dialect.trim().toLowerCase();
+
+function bumpGeneration(key: string): number {
+  const next = (generations.get(key) ?? 0) + 1;
+  generations.set(key, next);
+  return next;
+}
 
 function patch(dialect: string, next: Partial<DriverStatus>): void {
   const key = keyOf(dialect);
@@ -55,14 +64,54 @@ export function driverStatusOf(dialect: string): DriverStatus {
 /** Ask the server. The API layer caches the answer for 30 s unless `force`. */
 export async function checkDriverStatus(dialect: string, { force = false } = {}): Promise<void> {
   if (!dialect.trim()) return;
+  const key = keyOf(dialect);
+  const gen = bumpGeneration(key);
   if (force) invalidateCache(`driver:${dialect}`);
   try {
     const info = await checkDriver(dialect);
+    if (generations.get(key) !== gen) return;
     patch(dialect, { info, checkFailed: false });
   } catch {
+    if (generations.get(key) !== gen) return;
     patch(dialect, { info: null, checkFailed: true });
   }
 }
+
+/**
+ * Mark a dialect (and any sibling dialects sharing its package) as installed
+ * and ready, clearing any stale `Driver missing` / `Installing...` state and
+ * invalidating the API driver-check cache.
+ */
+export function markDriverReady(dialect: string): void {
+  const own = keyOf(dialect);
+  if (!own) return;
+  const pkg = state[own]?.info?.packageName ?? own;
+  invalidateCache('driver:');
+  installs.delete(pkg);
+  const keys = new Set<string>([own]);
+  for (const key of Object.keys(state)) {
+    if (state[key]?.info?.packageName === pkg) keys.add(key);
+  }
+  for (const key of keys) {
+    bumpGeneration(key);
+    const prevInfo = state[key]?.info;
+    patch(key, {
+      info: {
+        provider: prevInfo?.provider ?? (key === own ? dialect : key),
+        packageName: prevInfo?.packageName ?? pkg,
+        installCommand: prevInfo?.installCommand ?? '',
+        installed: true,
+        error: undefined,
+      },
+      checkFailed: false,
+      installing: false,
+      installError: '',
+    });
+  }
+}
+
+// Keep driver status in sync whenever a connection test succeeds for a dialect.
+onDriverReady((dialect) => markDriverReady(dialect));
 
 /**
  * Install the dialect's driver. A call while one is running for the same
@@ -131,5 +180,6 @@ export function useDriverStatus(dialect: string): DriverStatus {
 export function clearDriverStatus(): void {
   state = {};
   installs.clear();
+  generations.clear();
   listeners.forEach((listener) => listener());
 }

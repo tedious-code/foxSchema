@@ -88,7 +88,7 @@ Every control has a test ID: **1424** buttons, text boxes, selects and textareas
   - `{prefix}-action-grant` · button · Grant · passed in by the parent
   - `{prefix}-action-revoke` · button · Revoke · passed in by the parent
   - `{testId}` · button · Preview SQL · passed in by the parent
-  - `db-access-close` · button
+  - `db-access-close` · button · Close
   - `db-access-edit-{name}` · button
   - `db-access-editor-objects` · ul
   - `db-access-expand-{kind}` · button
@@ -104,7 +104,7 @@ Every control has a test ID: **1424** buttons, text boxes, selects and textareas
   - `db-access-general-schema` · select
   - `db-access-grant-{kind}` · button · Grant
   - `db-access-grant-general` · button · New
-  - `db-access-grant-sql-open` · button
+  - `db-access-grant-sql-open` · button · Close
   - `db-access-obj-{schema}-{name}` · tr
   - `db-access-obj-action-grant` · button in ActionToggle · Grant
   - `db-access-obj-action-revoke` · button in ActionToggle · Revoke

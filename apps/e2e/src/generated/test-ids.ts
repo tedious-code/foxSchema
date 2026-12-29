@@ -989,6 +989,8 @@ export const TestIds = {
       updatesCheckBtn: 'updates-check-btn',
       /** button · Copy command */
       updatesCopyCmdBtn: 'updates-copy-cmd-btn',
+      /** span */
+      updatesManagedNote: 'updates-managed-note',
     },
   },
   appTsx: {
@@ -7877,6 +7879,7 @@ export type TestId =
   | 'updates-apply-btn'
   | 'updates-check-btn'
   | 'updates-copy-cmd-btn'
+  | 'updates-managed-note'
   | 'user-access-grants'
   | 'user-action-form'
   | 'user-add-role'

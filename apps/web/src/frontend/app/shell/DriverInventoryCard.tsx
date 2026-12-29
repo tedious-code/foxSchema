@@ -32,8 +32,8 @@ export function driverRowTestId(packageName: string): string {
   return `home-driver-${packageName.replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '')}`;
 }
 
-function stateLabel(row: DriverInventoryItem): string {
-  if (!row.installed) return 'Not installed';
+function stateLabel(row: DriverInventoryItem, managed: boolean): string {
+  if (!row.installed) return managed ? 'Not in this app. To use it, run Fox Schema from npm or Docker.' : 'Not installed';
   const version = row.version ? ` · ${row.version}` : '';
   if (row.updateAvailable && row.latest) return `Update available · ${row.version} → ${row.latest}`;
   if (row.latest) return `Installed${version} (latest ${row.latest})`;
@@ -223,7 +223,7 @@ export const DriverInventoryCard: React.FC = () => {
                   <span className="font-mono text-[11px] text-slate-500">{row.packageName}</span>
                 </span>
                 <span className="block text-[11px] text-slate-400" data-testid={`${id}-state`}>
-                  {stateLabel(row)}
+                  {stateLabel(row, !!report.managed)}
                 </span>
                 {row.bundled && (
                   <span className="block text-[11px] text-slate-600">Required — metadata store</span>

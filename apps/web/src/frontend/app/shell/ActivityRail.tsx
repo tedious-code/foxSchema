@@ -26,6 +26,10 @@ import { loadMigrationHistory } from '@/features/migrations';
 const CredentialManager = lazy(loadCredentialManager);
 const MigrationHistory = lazy(loadMigrationHistory);
 
+/** One rail button. Closer together in a short window, where all of them have to fit. */
+const RAIL_BUTTON =
+  'flex w-[60px] shrink-0 flex-col items-center gap-1 rounded-lg px-1 py-1.5 text-[10px] font-semibold tracking-tight transition cursor-pointer [@media(max-height:740px)]:gap-0 [@media(max-height:740px)]:py-0.5';
+
 export function ActivityRail(): React.ReactElement | null {
   const activeView = useUiStore((s) => s.activeView);
   const setActiveView = useUiStore((s) => s.setActiveView);
@@ -47,7 +51,7 @@ export function ActivityRail(): React.ReactElement | null {
       <nav
         data-testid="workspace-switcher"
         aria-label="Main"
-        className="flex w-[68px] shrink-0 flex-col items-center gap-1 border-r border-slate-800 bg-slate-900/90 py-2.5"
+        className="flex w-[68px] shrink-0 flex-col items-center gap-1 border-r border-slate-800 bg-slate-900/90 py-2.5 [@media(max-height:740px)]:py-1"
       >
         <button
           type="button"
@@ -56,7 +60,7 @@ export function ActivityRail(): React.ReactElement | null {
           aria-label="Home"
           aria-current={activeView === 'home' ? 'page' : undefined}
           onClick={() => setActiveView('home')}
-          className={`mb-2 flex h-10 w-10 items-center justify-center rounded-lg transition cursor-pointer ${
+          className={`mb-2 flex h-10 w-10 shrink-0 items-center justify-center rounded-lg transition cursor-pointer ${
             activeView === 'home'
               ? 'bg-slate-800 ring-1 ring-cyan-500/40 shadow-sm'
               : 'hover:bg-slate-800/60'
@@ -65,6 +69,8 @@ export function ActivityRail(): React.ReactElement | null {
           <FoxLogo size={28} />
         </button>
         <WorkspaceRailButton />
+        {/* Scrolls when even that is too tall, so Settings below always stays on screen. */}
+        <div className="flex min-h-0 w-full flex-1 flex-col items-center gap-1 overflow-y-auto [scrollbar-width:none]">
         {visible.map((item) => {
           const on = activeView === item.view;
           return (
@@ -77,7 +83,7 @@ export function ActivityRail(): React.ReactElement | null {
               onClick={() => setActiveView(item.view)}
               onPointerEnter={() => prefetchView(item.view)}
               onFocus={() => prefetchView(item.view)}
-              className={`relative flex w-[60px] flex-col items-center gap-1 rounded-lg px-1 py-1.5 text-[10px] font-semibold tracking-tight transition cursor-pointer ${
+              className={`relative ${RAIL_BUTTON} ${
                 on
                   ? 'bg-slate-800/90 text-slate-100 shadow-sm'
                   : 'text-slate-400 hover:bg-slate-800/60 hover:text-slate-100'
@@ -94,15 +100,16 @@ export function ActivityRail(): React.ReactElement | null {
             </button>
           );
         })}
+        </div>
 
-        <div className="mt-auto flex w-full flex-col items-center gap-1 border-t border-slate-800/80 pt-2">
+        <div className="flex w-full shrink-0 flex-col items-center gap-1 border-t border-slate-800/80 pt-2">
           <button
             type="button"
             data-testid="credentials-btn"
             title="Saved connections & credentials"
             aria-label="Saved connections"
             onClick={() => setShowCredentials(true)}
-            className="flex w-[60px] flex-col items-center gap-1 rounded-lg px-1 py-1.5 text-[10px] font-semibold tracking-tight text-cyan-400 transition cursor-pointer hover:bg-slate-800/60 hover:text-cyan-300"
+            className={`${RAIL_BUTTON} text-cyan-400 hover:bg-slate-800/60 hover:text-cyan-300`}
           >
             <KeyRound className="h-4 w-4 shrink-0" />
             <span>Connect</span>
@@ -113,7 +120,7 @@ export function ActivityRail(): React.ReactElement | null {
             title="Migration apply history"
             aria-label="History"
             onClick={() => setShowApplies(true)}
-            className="flex w-[60px] flex-col items-center gap-1 rounded-lg px-1 py-1.5 text-[10px] font-semibold tracking-tight text-slate-400 transition cursor-pointer hover:bg-slate-800/60 hover:text-slate-100"
+            className={`${RAIL_BUTTON} text-slate-400 hover:bg-slate-800/60 hover:text-slate-100`}
           >
             <History className="h-4 w-4 shrink-0" />
             <span>History</span>
@@ -130,7 +137,7 @@ export function ActivityRail(): React.ReactElement | null {
             onClick={() => setActiveView('settings')}
             onPointerEnter={() => prefetchView('settings')}
             onFocus={() => prefetchView('settings')}
-            className={`relative flex w-[60px] flex-col items-center gap-1 rounded-lg px-1 py-1.5 text-[10px] font-semibold tracking-tight transition cursor-pointer ${
+            className={`relative ${RAIL_BUTTON} ${
               activeView === 'settings'
                 ? 'bg-slate-800/90 text-slate-100 shadow-sm'
                 : 'text-slate-400 hover:bg-slate-800/60 hover:text-slate-100'

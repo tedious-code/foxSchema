@@ -13,7 +13,12 @@ import type { AppRequest, AuthedRequest } from '../../platform/http/types';
 import { Router } from '../../platform/http/router';
 import type { AppSettingsStore } from '../../platform/settings/app-settings.service';
 import { targetLocks } from '../../platform/guards/target-lock';
-import { driversManaged, isLocalSingleUser, MANAGED_DRIVERS_ERROR } from '../../platform/runtime/deployment';
+import {
+  driversManaged,
+  isLocalSingleUser,
+  MANAGED_DRIVERS_ERROR,
+  MANAGED_UPDATE_ERROR,
+} from '../../platform/runtime/deployment';
 import { sendError } from '../../platform/http/respond';
 import { redactCredentials } from '../../platform/http/redact';
 import { requirePermissions } from '../../platform/authorization/rbac.guard';
@@ -101,6 +106,10 @@ export function createSystemRoutes(
   // One-click self-update for local npm CLI installs (`foxschema open`).
   // Runs `npm install -g foxschema@latest`, then relaunches the UI server.
   router.post('/updates/apply', requirePermissions('admin.drivers'), async (_req: AppRequest, res: FastifyReply) => {
+    if (driversManaged()) {
+      sendError(res, 'forbidden', MANAGED_UPDATE_ERROR);
+      return;
+    }
     if (!canSelfUpdate()) {
       sendError(
         res,

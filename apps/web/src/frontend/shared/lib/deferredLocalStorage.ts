@@ -13,16 +13,16 @@ import type { PersistStorage, StorageValue } from 'zustand/middleware';
  * Code that reads the saved copy straight from localStorage in the same page
  * (the e2e page objects do) dispatches `pagehide` first to flush it.
  */
-const pending = new Map<string, unknown>();
+const pending = new Map<string, { value: unknown; prepare?: (name: string, value: never) => unknown }>();
 let timer: ReturnType<typeof setTimeout> | undefined;
 
 /** Write every pending snapshot now. */
 export function flushDeferredStorage(): void {
   if (timer !== undefined) clearTimeout(timer);
   timer = undefined;
-  for (const [name, value] of pending) {
+  for (const [name, { value, prepare }] of pending) {
     try {
-      localStorage.setItem(name, JSON.stringify(value));
+      localStorage.setItem(name, JSON.stringify(prepare ? prepare(name, value as never) : value));
     } catch {
       // Full or blocked storage: persist's own storage gives up the same way.
     }
@@ -41,11 +41,15 @@ function flushWhenLeaving(): void {
   });
 }
 
-export function deferredLocalStorage<S>(waitMs = 400): PersistStorage<S> {
+/** `prepare` turns the snapshot into what is written, at the moment of writing. */
+export function deferredLocalStorage<S>(
+  waitMs = 400,
+  prepare?: (name: string, value: StorageValue<S>) => StorageValue<S>
+): PersistStorage<S> {
   flushWhenLeaving();
   return {
     getItem: (name) => {
-      if (pending.has(name)) return pending.get(name) as StorageValue<S>;
+      if (pending.has(name)) return pending.get(name)!.value as StorageValue<S>;
       try {
         const raw = localStorage.getItem(name);
         return raw === null ? null : (JSON.parse(raw) as StorageValue<S>);
@@ -54,7 +58,7 @@ export function deferredLocalStorage<S>(waitMs = 400): PersistStorage<S> {
       }
     },
     setItem: (name, value) => {
-      pending.set(name, value);
+      pending.set(name, { value, prepare });
       if (timer !== undefined) clearTimeout(timer);
       timer = setTimeout(flushDeferredStorage, waitMs);
     },

@@ -18,6 +18,7 @@ import {
   type Permission,
 } from '@foxschema/shared';
 import type { WorkspaceScope } from '../http/scope';
+import { withoutDriverInstall } from '../runtime/deployment';
 
 export interface ActorContext {
   /** Undefined for an unauthenticated caller. */
@@ -111,7 +112,7 @@ export function publicThrownMessage(error: unknown, fallback: string): string {
   if (/ECONNRESET/i.test(hay)) {
     return 'The database closed the connection before login (ECONNRESET). The host accepted TCP then dropped it — often a paused cluster, a firewall, TLS mismatch, or a local Docker database that is listening but not ready.';
   }
-  return raw.trim() || fallback;
+  return withoutDriverInstall(raw.trim()) || fallback;
 }
 
 /**

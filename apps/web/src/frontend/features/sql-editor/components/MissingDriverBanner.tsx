@@ -45,7 +45,9 @@ export const MissingDriverBanner: React.FC<{
         <span className="flex min-w-0 items-center gap-1.5 text-[11px] font-semibold text-amber-200">
           <AlertTriangle className="h-3.5 w-3.5 shrink-0" strokeWidth={SQL_ICON_STROKE} />
           <span className="truncate">
-            {packageName ? `Driver “${packageName}” is not installed` : 'The database driver is not installed'}
+            {packageName
+              ? `Driver “${packageName}” is not ${status.info?.managed ? 'in this app' : 'installed'}`
+              : 'The database driver is not installed'}
           </span>
         </span>
         {canInstall ? (

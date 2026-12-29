@@ -98,6 +98,7 @@ describe('DriverInventoryCard', () => {
     expect(screen.queryByTestId(`${driverRowTestId('mongodb')}-install`)).toBeNull();
     expect(screen.queryByTestId(`${driverRowTestId('pg')}-remove`)).toBeNull();
     expect(screen.queryByTestId('home-drivers-check')).toBeNull();
+    expect(screen.getByTestId(`${driverRowTestId('mongodb')}-state`).textContent).toContain('Not in this app');
   });
 
   it('installs a missing driver and refreshes the list', async () => {

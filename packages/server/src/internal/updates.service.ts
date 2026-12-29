@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { driversManaged } from '../platform/runtime/deployment';
 
 /** Public npm package name used for CLI installs (`npm i -g foxschema`). */
 export const NPM_PACKAGE = 'foxschema';
@@ -20,8 +21,10 @@ export type UpdateInfo = {
   checkedAt: number;
   /** True when this process can run `npm install -g foxschema@latest` for the user. */
   canSelfUpdate: boolean;
-  /** Suggested terminal command (always provided for copy/paste). */
-  upgradeCommand: string;
+  /** Suggested terminal command, for copy/paste. Absent when `managed`. */
+  upgradeCommand?: string;
+  /** Fox is part of the desktop app and is updated with it: no command helps. */
+  managed?: boolean;
 };
 
 const UPDATE_TTL_MS = 60 * 60 * 1000;
@@ -135,7 +138,8 @@ export function canSelfUpdate(env: NodeJS.ProcessEnv = process.env): boolean {
   return false;
 }
 
-function withMeta(info: Omit<UpdateInfo, 'canSelfUpdate' | 'upgradeCommand'>): UpdateInfo {
+function withMeta(info: Omit<UpdateInfo, 'canSelfUpdate' | 'upgradeCommand' | 'managed'>): UpdateInfo {
+  if (driversManaged()) return { ...info, canSelfUpdate: false, managed: true };
   return {
     ...info,
     canSelfUpdate: canSelfUpdate(),

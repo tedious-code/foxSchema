@@ -14,8 +14,9 @@
  * before each split say nothing about whose they are: they go to whichever
  * workspace, and then whichever account, is open the first time this runs.
  */
-import type { PersistStorage } from 'zustand/middleware';
+import type { PersistStorage, StorageValue } from 'zustand/middleware';
 import { deferredLocalStorage, flushDeferredStorage } from '@/shared/lib/deferredLocalStorage';
+import { combineForSave, onTabsLost, readForWindow } from '@/shared/lib/editorWindows';
 
 /** Zustand persist name. A workspace suffix is added once one is active. */
 export const SQL_EDITOR_PERSIST_KEY = 'foxschema-sql-editor';
@@ -78,13 +79,26 @@ export function userStorageKey(base: string): string {
  *
  * Zustand still calls this with the stable name. Reads use the active
  * workspace and account's key, and writes go back to the key that was read, so
- * the saved shape does not change.
+ * the saved shape does not change. Each open window reads and writes only its
+ * own query tabs (`editorWindows.ts`).
  */
 export function workspaceEditorStorage<S>(): PersistStorage<S> {
-  const inner = deferredLocalStorage<S>();
+  const inner = deferredLocalStorage<S>(undefined, combineForSave);
+  /** What this page's editor holds, to save again if another window's write lost it. */
+  let latest: StorageValue<S> | null = null;
+  if (typeof window !== 'undefined') {
+    onTabsLost(
+      () => pageKey,
+      () => latest?.state,
+      () => pageKey && latest && inner.setItem(pageKey, latest)
+    );
+  }
   return {
-    getItem: () => inner.getItem((pageKey = editorStorageKey())),
-    setItem: (_name, value) => inner.setItem((pageKey ??= editorStorageKey()), value),
+    getItem: () => {
+      const key = (pageKey = editorStorageKey());
+      return (latest = readForWindow(key, () => inner.getItem(key) as StorageValue<S> | null));
+    },
+    setItem: (_name, value) => inner.setItem((pageKey ??= editorStorageKey()), (latest = value)),
     removeItem: () => inner.removeItem((pageKey ??= editorStorageKey())),
   };
 }

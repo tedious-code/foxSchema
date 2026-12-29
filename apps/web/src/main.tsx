@@ -7,6 +7,8 @@ import { getSignupState } from '@/features/auth/api/authApi'
 import { useAuthStore } from '@/platform/authStore'
 import { useUiStore } from '@/platform/uiStore'
 import { prefetchView } from '@/app/features/featureRegistry'
+import { joinEditorWindows } from '@/shared/lib/editorWindows'
+import { editorStorageKey } from '@/shared/lib/editorWorkspaceStorage'
 import { captureFrontendException, initFrontendSentry } from '@/shared/lib/sentry'
 import './style.css'
 
@@ -124,8 +126,11 @@ async function boot() {
     </React.StrictMode>,
   )
 
+  // Before any screen: the SQL editor reads the tabs this window owns as it loads.
+  const joined = settleWithin(joinEditorWindows(editorStorageKey), undefined, 1500)
   await resolveApiBase()
   initFrontendSentry()
+  await joined
   await afterApiReady()
 }
 

@@ -12,8 +12,9 @@
  * install shows as running everywhere, a second click joins it, and a finished
  * one refreshes every dialect on that package.
  */
-import { useEffect, useSyncExternalStore } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { checkDriver, installDriver, invalidateCache } from '@/shared/api/schemaApi';
+import { fetchDriverInventory } from '@/shared/api/servicesApi';
 import { onDriverReady } from './driverEvents';
 import type { DriverCheck } from '@/shared/lib/types';
 
@@ -182,4 +183,28 @@ export function clearDriverStatus(): void {
   installs.clear();
   generations.clear();
   listeners.forEach((listener) => listener());
+}
+
+const NONE: ReadonlySet<string> = new Set();
+
+/**
+ * The dialects whose driver this app was shipped without. Asked for only in
+ * the desktop app (`managed`): anywhere else a missing driver can be installed,
+ * and the question loads every driver on the server.
+ */
+export function useDialectsNotIncluded(managed: boolean): ReadonlySet<string> {
+  const [missing, setMissing] = useState(NONE);
+  useEffect(() => {
+    if (!managed) return;
+    let alive = true;
+    fetchDriverInventory().then(
+      ({ drivers }) => alive && setMissing(new Set(drivers.filter((d) => !d.installed).flatMap((d) => d.dialects))),
+      // The form still says it once such a dialect is chosen.
+      () => {}
+    );
+    return () => {
+      alive = false;
+    };
+  }, [managed]);
+  return missing;
 }

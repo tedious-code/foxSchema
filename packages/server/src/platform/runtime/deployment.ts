@@ -56,6 +56,23 @@ export function driversManaged(): boolean {
 export const MANAGED_DRIVERS_ERROR =
   'The database drivers come with this app and cannot be installed, updated or removed here.';
 
+export const MANAGED_UPDATE_ERROR =
+  'This copy of Fox Schema is part of the desktop app and is updated with it.';
+
+/**
+ * A missing-driver error as the desktop app can say it: the engine package
+ * ends it with an `npm install`, which does nothing for a driver that has to
+ * come with the app. The start stays, because the web app reads the package
+ * name from it.
+ */
+export function withoutDriverInstall(message: string): string {
+  if (!driversManaged()) return message;
+  return message.replace(
+    /^(Database driver "[^"]+" is not installed for [^.]+)\. Install it with:[\s\S]*$/,
+    '$1. This app does not include it. To use this database, run Fox Schema from npm or Docker instead.'
+  );
+}
+
 const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '::1', '[::1]']);
 
 /** Whether a listen address is reachable only from this machine. */

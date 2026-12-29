@@ -2472,8 +2472,13 @@ export const DataGrid: React.FC<{
           {result.durationMs} ms
         </span>
         {result.truncated && (
-          <span className="text-amber-400 font-bold">
-            truncated — use Next page or raise Rows/page
+          <span
+            className="text-amber-400 font-bold"
+            {...(result.sizeLimitMb ? { 'data-testid': 'sql-result-size-limit' } : {})}
+          >
+            {result.sizeLimitMb
+              ? `stopped at ${result.sizeLimitMb} MB, the most one run can return — choose fewer columns or lower Rows/page`
+              : 'truncated — use Next page or raise Rows/page'}
           </span>
         )}
         {(onPrevPage || onNextPage) && (

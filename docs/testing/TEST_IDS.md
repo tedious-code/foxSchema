@@ -1422,6 +1422,7 @@ Every control has a test ID: **1424** buttons, text boxes, selects and textareas
   - `sql-page-next` · button
   - `sql-page-prev` · button · Prev
   - `sql-pane-refresh` · button · Refresh this server
+  - `sql-result-size-limit` · data
   - `sql-row-{i}` · tr
   - `sql-row-num` · td
   - `sql-row-selected-{i}` · tr

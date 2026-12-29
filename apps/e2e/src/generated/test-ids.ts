@@ -2661,6 +2661,8 @@ export const TestIds = {
       sqlPagePrev: 'sql-page-prev',
       /** button · Refresh this server */
       sqlPaneRefresh: 'sql-pane-refresh',
+      /** data */
+      sqlResultSizeLimit: 'sql-result-size-limit',
       /** tr */
       sqlRow: (i: string | number) => `sql-row-${i}`,
       /** td */
@@ -7581,6 +7583,7 @@ export type TestId =
   | 'sql-result-pane-row-wrap'
   | 'sql-result-pane-stack'
   | 'sql-result-row-height-resize'
+  | 'sql-result-size-limit'
   | 'sql-result-stack-height-resize'
   | `sql-result-stack-item-${string}`
   | `sql-result-stmt-${string}`

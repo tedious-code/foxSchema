@@ -12,6 +12,8 @@ export type SqlStatementResult =
       rowCount: number;
       truncated: boolean;
       hasNext?: boolean;
+      /** Set when the run stopped at this size: rows are missing, and no next page has them. */
+      sizeLimitMb?: number;
       durationMs: number;
     }
   | { ok: false; error: string; durationMs: number };

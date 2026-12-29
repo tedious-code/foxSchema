@@ -114,6 +114,10 @@ import {
   setSqlInsertFallback,
 } from '@/features/sql-editor/lib/sqlEditorBridge';
 import {
+  sameWorkflowSqlOrigin,
+  type WorkflowSqlOrigin,
+} from '@/shared/lib/sqlWorkflowBridge';
+import {
   addTab as addTabLogic,
   checkedAfterSqlChange,
   closeTab as closeTabLogic,
@@ -497,7 +501,12 @@ interface SqlEditorState {
    * its own: narrowing the shared list would have moved every tab onto this
    * one connection, and keeping it would run this SQL on all of them.
    */
-  openSqlInNewTab: (sql: string, opts?: { connectionId?: string | null; title?: string }) => void;
+  openSqlInNewTab: (
+    sql: string,
+    opts?: { connectionId?: string | null; title?: string; workflowOrigin?: WorkflowSqlOrigin | null }
+  ) => void;
+  /** Link or unlink a tab with a Workflow Designer SQL step or trigger. */
+  setTabWorkflowOrigin: (tabId: string, origin: WorkflowSqlOrigin | null) => void;
   setSafeMode: (on: boolean) => void;
   setOneTransaction: (on: boolean) => void;
   setMultiTableConfirmThreshold: (n: number) => void;
@@ -830,7 +839,59 @@ export const useSqlEditorStore = create<SqlEditorState>()(
 
       openSqlInNewTab: (sql, opts = {}) => {
         const { tabs, shareDestinations, sharedConnectionIds } = get();
-        const tab = createTab({ title: opts.title?.trim() || nextTabTitle(tabs), sql });
+        const origin = opts.workflowOrigin ?? null;
+
+        // Reuse an already-linked tab for the same workflow step/trigger so
+        // back-and-forth editing does not spawn duplicate tabs.
+        const existing = origin
+          ? tabs.find((t) => sameWorkflowSqlOrigin(t.workflowOrigin, origin))
+          : undefined;
+
+        if (existing) {
+          const ids = effectiveConnectionIds(existing, shareDestinations, sharedConnectionIds);
+          const statementCount = splitSqlStatements(
+            sql,
+            destinationDialects(ids, useSyncStore.getState().connections)
+          ).length;
+          const updatedTabs = tabs.map((t) =>
+            t.id === existing.id
+              ? {
+                  ...t,
+                  sql,
+                  statementCount,
+                  checkedStatements: checkedAfterSqlChange(
+                    t.statementCount,
+                    statementCount,
+                    t.checkedStatements
+                  ),
+                  workflowOrigin: origin,
+                }
+              : t
+          );
+          if (shareDestinations && opts.connectionId) {
+            set({
+              shareDestinations: false,
+              tabs: updatedTabs.map((t) => ({
+                ...t,
+                selectedConnectionIds: [...sharedConnectionIds],
+              })),
+              activeTabId: existing.id,
+            });
+          } else {
+            set({ tabs: updatedTabs, activeTabId: existing.id });
+          }
+          if (opts.connectionId) get().selectOnlyConnection(opts.connectionId);
+          return;
+        }
+
+        const defaultTitle = origin
+          ? `${origin.workflowName || origin.workflowId} · ${origin.label}`
+          : nextTabTitle(tabs);
+        const tab = createTab({
+          title: opts.title?.trim() || defaultTitle,
+          sql,
+          ...(origin ? { workflowOrigin: origin } : {}),
+        });
         if (shareDestinations && opts.connectionId) {
           set({
             shareDestinations: false,
@@ -841,6 +902,14 @@ export const useSqlEditorStore = create<SqlEditorState>()(
           set({ tabs: [...tabs, tab], activeTabId: tab.id });
         }
         if (opts.connectionId) get().selectOnlyConnection(opts.connectionId);
+      },
+
+      setTabWorkflowOrigin: (tabId, origin) => {
+        set({
+          tabs: get().tabs.map((t) =>
+            t.id === tabId ? { ...t, workflowOrigin: origin } : t
+          ),
+        });
       },
 
       toggleStatement: (index) => {

@@ -9,6 +9,7 @@
 import { create } from 'zustand';
 import type { Edge } from '@xyflow/react';
 import type { WorkflowDef } from '@foxschema/workflow-engine/definitions';
+import type { WorkflowSqlPatch } from '@/shared/lib/sqlWorkflowBridge';
 import type { WorkflowDependency } from '../components/DependenciesDialog';
 import type { PipeNodeType } from '../components/PipeNode';
 import type { WorkflowSettings } from '../components/WorkflowSettingsDialog';
@@ -62,6 +63,8 @@ interface WorkflowUiState {
   incomingDraftConnections: DraftConnectionRef[];
   /** Connections from an opened draft that have not been granted to workflows yet. */
   pendingDraftConnections: DraftConnectionRef[];
+  /** Updated SQL sent from the SQL Editor to apply to the designer draft. */
+  pendingSqlPatch: WorkflowSqlPatch | null;
   setView: (view: WorkflowPane) => void;
   /** Open one workflow's log. */
   openLogs: (workflowId: string) => void;
@@ -70,6 +73,7 @@ interface WorkflowUiState {
   setDesignerDraft: (draft: DesignerDraft | null) => void;
   setIncomingDraft: (draft: Record<string, unknown> | null, connections?: readonly DraftConnectionRef[]) => void;
   setPendingDraftConnections: (connections: readonly DraftConnectionRef[]) => void;
+  setPendingSqlPatch: (patch: WorkflowSqlPatch | null) => void;
 }
 
 export const useWorkflowUiStore = create<WorkflowUiState>((set) => ({
@@ -81,6 +85,7 @@ export const useWorkflowUiStore = create<WorkflowUiState>((set) => ({
   incomingDraft: null,
   incomingDraftConnections: [],
   pendingDraftConnections: [],
+  pendingSqlPatch: null,
   setView: (view) => set({ view }),
   openLogs: (logsWorkflowId) => set({ view: 'logs', logsWorkflowId }),
   setBusy: (busy) => set({ busy }),
@@ -89,4 +94,5 @@ export const useWorkflowUiStore = create<WorkflowUiState>((set) => ({
   setIncomingDraft: (incomingDraft, connections) =>
     set({ incomingDraft, incomingDraftConnections: incomingDraft ? [...(connections ?? [])] : [] }),
   setPendingDraftConnections: (connections) => set({ pendingDraftConnections: [...connections] }),
+  setPendingSqlPatch: (pendingSqlPatch) => set({ pendingSqlPatch }),
 }));

@@ -66,4 +66,41 @@ describe('recent queries for the shell', () => {
       selectedConnectionIds: ['a', 'b'],
     });
   });
+
+  it('links workflow SQL tabs by origin, reuses matching tabs without duplicating, and supports unlinking', async () => {
+    const { openSqlInEditor } = await import('./recentQueries');
+    const { useSqlEditorStore } = await import('./useSqlEditorStore');
+    const { createTab } = await import('./sqlEditorTabLogic');
+    const mine = createTab({ id: 'mine', sql: 'SELECT 1;', selectedConnectionIds: ['a'] });
+    useSqlEditorStore.setState({ tabs: [mine], activeTabId: 'mine', shareDestinations: false });
+
+    const origin = {
+      workflowId: 'daily-audit',
+      workflowName: 'Daily Audit',
+      targetKind: 'pipe' as const,
+      nodeId: 'main::run_sql',
+      label: 'Run SQL Query',
+      connectionId: 'conn-1',
+    };
+
+    await openSqlInEditor('SELECT COUNT(*) FROM orders;', 'conn-1', origin);
+    const afterFirst = useSqlEditorStore.getState();
+    expect(afterFirst.tabs).toHaveLength(2);
+    const linked = afterFirst.tabs.find((t) => t.id === afterFirst.activeTabId)!;
+    expect(linked.title).toBe('Daily Audit · Run SQL Query');
+    expect(linked.workflowOrigin).toEqual(origin);
+
+    // Opening the exact same step again reuses the tab and updates its SQL.
+    await openSqlInEditor('SELECT COUNT(*) FROM orders WHERE status = 1;', 'conn-1', origin);
+    const afterSecond = useSqlEditorStore.getState();
+    expect(afterSecond.tabs).toHaveLength(2);
+    expect(afterSecond.activeTabId).toBe(linked.id);
+    expect(afterSecond.tabs.find((t) => t.id === linked.id)?.sql).toBe(
+      'SELECT COUNT(*) FROM orders WHERE status = 1;'
+    );
+
+    // Unlinking clears workflowOrigin.
+    afterSecond.setTabWorkflowOrigin(linked.id, null);
+    expect(useSqlEditorStore.getState().tabs.find((t) => t.id === linked.id)?.workflowOrigin).toBeNull();
+  });
 });

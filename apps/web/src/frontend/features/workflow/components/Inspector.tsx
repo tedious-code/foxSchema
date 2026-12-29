@@ -85,6 +85,8 @@ interface Props {
   triggers: WorkflowTrigger[];
   /** Id of the workflow being edited — excluded from the sub-workflow picker. */
   workflowId: string;
+  /** Display name of the workflow being edited (for SQL Editor link banner). */
+  workflowName?: string;
   /** Saved workflows a `workflow.sub` pipe can call. */
   workflows: WorkflowSummary[];
   /** Latest debug run id (Test run) — powers Input/Output sample tabs. */
@@ -997,6 +999,7 @@ export function Inspector({
   catalog,
   triggers,
   workflowId,
+  workflowName,
   workflows,
   debugRunId,
   debugSamples = [],
@@ -1339,6 +1342,7 @@ export function Inspector({
               credentials={credentials}
               workflows={workflows}
               currentWorkflowId={workflowId}
+              workflowName={workflowName}
               onChange={(next) =>
                 onTriggersChange(
                   triggers.map((trigger) =>
@@ -2011,6 +2015,12 @@ export function Inspector({
               setConfigError(null);
             }}
             onCredentialChange={(credentialId) => onChange(pipeId, { credentialId })}
+            sqlEditorContext={{
+              workflowId,
+              workflowName,
+              nodeId: pipeId,
+              label: data.name || data.pipeId,
+            }}
           />
         </>
       )}
@@ -2027,6 +2037,12 @@ export function Inspector({
               setConfigError(null);
             }}
             onCredentialChange={(credentialId) => onChange(pipeId, { credentialId })}
+            sqlEditorContext={{
+              workflowId,
+              workflowName,
+              nodeId: pipeId,
+              label: data.name || data.pipeId,
+            }}
           />
         </>
       )}
@@ -2043,6 +2059,12 @@ export function Inspector({
               setConfigError(null);
             }}
             onCredentialChange={(credentialId) => onChange(pipeId, { credentialId })}
+            sqlEditorContext={{
+              workflowId,
+              workflowName,
+              nodeId: pipeId,
+              label: data.name || data.pipeId,
+            }}
           />
         </>
       )}

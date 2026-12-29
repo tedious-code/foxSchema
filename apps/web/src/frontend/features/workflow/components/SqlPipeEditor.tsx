@@ -11,13 +11,15 @@
  */
 import Editor from '@monaco-editor/react';
 import { useEffect, useState } from 'react';
-import { Key, Plus, Sparkles, Trash2 } from 'lucide-react';
+import { ExternalLink, Key, Plus, Sparkles, Trash2 } from 'lucide-react';
 import {
   linkedConnectionId,
   type ColumnMappingItem,
   type WorkflowConnectionSummary,
 } from '@foxschema/shared';
 import { useAuthStore } from '@/platform/authStore';
+import { useUiStore } from '@/platform/uiStore';
+import { openSqlInEditor } from '@/features/sql-editor';
 import { monacoLanguage } from '@/features/sql-editor/monaco';
 import { loadSchema } from '@/shared/api/schemaApi';
 import { FilterPicker, connectionPickerOption } from '@/shared/components/FilterPicker';
@@ -44,6 +46,13 @@ interface Props {
   credentialId: string;
   onConfigChange: (next: Record<string, unknown>) => void;
   onCredentialChange: (credentialId: string) => void;
+  /** Workflow step identity so "Open in SQL Editor" links edits back here. */
+  sqlEditorContext?: {
+    workflowId: string;
+    workflowName?: string;
+    nodeId: string;
+    label: string;
+  };
 }
 
 /** A name part as the engine's qualified-name parser reads it: quoted only when it holds a dot. */
@@ -51,8 +60,16 @@ function namePart(part: string): string {
   return part.includes('.') ? `"${part.replace(/"/g, '""')}"` : part;
 }
 
-export function SqlPipeEditor({ type, config, credentialId, onConfigChange, onCredentialChange }: Props) {
+export function SqlPipeEditor({
+  type,
+  config,
+  credentialId,
+  onConfigChange,
+  onCredentialChange,
+  sqlEditorContext,
+}: Props) {
   const canBrowse = useAuthStore((s) => s.can('schema.browse'));
+  const canSqlEditor = useAuthStore((s) => s.can('editor.access'));
   const theme = useJsonEditorTheme();
   const [connections, setConnections] = useState<WorkflowConnectionSummary[] | null>(null);
   const [linking, setLinking] = useState(false);
@@ -723,6 +740,28 @@ export function SqlPipeEditor({ type, config, credentialId, onConfigChange, onCr
           <div className="flex items-center justify-between gap-2 mt-2 mb-1">
             <label className="m-0">{mode === 'statement' ? 'Statement per record' : 'SQL'}</label>
             <div className="flex items-center gap-2">
+              {canSqlEditor && sqlEditorContext && (
+                <button
+                  type="button"
+                  data-testid="workflow-sql-pipe-open-in-editor"
+                  className="linkish inline-flex items-center gap-1"
+                  title="Open this SQL in SQL Editor to test with DataGrid & EXPLAIN, then apply back"
+                  onClick={() => {
+                    void openSqlInEditor(sql, connectionId ?? null, {
+                      workflowId: sqlEditorContext.workflowId,
+                      workflowName: sqlEditorContext.workflowName,
+                      targetKind: 'pipe',
+                      nodeId: sqlEditorContext.nodeId,
+                      label: sqlEditorContext.label,
+                      connectionId: connectionId ?? null,
+                    }).then(() => {
+                      useUiStore.getState().setActiveView('sqlEditor');
+                    });
+                  }}
+                >
+                  <ExternalLink size={12} /> Open in SQL Editor
+                </button>
+              )}
               <button
                 type="button"
                 data-testid="workflow-sql-format"

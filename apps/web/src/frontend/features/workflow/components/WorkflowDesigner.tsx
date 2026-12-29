@@ -90,6 +90,7 @@ import { Button, Input, Select } from './controls';
 import { useDebugSamples } from '../hooks/useDebugSamples';
 import { usePaneResize } from '../hooks/usePaneResize';
 import { pipeKey } from '../lib/ports';
+import { applySqlPatchToDesignerState } from '../lib/applySqlPatch';
 import { layoutPipeline, wouldCreateCycle } from '../lib/autoLayout';
 import {
   configProblem,
@@ -1224,11 +1225,14 @@ function Designer() {
       const doc = toDocument();
       const pending = useWorkflowUiStore.getState().pendingDraftConnections;
       if (pending.length > 0) {
-        const usedIds = new Set(
-          doc.pipelines.flatMap((pipeline) =>
+        const usedIds = new Set([
+          ...doc.pipelines.flatMap((pipeline) =>
             pipeline.pipes.flatMap((pipe) => (typeof pipe.credentialId === 'string' ? [pipe.credentialId] : [])),
           ),
-        );
+          ...(doc.triggers ?? []).flatMap((trigger) =>
+            trigger.kind === 'cron' && trigger.sql?.credentialId ? [trigger.sql.credentialId] : [],
+          ),
+        ]);
         const needed = pending.filter((c) => usedIds.has(connectionCredentialId(c.id)));
         if (needed.length > 0) {
           const linked = await Promise.allSettled(needed.map((c) => workflowConnections.grant(c.id)));
@@ -1300,6 +1304,95 @@ function Designer() {
   useEffect(() => {
     if (incomingDraft && !draftWaits) takeDraft();
   }, [incomingDraft, draftWaits, takeDraft]);
+
+  const pendingSqlPatch = useWorkflowUiStore((state) => state.pendingSqlPatch);
+  const loadingSqlPatchTargetRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!pendingSqlPatch) {
+      loadingSqlPatchTargetRef.current = null;
+      return;
+    }
+    const targetWorkflowId = pendingSqlPatch.origin.workflowId;
+    if (targetWorkflowId !== workflowId) {
+      const hasUnsavedWork = isDirty || (savedSnapshot === null && nodes.length > 0);
+      if (hasUnsavedWork) {
+        useWorkflowUiStore.getState().setPendingSqlPatch(null);
+        toast.warning('Could not apply SQL edit to another workflow', {
+          description: `You have unsaved edits in "${workflowId}". Save or discard them first, then apply again.`,
+        });
+        return;
+      }
+      if (loadingSqlPatchTargetRef.current === targetWorkflowId) return;
+      loadingSqlPatchTargetRef.current = targetWorkflowId;
+      setBusy(true);
+      void api
+        .getWorkflow(targetWorkflowId)
+        .then((workflow) => {
+          applyDocument(workflow as SavedWorkflow);
+        })
+        .catch((error: Error) => {
+          useWorkflowUiStore.getState().setPendingSqlPatch(null);
+          toast.error(`Could not load workflow "${targetWorkflowId}"`, {
+            description: error.message,
+          });
+        })
+        .finally(() => {
+          loadingSqlPatchTargetRef.current = null;
+          setBusy(false);
+        });
+      return;
+    }
+
+    // Ensure the baseline reflects the pre-patch document so the patched draft stays dirty.
+    if (pendingBaselineRef.current) {
+      pendingBaselineRef.current = false;
+      try {
+        setSavedSnapshot(JSON.stringify(toDocument()));
+      } catch {
+        setSavedSnapshot('');
+      }
+    }
+
+    const result = applySqlPatchToDesignerState({
+      nodes,
+      triggers,
+      pendingDraftConnections: useWorkflowUiStore.getState().pendingDraftConnections,
+      patch: pendingSqlPatch,
+    });
+    useWorkflowUiStore.getState().setPendingSqlPatch(null);
+
+    if (!result.applied) {
+      toast.warning('Could not apply SQL edit', {
+        description: result.message ?? 'The target step or trigger was not found in this workflow.',
+      });
+      return;
+    }
+
+    setNodes(result.nodes);
+    setTriggers(result.triggers);
+    useWorkflowUiStore.getState().setPendingDraftConnections(result.pendingDraftConnections);
+    if (result.selectedNodeId) {
+      selectNode(result.selectedNodeId, { focus: true });
+    } else if (result.focusTriggerId) {
+      setFocusTriggerId(result.focusTriggerId);
+      setTriggerSettingsOpen(true);
+    }
+    toast.success('Updated SQL from SQL Editor', {
+      description: 'Review your changes and click Save to keep them.',
+    });
+  }, [
+    pendingSqlPatch,
+    workflowId,
+    isDirty,
+    savedSnapshot,
+    nodes,
+    triggers,
+    applyDocument,
+    setBusy,
+    toDocument,
+    setNodes,
+    selectNode,
+  ]);
 
   useEffect(() => {
     if (!isDirty) return;
@@ -1645,6 +1738,7 @@ function Designer() {
           credentials={credentials}
           workflows={workflowList}
           currentWorkflowId={workflowId}
+          workflowName={carried.name || workflowId}
           focusTriggerId={focusTriggerId}
           onChange={setTriggers}
           onClose={() => setTriggerSettingsOpen(false)}
@@ -2174,6 +2268,7 @@ function Designer() {
                 catalog={catalog}
                 triggers={triggers}
                 workflowId={workflowId}
+                workflowName={carried.name || workflowId}
                 workflows={workflowList}
                 debugRunId={debugRunId}
                 debugSamples={debugSamples}

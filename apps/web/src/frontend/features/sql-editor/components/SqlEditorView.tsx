@@ -18,12 +18,18 @@ import {
   Plus,
   History,
   Sparkles,
+  CalendarClock,
+  Workflow,
+  Unlink,
+  ArrowUpRight,
 } from 'lucide-react';
 import { loadAssistantPanel, useAssistant } from '@/features/assistant';
 import { useSyncStore } from '@/features/compare';
+import { applySqlToWorkflowDraft, openWorkflowDraft } from '@/features/workflow';
 import { SCHEMA_ROUTINE_SCOPE, useSqlEditorStore } from '@/features/sql-editor/state/useSqlEditorStore';
 import { useAuthStore } from '@/platform/authStore';
 import { toast } from '@/platform/toastStore';
+import { useUiStore } from '@/platform/uiStore';
 import { executeSql, explainSql } from '@/shared/api/sqlApi';
 import { getSessionPassword } from '@/shared/lib/sessionPasswords';
 import { splitSqlStatements } from '@/shared/lib/sql-splitter';
@@ -70,6 +76,8 @@ import {
 } from './SqlSidebarSection';
 import { WriteConfirmDialog } from './WriteConfirmDialog';
 import { SqlRunsDrawer } from './SqlRunsDrawer';
+import { ScheduleQueryModal, type ScheduleQueryModalSubmit } from './ScheduleQueryModal';
+import { buildScheduledSqlWorkflowDraft } from '../lib/scheduleWorkflowDraft';
 import { TransactionModeLabel } from './TransactionModeLabel';
 import { TabSessionBadge, rollbackConfirmText } from './TabSessionBadge';
 
@@ -129,6 +137,7 @@ export const SqlEditorView: React.FC = () => {
   const canEditorSchema = useAuthStore((s) => s.can('editor.sidebar.schema'));
   const canSecretsView = useAuthStore((s) => s.can('secrets.view'));
   const canVariablesRead = useAuthStore((s) => s.can('editor.variables.read'));
+  const canWorkflowDesign = useAuthStore((s) => s.can('workflow.design'));
 
   const connections = useSyncStore((s) => s.connections);
   const tabs = useSqlEditorStore((s) => s.tabs);
@@ -169,6 +178,7 @@ export const SqlEditorView: React.FC = () => {
   const setActiveTab = useSqlEditorStore((s) => s.setActiveTab);
   const renameTab = useSqlEditorStore((s) => s.renameTab);
   const moveTab = useSqlEditorStore((s) => s.moveTab);
+  const setTabWorkflowOrigin = useSqlEditorStore((s) => s.setTabWorkflowOrigin);
   const setMaxRows = useSqlEditorStore((s) => s.setMaxRows);
   const maxRows = useSqlEditorStore((s) => s.maxRows);
   const saveBookmark = useSqlEditorStore((s) => s.saveBookmark);
@@ -224,6 +234,7 @@ export const SqlEditorView: React.FC = () => {
   const [explorerCanCreateTable, setExplorerCanCreateTable] = useState(true);
   const [secretsRefreshing, setSecretsRefreshing] = useState(false);
   const [runsOpen, setRunsOpen] = useState(false);
+  const [scheduleModal, setScheduleModal] = useState<{ sql: string; isSelection: boolean } | null>(null);
   const aiEnabled = useAssistant((s) => s.status.enabled);
   const aiOpen = useAssistant((s) => s.open);
   const toggleAi = useAssistant((s) => s.toggle);
@@ -1123,6 +1134,30 @@ export const SqlEditorView: React.FC = () => {
           >
             <History className="w-3.5 h-3.5 text-cyan-400" strokeWidth={SQL_ICON_STROKE} /> Runs
           </button>
+          {canWorkflowDesign && (
+            <button
+              type="button"
+              data-testid="sql-schedule-workflow-btn"
+              onClick={() => {
+                const selected = getSelectedSql()?.trim() ?? '';
+                setScheduleModal({
+                  sql: selected || tab.sql,
+                  isSelection: selected.length > 0,
+                });
+              }}
+              disabled={!tab.sql.trim() || !firstSelected}
+              title={
+                !firstSelected
+                  ? 'Select a saved connection to schedule this query in Workflow'
+                  : !tab.sql.trim()
+                    ? 'Write a SQL query to schedule'
+                    : 'Schedule this query in Workflow (opens as a paused draft)'
+              }
+              className="flex shrink-0 items-center gap-1 whitespace-nowrap px-2 py-1.5 rounded text-[11px] font-semibold text-slate-300 border border-slate-700/70 bg-slate-900/70 hover:text-cyan-300 hover:border-cyan-500/50 hover:bg-slate-800/70 transition disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+            >
+              <CalendarClock className="w-3.5 h-3.5 text-cyan-400" strokeWidth={SQL_ICON_STROKE} /> Schedule
+            </button>
+          )}
           {aiEnabled && (
             <button
               type="button"
@@ -1210,6 +1245,59 @@ export const SqlEditorView: React.FC = () => {
             </label>
           </div>
         </div>
+
+        {tab.workflowOrigin && (
+          <div
+            data-testid="sql-workflow-link-banner"
+            className="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 border-b border-cyan-500/30 bg-cyan-950/30 text-xs shrink-0"
+          >
+            <div className="flex items-center gap-2 min-w-0 text-cyan-100">
+              <Workflow className="w-3.5 h-3.5 text-cyan-400 shrink-0" strokeWidth={SQL_ICON_STROKE} />
+              <span className="truncate">
+                Linked to workflow{' '}
+                <strong className="font-semibold text-white">
+                  {tab.workflowOrigin.workflowName || tab.workflowOrigin.workflowId}
+                </strong>
+                <span className="text-cyan-300/80"> · {tab.workflowOrigin.label}</span>
+              </span>
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              {canWorkflowDesign && (
+                <button
+                  type="button"
+                  data-testid="sql-apply-to-workflow-btn"
+                  onClick={() => {
+                    const origin = tab.workflowOrigin;
+                    if (!origin) return;
+                    void applySqlToWorkflowDraft({
+                      origin,
+                      sql: tab.sql,
+                      connectionId: firstSelected?.id ?? null,
+                      connectionName: firstSelected?.name ?? null,
+                    }).then(() => {
+                      useUiStore.getState().setActiveView('workflow');
+                    });
+                  }}
+                  className="flex items-center gap-1 px-2.5 py-1 rounded text-[11px] font-semibold bg-cyan-600/80 hover:bg-cyan-500 text-white transition cursor-pointer"
+                  title="Update the Workflow Designer draft in-place and switch back to review before saving"
+                >
+                  <ArrowUpRight className="w-3.5 h-3.5" strokeWidth={SQL_ICON_STROKE} />
+                  Apply back to Workflow
+                </button>
+              )}
+              <button
+                type="button"
+                data-testid="sql-unlink-workflow-btn"
+                onClick={() => setTabWorkflowOrigin(tab.id, null)}
+                className="flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium text-slate-300 hover:text-white hover:bg-slate-800/80 transition cursor-pointer"
+                title="Disconnect this tab from the workflow step"
+              >
+                <Unlink className="w-3 h-3" strokeWidth={SQL_ICON_STROKE} />
+                Unlink
+              </button>
+            </div>
+          </div>
+        )}
 
         <div ref={splitRef} className="flex-1 flex flex-col min-h-0 overflow-hidden">
           <div className="min-h-[6rem] overflow-hidden border-b border-slate-800" style={{ height: `${editorPct}%` }}>
@@ -1411,6 +1499,41 @@ export const SqlEditorView: React.FC = () => {
         onCopyIndexSql={onCopyExplainIndexSql}
         onRunAnalyze={onRunExplainAnalyze}
       />
+      {scheduleModal && firstSelected && (
+        <ScheduleQueryModal
+          open
+          initialName={tab.title}
+          sql={scheduleModal.sql}
+          isSelection={scheduleModal.isSelection}
+          connection={{
+            id: firstSelected.id,
+            name: firstSelected.name || firstSelected.dialect,
+            dialect: firstSelected.dialect,
+            schema: firstSelected.schema,
+          }}
+          onCancel={() => setScheduleModal(null)}
+          onSubmit={(values: ScheduleQueryModalSubmit) => {
+            const { document, connections: draftConnections, origin } = buildScheduledSqlWorkflowDraft({
+              name: values.name,
+              sql: scheduleModal.sql,
+              connection: {
+                id: firstSelected.id,
+                name: firstSelected.name || firstSelected.dialect,
+                dialect: firstSelected.dialect,
+                schema: firstSelected.schema,
+              },
+              cron: values.cron,
+              timezone: values.timezone,
+              pipeKind: values.pipeKind,
+            });
+            setScheduleModal(null);
+            setTabWorkflowOrigin(tab.id, origin);
+            void openWorkflowDraft(document, draftConnections).then(() => {
+              useUiStore.getState().setActiveView('workflow');
+            });
+          }}
+        />
+      )}
     </div>
   );
 };

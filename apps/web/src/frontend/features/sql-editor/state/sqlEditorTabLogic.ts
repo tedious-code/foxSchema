@@ -1,5 +1,6 @@
 import { detectCodeCell } from '@/features/sql-editor/lib/codeCellRunner';
 import { splitSqlStatements } from '@/shared/lib/sql-splitter';
+import type { WorkflowSqlOrigin } from '@/shared/lib/sqlWorkflowBridge';
 
 /**
  * `sql` split into statements. Each helper below takes the split as an optional
@@ -29,6 +30,8 @@ export interface SqlTab {
   layout: ResultsLayout;
   /** When set, renaming the tab also renames this bookmark (and vice versa). */
   bookmarkId?: string;
+  /** When set, this tab is linked to a Workflow Designer SQL step or trigger. Not persisted. */
+  workflowOrigin?: WorkflowSqlOrigin | null;
 }
 
 export function newTabId(): string {
@@ -51,6 +54,7 @@ export function createTab(partial?: Partial<SqlTab>): SqlTab {
         : splitSqlStatements(sql).length,
     layout: partial?.layout ?? 'byCredential',
     bookmarkId: partial?.bookmarkId,
+    ...(partial?.workflowOrigin ? { workflowOrigin: partial.workflowOrigin } : {}),
   };
 }
 
@@ -285,8 +289,10 @@ export function destinationIdsPatch(
   };
 }
 
-/** Persistable tab slice (no checkedStatements / statementCount / results). */
-export function persistableTabs(tabs: SqlTab[]): Array<Omit<SqlTab, 'checkedStatements' | 'statementCount'>> {
+/** Persistable tab slice (no checkedStatements / statementCount / results / workflowOrigin). */
+export function persistableTabs(
+  tabs: SqlTab[]
+): Array<Omit<SqlTab, 'checkedStatements' | 'statementCount' | 'workflowOrigin'>> {
   return tabs.map(({ id, title, sql, selectedConnectionIds, layout, bookmarkId }) => ({
     id,
     title,

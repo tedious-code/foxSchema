@@ -7,4 +7,4 @@
  * lazy `view.ts`; re-exporting the view here would pull all of it into whatever
  * imports this file, so what is here loads its own parts when called.
  */
-export { openWorkflowDraft } from './lib/openDraft';
+export { applySqlToWorkflowDraft, openWorkflowDraft } from './lib/openDraft';

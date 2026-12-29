@@ -153,7 +153,7 @@ export const TestIds = {
       accessView: 'access-view',
     },
     DbAccessPermissionSections: {
-      /** button */
+      /** button · Close */
       dbAccessClose: 'db-access-close',
       /** button */
       dbAccessEdit: (name: string | number) => `db-access-edit-${name}`,
@@ -185,7 +185,7 @@ export const TestIds = {
       dbAccessGrant: (kind: string | number) => `db-access-grant-${kind}`,
       /** button · New */
       dbAccessGrantGeneral: 'db-access-grant-general',
-      /** button */
+      /** button · Close */
       dbAccessGrantSqlOpen: 'db-access-grant-sql-open',
       /** tr */
       dbAccessObj: (schema: string | number, name: string | number) => `db-access-obj-${schema}-${name}`,

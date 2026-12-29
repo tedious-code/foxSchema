@@ -194,4 +194,45 @@ describe('buildAccessReconciliationSql', () => {
       expect(sql.statements.every((s) => !/REVOKE/i.test(s.sql))).toBe(true);
     }
   });
+
+  it('deduplicates column-grant diff entries, SQL statements, and TiDB #751 warnings for multi-permission presets', () => {
+    const diff = diffAccessDesired(
+      {
+        principal: { type: 'user', name: 'report_user' },
+        requests: [
+          {
+            principal: { type: 'user', name: 'report_user' },
+            action: 'grant',
+            permissions: ['connect', 'read'],
+            scope: {
+              type: 'columns',
+              schema: 'demo_a',
+              table: 'customers',
+              columns: ['email'],
+            },
+          },
+        ],
+      },
+      []
+    );
+
+    expect(diff.entries).toHaveLength(1);
+    expect(diff.summary.missing).toBe(1);
+    expect(diff.entries[0]?.label).toBe(
+      'Grant Connect to database, Read data on demo_a.customers (email)'
+    );
+
+    const sql = buildAccessReconciliationSql(diff, 'tidb');
+    expect('error' in sql).toBe(false);
+    if (!('error' in sql)) {
+      const grantStmts = sql.statements.filter((s) =>
+        /GRANT\s+SELECT\s*\(`email`\)\s+ON\s+`demo_a`\.`customers`/i.test(s.sql)
+      );
+      expect(grantStmts).toHaveLength(1);
+      const tidbWarnings = sql.warnings.filter((w) =>
+        /accept a column grant and ignore it/i.test(w.message)
+      );
+      expect(tidbWarnings).toHaveLength(1);
+    }
+  });
 });

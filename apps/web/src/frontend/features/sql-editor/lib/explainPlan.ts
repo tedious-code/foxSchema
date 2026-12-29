@@ -2528,6 +2528,12 @@ interface FinalizeMeta {
   nativeSuggestions?: ExplainIndexSuggestion[];
 }
 
+const PURE_WRAPPER_OPERATOR_RE = /^(?:limit|top|result|compute\s+scalar|query\s+block|select)\b/i;
+
+function isPureWrapperOperator(label: string): boolean {
+  return PURE_WRAPPER_OPERATOR_RE.test(label.trim());
+}
+
 function defaultTuningTip(node: ExplainPlanNode): string | undefined {
   switch (node.warning) {
     case 'correlated-subquery':
@@ -2548,6 +2554,12 @@ function defaultTuningTip(node: ExplainPlanNode): string | undefined {
     default:
       if (node.rowEstimateMismatch) {
         return 'Row estimate differs by >=10x from actual rows — run ANALYZE to refresh statistics.';
+      }
+      if (node.isIndexScan) {
+        return 'Already uses an index — narrow the filter range or use a covering index if row count is high.';
+      }
+      if (isPureWrapperOperator(node.label)) {
+        return 'Lightweight wrapper operator — focus tuning on its child operations.';
       }
       return undefined;
   }
@@ -2645,12 +2657,17 @@ function finalizeExplainPlan(
       }
       node.selfCostNum = round2(Math.max(0, node.totalCostNum - childCostSum));
       if (rootTotalCost !== undefined && rootTotalCost > 0) {
-        node.costPct = Math.min(100, round1((node.totalCostNum / rootTotalCost) * 100));
+        node.costPct = Math.min(100, round1((node.selfCostNum / rootTotalCost) * 100));
       }
     }
 
     if (node.actualMs !== undefined && rootActualMs !== undefined && rootActualMs > 0) {
-      node.timePct = Math.min(100, round1((node.actualMs / rootActualMs) * 100));
+      let childActualMsSum = 0;
+      for (const child of node.children) {
+        if (child.actualMs !== undefined) childActualMsSum += child.actualMs;
+      }
+      const actualSelfMs = round2(Math.max(0, node.actualMs - childActualMsSum));
+      node.timePct = Math.min(100, round1((actualSelfMs / rootActualMs) * 100));
     }
 
     if (hasRowEstimateMismatch(node.rows, node.actualRows)) {
@@ -2666,9 +2683,23 @@ function finalizeExplainPlan(
         labelLower.includes('hash match') ||
         labelLower.includes('merge join');
 
+      const hasFullScanChild = node.children.some(
+        (c) => c.warning === 'seq-scan' || c.warning === 'full-scan'
+      );
+      const hasCostlyFullScanChild = node.children.some(
+        (c) =>
+          (c.warning === 'seq-scan' || c.warning === 'full-scan') &&
+          ((c.costPct ?? 0) >= 30 || (c.timePct ?? 0) >= 30)
+      );
+      const hasHighLoopChild = node.children.some((c) => (c.actualLoops ?? 0) >= 10);
+
       if (
         isNestedLoop &&
-        ((node.costPct ?? 0) >= 30 || (node.actualLoops ?? 0) >= 10 || (node.actualMs ?? 0) >= 50)
+        ((node.costPct ?? 0) >= 30 ||
+          (node.actualLoops ?? 0) >= 10 ||
+          (node.actualMs ?? 0) >= 50 ||
+          hasFullScanChild ||
+          hasHighLoopChild)
       ) {
         node.warning = 'costly-join';
         node.warningText = 'High-cost Nested Loop join';
@@ -2676,7 +2707,10 @@ function finalizeExplainPlan(
           'High-cost Nested Loop join — verify join keys are indexed or reduce outer rows.';
       } else if (
         isHashOrMerge &&
-        ((node.costPct ?? 0) >= 30 || (node.timePct ?? 0) >= 40 || (node.actualLoops ?? 0) >= 10)
+        ((node.costPct ?? 0) >= 30 ||
+          (node.timePct ?? 0) >= 40 ||
+          (node.actualLoops ?? 0) >= 10 ||
+          hasCostlyFullScanChild)
       ) {
         node.warning = 'costly-join';
         node.warningText = `High-cost ${node.label}`;
@@ -2690,21 +2724,24 @@ function finalizeExplainPlan(
       if (tip) node.tuningTip = tip;
     }
 
+    const pureWrapper = isPureWrapperOperator(node.label);
     const heat: ExplainHeat =
-      node.warning === 'correlated-subquery' ||
-      node.warning === 'costly-join' ||
-      (node.costPct ?? 0) >= 40 ||
-      (node.timePct ?? 0) >= 40
-        ? 'hot'
-        : node.warning === 'seq-scan' ||
-            node.warning === 'full-scan' ||
-            node.warning === 'temp-sort' ||
-            node.warning === 'costly-subquery' ||
-            (node.costPct ?? 0) >= 20 ||
-            (node.timePct ?? 0) >= 20 ||
-            node.rowEstimateMismatch === true
-          ? 'warm'
-          : 'normal';
+      pureWrapper && !node.warning && !node.rowEstimateMismatch
+        ? 'normal'
+        : node.warning === 'correlated-subquery' ||
+            node.warning === 'costly-join' ||
+            (node.costPct ?? 0) >= 40 ||
+            (node.timePct ?? 0) >= 40
+          ? 'hot'
+          : node.warning === 'seq-scan' ||
+              node.warning === 'full-scan' ||
+              node.warning === 'temp-sort' ||
+              node.warning === 'costly-subquery' ||
+              (node.costPct ?? 0) >= 20 ||
+              (node.timePct ?? 0) >= 20 ||
+              node.rowEstimateMismatch === true
+            ? 'warm'
+            : 'normal';
 
     node.heat = heat;
 
@@ -2775,8 +2812,8 @@ function finalizeExplainPlan(
     if (pctDiff !== 0) return pctDiff;
 
     const absDiff =
-      (b.node.actualMs ?? b.node.totalCostNum ?? 0) -
-      (a.node.actualMs ?? a.node.totalCostNum ?? 0);
+      (b.node.actualMs ?? b.node.selfCostNum ?? b.node.totalCostNum ?? 0) -
+      (a.node.actualMs ?? a.node.selfCostNum ?? a.node.totalCostNum ?? 0);
     if (absDiff !== 0) return absDiff;
 
     const sevA = a.node.warning ? WARNING_SEVERITY[a.node.warning] : 0;

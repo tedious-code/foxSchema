@@ -5,7 +5,7 @@
  *
  * Server Insights probes (Utilities → Server Insights) against a real SQLite file.
  */
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { rmSync } from 'node:fs';
@@ -85,5 +85,84 @@ describe('probeDbaUtility against a real SQLite file', () => {
     if (probed.ok) return;
     expect(probed.failure.status).toBe(500);
     expect(probed.failure.error).toMatch(/—/);
+  });
+});
+
+describe('probeDbaUtility Redshift svv_table_info fallback', () => {
+  it('falls back to PostgreSQL pg_total_relation_size when svv_table_info does not exist', async () => {
+    const spy = vi.spyOn(ConnectionFactory, 'executeQuery');
+    spy
+      .mockRejectedValueOnce(new Error('relation "svv_table_info" does not exist'))
+      .mockResolvedValueOnce([
+        {
+          schema_name: 'demo_a',
+          object_name: 'customers',
+          object_type: 'table',
+          table_name: 'customers',
+          total_bytes: 16384,
+          data_bytes: 8192,
+          index_bytes: 8192,
+          row_count: 42,
+        },
+      ]);
+    try {
+      const probed = await probeDbaUtility({
+        dialect: 'redshift',
+        option: { host: 'localhost', port: 5439, database: 'dev' },
+        kind: 'sizes',
+        schema: 'demo_a',
+      });
+      expect(probed.ok).toBe(true);
+      if (!probed.ok) return;
+      expect(probed.value.sizes).toHaveLength(1);
+      expect(probed.value.sizes?.[0]).toMatchObject({
+        schemaName: 'demo_a',
+        objectName: 'customers',
+        totalBytes: 16384,
+      });
+      expect(probed.value.warning).toMatch(/svv_table_info/i);
+      expect(spy).toHaveBeenCalledTimes(2);
+      expect(spy.mock.calls[1]?.[2]).toContain('pg_total_relation_size');
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('returns an empty sizes list (HTTP 200) if both svv_table_info and the fallback catalog query fail', async () => {
+    const spy = vi.spyOn(ConnectionFactory, 'executeQuery');
+    spy
+      .mockRejectedValueOnce(new Error('ERROR: permission denied for relation svv_table_info'))
+      .mockRejectedValueOnce(new Error('ERROR: permission denied for table pg_class'));
+    try {
+      const probed = await probeDbaUtility({
+        dialect: 'redshift',
+        option: { host: 'localhost', port: 5439, database: 'dev' },
+        kind: 'sizes',
+        schema: 'demo_a',
+      });
+      expect(probed.ok).toBe(true);
+      if (!probed.ok) return;
+      expect(probed.value.sizes).toEqual([]);
+      expect(probed.value.warning).toMatch(/svv_table_info/i);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('still returns 500 on genuine connection errors for Redshift sizes', async () => {
+    const spy = vi.spyOn(ConnectionFactory, 'executeQuery');
+    spy.mockRejectedValueOnce(new Error('connect ECONNREFUSED 127.0.0.1:5439'));
+    try {
+      const probed = await probeDbaUtility({
+        dialect: 'redshift',
+        option: { host: 'localhost', port: 5439, database: 'dev' },
+        kind: 'sizes',
+      });
+      expect(probed.ok).toBe(false);
+      if (probed.ok) return;
+      expect(probed.failure.status).toBe(500);
+    } finally {
+      spy.mockRestore();
+    }
   });
 });

@@ -138,8 +138,9 @@ function requestKeys(req: PermissionRequest): string[] {
     );
   }
   if (scope.type === 'columns') {
+    const colPrivs = privs.filter((p) => p !== 'CONNECT');
     return scope.columns.flatMap((column) =>
-      privs.map((priv) =>
+      colPrivs.map((priv) =>
         [grantee, priv, 'COLUMN', norm(scope.schema), `${norm(scope.table)} (${norm(column)})`, state].join('|')
       )
     );
@@ -219,18 +220,26 @@ export function diffAccessDesired(
 
   const expected = new Map<string, PermissionRequest>();
   const entries: AccessDiffEntry[] = [];
+  const seenEntries = new Set<string>();
+  const pushEntry = (entry: AccessDiffEntry): void => {
+    const dedupKey = `${entry.status}|${entry.label}`;
+    if (seenEntries.has(dedupKey)) return;
+    seenEntries.add(dedupKey);
+    entries.push(entry);
+  };
 
   for (const req of desired.requests) {
     if (req.action === 'revoke') continue;
+    const label = requestLabel(req);
     for (const key of requestKeys(req)) {
       expected.set(key, req);
       const live = catalog.get(key) ?? wholeDatabaseRow(req, key, catalog, expected);
       if (live) {
         const matched =
           req.action === 'deny' ? live.state === 'deny' : live.state !== 'deny';
-        entries.push({
+        pushEntry({
           status: matched ? 'match' : 'missing',
-          label: requestLabel(req),
+          label,
           request: matched ? undefined : req,
           current: live,
         });
@@ -241,9 +250,9 @@ export function diffAccessDesired(
         // is covered — claiming "match" hid missing GRANTs. Keep the desire
         // missing so reconciliation can emit the schema grant; extras from
         // covered table rows are still suppressed below.
-        entries.push({
+        pushEntry({
           status: 'missing',
-          label: requestLabel(req),
+          label,
           request: req,
         });
       }
@@ -289,14 +298,33 @@ export function buildAccessReconciliationSql(
 
   const statements: GeneratedPermissionSql['statements'] = [];
   const warnings: GeneratedPermissionSql['warnings'] = [];
+  const seenSql = new Set<string>();
+  const seenWarnings = new Set<string>();
+  const seenRequests = new Set<PermissionRequest>();
   let risk = highestRisk(permissionsForPreset('read-only'));
+
+  const addBuilt = (built: GeneratedPermissionSql): void => {
+    for (const stmt of built.statements) {
+      const normalized = stmt.sql.trim();
+      if (!normalized || seenSql.has(normalized)) continue;
+      seenSql.add(normalized);
+      statements.push(stmt);
+    }
+    for (const w of built.warnings) {
+      const key = `${w.level}|${w.message}`;
+      if (seenWarnings.has(key)) continue;
+      seenWarnings.add(key);
+      warnings.push(w);
+    }
+  };
 
   for (const entry of toApply) {
     if (entry.status === 'missing' && entry.request) {
+      if (seenRequests.has(entry.request)) continue;
+      seenRequests.add(entry.request);
       const built = buildAccessSql(entry.request, dialect);
       if ('error' in built) return { error: built.error };
-      statements.push(...built.statements);
-      warnings.push(...built.warnings);
+      addBuilt(built);
       risk = highestRisk([...entry.request.permissions], entry.request.withGrantOption);
     } else if (entry.status === 'extra' && entry.current) {
       const p = entry.current;
@@ -320,8 +348,7 @@ export function buildAccessReconciliationSql(
       if (revokeReq.permissions.length === 0) continue;
       const built = buildAccessSql(revokeReq, dialect);
       if ('error' in built) continue;
-      statements.push(...built.statements);
-      warnings.push(...built.warnings);
+      addBuilt(built);
     }
   }
 

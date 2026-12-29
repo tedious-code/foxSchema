@@ -114,6 +114,19 @@ function dialectForUrl(current: Dialect, fromScheme: Dialect): Dialect {
 /** Redis keeps its database number in `schema` (the engine SELECTs it); it has no named database. */
 const REDIS_DB_NUMBER = /^\d+$/;
 
+/**
+ * Engines commonly run locally without a password (e.g. CockroachDB `root` in
+ * insecure mode, ClickHouse `default`, local Redis/MongoDB). Leaving the
+ * password blank on save automatically turns off `savePassword` instead of
+ * blocking the user.
+ */
+const PASSWORDLESS_FRIENDLY_DIALECTS = new Set<Dialect>([
+  'cockroachdb',
+  'clickhouse',
+  'redis',
+  'mongodb',
+]);
+
 function parseConnectionUrlInput(raw: string): {
   dialect: Dialect;
   host?: string;
@@ -236,6 +249,8 @@ export const ConnectionModal: React.FC<Props> = ({
 
   const [testingState, setTestingState] = useState<{
     status: 'idle' | 'testing' | 'success' | 'failed';
+    kind?: 'connection' | 'validation';
+    testedBlankPassword?: boolean;
     error?: string;
   }>({ status: 'idle' });
 
@@ -302,7 +317,11 @@ export const ConnectionModal: React.FC<Props> = ({
 
   const updateField = (key: keyof ConnectionOptions, value: any) => {
     setForm((prev) => ({ ...prev, [key]: value }));
-    setTestingState((s) => (s.status === 'failed' ? { status: 'idle' } : s));
+    setTestingState((s) =>
+      s.status === 'failed' || (key === 'password' && s.status === 'success')
+        ? { status: 'idle' }
+        : s
+    );
   };
 
   const changeDialect = (d: Dialect) => {
@@ -384,6 +403,7 @@ export const ConnectionModal: React.FC<Props> = ({
     if (isFileDialect && !form.database?.trim()) {
       setTestingState({
         status: 'failed',
+        kind: 'validation',
         error: 'Enter a database file path (or :memory:) before testing.',
       });
       return;
@@ -394,11 +414,13 @@ export const ConnectionModal: React.FC<Props> = ({
       if (!account.domain || !account.userName) {
         setTestingState({
           status: 'failed',
+          kind: 'validation',
           error: 'Windows login needs a domain and a user (CONTOSO\\alice, or Domain + User).',
         });
         return;
       }
     }
+    const blankPassword = !form.password?.trim();
     setTestingState({ status: 'testing' });
     try {
       const option: ConnectionOptions = {
@@ -424,9 +446,13 @@ export const ConnectionModal: React.FC<Props> = ({
         const preferred = form.database && list.includes(form.database) ? form.database : list[0];
         updateField('schema', preferred);
       }
-      setTestingState({ status: 'success' });
+      setTestingState({ status: 'success', testedBlankPassword: blankPassword });
     } catch (error: any) {
-      setTestingState({ status: 'failed', error: error.message || 'Failed to load schemas' });
+      setTestingState({
+        status: 'failed',
+        kind: 'connection',
+        error: error.message || 'Failed to load schemas',
+      });
     }
   };
 
@@ -434,30 +460,47 @@ export const ConnectionModal: React.FC<Props> = ({
     if (isFileDialect && !form.database?.trim()) {
       setTestingState({
         status: 'failed',
+        kind: 'validation',
         error: 'Enter a database file path (or :memory:) before saving.',
       });
       return;
     }
     if (schemaRequired && !form.schema?.trim()) {
-      setTestingState({ status: 'failed', error: 'Load schemas and pick one before saving.' });
+      setTestingState({
+        status: 'failed',
+        kind: 'validation',
+        error: 'Load schemas and pick one before saving.',
+      });
       return;
     }
     if (isRedis && form.schema?.trim() && !REDIS_DB_NUMBER.test(form.schema.trim())) {
       setTestingState({
         status: 'failed',
+        kind: 'validation',
         error: 'The Redis database number is a whole number: 0–15 by default, or up to the server’s `databases` setting.',
       });
       return;
     }
 
     const noPassword = resolveAuthMethod(selDialect, form.authMethod) === 'none';
-    if (isCredential && !isFileDialect && !noPassword && savePassword && !form.password?.trim() && !initialHasPassword) {
+    const hasBlankPassword = !form.password?.trim() && !initialHasPassword;
+    const allowBlankPasswordSave =
+      PASSWORDLESS_FRIENDLY_DIALECTS.has(selDialect) ||
+      (testingState.status === 'success' && testingState.testedBlankPassword === true);
+
+    if (isCredential && !isFileDialect && !noPassword && savePassword && hasBlankPassword && !allowBlankPasswordSave) {
       setTestingState({
         status: 'failed',
+        kind: 'validation',
         error: 'Enter a password, or untick “Save password” to store the credential without one.',
       });
       return;
     }
+
+    const effectiveSavePassword =
+      isCredential && !isFileDialect && !noPassword && hasBlankPassword && allowBlankPasswordSave
+        ? false
+        : savePassword;
 
     const authMethod = resolveAuthMethod(selDialect, form.authMethod);
     if (authMethod === 'windows') {
@@ -465,6 +508,7 @@ export const ConnectionModal: React.FC<Props> = ({
       if (!account.domain || !account.userName) {
         setTestingState({
           status: 'failed',
+          kind: 'validation',
           error: 'Windows login needs a domain and a user (CONTOSO\\alice, or Domain + User).',
         });
         return;
@@ -497,14 +541,18 @@ export const ConnectionModal: React.FC<Props> = ({
           dialect: selDialect,
           schema: form.schema,
           option,
-          savePassword,
+          savePassword: effectiveSavePassword,
         });
       } else {
         onSave?.(option, selDialect);
       }
       onClose();
     } catch (error: any) {
-      setTestingState({ status: 'failed', error: error.message || 'Could not save credential' });
+      setTestingState({
+        status: 'failed',
+        kind: 'connection',
+        error: error.message || 'Could not save credential',
+      });
     }
   };
 
@@ -889,7 +937,7 @@ export const ConnectionModal: React.FC<Props> = ({
                   <input
                     data-testid="conn-ssl-verify"
                     type="checkbox"
-                    checked={form.ssl.rejectUnauthorized === true}
+                    checked={!isCertificateUnchecked(selDialect, form.ssl)}
                     onChange={(e) =>
                       setForm((prev) => ({
                         ...prev,
@@ -975,17 +1023,21 @@ export const ConnectionModal: React.FC<Props> = ({
             <div data-testid={`conn-test-${testingState.status}`} className={`mt-3 p-3 rounded-lg border flex items-start gap-2.5 text-xs ${
               testingState.status === 'testing' ? 'bg-slate-950/40 border-slate-800 text-slate-400'
                 : testingState.status === 'success' ? 'bg-emerald-950/20 border-emerald-500/20 text-emerald-400'
+                : testingState.kind === 'validation' ? 'bg-amber-950/20 border-amber-500/30 text-amber-300'
                 : 'bg-rose-950/20 border-rose-500/20 text-rose-400'
             }`}>
               {testingState.status === 'testing' && <Loader2 className="w-4 h-4 animate-spin text-slate-400 shrink-0 mt-0.5" />}
               {testingState.status === 'success' && <CheckCircle className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />}
-              {testingState.status === 'failed' && <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />}
+              {testingState.status === 'failed' && (
+                <AlertTriangle className={`w-4 h-4 shrink-0 mt-0.5 ${testingState.kind === 'validation' ? 'text-amber-400' : 'text-rose-400'}`} />
+              )}
               <div>
                 <p className="font-semibold">
                   {testingState.status === 'testing' && 'Testing connection & loading schemas…'}
                   {testingState.status === 'success' &&
                     `Connection verified${schemaList.length > 0 ? ` · ${schemaList.length} schema${schemaList.length === 1 ? '' : 's'} loaded` : ''}`}
-                  {testingState.status === 'failed' && 'Connection Failed'}
+                  {testingState.status === 'failed' &&
+                    (testingState.kind === 'validation' ? 'Check the form' : 'Connection Failed')}
                 </p>
                 {testingState.error && <p className="mt-1 text-slate-400 font-mono text-[10px] leading-relaxed break-all">{testingState.error}</p>}
               </div>

@@ -10,7 +10,7 @@ import { SqlGeneratorModule } from '@/shared/lib/sql-generator';
 import { omittedIndexChanges } from '../lib/omittedIndexes';
 import { dialectFamily, findDropDependencies, isSubsetDialect } from '@foxschema/ui-shared';
 import { findMissingFkTargets, findNarrowingTypeChanges, extractReviewNotices, resolveDialect, sqliteAddColumnIssues } from '@/shared/lib/migration-validation';
-import { buildIncludedDiffs, applySelectionsForScan, invertTableDiff } from '@/features/compare/state/syncHelpers';
+import { buildIncludedDiffs, applySelectionsForScan, generateRollbackSql } from '@/features/compare/state/syncHelpers';
 import { useSqlFormat, type SqlFormat } from '@/shared/utils/useSqlFormat';
 import { SchemaBlueprint, DiffBriefingPanel } from '@/features/schema-diff/ui';
 import { DetailTabs, type DetailTab } from '@/features/schema-diff/ui';
@@ -272,28 +272,24 @@ export const ObjectDetailPanel: React.FC = () => {
   // against the target dialect so DBAs can inspect or download both up.sql and down.sql.
   const rollbackSql = useMemo(() => {
     if (activeTab !== 'SQL' || sqlDirection !== 'down' || includedDiffs.length === 0) return '';
-    const invertedIncluded = includedDiffs.map(invertTableDiff);
-    const invertedAll = (compareResult?.tables ?? []).map(invertTableDiff);
-    const raw = ddlGenerator.generateMigrationSql(
-      invertedIncluded,
-      targetConfig.dialect,
-      {
-        sourceDialect: targetConfig.dialect,
-        sourceSchema: targetConfig.schema,
-        targetSchema: targetConfig.schema,
-        nonDestructive: false,
-        targetServerVersion,
-      },
-      invertedAll,
-    );
+    const raw = generateRollbackSql(includedDiffs, compareResult?.tables ?? [], {
+      dialect: targetConfig.dialect,
+      sourceSchema: sourceConfig.schema,
+      targetSchema: targetConfig.schema,
+      nonDestructive,
+      targetServerVersion,
+      generator: ddlGenerator,
+    });
     return formatSqlBounded(format, raw, targetConfig.dialect);
   }, [
     activeTab,
     sqlDirection,
     includedDiffs,
     compareResult?.tables,
+    sourceConfig.schema,
     targetConfig.dialect,
     targetConfig.schema,
+    nonDestructive,
     targetServerVersion,
     format,
   ]);

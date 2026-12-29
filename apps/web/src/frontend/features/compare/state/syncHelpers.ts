@@ -280,3 +280,61 @@ export function invertTableDiff(diff: TableDiff): TableDiff {
     })),
   };
 }
+
+export interface RollbackSqlOptions {
+  dialect: string;
+  sourceSchema?: string;
+  targetSchema?: string;
+  nonDestructive?: boolean;
+  targetServerVersion?: string;
+  generator?: SqlGeneratorModule;
+}
+
+/**
+ * Generate the Down (Rollback) migration script that reverts Target back to its
+ * pre-migration state.
+ *
+ * DDL qualifiers and session setup (`USE` / `SET search_path`) intentionally
+ * remain pinned to `targetSchema` so executing the rollback script modifies the
+ * target database and never touches the source database, while the header
+ * comments display the reversed direction (`Source Schema: <target>` ->
+ * `Target Schema: <source>`) and the `nonDestructive` (No drops) guardrail is
+ * honored consistently.
+ */
+export function generateRollbackSql(
+  includedDiffs: TableDiff[],
+  allDiffs: TableDiff[],
+  opts: RollbackSqlOptions
+): string {
+  if (includedDiffs.length === 0) return '';
+  const invertedIncluded = includedDiffs.map(invertTableDiff);
+  const invertedAll = allDiffs.map(invertTableDiff);
+  const gen = opts.generator ?? sqlGenerator();
+  const raw = gen.generateMigrationSql(
+    invertedIncluded,
+    opts.dialect,
+    {
+      sourceDialect: opts.dialect,
+      sourceSchema: opts.targetSchema,
+      targetSchema: opts.targetSchema,
+      nonDestructive: Boolean(opts.nonDestructive),
+      targetServerVersion: opts.targetServerVersion,
+    },
+    invertedAll
+  );
+
+  const srcSchema = opts.sourceSchema?.trim();
+  const tgtSchema = opts.targetSchema?.trim();
+  if (!srcSchema) return raw;
+
+  if (tgtSchema) {
+    return raw.replace(
+      `-- Target Schema: ${tgtSchema.toUpperCase()}\n`,
+      `-- Target Schema: ${srcSchema.toUpperCase()}\n`
+    );
+  }
+  return raw.replace(
+    `-- Dialect: ${opts.dialect.toUpperCase()}\n`,
+    `-- Dialect: ${opts.dialect.toUpperCase()}\n-- Target Schema: ${srcSchema.toUpperCase()}\n`
+  );
+}

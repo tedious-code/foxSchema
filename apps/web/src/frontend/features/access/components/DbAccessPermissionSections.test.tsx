@@ -102,4 +102,36 @@ describe('how the grid offers to set a permission', () => {
       /Postgres, MySQL, SQL Server, Oracle, Db2/
     );
   });
+
+  it('exposes accessible dialog semantics, labelled Close button, and Escape-to-close on Grant general privilege modal', () => {
+    renderSections([]);
+    fireEvent.click(screen.getByTestId('db-access-grant-general'));
+
+    const dialog = screen.getByRole('dialog', { name: 'Grant general privilege' });
+    expect(dialog.getAttribute('aria-modal')).toBe('true');
+    const labelledBy = dialog.getAttribute('aria-labelledby');
+    expect(labelledBy).toBeTruthy();
+    expect(document.getElementById(labelledBy!)?.textContent).toBe('Grant general privilege');
+
+    const closeBtn = screen.getByRole('button', { name: 'Close' });
+    expect(closeBtn.getAttribute('data-testid')).toBe('db-access-close');
+
+    // Escape closes the modal cleanly.
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByTestId('db-access-general-editor')).toBeNull();
+  });
+
+  it('closes only the topmost SQL preview dialog on Escape before closing the general privilege modal', () => {
+    renderSections([]);
+    fireEvent.click(screen.getByTestId('db-access-grant-general'));
+    fireEvent.click(screen.getByTestId('db-access-general-preview-sql'));
+
+    expect(screen.getByTestId('db-access-sql-modal')).toBeTruthy();
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByTestId('db-access-sql-modal')).toBeNull();
+    expect(screen.getByTestId('db-access-general-editor')).toBeTruthy();
+
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByTestId('db-access-general-editor')).toBeNull();
+  });
 });

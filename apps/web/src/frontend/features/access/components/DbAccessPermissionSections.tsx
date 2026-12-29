@@ -9,7 +9,7 @@
  * SQL comes from buildAccessSql / compileObjectGrid so each dialect emits the
  * GRANT/REVOKE it actually understands — not a one-size-fits-all template.
  */
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useId, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   Check,
@@ -47,6 +47,7 @@ import {
 import { useAllSchemaObjects } from '@/features/access/lib/useAllSchemaObjects';
 import { createObjectHint } from '@/features/access/lib/engineWording';
 import { sectionLabelCls } from '@/shared/components/surfaces';
+import { useEscapeKey } from '@/shared/lib/useEscapeKey';
 
 type ActionMode = 'grant' | 'revoke';
 
@@ -225,18 +226,11 @@ export const DbAccessPermissionSections: React.FC<Props> = ({
     kind: 'grant' | 'revoke';
   } | null>(null);
   const [copied, setCopied] = useState(false);
+  const sqlModalTitleId = useId();
 
-  useEffect(() => {
-    if (!sqlModal && !objectEditor && !generalEditor) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
-      setSqlModal(null);
-      setObjectEditor(null);
-      setGeneralEditor(null);
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [sqlModal, objectEditor, generalEditor]);
+  useEscapeKey(() => setSqlModal(null), Boolean(sqlModal));
+  useEscapeKey(() => setObjectEditor(null), Boolean(objectEditor) && !sqlModal);
+  useEscapeKey(() => setGeneralEditor(null), Boolean(generalEditor) && !sqlModal);
 
   const privsForObject = (schema: string, name: string): AccessPermission[] => {
     const found = new Set<AccessPermission>();
@@ -820,10 +814,11 @@ export const DbAccessPermissionSections: React.FC<Props> = ({
               data-testid="db-access-sql-modal"
               role="dialog"
               aria-modal="true"
+              aria-labelledby={sqlModalTitleId}
             >
               <div className="flex items-start justify-between gap-2 mb-3">
-                <h3 className="text-sm font-bold text-slate-100">{sqlModal.title}</h3>
-                <button data-testid="db-access-grant-sql-open" type="button" onClick={() => setSqlModal(null)} className="text-slate-500 hover:text-slate-200">
+                <h3 id={sqlModalTitleId} className="text-sm font-bold text-slate-100">{sqlModal.title}</h3>
+                <button data-testid="db-access-grant-sql-open" type="button" aria-label="Close" title="Close" onClick={() => setSqlModal(null)} className="text-slate-500 hover:text-slate-200">
                   <X className="w-4 h-4" />
                 </button>
               </div>
@@ -1008,28 +1003,39 @@ const EditorShell: React.FC<{
   subtitle: string;
   onClose: () => void;
   children: React.ReactNode;
-}> = ({ testId, title, subtitle, onClose, children }) => (
-  <div
-    className="fixed inset-0 z-[330] flex items-center justify-center bg-black/70 p-4"
-    onClick={onClose}
-  >
+}> = ({ testId, title, subtitle, onClose, children }) => {
+  const titleId = useId();
+  return (
     <div
-      className="w-full max-w-lg rounded-xl border border-slate-700 bg-slate-900 p-5 shadow-2xl max-h-[90vh] overflow-y-auto"
-      onClick={(e) => e.stopPropagation()}
-      data-testid={testId}
-      role="dialog"
-      aria-modal="true"
+      className="fixed inset-0 z-[330] flex items-center justify-center bg-black/70 p-4"
+      onClick={onClose}
     >
-      <div className="flex items-start justify-between gap-2 mb-3">
-        <div>
-          <h3 className="text-sm font-bold text-slate-100">{title}</h3>
-          <p className="text-[11px] text-slate-500 mt-0.5 font-mono">{subtitle}</p>
+      <div
+        className="w-full max-w-lg rounded-xl border border-slate-700 bg-slate-900 p-5 shadow-2xl max-h-[90vh] overflow-y-auto"
+        onClick={(e) => e.stopPropagation()}
+        data-testid={testId}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+      >
+        <div className="flex items-start justify-between gap-2 mb-3">
+          <div>
+            <h3 id={titleId} className="text-sm font-bold text-slate-100">{title}</h3>
+            <p className="text-[11px] text-slate-500 mt-0.5 font-mono">{subtitle}</p>
+          </div>
+          <button
+            data-testid="db-access-close"
+            type="button"
+            aria-label="Close"
+            title="Close"
+            onClick={onClose}
+            className="text-slate-500 hover:text-slate-200"
+          >
+            <X className="w-4 h-4" />
+          </button>
         </div>
-        <button data-testid="db-access-close" type="button" onClick={onClose} className="text-slate-500 hover:text-slate-200">
-          <X className="w-4 h-4" />
-        </button>
+        {children}
       </div>
-      {children}
     </div>
-  </div>
-);
+  );
+};

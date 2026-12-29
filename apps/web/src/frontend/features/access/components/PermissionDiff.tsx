@@ -177,14 +177,36 @@ export const PermissionDiff: React.FC<{
     if (reconciliation && !('error' in reconciliation)) {
       return reconciliation.statements.map((s) => s.sql).join('\n\n');
     }
-    return requests
-      .map((r) => {
-        const built = dialect ? buildAccessSql(r, dialect) : null;
-        if (!built || 'error' in built) return '';
-        return built.statements.map((s) => s.sql).join('\n');
-      })
-      .filter(Boolean)
-      .join('\n\n');
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const r of requests) {
+      const built = dialect ? buildAccessSql(r, dialect) : null;
+      if (!built || 'error' in built) continue;
+      for (const s of built.statements) {
+        const sql = s.sql.trim();
+        if (!sql || seen.has(sql)) continue;
+        seen.add(sql);
+        out.push(s.sql);
+      }
+    }
+    return out.join('\n\n');
+  }, [reconciliation, requests, dialect]);
+
+  const previewWarnings = useMemo(() => {
+    const raw =
+      reconciliation && !('error' in reconciliation)
+        ? reconciliation.warnings
+        : requests.flatMap((r) => {
+            const built = dialect ? buildAccessSql(r, dialect) : null;
+            return built && !('error' in built) ? built.warnings : [];
+          });
+    const seen = new Set<string>();
+    return raw.filter((w) => {
+      const key = `${w.level}|${w.message}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
   }, [reconciliation, requests, dialect]);
 
   const loadCatalog = async () => {
@@ -421,6 +443,23 @@ export const PermissionDiff: React.FC<{
                 diff.summary.missing + diff.summary.extra === 0 && (
                   <p className="text-[11px] text-emerald-300">{reconciliation.error}</p>
                 )}
+
+              {previewWarnings.length > 0 && (
+                <div className="flex flex-col gap-1.5" role="status">
+                  {previewWarnings.map((w, idx) => (
+                    <p
+                      key={idx}
+                      className={`rounded-md border px-2.5 py-1.5 text-[11px] ${
+                        w.level === 'caution'
+                          ? 'border-amber-500/40 bg-amber-500/10 text-amber-200'
+                          : 'border-sky-500/30 bg-sky-500/10 text-sky-200'
+                      }`}
+                    >
+                      {w.message}
+                    </p>
+                  ))}
+                </div>
+              )}
 
               {previewSql ? (
                 <pre

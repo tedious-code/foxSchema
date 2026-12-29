@@ -38,6 +38,7 @@ interface Props {
   credentials: CredentialMeta[];
   workflows?: WorkflowSummary[];
   currentWorkflowId?: string;
+  workflowName?: string;
   onChange: (next: WorkflowTrigger) => void;
   /**
    * Manual triggers only: save and Test run with the input data above. Absent
@@ -57,6 +58,7 @@ export function TriggerInlineSettings({
   credentials,
   workflows = [],
   currentWorkflowId,
+  workflowName,
   onChange,
   onRun,
   runBlocked,
@@ -194,6 +196,16 @@ export function TriggerInlineSettings({
             editorHeight="140px"
             value={cron.sql ?? createCronSql()}
             onChange={(sql) => onChange({ ...cron, sql })}
+            {...(currentWorkflowId
+              ? {
+                  sqlEditorContext: {
+                    workflowId: currentWorkflowId,
+                    workflowName,
+                    triggerId: trigger.id,
+                    label: `Schedule (${trigger.id})`,
+                  },
+                }
+              : {})}
           />
         )}
 

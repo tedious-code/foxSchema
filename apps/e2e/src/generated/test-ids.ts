@@ -3340,6 +3340,28 @@ export const TestIds = {
       /** div */
       sqlRunError: 'sql-run-error',
     },
+    ScheduleQueryModal: {
+      /** input · 0 9 * * * */
+      scheduleCronInput: 'schedule-cron-input',
+      /** button · Cancel */
+      scheduleModalCancel: 'schedule-modal-cancel',
+      /** button · Close schedule modal */
+      scheduleModalClose: 'schedule-modal-close',
+      /** button · Open draft in Workflow */
+      scheduleModalSubmit: 'schedule-modal-submit',
+      /** button · Read / Check query Emits result rows for filters or alerts */
+      schedulePipeKindRead: 'schedule-pipe-kind-read',
+      /** button · Write / Statement Runs DML or maintenance SQL statements */
+      schedulePipeKindWrite: 'schedule-pipe-kind-write',
+      /** button */
+      schedulePreset: (id: string | number) => `schedule-preset-${id}`,
+      /** div · Schedule query in Workflow */
+      scheduleQueryModal: 'schedule-query-modal',
+      /** input · Timezone */
+      scheduleTimezoneInput: 'schedule-timezone-input',
+      /** input · e.g. Daily Orders Check */
+      scheduleWorkflowName: 'schedule-workflow-name',
+    },
     SelectColumnPicker: {
       /** button · SELECT * */
       sqlSelectAllStar: 'sql-select-all-star',
@@ -3391,6 +3413,8 @@ export const TestIds = {
     SqlEditorView: {
       /** button · Chat with AI about your SQL and tables. It drafts; you run. */
       sqlAiBtn: 'sql-ai-btn',
+      /** button · Update the Workflow Designer draft in-place and switch back to review before saving */
+      sqlApplyToWorkflowBtn: 'sql-apply-to-workflow-btn',
       /** button · Save current query as a bookmark (uses the tab title) */
       sqlBookmarkSave: 'sql-bookmark-save',
       /** button · Bookmark this query (uses the tab title) (Cmd/Ctrl+S) */
@@ -3423,6 +3447,8 @@ export const TestIds = {
       sqlSafeMode: 'sql-safe-mode',
       /** div */
       sqlSafetyPolicyGroup: 'sql-safety-policy-group',
+      /** button · Schedule */
+      sqlScheduleWorkflowBtn: 'sql-schedule-workflow-btn',
       /** button · Create table — opens blueprint to add columns */
       sqlSchemaNewTable: 'sql-schema-new-table',
       /** button · Re-fetch cloud secrets into Variables */
@@ -3449,6 +3475,10 @@ export const TestIds = {
       sqlSplitResultsMax: 'sql-split-results-max',
       /** button · Cancel running query (Cmd/Ctrl+.) */
       sqlStopBtn: 'sql-stop-btn',
+      /** button · Disconnect this tab from the workflow step */
+      sqlUnlinkWorkflowBtn: 'sql-unlink-workflow-btn',
+      /** div */
+      sqlWorkflowLinkBanner: 'sql-workflow-link-banner',
     },
     SqlRunsDrawer: {
       /** button · Clear recent */
@@ -4711,6 +4741,8 @@ export const TestIds = {
       workflowCronSqlMaxRows: 'workflow-cron-sql-max-rows',
       /** input */
       workflowCronSqlOnlyWhenRows: 'workflow-cron-sql-only-when-rows',
+      /** button · Open this schedule SQL script in SQL Editor to test & debug, then apply back */
+      workflowCronSqlOpenInEditor: 'workflow-cron-sql-open-in-editor',
       /** div */
       workflowCronSqlScript: 'workflow-cron-sql-script',
       /** input */
@@ -4739,6 +4771,8 @@ export const TestIds = {
       workflowDbPollInitialCursorType: 'workflow-db-poll-initial-cursor-type',
       /** Input · Max rows per poll */
       workflowDbPollMaxRows: 'workflow-db-poll-max-rows',
+      /** button · Open this poll SQL in SQL Editor to test & debug, then apply back */
+      workflowDbPollOpenInEditor: 'workflow-db-poll-open-in-editor',
       /** Input · Poll schema override */
       workflowDbPollSchema: 'workflow-db-poll-schema',
       /** button */
@@ -5321,6 +5355,8 @@ export const TestIds = {
       workflowLookupMode: 'workflow-lookup-mode',
       /** Select · When no row matches */
       workflowLookupOnMiss: 'workflow-lookup-on-miss',
+      /** button · Open this lookup SQL in SQL Editor to test & debug, then apply back */
+      workflowLookupOpenInEditor: 'workflow-lookup-open-in-editor',
       /** button */
       workflowLookupSqlExpand: 'workflow-lookup-sql-expand',
       /** button · Format SQL */
@@ -5381,6 +5417,8 @@ export const TestIds = {
       workflowSqlMappingRow: (index: string | number) => `workflow-sql-mapping-row-${index}`,
       /** button */
       workflowSqlPipeBrowse: 'workflow-sql-pipe-browse',
+      /** button · Open this SQL in SQL Editor to test with DataGrid & EXPLAIN, then apply back */
+      workflowSqlPipeOpenInEditor: 'workflow-sql-pipe-open-in-editor',
       /** button */
       workflowSqlPipeTable: (objectType: string | number, name: string | number) => `workflow-sql-pipe-table-${objectType}-${name}`,
       /** button */
@@ -7096,6 +7134,16 @@ export type TestId =
   | `rf-version-${string}`
   | `rf-version-applied-from-${string}`
   | `rf-version-revert-${string}`
+  | 'schedule-cron-input'
+  | 'schedule-modal-cancel'
+  | 'schedule-modal-close'
+  | 'schedule-modal-submit'
+  | 'schedule-pipe-kind-read'
+  | 'schedule-pipe-kind-write'
+  | `schedule-preset-${string}`
+  | 'schedule-query-modal'
+  | 'schedule-timezone-input'
+  | 'schedule-workflow-name'
   | 'schema-blueprint'
   | `schema-status-filter-${string}`
   | 'schema-tree'
@@ -7287,6 +7335,7 @@ export type TestId =
   | 'sql-ai-workflow-links'
   | 'sql-ai-workflow-open'
   | 'sql-ai-workflow-step'
+  | 'sql-apply-to-workflow-btn'
   | `sql-bookmark-delete-${string}`
   | 'sql-bookmark-install-samples'
   | `sql-bookmark-open-${string}`
@@ -7620,6 +7669,7 @@ export type TestId =
   | 'sql-safe-no-where-ack-check'
   | 'sql-safe-no-where-warn'
   | 'sql-safety-policy-group'
+  | 'sql-schedule-workflow-btn'
   | 'sql-schema-connection-backdrop'
   | 'sql-schema-connection-clear'
   | 'sql-schema-connection-filter'
@@ -7716,6 +7766,7 @@ export type TestId =
   | 'sql-tracer-status'
   | 'sql-tracer-stop'
   | 'sql-tracer-unlock'
+  | 'sql-unlink-workflow-btn'
   | `sql-variable-${string}`
   | 'sql-variable-add'
   | 'sql-variable-add-confirm'
@@ -7738,6 +7789,7 @@ export type TestId =
   | `sql-variable-value-edit-${string}`
   | 'sql-variable-value-input'
   | 'sql-variables'
+  | 'sql-workflow-link-banner'
   | `sql-workspace-script-delete-${string}`
   | 'sql-workspace-script-error'
   | `sql-workspace-script-open-${string}`
@@ -7994,6 +8046,7 @@ export type TestId =
   | 'workflow-cron-sql-connection-trigger'
   | 'workflow-cron-sql-max-rows'
   | 'workflow-cron-sql-only-when-rows'
+  | 'workflow-cron-sql-open-in-editor'
   | 'workflow-cron-sql-script'
   | 'workflow-cron-sql-transaction'
   | 'workflow-db-poll-fallback-dialect'
@@ -8001,6 +8054,7 @@ export type TestId =
   | 'workflow-db-poll-initial-cursor-as-text'
   | 'workflow-db-poll-initial-cursor-type'
   | 'workflow-db-poll-max-rows'
+  | 'workflow-db-poll-open-in-editor'
   | 'workflow-db-poll-schema'
   | 'workflow-db-poll-sql-expand'
   | 'workflow-db-poll-sql-format'
@@ -8186,6 +8240,7 @@ export type TestId =
   | 'workflow-lookup-max-matches'
   | 'workflow-lookup-mode'
   | 'workflow-lookup-on-miss'
+  | 'workflow-lookup-open-in-editor'
   | 'workflow-lookup-sql-expand'
   | 'workflow-lookup-sql-format'
   | 'workflow-lookup-target-field'
@@ -8308,6 +8363,7 @@ export type TestId =
   | `workflow-sql-key-col-${string}`
   | `workflow-sql-mapping-row-${string}`
   | 'workflow-sql-pipe-browse'
+  | 'workflow-sql-pipe-open-in-editor'
   | `workflow-sql-pipe-table-${string}-${string}`
   | `workflow-sql-remove-col-${string}`
   | `workflow-sql-source-prop-${string}`

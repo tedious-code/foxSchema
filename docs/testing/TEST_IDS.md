@@ -8,7 +8,7 @@ or `TestIds` for the same tree with autocomplete. `{name}` marks a part filled i
 time; "in FilterPicker" marks an ID a shared component draws from the prop written here.
 How to write a test with them: [WRITING_E2E.md](WRITING_E2E.md).
 
-Every control has a test ID: **1424** buttons, text boxes, selects and textareas.
+Every control has a test ID: **1440** buttons, text boxes, selects and textareas.
 
 ## access
 
@@ -1770,6 +1770,17 @@ Every control has a test ID: **1424** buttons, text boxes, selects and textareas
   - `sql-results-toolbar` · div
   - `sql-results-warnings` · div
   - `sql-run-error` · div
+- **ScheduleQueryModal** · `features/sql-editor/components/ScheduleQueryModal.tsx`
+  - `schedule-cron-input` · input · 0 9 * * *
+  - `schedule-modal-cancel` · button · Cancel
+  - `schedule-modal-close` · button · Close schedule modal
+  - `schedule-modal-submit` · button · Open draft in Workflow
+  - `schedule-pipe-kind-read` · button · Read / Check query Emits result rows for filters or alerts
+  - `schedule-pipe-kind-write` · button · Write / Statement Runs DML or maintenance SQL statements
+  - `schedule-preset-{id}` · button
+  - `schedule-query-modal` · div · Schedule query in Workflow
+  - `schedule-timezone-input` · input · Timezone
+  - `schedule-workflow-name` · input · e.g. Daily Orders Check
 - **SelectColumnPicker** · `features/sql-editor/components/SelectColumnPicker.tsx`
   - `sql-select-all-star` · button · SELECT *
   - `sql-select-close` · button · Close
@@ -1796,6 +1807,7 @@ Every control has a test ID: **1424** buttons, text boxes, selects and textareas
   - `sql-workspace-scripts-tab` · button · Workspace
 - **SqlEditorView** · `features/sql-editor/components/SqlEditorView.tsx`
   - `sql-ai-btn` · button · Chat with AI about your SQL and tables. It drafts; you run.
+  - `sql-apply-to-workflow-btn` · button · Update the Workflow Designer draft in-place and switch back to review before saving
   - `sql-bookmark-save` · button · Save current query as a bookmark (uses the tab title)
   - `sql-bookmark-save-toolbar` · button · Bookmark this query (uses the tab title) (Cmd/Ctrl+S)
   - `sql-editor-loading` · div
@@ -1812,6 +1824,7 @@ Every control has a test ID: **1424** buttons, text boxes, selects and textareas
   - `sql-runs-drawer-btn` · button · Recent runs
   - `sql-safe-mode` · input
   - `sql-safety-policy-group` · div
+  - `sql-schedule-workflow-btn` · button · Schedule
   - `sql-schema-new-table` · button · Create table — opens blueprint to add columns
   - `sql-secrets-refresh` · button · Re-fetch cloud secrets into Variables
   - `sql-sidebar` · aside
@@ -1825,6 +1838,8 @@ Every control has a test ID: **1424** buttons, text boxes, selects and textareas
   - `sql-split-equal` · button · Balanced split (48% / 52%)
   - `sql-split-results-max` · button · Expand results grid pane (78%)
   - `sql-stop-btn` · button · Cancel running query (Cmd/Ctrl+.)
+  - `sql-unlink-workflow-btn` · button · Disconnect this tab from the workflow step
+  - `sql-workflow-link-banner` · div
 - **SqlRunsDrawer** · `features/sql-editor/components/SqlRunsDrawer.tsx`
   - `sql-runs-clear` · button · Clear recent
   - `sql-runs-clear-cancel` · button · Cancel
@@ -2480,6 +2495,7 @@ Every control has a test ID: **1424** buttons, text boxes, selects and textareas
   - `workflow-cron-sql-connection-trigger` · button in FilterPicker · Filter by name, dialect, host…
   - `workflow-cron-sql-max-rows` · input · Max rows per run
   - `workflow-cron-sql-only-when-rows` · input
+  - `workflow-cron-sql-open-in-editor` · button · Open this schedule SQL script in SQL Editor to test & debug, then apply back
   - `workflow-cron-sql-script` · div
   - `workflow-cron-sql-transaction` · input
 - **DbPollEditor** · `features/workflow/components/DbPollEditor.tsx`
@@ -2494,6 +2510,7 @@ Every control has a test ID: **1424** buttons, text boxes, selects and textareas
   - `workflow-db-poll-initial-cursor-as-text` · input
   - `workflow-db-poll-initial-cursor-type` · span
   - `workflow-db-poll-max-rows` · Input · Max rows per poll
+  - `workflow-db-poll-open-in-editor` · button · Open this poll SQL in SQL Editor to test & debug, then apply back
   - `workflow-db-poll-schema` · Input · Poll schema override
   - `workflow-db-poll-sql-expand` · button
   - `workflow-db-poll-sql-format` · button · Format SQL
@@ -2789,6 +2806,7 @@ Every control has a test ID: **1424** buttons, text boxes, selects and textareas
   - `workflow-lookup-max-matches` · Input · Max matched rows
   - `workflow-lookup-mode` · Select · Lookup match mode
   - `workflow-lookup-on-miss` · Select · When no row matches
+  - `workflow-lookup-open-in-editor` · button · Open this lookup SQL in SQL Editor to test & debug, then apply back
   - `workflow-lookup-sql-expand` · button
   - `workflow-lookup-sql-format` · button · Format SQL
   - `workflow-lookup-target-field` · Input · Lookup target field
@@ -2819,6 +2837,7 @@ Every control has a test ID: **1424** buttons, text boxes, selects and textareas
   - `workflow-sql-key-col-{index}` · button
   - `workflow-sql-mapping-row-{index}` · tr
   - `workflow-sql-pipe-browse` · button
+  - `workflow-sql-pipe-open-in-editor` · button · Open this SQL in SQL Editor to test with DataGrid & EXPLAIN, then apply back
   - `workflow-sql-pipe-table-{objectType}-{name}` · button
   - `workflow-sql-remove-col-{index}` · button
   - `workflow-sql-source-prop-{index}` · Input · e.g. user.id

@@ -156,6 +156,8 @@ interface Props {
   workflows?: WorkflowSummary[];
   /** Exclude this id from allow-from pickers (current workflow). */
   currentWorkflowId?: string;
+  /** Display name of the workflow being edited (for SQL Editor link banner). */
+  workflowName?: string;
   /** Select this trigger when opening (e.g. jumped to from a trigger node). */
   focusTriggerId?: string;
   onChange: (triggers: WorkflowTrigger[]) => void;
@@ -229,6 +231,7 @@ export function TriggerConfigurationDialog({
   credentials,
   workflows = [],
   currentWorkflowId,
+  workflowName,
   focusTriggerId,
   onChange,
   onClose,
@@ -469,6 +472,17 @@ export function TriggerConfigurationDialog({
                           editorHeight="220px"
                           value={trigger.sql ?? createCronSql()}
                           onChange={(sql) => patch({ ...trigger, sql })}
+                          {...(currentWorkflowId
+                            ? {
+                                sqlEditorContext: {
+                                  workflowId: currentWorkflowId,
+                                  workflowName,
+                                  triggerId: trigger.id,
+                                  label: `Schedule (${trigger.id})`,
+                                },
+                                onOpenedInSqlEditor: onClose,
+                              }
+                            : {})}
                         />
                       </div>
                     )}

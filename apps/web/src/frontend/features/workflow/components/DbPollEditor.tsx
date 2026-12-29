@@ -7,11 +7,15 @@
  * watermark poll using a parameterized, read-only SQL query.
  */
 import Editor from '@monaco-editor/react';
+import { ExternalLink } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import {
   linkedConnectionId,
   type WorkflowConnectionSummary,
 } from '@foxschema/shared';
+import { useAuthStore } from '@/platform/authStore';
+import { useUiStore } from '@/platform/uiStore';
+import { openSqlInEditor } from '@/features/sql-editor';
 import { monacoLanguage } from '@/features/sql-editor/monaco';
 import { FilterPicker, connectionPickerOption } from '@/shared/components/FilterPicker';
 import { dialectLabel } from '@/shared/lib/dialectLabel';
@@ -79,6 +83,12 @@ interface Props {
   credentialId: string;
   onConfigChange: (next: Record<string, unknown>) => void;
   onCredentialChange: (credentialId: string) => void;
+  sqlEditorContext?: {
+    workflowId: string;
+    workflowName?: string;
+    nodeId: string;
+    label: string;
+  };
 }
 
 export function DbPollEditor({
@@ -86,7 +96,9 @@ export function DbPollEditor({
   credentialId,
   onConfigChange,
   onCredentialChange,
+  sqlEditorContext,
 }: Props) {
+  const canSqlEditor = useAuthStore((s) => s.can('editor.access'));
   const theme = useJsonEditorTheme();
   const [connections, setConnections] = useState<WorkflowConnectionSummary[] | null>(null);
   const [linking, setLinking] = useState(false);
@@ -284,6 +296,28 @@ export function DbPollEditor({
       <div className="flex items-center justify-between gap-2 mt-2 mb-1">
         <label className="m-0">Poll SQL (read-only)</label>
         <div className="flex items-center gap-2">
+          {canSqlEditor && sqlEditorContext && (
+            <button
+              type="button"
+              data-testid="workflow-db-poll-open-in-editor"
+              className="linkish inline-flex items-center gap-1"
+              title="Open this poll SQL in SQL Editor to test & debug, then apply back"
+              onClick={() => {
+                void openSqlInEditor(sql, selectedConnectionId, {
+                  workflowId: sqlEditorContext.workflowId,
+                  workflowName: sqlEditorContext.workflowName,
+                  targetKind: 'db-poll',
+                  nodeId: sqlEditorContext.nodeId,
+                  label: sqlEditorContext.label,
+                  connectionId: selectedConnectionId,
+                }).then(() => {
+                  useUiStore.getState().setActiveView('sqlEditor');
+                });
+              }}
+            >
+              <ExternalLink size={12} /> Open in SQL Editor
+            </button>
+          )}
           <button
             type="button"
             data-testid="workflow-db-poll-sql-format"

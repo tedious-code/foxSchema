@@ -9,6 +9,7 @@
  */
 import { create } from 'zustand';
 import { editorStorageKey, SQL_EDITOR_PERSIST_KEY } from '@/shared/lib/editorWorkspaceStorage';
+import type { WorkflowSqlOrigin } from '@/shared/lib/sqlWorkflowBridge';
 import type { RecentQuery } from './useSqlEditorStore';
 
 export { SQL_EDITOR_PERSIST_KEY };
@@ -52,7 +53,13 @@ export async function selectEditorConnection(id: string): Promise<void> {
 /**
  * Open a SQL script from another screen in a new editor tab, on `connectionId`
  * only. The reader's current tab keeps its SQL and its destinations.
+ * When `origin` is provided, reuses an existing tab linked to the same
+ * workflow step/trigger instead of creating duplicates.
  */
-export async function openSqlInEditor(sql: string, connectionId?: string | null): Promise<void> {
-  (await editorStore()).openSqlInNewTab(sql, { connectionId });
+export async function openSqlInEditor(
+  sql: string,
+  connectionId?: string | null,
+  origin?: WorkflowSqlOrigin,
+): Promise<void> {
+  (await editorStore()).openSqlInNewTab(sql, { connectionId, workflowOrigin: origin });
 }

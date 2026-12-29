@@ -12,8 +12,12 @@
  * that points at it. The trigger stores that credential id, never a password.
  */
 import Editor from '@monaco-editor/react';
+import { ExternalLink } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { linkedConnectionId, type WorkflowConnectionSummary } from '@foxschema/shared';
+import { useAuthStore } from '@/platform/authStore';
+import { useUiStore } from '@/platform/uiStore';
+import { openSqlInEditor } from '@/features/sql-editor';
 import { monacoLanguage } from '@/features/sql-editor/monaco';
 import { FilterPicker, connectionPickerOption } from '@/shared/components/FilterPicker';
 import { dialectLabel } from '@/shared/lib/dialectLabel';
@@ -29,11 +33,26 @@ interface Props {
   onChange: (next: CronSqlValue) => void;
   /** Taller editor in the Triggers dialog, shorter in the inspector. */
   editorHeight?: string;
+  sqlEditorContext?: {
+    workflowId: string;
+    workflowName?: string;
+    triggerId: string;
+    label: string;
+  };
+  /** Optional callback invoked right after switching to SQL Editor (e.g. close dialog). */
+  onOpenedInSqlEditor?: () => void;
 }
 
 const MAX_ROWS_LIMIT = 10_000;
 
-export function CronSqlEditor({ value, onChange, editorHeight = '180px' }: Props): React.JSX.Element {
+export function CronSqlEditor({
+  value,
+  onChange,
+  editorHeight = '180px',
+  sqlEditorContext,
+  onOpenedInSqlEditor,
+}: Props): React.JSX.Element {
+  const canSqlEditor = useAuthStore((s) => s.can('editor.access'));
   const theme = useJsonEditorTheme();
   const [connections, setConnections] = useState<WorkflowConnectionSummary[] | null>(null);
   const [linking, setLinking] = useState(false);
@@ -124,7 +143,32 @@ export function CronSqlEditor({ value, onChange, editorHeight = '180px' }: Props
           </div>
         )}
 
-      <label>SQL script</label>
+      <div className="flex items-center justify-between gap-2 mt-2 mb-1">
+        <label className="m-0">SQL script</label>
+        {canSqlEditor && sqlEditorContext && (
+          <button
+            type="button"
+            data-testid="workflow-cron-sql-open-in-editor"
+            className="linkish inline-flex items-center gap-1"
+            title="Open this schedule SQL script in SQL Editor to test & debug, then apply back"
+            onClick={() => {
+              void openSqlInEditor(value.script, connectionId ?? null, {
+                workflowId: sqlEditorContext.workflowId,
+                workflowName: sqlEditorContext.workflowName,
+                targetKind: 'cron-sql',
+                triggerId: sqlEditorContext.triggerId,
+                label: sqlEditorContext.label,
+                connectionId: connectionId ?? null,
+              }).then(() => {
+                onOpenedInSqlEditor?.();
+                useUiStore.getState().setActiveView('sqlEditor');
+              });
+            }}
+          >
+            <ExternalLink size={12} /> Open in SQL Editor
+          </button>
+        )}
+      </div>
       <div className="monaco-frame" data-testid="workflow-cron-sql-script">
         <Editor
           height={editorHeight}

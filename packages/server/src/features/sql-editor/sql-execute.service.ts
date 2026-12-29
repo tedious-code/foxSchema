@@ -1,10 +1,20 @@
 import { ConnectionFactory, getAdapter, type ConnectionOptions } from '@foxschema/db';
 import { errorMessage, isSubsetDialect } from '@foxschema/sql';
-import { autoAliasSelectColumns } from '@foxschema/features';
 import { redactCredentials } from '../../platform/http/redact';
 import { cancellerFor } from './statement-cancel.service';
 import { discardConnection, enterReadOnly, leaveReadOnly, readOnlySessionSql } from './read-only-session.service';
-import { isPageableStatement, syntaxProbeSql, trimPageProbe, wrapSqlForOrderedPage, wrapSqlForPage, wrapSqlForSeek, type SqlSeek } from './sql-page-wrap.service';
+import {
+  isPageableStatement,
+  planPage,
+  replanPage,
+  syntaxProbeSql,
+  trimPageProbe,
+  wrapSqlForOrderedPage,
+  wrapSqlForSeek,
+  type PagePlan,
+  type SqlSeek,
+} from './sql-page-wrap.service';
+import { unnamedColumn } from './statement-clauses';
 
 /**
  * Helpers behind POST /api/sql/execute (SQL Editor). One request = one
@@ -157,7 +167,8 @@ export function shapePositional(
   const kept = truncated ? all.slice(0, maxRows) : all;
   const columns = Array.isArray(raw.columns) ? raw.columns : [];
   return {
-    columns,
+    // SQL Server leaves an expression without an alias unnamed.
+    columns: columns.map((name, i) => name || unnamedColumn(i)),
     rows: kept.map((r) => columns.map((_, i) => serializeCell(r?.[i]))),
     rowCount: kept.length,
     truncated,
@@ -303,17 +314,10 @@ export async function runStatements(
     }
     return results;
 
-    async function runOne(index: number, original: string): Promise<void> {
+    async function runOne(index: number, sql: string): Promise<void> {
       const started = Date.now();
-      // Name any SELECT expression the user left unaliased. The grid keys its
-      // columns off the row object, and Postgres calls every unaliased
-      // expression `?column?` while SQL Server leaves them unnamed — so
-      // `SELECT 1, 2` arrived as a single key and one column silently vanished.
-      // The rewrite is conservative and returns the statement untouched
-      // whenever it cannot parse the select list with confidence.
-      const sql = autoAliasSelectColumns(original).sql;
-      // Placeholders survive the paging wrap (it only nests the SQL in a
-      // subquery), so the same positional params apply on either path.
+      // Placeholders survive paging (it only adds text around the SQL), so the
+      // same positional params apply on either path.
       const params = [...(paramsList[index] ?? [])];
       const pushErr = (message: string, error?: unknown) => {
         const result: StatementResult = { ok: false, error: redactCredentials(message), durationMs: Date.now() - started };
@@ -371,35 +375,49 @@ export async function runStatements(
         return;
       }
 
-      let paged =
+      let paged: PagePlan =
         orderBy?.length && !seek && !isSubsetDialect(dialect)
-          ? wrapSqlForOrderedPage(sql, dialect, orderBy, offset, maxRows)
-          : wrapSqlForPage(sql, dialect, offset, maxRows);
+          ? { sql: wrapSqlForOrderedPage(sql, dialect, orderBy, offset, maxRows) }
+          : planPage(sql, dialect, offset, maxRows, params.length > 0);
       if (seek && offset === 0) {
         const keyed = wrapSqlForSeek(sql, dialect, seek, maxRows, params.length);
         if ('error' in keyed) {
           pushErr(keyed.error);
           return;
         }
-        paged = keyed.sql;
+        paged = { sql: keyed.sql };
         params.push(...keyed.seekParams);
       } else if (seek && offset > 0) {
         pushErr('Last Id paging cannot skip to an unvisited page; walk Next or use OFFSET when ORDER BY is not unique');
         return;
       }
+      const readPage = async (plan: PagePlan) => {
+        const { skip = 0, keep } = plan.read ?? {};
+        const positional = ConnectionFactory.executePositional(dialect, connection, plan.sql, params, keep);
+        if (positional) {
+          const { columns, rows } = await positional;
+          return shapePositional({ columns, rows: skip > 0 ? rows.slice(skip) : rows }, maxRows + 1);
+        }
+        const rows = await ConnectionFactory.executeOnConnection<Record<string, unknown>>(
+          dialect,
+          connection,
+          plan.sql,
+          params,
+          keep
+        );
+        return shapeRows(skip > 0 ? rows.slice(skip) : rows, maxRows + 1);
+      };
       try {
-        const positional = ConnectionFactory.executePositional(dialect, connection, paged, params);
-        const shaped = positional
-          ? shapePositional(await positional, maxRows + 1)
-          : shapeRows(
-              await ConnectionFactory.executeOnConnection<Record<string, unknown>>(
-                dialect,
-                connection,
-                paged,
-                params
-              ),
-              maxRows + 1
-            );
+        const shaped = await readPage(paged).catch((error: unknown) => {
+          const other = signal?.aborted ? null : replanPage(paged, error, sql, dialect, offset, maxRows);
+          if (!other) throw error;
+          return readPage((paged = other));
+        });
+        const text = shaped.rows[0]?.[0];
+        if (paged.maxText && typeof text === 'string' && text.length > paged.maxText) {
+          pushErr(`The result is longer than ${paged.maxText.toLocaleString('en-US')} characters. Read fewer rows, for example with TOP.`);
+          return;
+        }
         const page = trimPageProbe(shaped, maxRows);
         results.push({
           ok: true,
@@ -419,8 +437,7 @@ export async function runStatements(
           pushErr(wrapMsg, error);
           return;
         }
-        // A missing table fails inside the page wrapper (`SELECT * FROM (…) AS
-        // fox_page`). EXPLAIN the statement itself so the error is the one the
+        // The error may quote the page's own LIMIT or wrapper. EXPLAIN the statement itself so the error is the one the
         // reader can act on — planned, never run, so it reads no rows. Only
         // after the wrap fails, and only at the first page.
         // Not inside an aborted transaction (PostgreSQL family): the probe
@@ -446,10 +463,16 @@ export async function runStatements(
             return;
           }
         }
+        // The page was on the statement itself and the statement plans, so it
+        // failed while running: a division by zero, a timeout.
+        if (paged.own) {
+          pushErr(wrapMsg, error);
+          return;
+        }
         // Fail closed for all pageable statements: raw fallback can materialize
         // an unbounded result set before shapeRows truncates, and ignores OFFSET.
         // Include the wrapped SQL so DB2 alias / dialect issues are diagnosable.
-        const preview = paged.length > 240 ? `${paged.slice(0, 240)}…` : paged;
+        const preview = paged.sql.length > 240 ? `${paged.sql.slice(0, 240)}…` : paged.sql;
         pushErr(`Paging failed: ${wrapMsg}\nWrapped SQL: ${preview}`, error);
       }
     }

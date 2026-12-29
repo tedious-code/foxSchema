@@ -171,7 +171,6 @@ export type {
 } from './modules/utilities/column-change.types.js';
 export {
   parseTopLevelOrderBy,
-  findTopLevelOrderByIndex,
   uniqueKeyCoversOrder,
   uniqueKeysFromTable,
   isSafeSeekColumn,
@@ -364,7 +363,6 @@ export type {
   CodeCellCompiler,
   RunCodeCellBodyArgs,
 } from './modules/sql-editor/code-cell-exec.js';
-export { autoAliasSelectColumns, type AliasedSelect } from './modules/sql-editor/select-alias.js';
 export {
   canCreateAccountSomehow,
   userCreateModes,

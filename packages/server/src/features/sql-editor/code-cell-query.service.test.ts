@@ -475,7 +475,8 @@ describe('a forgotten LIMIT', () => {
   const max = MAX_CELL_QUERY_ROWS + 1;
 
   it.each([
-    ['postgres', 'SELECT id FROM t -- all', `SELECT id FROM t -- all\nLIMIT ${max}`],
+    ['postgres', 'SELECT id FROM t -- all', `SELECT id FROM t\nLIMIT ${max}`],
+    ['postgres', 'SELECT id FROM t; -- all', `SELECT id FROM t\nLIMIT ${max}`],
     ['oracle', 'SELECT id FROM t;', `SELECT id FROM t\nFETCH FIRST ${max} ROWS ONLY`],
     ['sqlserver', 'SELECT id FROM t', `SELECT id FROM t\nORDER BY (SELECT NULL) OFFSET 0 ROWS FETCH NEXT ${max} ROWS ONLY`],
     ['sqlserver', 'SELECT id FROM t ORDER BY id', `SELECT id FROM t ORDER BY id\nOFFSET 0 ROWS FETCH NEXT ${max} ROWS ONLY`],

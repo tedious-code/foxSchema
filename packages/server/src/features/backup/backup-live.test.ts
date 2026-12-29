@@ -36,7 +36,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { ConnectionFactory, getAdapter } from '@foxschema/db';
 import { type ConnectionOptions } from '@foxschema/sql';
 import { backupHistoryQuery, buildBackupCommands, normalizeBackupHistory, type BackupCommands, type BackupConnection } from '@foxschema/features';
-import { wrapSqlForPage } from '../sql-editor/sql-page-wrap.service.js';
+import { planPage } from '../sql-editor/sql-page-wrap.service.js';
 
 const RUN = process.env.FOX_IT_DB === '1';
 const TAG = Date.now().toString(36).slice(-5);
@@ -99,7 +99,7 @@ async function inContainer(ctx: Ctx, container: string, user: string, command: s
  * The history query as the panel runs it: through /sql/execute, which pages
  * every read. Run bare, SQL Server's `TOP` passed here and failed in the app.
  */
-const historySql = (conn: BackupConnection): string => wrapSqlForPage(backupHistoryQuery(conn)!, conn.dialect, 0, 100);
+const historySql = (conn: BackupConnection): string => planPage(backupHistoryQuery(conn)!, conn.dialect, 0, 100).sql;
 
 const cleanups: Array<() => Promise<unknown>> = [];
 afterAll(async () => {

@@ -52,8 +52,8 @@ const run = (dialect: string, statements: string[], opts: { transaction?: boolea
     readOnly: opts.readOnly ?? true,
   });
 
-/** The statements the database got, without the paging wrap around the caller's. */
-const sent = () => fake.log.map((s) => s.replace(/^SELECT \* FROM \((.*)\) AS fox_page.*$/s, '$1'));
+/** The statements the database got, without the page added to the caller's. */
+const sent = () => fake.log.map((s) => s.replace(/\nLIMIT \d+ OFFSET \d+$/, ''));
 
 beforeEach(() => {
   fake.log.length = 0;

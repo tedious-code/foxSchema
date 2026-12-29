@@ -1,13 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import {
-  hasTopLevelOrderBy,
   isPageableStatement,
   parseSqlOrderBy,
   trimPageProbe,
-  wrapSqlForPage,
+  planPage,
   wrapSqlForOrderedPage,
   wrapSqlForSeek,
 } from './sql-page-wrap.service';
+
+const pageSql = (...args: Parameters<typeof planPage>) => planPage(...args).sql;
 
 describe('ordered pages (a compare run)', () => {
   it('orders the outer query by the keys, in each engine\'s paging syntax, fetching one extra row', () => {
@@ -35,6 +36,18 @@ describe('ordered pages (a compare run)', () => {
     ).toContain('ORDER BY id OFFSET 5 ROWS) AS fox_page');
   });
 
+  it('on SQL Server names an unnamed column, which a derived table refuses', () => {
+    const inner = (sql: string) => wrapSqlForOrderedPage(sql, 'sqlserver', ['id'], 0, 10).match(/^SELECT \* FROM \((.*)\) AS fox_page ORDER/s)?.[1];
+    expect(inner("SELECT id, a+1, COUNT(*) OVER (ORDER BY a), 'x, y' FROM t -- all")).toBe(
+      "SELECT id, a+1 AS col_2, COUNT(*) OVER (ORDER BY a) AS col_3, 'x, y' AS col_4 FROM t"
+    );
+    expect(inner('SELECT TOP (5) id, CASE WHEN a = 1 THEN 2 END, CURRENT_TIMESTAMP, NULL FROM t')).toBe(
+      'SELECT TOP (5) id, CASE WHEN a = 1 THEN 2 END AS col_2, CURRENT_TIMESTAMP AS col_3, NULL AS col_4 FROM t'
+    );
+    const named = 'SELECT t.id, *, t.*, x = a+1, a+1 y, a+1 AS [z z], [a b], CASE WHEN 1 = 1 THEN 2 END c FROM t';
+    expect(inner(named)).toBe(named);
+  });
+
   it('takes only plain column names, never SQL', () => {
     expect(parseSqlOrderBy(undefined)).toEqual({ ok: true, value: undefined });
     expect(parseSqlOrderBy(['id', 'tenant_id'])).toEqual({ ok: true, value: ['id', 'tenant_id'] });
@@ -48,61 +61,83 @@ describe('paging Redis and MongoDB', () => {
   // They read SQL through a parser with no subqueries: a nested page was
   // refused ("Unsupported clause") for every Redis and MongoDB SELECT.
   it.each(['redis', 'mongodb'])('%s gets the page on the statement itself', (dialect) => {
-    expect(wrapSqlForPage('SELECT * FROM "queue:jobs"', dialect, 200, 200)).toBe(
+    expect(pageSql('SELECT * FROM "queue:jobs"', dialect, 200, 200)).toBe(
       'SELECT * FROM "queue:jobs" LIMIT 201 OFFSET 200'
     );
   });
 });
 
 describe('sql-page-wrap', () => {
-  it('wraps postgres-style with LIMIT/OFFSET and +1 probe', () => {
-    expect(wrapSqlForPage('SELECT 1;', 'postgres', 40, 20)).toBe(
-      'SELECT * FROM (SELECT 1) AS fox_page LIMIT 21 OFFSET 40'
-    );
+  const page = 'OFFSET 20 ROWS FETCH NEXT 11 ROWS ONLY';
+  const at = (sql: string, dialect: string) => pageSql(sql, dialect, 20, 10);
+
+  it.each(['postgres', 'mysql', 'mariadb', 'tidb', 'cockroachdb', 'sqlite', 'duckdb', 'clickhouse'])('puts LIMIT on the statement itself on %s', (dialect) => {
+    for (const sql of ['SELECT a.id, b.id FROM a JOIN b ON b.id = a.id', 'SELECT a FROM t ORDER BY a DESC', 'WITH c AS (SELECT 1 LIMIT 1) SELECT * FROM c', "SELECT 'LIMIT 5', t.limit FROM t"]) {
+      for (const tail of ['', ';', ' ; ', ' -- newest', '; -- newest', ' /* a; */ ;']) {
+        expect(at(sql + tail, dialect), sql + tail).toBe(`${sql}\nLIMIT 11 OFFSET 20`);
+      }
+    }
   });
 
-  it('wraps db2 without a leading-underscore alias (SQL20521N)', () => {
-    const sql = wrapSqlForPage('select * from USER order by id DESC', 'db2', 0, 200);
-    expect(sql).toBe(
-      'SELECT * FROM (select * from USER order by id DESC) AS fox_page OFFSET 0 ROWS FETCH FIRST 201 ROWS ONLY'
-    );
-    expect(sql).not.toMatch(/_fox_page/);
+  it('reads inside the LIMIT a statement has', () => {
+    expect(at('SELECT a FROM t LIMIT 100', 'postgres')).toBe('SELECT a FROM t LIMIT 11 OFFSET 20');
+    expect(at('SELECT a FROM t LIMIT 25 OFFSET 7', 'sqlite')).toBe('SELECT a FROM t LIMIT 5 OFFSET 27');
+    expect(at('SELECT a FROM t LIMIT 7, 25', 'mysql')).toBe('SELECT a FROM t LIMIT 5 OFFSET 27');
+    expect(at('SELECT a FROM t LIMIT 5', 'mysql')).toBe('SELECT a FROM t LIMIT 0 OFFSET 20');
   });
 
-  it('wraps sqlserver without ORDER BY using dummy ORDER BY + OFFSET FETCH', () => {
-    const sql = wrapSqlForPage('SELECT id FROM t', 'sqlserver', 0, 10);
-    expect(sql).toContain('OFFSET 0 ROWS FETCH NEXT 11 ROWS ONLY');
-    expect(sql).toContain('ORDER BY (SELECT NULL)');
+  it('nests a limit it cannot read a number from, and what takes none at its end', () => {
+    for (const sql of ['SELECT a FROM t LIMIT $1', 'SELECT a FROM t LIMIT ALL', 'SELECT a FROM t OFFSET 5', 'SELECT a FROM t FETCH FIRST 5 ROWS ONLY', '(SELECT 1 LIMIT 1)', 'VALUES (1), (2)']) {
+      expect(at(`${sql} -- x`, 'postgres'), sql).toBe(`SELECT * FROM (${sql}\n) AS fox_page LIMIT 11 OFFSET 20`);
+    }
   });
 
-  it('uses T-SQL OFFSET/FETCH for azuresql (not MySQL LIMIT)', () => {
-    const sql = wrapSqlForPage('SELECT id FROM t', 'azuresql', 20, 10);
-    expect(sql).toContain('OFFSET 20 ROWS FETCH NEXT 11 ROWS ONLY');
-    expect(sql).not.toMatch(/\bLIMIT\b/i);
+  it('puts the limit before the clauses that follow one', () => {
+    expect(at('SELECT a FROM t ORDER BY a FOR UPDATE', 'postgres')).toBe('SELECT a FROM t ORDER BY a LIMIT 11 OFFSET 20\nFOR UPDATE');
+    expect(at('SELECT a FROM t LOCK IN SHARE MODE', 'mysql')).toBe('SELECT a FROM t LIMIT 11 OFFSET 20\nLOCK IN SHARE MODE');
+    expect(at('SELECT a FROM t SETTINGS max_threads = 1', 'clickhouse')).toBe('SELECT a FROM t LIMIT 11 OFFSET 20\nSETTINGS max_threads = 1');
   });
 
-  it('appends OFFSET/FETCH when T-SQL query already has top-level ORDER BY', () => {
-    const sql = wrapSqlForPage('SELECT id FROM t ORDER BY id', 'sqlserver', 10, 5);
-    expect(sql).toBe('SELECT id FROM t ORDER BY id OFFSET 10 ROWS FETCH NEXT 6 ROWS ONLY');
+  it('gives a ClickHouse UNION one limit, not its last SELECT', () => {
+    expect(at('SELECT 1 UNION ALL SELECT 2', 'clickhouse')).toBe('SELECT * FROM (SELECT 1 UNION ALL SELECT 2\n) AS fox_page LIMIT 11 OFFSET 20');
+    expect(at('SELECT 1 UNION ALL SELECT 2', 'postgres')).toBe('SELECT 1 UNION ALL SELECT 2\nLIMIT 11 OFFSET 20');
   });
 
-  it('appends OFFSET/FETCH for azuresql ORDER BY queries', () => {
-    const sql = wrapSqlForPage(
-      'SELECT id, name FROM dbo.users ORDER BY name;',
-      'azuresql',
-      0,
-      50
-    );
-    expect(sql).toBe(
-      'SELECT id, name FROM dbo.users ORDER BY name OFFSET 0 ROWS FETCH NEXT 51 ROWS ONLY'
-    );
+  it.each(['oracle', 'db2'])('appends OFFSET … FETCH on %s, and lets the driver stop at a statement that has one', (dialect) => {
+    expect(at('SELECT a.id, b.id FROM a, b ORDER BY 1; -- x', dialect)).toBe(`SELECT a.id, b.id FROM a, b ORDER BY 1\n${page}`);
+    const own = 'SELECT a FROM t FETCH FIRST 30 ROWS ONLY';
+    expect(planPage(own, dialect, 20, 10)).toEqual({ sql: own, own: true, read: { skip: 20, keep: 31 } });
+    // Too many rows to read past: the server skips them.
+    expect(pageSql(own, dialect, 60_000, 10)).toMatch(/^SELECT \* FROM \(SELECT a FROM t FETCH FIRST 30 ROWS ONLY\n\) (AS )?fox_page OFFSET 60000 /);
   });
 
-  it('hasTopLevelOrderBy ignores ORDER BY inside subqueries/strings', () => {
-    expect(hasTopLevelOrderBy('SELECT id FROM t ORDER BY id')).toBe(true);
-    expect(hasTopLevelOrderBy('SELECT * FROM (SELECT id FROM t ORDER BY id) x')).toBe(false);
-    expect(hasTopLevelOrderBy("SELECT 'ORDER BY' AS s FROM t")).toBe(false);
-    expect(hasTopLevelOrderBy('SELECT id FROM t -- ORDER BY id')).toBe(false);
+  it.each(['sqlserver', 'azuresql'])('appends OFFSET … FETCH on %s, with an ORDER BY when there is none', (dialect) => {
+    expect(at('SELECT id, name FROM dbo.users ORDER BY name; -- x', dialect)).toBe(`SELECT id, name FROM dbo.users ORDER BY name\n${page}`);
+    for (const sql of ['SELECT id, id, 1+1 FROM t', 'WITH c AS (SELECT DISTINCT 1 AS n) SELECT n FROM c', 'SELECT x = 1', 'SELECT id FROM (SELECT TOP 5 id FROM t ORDER BY id) x']) {
+      expect(at(sql, dialect)).toBe(`${sql}\nORDER BY (SELECT NULL) ${page}`);
+    }
+  });
+
+  it('SQL Server: a statement OFFSET cannot follow stops at SET ROWCOUNT, for that statement only', () => {
+    for (const sql of ['SELECT TOP 1 WITH TIES a FROM t ORDER BY a', 'SELECT DISTINCT a FROM t', 'SELECT 1 UNION SELECT 2', "SELECT 'it''s' AS a OPTION (MAXDOP 1)"]) {
+      expect(planPage(sql, 'sqlserver', 20, 10)).toEqual({
+        sql: `EXEC sys.sp_executesql N'SET ROWCOUNT 31;\n${sql.replaceAll("'", "''")}'`,
+        own: true,
+        read: { skip: 20, keep: 31 },
+      });
+    }
+    // The driver sends one with parameters through sp_executesql already.
+    expect(planPage('SELECT DISTINCT a FROM t WHERE b = @p0', 'sqlserver', 0, 10, true).sql).toBe('SET ROWCOUNT 11;\nSELECT DISTINCT a FROM t WHERE b = @p0');
+  });
+
+  it('SQL Server: cuts a FOR JSON text at a length, never at a row', () => {
+    const plan = planPage('WITH c AS (SELECT 1 AS n) SELECT n FROM c FOR JSON PATH', 'sqlserver', 0, 10);
+    expect(plan.sql).toBe(`WITH c AS (SELECT 1 AS n) SELECT LEFT(CONVERT(nvarchar(max), (SELECT n FROM c FOR JSON PATH\n)), ${plan.maxText! + 1}) AS [JSON]`);
+  });
+
+  it("nests a MySQL text whose clauses depend on the server's settings", () => {
+    // Whether the backslash escapes decides whether FOR UPDATE is in the string.
+    expect(at("SELECT 'a\\' FOR UPDATE -- ' AS b", 'mysql')).not.toMatch(/OFFSET 20\nFOR UPDATE/);
   });
 
   it('trimPageProbe drops probe row and sets hasNext', () => {
@@ -218,19 +253,4 @@ describe('wrapSqlForSeek', () => {
     );
     expect(out).toEqual({ error: 'seek.columns must match the ORDER BY prefix' });
   });
-});
-
-describe('ORDER BY on engines with LIMIT', () => {
-  it.each(['mysql', 'mariadb', 'tidb', 'cockroachdb', 'postgres', 'sqlite', 'clickhouse'])('is not buried in a derived table on %s', (dialect) => {
-    expect(wrapSqlForPage('SELECT a FROM t ORDER BY a DESC;', dialect, 20, 10)).toBe('SELECT a FROM t ORDER BY a DESC\nLIMIT 11 OFFSET 20');
-  });
-
-  it('a trailing comment cannot swallow the limit', () => {
-    expect(wrapSqlForPage('SELECT a FROM t ORDER BY a -- newest', 'mariadb', 0, 10)).toBe('SELECT a FROM t ORDER BY a -- newest\nLIMIT 11 OFFSET 0');
-  });
-
-  it.each(['SELECT a FROM t ORDER BY a LIMIT 5', 'SELECT a FROM t ORDER BY a FOR UPDATE', 'SELECT a FROM t ORDER BY a SETTINGS max_threads = 1', 'SELECT a FROM t', 'SELECT a FROM (SELECT a FROM t ORDER BY a) x'])(
-    'keeps the wrap for %s', (sql) => {
-      expect(wrapSqlForPage(sql, 'mariadb', 0, 10)).toBe(`SELECT * FROM (${sql}) AS fox_page LIMIT 11 OFFSET 0`);
-    });
 });

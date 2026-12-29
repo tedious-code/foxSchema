@@ -77,7 +77,7 @@ describe('runStatements against a real SQLite file', () => {
   });
 
   it('reads no more rows of a RETURNING statement than the grid shows, and writes them all', async () => {
-    const read = vi.spyOn(ConnectionFactory, 'executeOnConnection');
+    const read = vi.spyOn(ConnectionFactory, 'executePositional');
     try {
       const [created, inserted, counted] = await runStatements(
         'sqlite',
@@ -93,7 +93,7 @@ describe('runStatements against a real SQLite file', () => {
       expect(created.ok).toBe(true);
       expect(inserted).toMatchObject({ ok: true, rowCount: 50, truncated: true });
       // 51, not 5000: one more than shown, to know the result went on.
-      expect(await read.mock.results[1]!.value).toHaveLength(51);
+      expect((await read.mock.results[1]!.value)!.rows).toHaveLength(51);
       expect(counted).toMatchObject({ ok: true, rows: [[5000]] });
     } finally {
       read.mockRestore();
@@ -252,8 +252,8 @@ describe('runStatements against a real SQLite file', () => {
     }
   });
 
-  it('runs non-SELECT unwrapped at offset 0 (no wrap attempt)', async () => {
-    const spy = vi.spyOn(ConnectionFactory, 'executeOnConnection').mockResolvedValueOnce([]);
+  it('runs non-SELECT unwrapped at offset 0 (no page added)', async () => {
+    const spy = vi.spyOn(ConnectionFactory, 'executePositional').mockResolvedValueOnce({ columns: [], rows: [] });
     try {
       const results = await runStatements(
         'sqlite',
@@ -264,7 +264,7 @@ describe('runStatements against a real SQLite file', () => {
       expect(results[0]).toMatchObject({ ok: true, hasNext: false, rowCount: 0 });
       expect(spy).toHaveBeenCalledTimes(1);
       expect(String(spy.mock.calls[0]![2])).toMatch(/^UPDATE t/i);
-      expect(String(spy.mock.calls[0]![2])).not.toContain('_fox_page');
+      expect(String(spy.mock.calls[0]![2])).not.toMatch(/LIMIT/);
     } finally {
       spy.mockRestore();
     }
@@ -318,9 +318,9 @@ describe('runStatements against a real SQLite file', () => {
     }
   });
 
-  it('runs insert-returning CTE unwrapped (not page-wrapped)', async () => {
+  it('runs insert-returning CTE unwrapped (no page added)', async () => {
     // SQLite has no INSERT…RETURNING in CTE the same way PG does; assert wrap path is skipped.
-    const spy = vi.spyOn(ConnectionFactory, 'executeOnConnection').mockResolvedValueOnce([{ id: 1 }]);
+    const spy = vi.spyOn(ConnectionFactory, 'executePositional').mockResolvedValueOnce({ columns: ['id'], rows: [[1]] });
     try {
       const sql =
         'WITH i AS (INSERT INTO t (id, name) VALUES (99, \'z\') RETURNING id) SELECT id FROM i';
@@ -328,7 +328,6 @@ describe('runStatements against a real SQLite file', () => {
       expect(results[0]).toMatchObject({ ok: true, hasNext: false });
       expect(spy).toHaveBeenCalledTimes(1);
       expect(String(spy.mock.calls[0]![2])).toBe(sql);
-      expect(String(spy.mock.calls[0]![2])).not.toContain('fox_page');
     } finally {
       spy.mockRestore();
     }
@@ -350,83 +349,104 @@ describe('runStatements against a real SQLite file', () => {
     }
   });
 
-  it('does not fall back to unwrapped SQL when offset > 0 and wrap fails', async () => {
-    const spy = vi
-      .spyOn(ConnectionFactory, 'executeOnConnection')
-      .mockRejectedValueOnce(new Error('wrap boom'));
+  /** Fails the page, and answers the EXPLAIN that follows. */
+  const failPage = (probe: () => Promise<{ columns: string[]; rows: unknown[][] }>) =>
+    vi.spyOn(ConnectionFactory, 'executePositional').mockRejectedValueOnce(new Error('page boom')).mockImplementationOnce(probe);
+  const runOne = async (sql: string, offset = 0) =>
+    (await runStatements('sqlite', { connectionString: dbPath }, [sql], 1, undefined, offset))[0]!;
+
+  it('does not run the statement without its page when the page fails', async () => {
+    const read = failPage(async () => ({ columns: [], rows: [] }));
     try {
-      const results = await runStatements(
-        'sqlite',
-        { connectionString: dbPath },
-        ['SELECT id FROM t;'],
-        1,
-        undefined,
-        1
-      );
-      expect(results[0]).toMatchObject({ ok: false });
-      if (!results[0]!.ok) {
-        expect(results[0].error).toMatch(/Paging failed/i);
-        expect(results[0].error).toMatch(/wrap boom/);
-      }
-      expect(spy).toHaveBeenCalledTimes(1);
-      expect(String(spy.mock.calls[0]![2])).toContain('fox_page');
-      expect(String(spy.mock.calls[0]![2])).not.toContain('_fox_page');
+      const result = await runOne('SELECT id FROM t;', 1);
+      expect(result).toMatchObject({ ok: false, error: 'page boom' });
+      expect(read.mock.calls.map((call) => call[2])).toEqual(['SELECT id FROM t\nLIMIT 2 OFFSET 1']);
     } finally {
-      spy.mockRestore();
+      read.mockRestore();
     }
+  });
+
+  it('blames the statement, not the page, for an error while it runs', async () => {
+    expect(await runOne("SELECT abs(-9223372036854775807 - id) FROM t")).toMatchObject({ ok: false, error: 'integer overflow' });
   });
 
   it('reports the statement error when the EXPLAIN probe fails', async () => {
-    const spy = vi
-      .spyOn(ConnectionFactory, 'executeOnConnection')
-      .mockRejectedValueOnce(new Error('wrap boom'))
-      .mockRejectedValueOnce(new Error("no such table: COUPONS"));
+    const read = failPage(async () => { throw new Error('no such table: COUPONS'); });
     try {
-      const results = await runStatements(
-        'sqlite',
-        { connectionString: dbPath },
-        ['SELECT * FROM COUPONS cou'],
-        1,
-        undefined,
-        0
-      );
-      expect(results[0]).toMatchObject({ ok: false });
-      if (!results[0]!.ok) {
-        expect(results[0].error).toBe('no such table: COUPONS');
-        expect(results[0].error).not.toMatch(/Paging failed/i);
-      }
-      expect(spy).toHaveBeenCalledTimes(2);
-      expect(String(spy.mock.calls[0]![2])).toContain('fox_page');
-      expect(String(spy.mock.calls[1]![2])).toBe('EXPLAIN SELECT * FROM COUPONS cou');
+      expect(await runOne('SELECT * FROM COUPONS cou')).toMatchObject({ ok: false, error: 'no such table: COUPONS' });
+      expect(read.mock.calls[1]![2]).toBe('EXPLAIN SELECT * FROM COUPONS cou');
     } finally {
-      spy.mockRestore();
+      read.mockRestore();
     }
   });
 
-  it('keeps the paging error when the statement itself runs', async () => {
-    const spy = vi
-      .spyOn(ConnectionFactory, 'executeOnConnection')
-      .mockRejectedValueOnce(new Error('wrap boom'))
-      .mockResolvedValueOnce([{ id: 1 }]);
+  // 2026-12-29: each of these came back wrong, or as an error, from a real server.
+  it('names no column itself, and keeps two of one name', async () => {
+    expect(await runOne('SELECT a.id, b.id, 1+1, count(*) FROM t a JOIN t b ON b.id = a.id + 1 -- pairs')).toMatchObject({
+      ok: true,
+      columns: ['id', 'id', '1+1', 'count(*)'],
+      rows: [[1, 2, 2, 2]],
+    });
+  });
+
+  it('keeps an ID past 2^53, and changes only that row', async () => {
+    const ids = ['9007199254740992', '9007199254740993'];
+    const [, , updated, read] = await runStatements('sqlite', { connectionString: dbPath }, [
+      'CREATE TABLE big (id INTEGER PRIMARY KEY, name TEXT)',
+      `INSERT INTO big VALUES (${ids[0]}, 'near'), (${ids[1]}, 'this')`,
+      'UPDATE big SET name = \'edited\' WHERE id = ?',
+      'SELECT id, name FROM big ORDER BY id',
+      'DROP TABLE big',
+    ], 10, undefined, 0, [undefined, undefined, [ids[1]]] as never);
+    expect(updated).toMatchObject({ ok: true, rowCount: 1 });
+    expect(read).toMatchObject({ rows: [[ids[0], 'near'], [ids[1], 'edited']] });
+  });
+
+  it('pages inside the LIMIT the statement has', async () => {
+    const page = (offset: number) => runOne('SELECT id FROM t ORDER BY id LIMIT 2', offset);
+    expect(await page(0)).toMatchObject({ rows: [[1]], hasNext: true });
+    expect(await page(1)).toMatchObject({ rows: [[2]], hasNext: false });
+    expect(await page(2)).toMatchObject({ rows: [], hasNext: false });
+  });
+
+  it('skips to the page of a statement that takes no LIMIT of its own', async () => {
+    expect(await runOne('VALUES (1), (2), (3)', 1)).toMatchObject({ rows: [[2]], hasNext: true });
+  });
+});
+
+describe('pages the driver or the server reads another way', () => {
+  const served = (...answers: (Error | { columns: string[]; rows: unknown[][] })[]) => {
+    const spies = [
+      vi.spyOn(ConnectionFactory, 'create').mockResolvedValue({} as never),
+      vi.spyOn(ConnectionFactory, 'close').mockResolvedValue(undefined),
+    ];
+    const read = vi.spyOn(ConnectionFactory, 'executePositional');
+    for (const answer of answers) read.mockImplementationOnce((async () => { if (answer instanceof Error) throw answer; return answer; }) as never);
+    return { read, restore: () => [...spies, read].forEach((spy) => spy.mockRestore()) };
+  };
+
+  it('Oracle: lets the driver stop at the page when FETCH refuses two columns of one name', async () => {
+    const { read, restore } = served(new Error('ORA-00918: column ambiguously specified'), { columns: ['ID', 'ID'], rows: [[1, 1], [2, 2], [3, 3]] });
     try {
-      const results = await runStatements(
-        'sqlite',
-        { connectionString: dbPath },
-        ['SELECT id FROM t ORDER BY id;'],
-        1,
-        undefined,
-        0
-      );
-      expect(results[0]).toMatchObject({ ok: false });
-      if (!results[0]!.ok) {
-        expect(results[0].error).toMatch(/Paging failed/i);
-        expect(results[0].error).toMatch(/wrap boom/);
-      }
-      expect(spy).toHaveBeenCalledTimes(2);
-      expect(String(spy.mock.calls[1]![2])).toMatch(/^EXPLAIN /);
-      expect(String(spy.mock.calls[1]![2])).not.toContain('fox_page');
+      const [result] = await runStatements('oracle', {}, ['SELECT a.id, b.id FROM a JOIN b ON b.id = a.id'], 1, undefined, 1);
+      expect(result).toMatchObject({ ok: true, rows: [[2, 2]], hasNext: true });
+      expect(read.mock.calls.map((call) => [call[2], call[4]])).toEqual([
+        ['SELECT a.id, b.id FROM a JOIN b ON b.id = a.id\nOFFSET 1 ROWS FETCH NEXT 2 ROWS ONLY', undefined],
+        ['SELECT a.id, b.id FROM a JOIN b ON b.id = a.id', 3],
+      ]);
     } finally {
-      spy.mockRestore();
+      restore();
+    }
+  });
+
+  it('SQL Server: names what the server left unnamed, and refuses a JSON text cut short', async () => {
+    const { restore } = served({ columns: ['', 'n'], rows: [[2, 3]] }, { columns: ['JSON'], rows: [['x'.repeat(5_000_001)]] });
+    try {
+      const results = await runStatements('sqlserver', {}, ['SELECT 1+1, 3 AS n', 'SELECT name FROM t FOR JSON PATH'], 10);
+      expect(results[0]).toMatchObject({ ok: true, columns: ['col_1', 'n'] });
+      expect(results[1]).toMatchObject({ ok: false, error: expect.stringMatching(/longer than 5,000,000 characters/) });
+    } finally {
+      restore();
     }
   });
 });
@@ -435,7 +455,7 @@ describe('the probe after a failed page wrap', () => {
   // Paging fails closed so nothing is read unbounded. The probe that explains
   // a failed wrap must not reopen that: these all ran in full under LIMIT 1.
   it.each([
-    ['a trailing comment swallowed the limit', 'SELECT o.id, c.id FROM orders o JOIN customers c ON c.id = o.customer_id -- this week', 'mysql'],
+    ['a join repeated a name', 'SELECT o.id, c.id FROM orders o JOIN customers c ON c.id = o.customer_id', 'mysql'],
     ['a LIMIT inside a subquery skipped it', 'SELECT * FROM (SELECT * FROM recent LIMIT 5) r JOIN events e ON e.rid = r.id', 'mysql'],
     ['the word in a string skipped it', "SELECT * FROM notes WHERE body = 'no limit'", 'postgres'],
   ])('plans rather than runs the statement when %s', (_label, sql, dialect) => {
@@ -455,7 +475,7 @@ describe('the probe after a failed page wrap', () => {
     db.exec('CREATE TABLE present (id INTEGER);');
     db.close();
     // Only the wrap is made to fail; the probe reaches SQLite for real.
-    const spy = vi.spyOn(ConnectionFactory, 'executeOnConnection').mockRejectedValueOnce(new Error('wrap boom'));
+    const spy = vi.spyOn(ConnectionFactory, 'executePositional').mockRejectedValueOnce(new Error('page boom'));
     try {
       const results = await runStatements('sqlite', { connectionString: dbPath }, ['SELECT * FROM coupons'], 10, undefined, 0);
       expect(results[0]).toMatchObject({ ok: false });

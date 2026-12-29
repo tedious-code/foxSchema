@@ -10,6 +10,7 @@ import {
   apiLogout,
   apiPutPreferences,
   apiRedeemCode,
+  apiRegister,
   apiSendVerification,
   apiSession,
   apiSetup,
@@ -43,6 +44,8 @@ interface AuthState {
   demo: DemoModeInfo | null;
   /** `clerk`: people sign in on Clerk's page; read with the setup state at startup. */
   signInPage: 'clerk' | null;
+  /** Whether email & password self-registration is enabled by an admin. */
+  selfRegistration: boolean;
   /**
    * Fox was just opened with no one signed in, so the sign-in page may open by
    * itself. Not after signing out: Clerk would sign the person straight back in.
@@ -60,6 +63,7 @@ interface AuthState {
 
   init: () => Promise<void>;
   login: (email: string, password: string) => Promise<void>;
+  register: (email: string, password: string, news?: boolean) => Promise<void>;
   setup: (email: string, password: string, code?: string, subscribe?: boolean) => Promise<void>;
   /** Set a password with a reset or invite code, and sign in. */
   redeem: (code: string, password: string, subscribe?: boolean) => Promise<boolean>;
@@ -188,6 +192,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   setupState: null,
   demo: null,
   signInPage: null,
+  selfRegistration: false,
   openSignInPage: false,
   ...SIGNED_OUT,
   registerDialogOpen: false,
@@ -217,6 +222,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         ...start,
         demo: setupState.demo ?? null,
         signInPage,
+        selfRegistration: setupState.selfRegistration === true,
         // A demo's sign-in page shows the login to use, so it stays on screen.
         openSignInPage: start.status === 'anon' && !!signInPage && !setupState.demo?.on && !notKept,
         ...(notKept ? { error: SESSION_NOT_KEPT } : {}),
@@ -254,6 +260,24 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     } catch (e: unknown) {
       set({
         error: e instanceof Error ? e.message : 'Login failed',
+        busy: false,
+      });
+    }
+  },
+
+  register: async (email, password, news = false) => {
+    set({ busy: true, error: null });
+    try {
+      const user = await apiRegister(email, password, news);
+      if (reloadForNewUser(user)) return;
+      set({ user, status: statusFor(user), busy: false, ...SIGNED_OUT });
+      void apiSession().then((session) => {
+        if (!session || followSessionWorkspace(session)) return;
+        set({ emailVerification: session.emailVerification });
+      });
+    } catch (e: unknown) {
+      set({
+        error: e instanceof Error ? e.message : 'Registration failed',
         busy: false,
       });
     }
@@ -311,7 +335,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       user: null,
       error: null,
       ...SIGNED_OUT,
-      ...(setupState ? { demo: setupState.demo ?? null, signInPage } : {}),
+      ...(setupState
+        ? { demo: setupState.demo ?? null, signInPage, selfRegistration: setupState.selfRegistration === true }
+        : {}),
       ...(setupState?.setupRequired ? { setupState, status: 'setup' } : { status: 'anon' }),
       openSignInPage: !!signInPage && !setupState?.setupRequired && !setupState?.demo?.on,
     });

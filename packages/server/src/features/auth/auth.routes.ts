@@ -50,9 +50,39 @@ export function createAuthRoutes(
   // Asking for a reset sends email, and a code is guessed at here: fewer.
   const resetLimiter = rateLimit({ name: 'password-reset', windowMs: 15 * 60 * 1000, max: 10 });
 
-  // No self-registration: an admin adds accounts (POST /api/admin/users).
-  router.post('/register', (_req: AppRequest, res: FastifyReply) => {
-    sendError(res, 'forbidden', 'Accounts are created by an administrator. Ask yours to add you.');
+  // Opt-in self-registration: closed by default (invite-only) unless an admin
+  // explicitly enables it. Always creates a least-privilege non-admin account.
+  router.post('/register', signInLimiter, async (req: AppRequest, res: FastifyReply) => {
+    if (!(await settings.selfRegistration()).enabled) {
+      sendError(res, 'forbidden', 'Accounts are created by an administrator. Ask yours to add you.');
+      return;
+    }
+    if ((await auth.setupState()).setupRequired) {
+      sendError(res, 'conflict', 'Complete first-run setup first.');
+      return;
+    }
+    const { email, password, news, subscribe } = (req.body ?? {}) as {
+      email?: unknown;
+      password?: unknown;
+      news?: unknown;
+      subscribe?: unknown;
+    };
+    if (typeof email !== 'string' || typeof password !== 'string') {
+      sendError(res, 'invalid_input', 'Email and password are required.');
+      return;
+    }
+    try {
+      const { user, token } = await auth.registerUser(email, password);
+      setSessionCookie(res, token);
+      res.send({ user });
+      subscribeIfAsked(news === true || subscribe === true, user.email);
+    } catch (error: unknown) {
+      if (error instanceof ServiceError) {
+        sendError(res, error.code, error.message);
+        return;
+      }
+      sendError(res, 'invalid_input', error instanceof Error ? error.message : 'Registration failed');
+    }
   });
 
   /**
@@ -61,14 +91,21 @@ export function createAuthRoutes(
    * the install is a demo (with, only then, the admin's sign-in hint).
    */
   router.get('/setup', async (req: AppRequest, res: FastifyReply) => {
-    const [state, demoView, signInPage] = await Promise.all([
+    const [state, demoView, signInPage, selfReg] = await Promise.all([
       auth.setupState(),
       demo.publicView(),
       settings.publicUrl().then(({ url }) => settings.signInPage(installOrigin(req, url))),
+      settings.selfRegistration(),
     ]);
     const codeRequired = state.setupRequired && !isDirectLocalRequest(req);
     if (codeRequired) announceSetupCode();
-    res.send({ ...state, setupCodeRequired: codeRequired, demo: demoView, signInPage });
+    res.send({
+      ...state,
+      setupCodeRequired: codeRequired,
+      demo: demoView,
+      signInPage,
+      selfRegistration: selfReg.enabled,
+    });
   });
 
   router.post('/setup', signInLimiter, async (req: AppRequest, res: FastifyReply) => {

@@ -72,6 +72,7 @@ const ROUTES: RouteExpectation[] = [
   { method: 'DELETE', path: '/api/admin/sign-in/providers/:id', status: 404 },
   { method: 'PUT', path: '/api/admin/sign-in/providers/:id', status: 404 },
   { method: 'PUT', path: '/api/admin/sign-in/public-url', status: 200 },
+  { method: 'PUT', path: '/api/admin/sign-in/self-registration', status: 400 },
   { method: 'GET', path: '/api/admin/policy', status: 200 },
   { method: 'PUT', path: '/api/admin/policy', status: 400 },
   { method: 'GET', path: '/api/admin/users', status: 200 },

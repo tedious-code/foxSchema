@@ -22,6 +22,7 @@ import {
   apiSavePublicUrl,
   apiSaveSsoAutoProvision,
   apiSetClerkSignInPage,
+  apiSetSelfRegistration,
   apiSaveSsoProvider,
   apiSendTestEmail,
   apiSetGoogleCloudAtSignIn,
@@ -150,6 +151,8 @@ export const SignInSettingsPanel: React.FC = () => {
       )}
 
       <EasySignInSection page={state.clerkSignInPage} enterprise={state.enterpriseSso} run={run} />
+
+      <SelfRegistrationSection selfRegistration={state.selfRegistration ?? { enabled: false, source: null }} run={run} />
 
       <SsoAutoProvisionSection autoProvision={state.autoProvision} run={run} />
 
@@ -364,6 +367,52 @@ const parseAllowedDomains = (raw: string): string[] => {
     out.push(cleaned);
   }
   return out;
+};
+
+/**
+ * Admin-toggleable email & password self-registration: off by default
+ * (invite-only). When enabled, anyone who can reach this install may create a
+ * non-admin Viewer account with email and password.
+ */
+const SelfRegistrationSection: React.FC<{
+  selfRegistration: SignInSettingsState['selfRegistration'];
+  run: Run;
+}> = ({ selfRegistration, run }) => {
+  const locked = selfRegistration.source === 'env';
+  return (
+    <section
+      data-testid="sign-in-self-registration"
+      className="rounded-lg border border-slate-800 bg-slate-950/40 px-3 py-2.5 space-y-2"
+    >
+      <div className="flex items-center gap-2">
+        <h3 className="text-xs font-bold text-slate-200 flex-1">Email &amp; password sign-up</h3>
+        <Status configured={selfRegistration.enabled} source={selfRegistration.source} />
+      </div>
+      <label className="inline-flex items-center gap-2 text-xs text-slate-200 cursor-pointer">
+        <input
+          type="checkbox"
+          data-testid="admin-signin-self-registration"
+          aria-describedby="sign-in-self-registration-help"
+          checked={selfRegistration.enabled}
+          disabled={locked}
+          onChange={(e) =>
+            void run(
+              () => apiSetSelfRegistration(e.target.checked),
+              e.target.checked
+                ? 'Self-registration is on. Anyone with the URL can create a non-admin account.'
+                : 'Self-registration is off. Only administrators can add accounts.'
+            )
+          }
+        />
+        Allow people to sign up
+      </label>
+      <p id="sign-in-self-registration-help" className="text-[11px] text-slate-400 leading-snug">
+        Off by default (invite-only). When on, anyone who can reach this URL can create a non-admin{' '}
+        <b className="text-slate-200">Viewer</b> account with their email and password.
+        {locked && ' Set on the server (FOX_SELF_REGISTRATION).'}
+      </p>
+    </section>
+  );
 };
 
 /**

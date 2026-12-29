@@ -8,7 +8,7 @@ or `TestIds` for the same tree with autocomplete. `{name}` marks a part filled i
 time; "in FilterPicker" marks an ID a shared component draws from the prop written here.
 How to write a test with them: [WRITING_E2E.md](WRITING_E2E.md).
 
-Every control has a test ID: **1419** buttons, text boxes, selects and textareas.
+Every control has a test ID: **1424** buttons, text boxes, selects and textareas.
 
 ## access
 
@@ -368,6 +368,7 @@ Every control has a test ID: **1419** buttons, text boxes, selects and textareas
 - **SignInSettingsPanel** · `features/admin/components/SignInSettingsPanel.tsx`
   - `{testId}` · details · passed in by the parent
   - `admin-sign-in-settings` · div
+  - `admin-signin-self-registration` · input
   - `sign-in-advanced` · details in Folded · Advanced
   - `sign-in-auto-provision` · section · New people
   - `sign-in-auto-provision-any-warning` · p
@@ -409,6 +410,7 @@ Every control has a test ID: **1419** buttons, text boxes, selects and textareas
   - `sign-in-provider-turn-off-{id}` · button · Turn off
   - `sign-in-public-url` · input · https://fox.example.com
   - `sign-in-public-url-save` · button · Save
+  - `sign-in-self-registration` · section · Email & password sign-up
 
 ## app
 
@@ -661,6 +663,11 @@ Every control has a test ID: **1419** buttons, text boxes, selects and textareas
   - `auth-setup-email` · input · your@email.com
   - `auth-setup-form` · form
   - `auth-setup-submit` · button · Create account
+  - `auth-signin-link` · button · Already have an account? Sign in
+  - `auth-signup-email` · input · your@email.com
+  - `auth-signup-form` · form
+  - `auth-signup-link` · button · Don't have an account? Sign up
+  - `auth-signup-submit` · button · Create account
   - `auth-sso-link-cancel` · button · Cancel and return to sign in
   - `auth-sso-link-forgot` · button · Forgot password?
   - `auth-sso-link-form` · form

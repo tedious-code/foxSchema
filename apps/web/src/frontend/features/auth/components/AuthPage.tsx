@@ -84,7 +84,7 @@ function linkCodeOnce(): string {
   return pendingLinkCode;
 }
 
-type View = 'signin' | 'forgot' | 'code' | 'link';
+type View = 'signin' | 'signup' | 'forgot' | 'code' | 'link';
 
 const TITLES: Record<View | 'setup' | 'due' | 'signedOut', { title: string; subtitle: string }> = {
   setup: {
@@ -97,6 +97,7 @@ const TITLES: Record<View | 'setup' | 'due' | 'signedOut', { title: string; subt
       'You have used Fox without an account long enough. Create it now: your connections and history stay as they are.',
   },
   signin: { title: 'Sign in to your workspace', subtitle: 'Welcome back.' },
+  signup: { title: 'Create your account', subtitle: 'Sign up with your email and password.' },
   signedOut: { title: 'You are signed out', subtitle: '' },
   forgot: { title: 'Forgot your password?', subtitle: '' },
   code: { title: 'Use your code', subtitle: '' },
@@ -206,6 +207,8 @@ export const AuthPage: React.FC = () => {
                 setPendingSsoLink(null);
               }}
             />
+          ) : view === 'signup' ? (
+            <SignUpForm email={email} onEmail={setEmail} onSignIn={() => go('signin')} />
           ) : view === 'forgot' ? (
             <ForgotPasswordView initialEmail={email} onBack={() => go('signin')} onHaveCode={() => go('code')} />
           ) : view === 'code' ? (
@@ -227,6 +230,7 @@ export const AuthPage: React.FC = () => {
               onEmail={setEmail}
               onForgot={() => go('forgot')}
               onHaveCode={() => go('code')}
+              onSignUp={() => go('signup')}
               notice={ssoError || notice}
             />
           )}
@@ -241,10 +245,11 @@ const SignInForm: React.FC<{
   onEmail: (v: string) => void;
   onForgot: () => void;
   onHaveCode: () => void;
+  onSignUp: () => void;
   /** Why the person is back here, e.g. a link that ran out or an SSO sign-in that failed. */
   notice: string | null;
-}> = ({ email, onEmail, onForgot, onHaveCode, notice }) => {
-  const { login, error, busy } = useAuthStore();
+}> = ({ email, onEmail, onForgot, onHaveCode, onSignUp, notice }) => {
+  const { login, error, busy, selfRegistration } = useAuthStore();
   const [password, setPassword] = useState('');
   const caps = useCapsLock();
   const demo = useAuthStore((s) => s.demo);
@@ -316,7 +321,86 @@ const SignInForm: React.FC<{
         <button type="button" onClick={onHaveCode} className={authLinkCls} data-testid="auth-have-code">
           Have an invite or reset code?
         </button>
-        <span>No account? Ask your administrator to invite you.</span>
+        {selfRegistration ? (
+          <button type="button" onClick={onSignUp} className={authLinkCls} data-testid="auth-signup-link">
+            Don&apos;t have an account? Sign up
+          </button>
+        ) : (
+          <span>No account? Ask your administrator to invite you.</span>
+        )}
+      </div>
+    </form>
+  );
+};
+
+const SignUpForm: React.FC<{
+  email: string;
+  onEmail: (v: string) => void;
+  onSignIn: () => void;
+}> = ({ email, onEmail, onSignIn }) => {
+  const { register, error, busy } = useAuthStore();
+  const [password, setPassword] = useState('');
+  const [confirm, setConfirm] = useState('');
+  const [attempted, setAttempted] = useState(false);
+  const [news, setNews] = useState(false);
+  const accountEmail = email.trim();
+  const problem = newPasswordError(password, confirm, accountEmail);
+
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault();
+    setAttempted(true);
+    if (problem) return;
+    void register(accountEmail, password, news);
+  };
+
+  return (
+    <form onSubmit={submit} data-testid="auth-signup-form" className="flex flex-col gap-4">
+      <div className="flex flex-col gap-1">
+        <label htmlFor="auth-signup-email" className={authLabelCls}>
+          Email
+        </label>
+        <input
+          data-testid="auth-signup-email"
+          id="auth-signup-email"
+          type="email"
+          required
+          value={email}
+          onChange={(e) => onEmail(e.target.value)}
+          placeholder="your@email.com"
+          autoComplete="username"
+          className={authInputCls}
+        />
+      </div>
+
+      <NewPasswordFields
+        email={accountEmail}
+        password={password}
+        confirm={confirm}
+        onPassword={setPassword}
+        onConfirm={setConfirm}
+        showMismatch={attempted}
+      />
+
+      <NewsOptIn checked={news} onChange={setNews} />
+
+      <AuthError message={error} />
+
+      <button
+        data-testid="auth-signup-submit"
+        type="submit"
+        disabled={busy || (attempted && !!problem)}
+        className={authSubmitCls}
+      >
+        {busy && <Loader2 className="w-4 h-4 animate-spin" />}
+        Create account
+      </button>
+
+      <SsoButtons />
+
+      <div className="flex flex-col items-center gap-1 pt-1 text-xs text-slate-500">
+        <button type="button" onClick={onSignIn} className={authLinkCls} data-testid="auth-signin-link">
+          Already have an account? Sign in
+        </button>
       </div>
     </form>
   );

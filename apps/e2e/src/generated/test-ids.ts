@@ -697,6 +697,8 @@ export const TestIds = {
     SignInSettingsPanel: {
       /** div */
       adminSignInSettings: 'admin-sign-in-settings',
+      /** input */
+      adminSigninSelfRegistration: 'admin-signin-self-registration',
       /** details · Advanced */
       signInAdvanced: 'sign-in-advanced',
       /** section · New people */
@@ -779,6 +781,8 @@ export const TestIds = {
       signInPublicUrl: 'sign-in-public-url',
       /** button · Save */
       signInPublicUrlSave: 'sign-in-public-url-save',
+      /** section · Email & password sign-up */
+      signInSelfRegistration: 'sign-in-self-registration',
     },
   },
   app: {
@@ -1251,6 +1255,16 @@ export const TestIds = {
       authSetupForm: 'auth-setup-form',
       /** button · Create account */
       authSetupSubmit: 'auth-setup-submit',
+      /** button · Already have an account? Sign in */
+      authSigninLink: 'auth-signin-link',
+      /** input · your@email.com */
+      authSignupEmail: 'auth-signup-email',
+      /** form */
+      authSignupForm: 'auth-signup-form',
+      /** button · Don't have an account? Sign up */
+      authSignupLink: 'auth-signup-link',
+      /** button · Create account */
+      authSignupSubmit: 'auth-signup-submit',
       /** button · Cancel and return to sign in */
       authSsoLinkCancel: 'auth-sso-link-cancel',
       /** button · Forgot password? */
@@ -5901,6 +5915,7 @@ export type TestId =
   | 'admin-save-role-perms'
   | 'admin-save-status'
   | 'admin-sign-in-settings'
+  | 'admin-signin-self-registration'
   | 'admin-tab-ai'
   | 'admin-tab-git'
   | 'admin-tab-roles'
@@ -5978,6 +5993,11 @@ export type TestId =
   | 'auth-setup-email'
   | 'auth-setup-form'
   | 'auth-setup-submit'
+  | 'auth-signin-link'
+  | 'auth-signup-email'
+  | 'auth-signup-form'
+  | 'auth-signup-link'
+  | 'auth-signup-submit'
   | `auth-sso-buttons-continue-${string}`
   | 'auth-sso-link-cancel'
   | 'auth-sso-link-forgot'
@@ -7194,6 +7214,7 @@ export type TestId =
   | `sign-in-provider-turn-off-${string}`
   | 'sign-in-public-url'
   | 'sign-in-public-url-save'
+  | 'sign-in-self-registration'
   | 'signup-wizard'
   | 'signup-wizard-email'
   | 'signup-wizard-error'

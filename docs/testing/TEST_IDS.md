@@ -8,7 +8,7 @@ or `TestIds` for the same tree with autocomplete. `{name}` marks a part filled i
 time; "in FilterPicker" marks an ID a shared component draws from the prop written here.
 How to write a test with them: [WRITING_E2E.md](WRITING_E2E.md).
 
-Every control has a test ID: **1445** buttons, text boxes, selects and textareas.
+Every control has a test ID: **1440** buttons, text boxes, selects and textareas.
 
 ## access
 
@@ -699,9 +699,6 @@ Every control has a test ID: **1445** buttons, text boxes, selects and textareas
   - `caps-lock-hint` · p
   - `password-rules` · ul
 - **OnboardingWizard** · `features/auth/components/OnboardingWizard.tsx`
-  - `onboarding-back` · button · ← Back
-  - `onboarding-databases` · div
-  - `onboarding-db-{opt}` · button
   - `onboarding-goal-{id}` · button
   - `onboarding-skip` · button
 - **PasswordRecovery** · `features/auth/components/PasswordRecovery.tsx`
@@ -737,12 +734,6 @@ Every control has a test ID: **1445** buttons, text boxes, selects and textareas
   - `auth-link-sign-out` · button · Sign out and continue
   - `auth-link-signed-in` · div
   - `auth-link-stay` · button · Stay signed in as
-- **SignupWizard** · `features/auth/components/SignupWizard.tsx`
-  - `signup-wizard` · div · Get product updates
-  - `signup-wizard-email` · input · your@email.com
-  - `signup-wizard-error` · div
-  - `signup-wizard-skip` · button
-  - `signup-wizard-submit` · button · Subscribe & continue
 - **SsoButtons** · `features/auth/components/SsoButtons.tsx`
   - `auth-sso-buttons-continue-{id}` · button · Continue with
 

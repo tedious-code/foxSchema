@@ -29,12 +29,6 @@ export class SqlEditorPage {
       await this.page.keyboard.press('Escape');
       await rowForm.waitFor({ state: 'detached', timeout: 5_000 }).catch(() => undefined);
     }
-    // First-run signup wizard (full-page, not a z-100 overlay).
-    const skipSignup = this.page.getByRole('button', { name: /skip for now/i });
-    if (await skipSignup.isVisible().catch(() => false)) {
-      await skipSignup.click();
-      await this.page.waitForTimeout(300);
-    }
   }
 
   /**

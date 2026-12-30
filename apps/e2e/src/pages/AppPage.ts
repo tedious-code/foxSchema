@@ -11,18 +11,12 @@ export class AppPage {
 
   async open(): Promise<void> {
     await this.page.goto(BASE_URL);
-    // First-run signup can appear after /signup/state (up to ~4s). Wait for
-    // either the workspace or the wizard so we don't miss Skip.
+    // A new account gets the welcome question before the workspace.
     await this.page.waitForSelector(
-      '[data-testid="toolbar"], [data-testid="signup-wizard-skip"], [data-testid="onboarding-skip"]',
+      '[data-testid="toolbar"], [data-testid="onboarding-skip"]',
       { timeout: 30_000 }
     );
-    const skipSignup = this.page.locator(byTestId('signup-wizard-skip'));
-    if (await skipSignup.isVisible().catch(() => false)) {
-      await skipSignup.click();
-      await this.page.waitForSelector(byTestId('toolbar'), { timeout: 20_000 });
-    }
-    // One-time signup / onboarding wizards can cover the toolbar.
+    // The welcome question comes before the toolbar.
     for (let i = 0; i < 3; i++) {
       const skipOnboarding = this.page.getByRole('button', { name: /skip|continue|get started|finish|done/i }).first();
       if (

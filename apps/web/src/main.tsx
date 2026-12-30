@@ -1,9 +1,8 @@
-import React, { Suspense, lazy } from 'react'
+import React from 'react'
 import ReactDOM from 'react-dom/client'
 import App from './frontend/App.tsx'
 import { LoadingScreen } from '@/app/shell/LoadingScreen'
 import { resolveApiBase } from '@/shared/api/apiBase'
-import { getSignupState } from '@/features/auth/api/authApi'
 import { useAuthStore } from '@/platform/authStore'
 import { useUiStore } from '@/platform/uiStore'
 import { prefetchView } from '@/app/features/featureRegistry'
@@ -64,11 +63,6 @@ function renderFatal(err: unknown) {
   )
 }
 
-// Shown once per install, so it is not part of every first page.
-const SignupWizard = lazy(() =>
-  import('@/features/auth/components/SignupWizard').then((m) => ({ default: m.SignupWizard })),
-)
-
 function renderApp() {
   root.render(
     <React.StrictMode>
@@ -93,29 +87,12 @@ function settleWithin<T>(work: Promise<T>, fallback: T, ms = 4000): Promise<T> {
   })
 }
 
-// Offer the skippable "stay in the loop" signup wizard once, then render the
-// app. Fails open on a network hiccup — never let this optional step block boot.
-async function afterApiReady() {
-  // Sign-in and the signup offer are independent; ask both at once rather than
-  // one after the other (App's own init() joins this one). And a returning
-  // reader opens on the view they left, so start fetching its code now.
-  const signedIn = useAuthStore.getState().init()
+function afterApiReady() {
+  // Ask for the session now (App's own init() joins this one). And a returning
+  // reader opens on the view they left, so start fetching its code too.
+  void useAuthStore.getState().init()
   const lastView = useUiStore.getState().activeView
   if (lastView !== 'home') prefetchView(lastView, { inside: false })
-  const signup = await settleWithin(getSignupState(), { shown: true })
-  // Someone arriving by `foxschema open` launch link goes straight to the
-  // workspace; the account form they fill in later offers Fox news instead.
-  // Only waited on when the wizard would show, so it never delays a usual boot.
-  if (!signup.shown && !(await settleWithin(signedIn.then(() => useAuthStore.getState().launch), false))) {
-    root.render(
-      <React.StrictMode>
-        <Suspense fallback={<LoadingScreen />}>
-          <SignupWizard onDone={renderApp} />
-        </Suspense>
-      </React.StrictMode>,
-    )
-    return
-  }
   renderApp()
 }
 
@@ -131,7 +108,7 @@ async function boot() {
   await resolveApiBase()
   initFrontendSentry()
   await joined
-  await afterApiReady()
+  afterApiReady()
 }
 
 // A tab left open across a release asks for chunks the new build no longer has

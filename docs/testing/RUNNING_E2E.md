@@ -29,8 +29,8 @@ diagnosis before it was written down.
 - **A fresh install** (first-run setup) needs its own API and metadata DB: set
   `APP_DB_PATH` to a scratch file, use another `API_PORT`, and add the web
   origin to `FOX_ALLOWED_ORIGINS`. `sessionCookie()` from
-  `apps/e2e/src/helpers/app-session.ts` runs first-run setup. Then call
-  `POST /api/signup/skip` and finish onboarding as above.
+  `apps/e2e/src/helpers/app-session.ts` runs first-run setup. Then finish
+  onboarding as above.
 - **A new spec goes into `apps/e2e/scripts/run-all.mjs`**, or the full run never
   runs it. After adding a `data-testid`, run `npm run test-ids`.
 

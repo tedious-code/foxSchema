@@ -19,11 +19,14 @@ You need Node.js 22.5 or newer.
    npm install -g foxschema@latest
    ```
 
-2. Save a connection, in the app (`foxschema`) or in the terminal:
+2. Start Fox Schema, follow the first-run steps, and save a connection there:
 
    ```bash
-   foxschema connections add
+   foxschema
    ```
+
+   After that first start, `foxschema connections add` also works. Check the name
+   with `foxschema connections list`.
 
 3. Install this plugin in Claude Code and enter the names of the connections to
    share:

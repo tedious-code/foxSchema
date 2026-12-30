@@ -48,6 +48,15 @@ describe('MCP server', () => {
     expect(await handle('nonsense')).toMatchObject({ error: { code: -32600 } });
   });
 
+  it('gives every tool a title and says that it only reads', async () => {
+    const answer = (await handle({ jsonrpc: '2.0', id: 1, method: 'tools/list' })) as { result: { tools: { title: string; annotations: object }[] } };
+    expect(answer.result.tools).toHaveLength(6);
+    for (const tool of answer.result.tools) {
+      expect(tool.title).toBeTruthy();
+      expect(tool.annotations).toEqual({ title: tool.title, readOnlyHint: true, destructiveHint: false });
+    }
+  });
+
   it('shares only the connections it was given, and no credentials', async () => {
     expect((await call('list_connections')).map((c: { name: string }) => c.name)).toEqual(['dev', 'prod']);
     expect((await call('run_query', { connection: 'other', sql: 'SELECT 1' })).error).toMatch(/No connection "other"/);

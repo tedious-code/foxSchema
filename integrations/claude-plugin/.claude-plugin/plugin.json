@@ -1,0 +1,37 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-plugin-manifest.json",
+  "name": "foxschema",
+  "displayName": "Fox Schema",
+  "version": "1.0.0",
+  "description": "Let Claude read the databases you choose, compare their schemas, and check migrations for data loss and long locks. Read-only: it never changes a database.",
+  "author": { "name": "Tedious Code", "url": "https://foxschema.com" },
+  "homepage": "https://foxschema.com",
+  "repository": "https://github.com/tedious-code/foxschema",
+  "license": "Apache-2.0",
+  "keywords": ["database", "sql", "schema", "migration", "postgres", "mysql", "sql-server", "oracle", "sqlite", "mcp"],
+  "icon": "./icon.png",
+  "documentationUrl": "https://github.com/tedious-code/foxschema/blob/main/docs/guides/ai-and-ci.md",
+  "supportUrl": "https://github.com/tedious-code/foxschema/issues",
+  "privacyPolicyUrl": "https://foxschema.com/privacy-policy/",
+  "userConfig": {
+    "connections": {
+      "type": "string",
+      "title": "Connections to share",
+      "description": "Names of saved Fox Schema connections that Claude may read. `foxschema connections list` shows them. Claude cannot reach any other connection.",
+      "multiple": true,
+      "required": true
+    },
+    "schema_only": {
+      "type": "boolean",
+      "title": "Share definitions only",
+      "description": "Turn on to share table definitions and never rows. While it is off, rows that Claude reads are sent to Anthropic as part of the conversation.",
+      "default": false
+    }
+  },
+  "mcpServers": {
+    "foxschema": {
+      "command": "foxschema",
+      "args": ["mcp", "--schema-only=${user_config.schema_only}", "--connections=${user_config.connections}"]
+    }
+  }
+}

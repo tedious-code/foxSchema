@@ -15,6 +15,14 @@ tool gets its name, never its password.
 claude mcp add foxschema -- foxschema mcp --connection dev
 ```
 
+Or install the plugin, which asks for the connection names (source:
+[`integrations/claude-plugin`](../../integrations/claude-plugin/README.md)):
+
+```bash
+claude plugin marketplace add tedious-code/foxschema
+claude plugin install foxschema@foxschema
+```
+
 **Cursor, VS Code and other tools** take a config file such as:
 
 ```json
@@ -26,7 +34,8 @@ claude mcp add foxschema -- foxschema mcp --connection dev
 ```
 
 VS Code calls the outer key `servers`. Repeat a name to share more than one:
-`--connection dev staging`.
+`--connection dev staging`. For a tool that can only pass one value, use
+`--connections=dev,staging`.
 
 **Running Fox from source?** There is no `foxschema` command then, so give the
 full paths. From the root of the checkout, after `npm install`:

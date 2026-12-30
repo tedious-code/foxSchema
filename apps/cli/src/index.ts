@@ -196,7 +196,8 @@ program
   .command('mcp')
   .description('MCP server on stdin/stdout: lets an AI tool read the saved connections you name, never change them')
   .option('--connection <name...>', 'saved connection names or ids the tool may read')
-  .option('--schema-only', 'share table definitions but never rows')
+  .option('--connections <list>', 'the same names in one comma-separated value')
+  .option('--schema-only [true|false]', 'share table definitions but never rows')
   .action((opts) => runMcp(opts));
 
 const history = program.command('history').description('Migration run history');

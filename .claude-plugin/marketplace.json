@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-marketplace.json",
+  "name": "foxschema",
+  "description": "Fox Schema for Claude: read-only database access, schema compare and migration checks.",
+  "owner": { "name": "Tedious Code", "url": "https://foxschema.com" },
+  "plugins": [
+    {
+      "name": "foxschema",
+      "source": "./integrations/claude-plugin",
+      "description": "Let Claude read the databases you choose, compare their schemas, and check migrations. Read-only.",
+      "category": "database"
+    }
+  ]
+}

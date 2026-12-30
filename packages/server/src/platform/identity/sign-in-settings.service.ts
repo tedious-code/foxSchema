@@ -56,6 +56,7 @@ const DEFAULT_CLERK = {
 };
 export const DEFAULT_CLERK_ORIGINS: readonly string[] = [
   'https://web.foxschema.com',
+  'https://demo.foxschema.com',
   'http://localhost:3210',
   'http://localhost:5173',
 ];

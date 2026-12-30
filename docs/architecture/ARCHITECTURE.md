@@ -395,7 +395,7 @@ largest files when it fails. Everything else loads when it is used:
   `packages/features/src/modules/capabilities/schema-compare.ts`, which reads the dialect key
   list (`SQL_DIALECT_KEYS`, checked against `DIALECT_MAP` by `satisfies`) instead of
   loading every dialect.
-- **Sign-in, onboarding and the signup offer** are lazy: a signed-in first page does not
+- **Sign-in and onboarding** are lazy: a signed-in first page does not
   carry them. Startup asks for the setup state and the session at once, and starts
   loading the view the reader last had open while it does.
 - **React has its own chunk** (`vendor-react`), so it stays cached across releases while

@@ -87,7 +87,7 @@ After that, only an administrator can add people by default. An admin can turn o
 **Sign in with Google, GitHub or Microsoft:** the sign-in page shows email and
 password, and a button for these below it. There are no keys to enter. The button
 opens the Clerk sign-in page, and signs in people who already have an account in
-Fox. It works at `https://web.foxschema.com` and
+Fox. It works at `https://web.foxschema.com`, `https://demo.foxschema.com` and
 `http://localhost:3210`. At any other address it is greyed out, and you need a sign-in
 app of your own (below), whose button then takes its place.
 
@@ -135,11 +135,11 @@ the **Verify your email** banner, or choose **Send a new code** if it did not
 arrive. Without a mail server set up on the install, the code goes out through
 the Fox mail service on foxschema.com.
 
-After you sign in, Fox Schema may show a short **welcome wizard** asking for
-your email so you can get product updates (new dialects, releases). It is
-optional — use **Skip for now** if you prefer. It only appears once per install.
+The first time you sign in, Fox asks one question, **What would you like to do
+first?**, and opens that screen. You can skip it. To get Fox news by email, tick
+the box on the form that creates your account.
 
-You land on **Home**: quick-launch cards for **Last compare** (or *Run Compare* on a fresh workspace), **Last query** (or *Run SQL*), **Snapshots**, **Utilities**, and **Workflow**, plus saved connections grouped by dialect. A **Services** card lists the **API**
+Otherwise you land on **Home**: quick-launch cards for **Last compare** (or *Run Compare* on a fresh workspace), **Last query** (or *Run SQL*), **Snapshots**, **Utilities**, and **Workflow**, plus saved connections grouped by dialect. A **Services** card lists the **API**
 (this server, with its version), the **Web UI** (this page loaded), and the
 **Workflow engine** — Running, Disabled or Draining (as set under **Workflow →
 Engine**), Not configured, or Unreachable. The card

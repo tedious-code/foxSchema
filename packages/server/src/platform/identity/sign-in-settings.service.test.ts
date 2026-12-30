@@ -393,6 +393,13 @@ describe("Clerk's page as the sign-in page", () => {
     expect(await settings.provider('clerk')).toMatchObject({ builtIn: true });
   });
 
+  it('offers it on the public demo, but not on a look-alike address', async () => {
+    await settings.setClerkSignInPage(true, WEB);
+    expect(await settings.signInPage('https://demo.foxschema.com')).toBe('clerk');
+    expect(await settings.signInPage('http://demo.foxschema.com')).toBeNull();
+    expect(await settings.signInPage('https://demo.foxschema.com.example.com')).toBeNull();
+  });
+
   it('prefers an own Clerk app at any address, and turning that off does not move people to the built-in one', async () => {
     await settings.saveProvider('clerk', { clientId: 'c', clientSecret: 's', issuer: 'https://a.clerk.accounts.dev' });
     expect(await settings.signInPage(OTHER)).toBeNull();

@@ -1327,12 +1327,6 @@ export const TestIds = {
       passwordRules: 'password-rules',
     },
     OnboardingWizard: {
-      /** button · ← Back */
-      onboardingBack: 'onboarding-back',
-      /** div */
-      onboardingDatabases: 'onboarding-databases',
-      /** button */
-      onboardingDb: (opt: string | number) => `onboarding-db-${opt}`,
       /** button */
       onboardingGoal: (id: string | number) => `onboarding-goal-${id}`,
       /** button */
@@ -1399,18 +1393,6 @@ export const TestIds = {
       authLinkSignedIn: 'auth-link-signed-in',
       /** button · Stay signed in as */
       authLinkStay: 'auth-link-stay',
-    },
-    SignupWizard: {
-      /** div · Get product updates */
-      signupWizard: 'signup-wizard',
-      /** input · your@email.com */
-      signupWizardEmail: 'signup-wizard-email',
-      /** div */
-      signupWizardError: 'signup-wizard-error',
-      /** button */
-      signupWizardSkip: 'signup-wizard-skip',
-      /** button · Subscribe & continue */
-      signupWizardSubmit: 'signup-wizard-submit',
     },
     SsoButtons: {
       /** button · Continue with */
@@ -7110,9 +7092,6 @@ export type TestId =
   | 'migration-summary'
   | 'migration-switch-non-destructive'
   | 'non-destructive-checkbox'
-  | 'onboarding-back'
-  | 'onboarding-databases'
-  | `onboarding-db-${string}`
   | `onboarding-goal-${string}`
   | 'onboarding-skip'
   | 'password-reveal'
@@ -7325,11 +7304,6 @@ export type TestId =
   | 'sign-in-public-url'
   | 'sign-in-public-url-save'
   | 'sign-in-self-registration'
-  | 'signup-wizard'
-  | 'signup-wizard-email'
-  | 'signup-wizard-error'
-  | 'signup-wizard-skip'
-  | 'signup-wizard-submit'
   | 'source-add-btn'
   | 'source-config-btn'
   | 'source-connect-btn'

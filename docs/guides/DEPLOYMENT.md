@@ -249,20 +249,16 @@ started; it does not start it. The Workflow rail item is on (`NAV_FLAGS.workflow
 `Disabled` refuses new runs, `Draining` finishes work in flight, and
 `Max parallel runs` caps runs executing at once. Full runbook: [workflow.md](workflow.md).
 
-### First-open email subscriber wizard
+### Product update emails
 
-On **first UI boot of a brand-new install** (before login), Fox can show a skippable
-welcome form that collects an email for product updates. Routes are public:
-`GET /api/signup/state`, `POST /api/signup`, `POST /api/signup/skip` (admins can
-view locally archived sign-ups via `GET /api/admin/signups` and retry pending remote
-syncs via `POST /api/admin/signups/retry`). Every submission is saved locally in
-`email_signups` and also forwarded to the configured archive (`SIGNUP_WEBHOOK_URL`:
-foxschema.com, `cloudflare` for the Cloudflare Worker R2/KV/D1 endpoint, or `off` to
-stay local only).
-
-**Existing installs:** upgrading keeps your `/data` (or `APP_DB_*`) metadata DB.
-The upgrade migration marks the wizard as already shown, so people who already
-use Fox are not interrupted. Only greenfield metadata DBs see the prompt.
+The form that creates an account has a checkbox for Fox news, off by default. An
+address is stored in `email_signups` and forwarded to the configured archive
+(`SIGNUP_WEBHOOK_URL`: foxschema.com, `cloudflare` for the Cloudflare Worker
+R2/KV/D1 endpoint, or `off` to stay local only). Admins can view them at
+`GET /api/admin/signups` and retry pending ones via `POST /api/admin/signups/retry`.
+Fox no longer shows a separate page for this on first open. The public routes it used
+(`GET /api/signup/state`, `POST /api/signup`, `POST /api/signup/skip`) still answer,
+for older web UI versions.
 
 **Sign-in upgrade:** installs that ran without sign-in open on the setup screen,
 which claims the existing local account — nothing is lost. Deployments that
@@ -372,7 +368,7 @@ open Clerk's page first instead, an admin turns on **Open this sign-in page firs
 (Access control → Sign-in), or the server sets `SSO_CLERK_SIGN_IN_PAGE=on`; `off`
 removes the button. That app is a public OAuth client with PKCE, so there is no secret
 to set or leak. It works only at `https://web.foxschema.com`,
-`http://localhost:3210` and `http://localhost:5173`.
+`https://demo.foxschema.com`, `http://localhost:3210` and `http://localhost:5173`.
 
 **At any other address,** or to use your own apps, declare the shared deployment
 and set them up:
@@ -402,7 +398,7 @@ automatic accounts are on:
 | Variable | Default | Meaning |
 |---|---|---|
 | `EDITION` | `community` | `enterprise`: the **Sign-in** tab also offers sign-in apps of your own (Enterprise SSO). It changes only what the tab shows: `SSO_*` works in every edition. |
-| `SSO_CLERK_SIGN_IN_PAGE` | none | `off`: no button for Fox's own Clerk app. `on`: opening Fox goes straight to Clerk's sign-in page (also the first switch on the **Sign-in** tab). Without `SSO_CLERK_*` it uses Fox's own Clerk app, which works only at `https://web.foxschema.com`, `http://localhost:3210` and `http://localhost:5173`. Fox passwords still work at `/?password=1`. |
+| `SSO_CLERK_SIGN_IN_PAGE` | none | `off`: no button for Fox's own Clerk app. `on`: opening Fox goes straight to Clerk's sign-in page (also the first switch on the **Sign-in** tab). Without `SSO_CLERK_*` it uses Fox's own Clerk app, which works only at `https://web.foxschema.com`, `https://demo.foxschema.com`, `http://localhost:3210` and `http://localhost:5173`. Fox passwords still work at `/?password=1`. |
 | `SSO_AUTO_PROVISION` | off | `on`: a verified SSO sign-in without an account gets a **Viewer** account and a personal workspace. |
 | `SSO_ALLOWED_DOMAINS` | none | The email domains that may get one, such as `acme.com, acme.io`. Without it `SSO_AUTO_PROVISION` stays off. `*` allows any verified email: only when the provider limits who can sign in. |
 | `FOX_ALLOW_LOCAL_ISSUER` | off | `1`: accept a Clerk issuer on `localhost` / `127.0.0.1` with `NODE_ENV=production`. For testing. |

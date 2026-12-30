@@ -110,6 +110,7 @@ const ROUTES: RouteExpectation[] = [
   { method: 'GET', path: '/api/auth/setup', status: 200 },
   { method: 'POST', path: '/api/auth/setup', status: 409 },
   { method: 'POST', path: '/api/auth/setup/code-announce', status: 409 },
+  { method: 'POST', path: '/api/auth/setup/confirm', status: 401 },
   { method: 'GET', path: '/api/auth/sso/:provider/callback', status: 302 },
   { method: 'GET', path: '/api/auth/sso/:provider/start', status: 404 },
   { method: 'GET', path: '/api/auth/sso/providers', status: 200 },

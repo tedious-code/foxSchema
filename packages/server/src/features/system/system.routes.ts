@@ -133,8 +133,9 @@ export function createSystemRoutes(
 
   // Non-secret info about where the app's metadata DB lives and how the
   // credential-encryption key is bound — for the "Database & Security" settings
-  // section. Strictly read-only, never exposes the key itself, and omits
-  // host filesystem paths / bound admin email for non-admin callers.
+  // section. Strictly read-only. Never exposes the key itself, nor where on the
+  // host the database is (a full path names the server's account and folders, a
+  // URL its host and user): an admin gets the database's name, others nothing.
   router.get('/app-info', (req: AppRequest, res: FastifyReply) => {
     const isAdmin = (req as AuthedRequest).appRole === 'admin';
     const cfg = getMetadataDbConfig();
@@ -146,8 +147,7 @@ export function createSystemRoutes(
         engine: cfg.engine,
         ...(isAdmin
           ? {
-              location:
-                cfg.engine === 'sqlite' ? (cfg.path ?? '(default)') : redactCredentials(cfg.url ?? ''),
+              location: metadataDbName(cfg),
             }
           : {}),
       },
@@ -222,6 +222,16 @@ export function createSystemRoutes(
   });
 
   return router;
+}
+
+/** The file name of a SQLite database, or the database name in a server's URL; '' when there is none to show. */
+function metadataDbName(cfg: ReturnType<typeof getMetadataDbConfig>): string {
+  if (cfg.engine === 'sqlite') return cfg.path ? (cfg.path.split(/[\\/]/).pop() ?? '') : '(default)';
+  try {
+    return decodeURIComponent(new URL(cfg.url ?? '').pathname.replace(/^\//, ''));
+  } catch {
+    return '';
+  }
 }
 
 function sendDriverAction(res: FastifyReply, result: DriverActionResult): void {

@@ -4,11 +4,13 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 import { describe, expect, it, vi, beforeEach } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { fetchAppInfo } from '@/features/auth';
+import { useAuthStore } from '@/platform/authStore';
 import { SettingsPanel } from './SettingsPanel';
 
 vi.mock('@/features/auth', () => ({
+  loadConfirmServer: async () => ({ default: () => <div data-testid="confirm-server" /> }),
   fetchAppInfo: vi.fn(async () => ({
     db: { engine: 'sqlite', location: '/tmp/foxschema.db' },
     security: { keyScheme: 'os', emailBound: false, boundEmail: '' },
@@ -31,6 +33,7 @@ vi.mock('@/shared/api/updatesApi', () => ({
 describe('SettingsPanel', () => {
   beforeEach(() => {
     localStorage.clear();
+    useAuthStore.setState({ user: null, confirmServerAsked: 0 });
     vi.mocked(fetchAppInfo).mockResolvedValue({
       db: { engine: 'sqlite', location: '/tmp/foxschema.db' },
       security: { keyScheme: 'os', emailBound: false, boundEmail: '' },
@@ -50,6 +53,17 @@ describe('SettingsPanel', () => {
     expect(screen.getByTestId('settings-tab-updates').getAttribute('aria-current')).toBe('page');
     fireEvent.click(screen.getByTestId('settings-tab-security'));
     expect(screen.getByTestId('settings-tab-security').getAttribute('aria-current')).toBe('page');
+  });
+
+  it('shows how to confirm the server, only while it is unconfirmed, and opens there from the banner', async () => {
+    const user = { id: 'u1', email: 'a@example.com', onboardingCompleted: true, role: 'demo' as const, permissions: [] };
+    useAuthStore.setState({ user: { ...user, serverUnconfirmed: true } });
+    render(<SettingsPanel embedded />);
+    expect(screen.queryByTestId('confirm-server')).toBeNull();
+    act(() => useAuthStore.setState({ confirmServerAsked: 1 }));
+    expect(await screen.findByTestId('confirm-server')).toBeTruthy();
+    act(() => useAuthStore.setState({ user }));
+    expect(screen.queryByTestId('confirm-server')).toBeNull();
   });
 
   it('renders clean non-admin copy when emailBound is true and boundEmail is omitted', async () => {

@@ -51,10 +51,10 @@ describe('GET /app-info', () => {
     await call.run();
     expect(set).not.toHaveBeenCalled();
     expect(call.body().db.engine).toBe('sqlite');
-    expect(call.body().db.location).toBe('/tmp/fox-meta.db');
+    expect(call.body().db.location).toBe('fox-meta.db');
   });
 
-  it('omits filesystem path and boundEmail for non-admin users while keeping them for admins', async () => {
+  it('omits the database name and boundEmail for non-admin users while keeping them for admins', async () => {
     process.env.APP_DB_ENGINE = 'sqlite';
     process.env.APP_DB_PATH = '/var/lib/foxschema/secret-meta.db';
     process.env.APP_USER_EMAIL = 'admin-owner@example.com';
@@ -71,8 +71,21 @@ describe('GET /app-info', () => {
 
     const adminCall = appInfo({ set: vi.fn() }, { userId: 'admin-1', appRole: 'admin' });
     await adminCall.run();
-    expect(adminCall.body().db.location).toBe('/var/lib/foxschema/secret-meta.db');
+    expect(adminCall.body().db.location).toBe('secret-meta.db');
     expect(adminCall.body().security.boundEmail).toBe('admin-owner@example.com');
+  });
+});
+
+describe('where the database is on the host', () => {
+  it.each([
+    ['sqlite', { APP_DB_PATH: '/home/u1234/domains/fox.example.com/data/fox.db' }, 'fox.db'],
+    ['postgres', { APP_DB_URL: 'postgres://fox:s3cret@db.internal:5432/fox_meta' }, 'fox_meta'],
+  ])('tells an admin only the name of a %s database', async (engine, vars, name) => {
+    Object.assign(process.env, { APP_DB_ENGINE: engine }, vars);
+    const call = appInfo({ set: vi.fn() }, { userId: 'a1', appRole: 'admin' });
+    await call.run();
+    expect(call.body().db).toEqual({ engine, location: name });
+    expect(JSON.stringify(call.body())).not.toMatch(/u1234|domains|db\.internal|s3cret/);
   });
 });
 

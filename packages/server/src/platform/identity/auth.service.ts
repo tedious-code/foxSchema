@@ -14,7 +14,14 @@ import {
   resolveWorkspace,
   type ResolvedWorkspace,
 } from '../workspaces/workspace.service';
-import { assertPasswordAcceptable, effectivePermissions, isDemoRole, type AppRole, type Permission } from '@foxschema/shared';
+import {
+  DEFAULT_ROLE_PERMISSIONS,
+  assertPasswordAcceptable,
+  effectivePermissions,
+  isDemoRole,
+  type AppRole,
+  type Permission,
+} from '@foxschema/shared';
 import {
   CODE_TTL_MS,
   PASSWORD_CODE_PURPOSES,
@@ -52,6 +59,11 @@ export interface AuthUser {
   role: AppRole;
   /** Effective permissions for this user (from role grants). */
   permissions: Permission[];
+  /**
+   * Nobody has proved they run this server yet (`SERVER_UNCONFIRMED_KEY`), so
+   * the role and permissions above are the limited ones every account has.
+   */
+  serverUnconfirmed?: true;
 }
 
 function assertEmail(email: string): void {
@@ -143,11 +155,30 @@ function explicitMultiUser(): boolean {
 
 let setupChain: Promise<unknown> = Promise.resolve();
 
+/**
+ * Set while the first account exists but nobody has entered the setup code:
+ * it was created from another machine, by whoever got there first. Install-wide,
+ * and absent (or empty) means confirmed, so an install that predates it is.
+ */
+const SERVER_UNCONFIRMED_KEY = 'auth.setup.unconfirmed';
+
+/**
+ * What every account may do until the server is confirmed: read like a demo
+ * visitor, and run its own account. The built-in list, never the stored one,
+ * so an edited Demo role cannot widen it.
+ */
+const UNCONFIRMED_PERMISSIONS: readonly Permission[] = [...DEFAULT_ROLE_PERMISSIONS.demo, 'account.self'];
+
+const CONFIRM_FIRST = 'Confirm this server first: sign in with your password, then open Preferences → Security.';
+const ACCOUNT_CHANGED = 'This account has just changed. Sign in again.';
+
 export interface SetupState {
   /** No account can sign in yet: first-run setup must create or claim one. */
   setupRequired: boolean;
   /** Email the setup account must use (the install's bound email), if any. */
   setupEmail: string | null;
+  /** Setup would open what is already here (accounts, their connections and history), not an empty install. */
+  hasExistingData: boolean;
 }
 
 /** When the owner first came in by launch link: the grace period runs from here. */
@@ -184,13 +215,30 @@ export class AuthModule {
 
   private async toAuthUser(row: UserRow): Promise<AuthUser> {
     const role = toAppRole(row.app_role);
+    const account = { id: row.id, email: row.email, onboardingCompleted: !!row.onboarding_completed };
+    if (await this.serverUnconfirmed()) {
+      return { ...account, role: 'demo', permissions: [...UNCONFIRMED_PERMISSIONS], serverUnconfirmed: true };
+    }
     return {
-      id: row.id,
-      email: row.email,
-      onboardingCompleted: !!row.onboarding_completed,
+      ...account,
       role,
       permissions: await this.rbac.permissionsForRole(role),
     };
+  }
+
+  /** Whether the first account still has to prove it belongs to whoever runs this server. */
+  async serverUnconfirmed(): Promise<boolean> {
+    return !!(await new AppSettingsStore().get(SERVER_UNCONFIRMED_KEY));
+  }
+
+  /** The account with this id and what it may do now; null when there is none or it is deactivated. */
+  async activeAccount(userId: string): Promise<AuthUser | null> {
+    const row = await (await getStore()).get<UserRow>(
+      'SELECT id, email, onboarding_completed, app_role, active FROM users WHERE id = ?',
+      [userId]
+    );
+    if (!row || (row.active !== null && row.active !== undefined && Number(row.active) === 0)) return null;
+    return this.toAuthUser(row);
   }
 
   /** The account's own workspace, created if it is missing. */
@@ -220,7 +268,9 @@ export class AuthModule {
         : effectivePermissions(user.permissions, await this.rbac.permissionsForRole(workspace.role));
     if (isDemoRole(user.role)) {
       const demo = new Set(user.permissions);
-      return { workspace, permissions: permissions.filter((p) => demo.has(p)) };
+      // Already a viewer for a real demo account; the first account of an
+      // unconfirmed server is stored as an admin, so it would act as an owner.
+      return { workspace: { ...workspace, role: 'viewer' }, permissions: permissions.filter((p) => demo.has(p)) };
     }
     return { workspace, permissions };
   }
@@ -241,6 +291,7 @@ export class AuthModule {
    * session token. Never accepts a caller-supplied role.
    */
   async registerUser(email: string, password: string): Promise<{ user: AuthUser; token: string }> {
+    if (await this.serverUnconfirmed()) throw new ServiceError('forbidden', CONFIRM_FIRST);
     const normalized = (email ?? '').trim().toLowerCase();
     validateCredentials(normalized, password);
     const defaultRole: AppRole = 'viewer';
@@ -385,10 +436,15 @@ export class AuthModule {
     if (claimed.changes === 0) {
       throw new Error('This code is wrong or has expired. Ask for a new one.');
     }
-    await store.run('UPDATE users SET password_hash = ?, password_set = 1 WHERE id = ?', [
-      await hashPassword(password),
-      found.user_id,
-    ]);
+    const passwordHash = await hashPassword(password);
+    // Only while the code still stands: a takeover (`takeOverUnconfirmed`) that
+    // ran since it was claimed deleted it, and this must not undo that password.
+    const changed = await store.run(
+      `UPDATE users SET password_hash = ?, password_set = 1
+        WHERE id = ? AND EXISTS (SELECT 1 FROM auth_codes WHERE code_hash = ?)`,
+      [passwordHash, found.user_id, found.hash]
+    );
+    if (changed.changes === 0) throw new Error('This code is wrong or has expired. Ask for a new one.');
     await this.dropLinkedLogins(found.user_id);
     await store.run('DELETE FROM auth_codes WHERE user_id = ? AND used_at IS NULL', [found.user_id]);
     clearFailures(found.email);
@@ -397,7 +453,8 @@ export class AuthModule {
       [found.user_id]
     );
     if (!row) throw new Error('User not found.');
-    return { user: await this.toAuthUser(row), token: await this.createSession(row.id), purpose: found.purpose };
+    const token = await this.createPasswordSession(row.id, passwordHash);
+    return { user: await this.toAuthUser(row), token, purpose: found.purpose };
   }
 
   /** Whether first-run setup is still open, and which email it must use. */
@@ -409,7 +466,7 @@ export class AuthModule {
     const total = Number(counts?.total ?? 0);
     const usable = Number(counts?.usable ?? 0);
     const setupRequired = usable === 0 && (total === 0 || !explicitMultiUser());
-    return { setupRequired, setupEmail: boundEmail() || null };
+    return { setupRequired, setupEmail: boundEmail() || null, hasExistingData: total > 0 };
   }
 
   /**
@@ -419,21 +476,89 @@ export class AuthModule {
    * under one local account; that account is claimed (given this email and
    * password) rather than replaced, so nothing is left behind. Otherwise a new
    * admin is created. Refused once any account can sign in.
+   *
+   * `confirmed: false` is for someone who has not shown they run this server:
+   * the account is created, and the install stays limited until
+   * `confirmServer`. Never over existing data, which it would open to them.
    */
-  async completeSetup(email: string, password: string): Promise<{ user: AuthUser; token: string }> {
+  async completeSetup(
+    email: string,
+    password: string,
+    { confirmed = true }: { confirmed?: boolean } = {}
+  ): Promise<{ user: AuthUser; token: string }> {
     // One at a time: two requests racing through the "still open?" check would
     // otherwise both succeed, and the second would own the install.
-    const run = setupChain.then(() => this.runSetup(email, password));
+    return this.inSetupOrder(() => this.runSetup(email, password, confirmed));
+  }
+
+  private inSetupOrder<T>(step: () => Promise<T>): Promise<T> {
+    const run = setupChain.then(step);
     setupChain = run.catch(() => undefined);
     return run;
   }
 
-  private async runSetup(email: string, password: string): Promise<{ user: AuthUser; token: string }> {
+  /**
+   * Whoever is signed in proved they run this server (the caller checked the
+   * setup code): every account gets its real role back. False when it was
+   * confirmed already.
+   */
+  async confirmServer(): Promise<boolean> {
+    return this.inSetupOrder(async () => {
+      if (!(await this.serverUnconfirmed())) return false;
+      await new AppSettingsStore().set(SERVER_UNCONFIRMED_KEY, '');
+      return true;
+    });
+  }
+
+  /**
+   * The owner, with the setup code, takes an unconfirmed server from whoever
+   * created its first account. That account becomes theirs: new email and
+   * password, and nothing the other person holds (sessions, codes, linked
+   * logins) works any more. Confirmed last, so none of it ever meets an admin.
+   */
+  async takeOverUnconfirmed(email: string, password: string): Promise<{ user: AuthUser; token: string }> {
+    return this.inSetupOrder(async () => {
+      const normalized = (boundEmail() || email || '').trim().toLowerCase();
+      validateCredentials(normalized, password);
+      const settings = new AppSettingsStore();
+      const id = await settings.get(SERVER_UNCONFIRMED_KEY);
+      const store = await getStore();
+      const row = id
+        ? await store.get<UserRow>('SELECT id, email, onboarding_completed, app_role, active FROM users WHERE id = ?', [id])
+        : undefined;
+      if (!row) throw new Error('Setup is already complete. Sign in instead.');
+      const clash = await store.get<{ id: string }>('SELECT id FROM users WHERE email = ? AND id != ?', [normalized, row.id]);
+      if (clash) throw new Error('An account with this email already exists.');
+
+      const passwordHash = await hashPassword(password);
+      await store.run('DELETE FROM auth_codes WHERE user_id = ?', [row.id]);
+      await store.run(
+        "UPDATE users SET email = ?, password_hash = ?, app_role = 'admin', active = 1, password_set = 1, onboarding_completed = 0, email_verify_required = 1, email_verified_at = NULL WHERE id = ?",
+        [normalized, passwordHash, row.id]
+      );
+      await this.dropLinkedLogins(row.id);
+      await store.run('UPDATE workspaces SET name = ? WHERE personal_owner_id = ?', [
+        personalWorkspaceName(normalized),
+        row.id,
+      ]);
+      await settings.set(SERVER_UNCONFIRMED_KEY, '');
+      clearFailures(row.email);
+      clearFailures(normalized);
+      const user = await this.toAuthUser({ ...row, email: normalized, onboarding_completed: 0, app_role: 'admin', active: 1 });
+      return { user, token: await this.createPasswordSession(row.id, passwordHash) };
+    });
+  }
+
+  private async runSetup(email: string, password: string, confirmed: boolean): Promise<{ user: AuthUser; token: string }> {
     const bound = boundEmail();
     const normalized = (bound || email || '').trim().toLowerCase();
     validateCredentials(normalized, password);
-    if (!(await this.setupState()).setupRequired) {
+    const state = await this.setupState();
+    if (!state.setupRequired) {
       throw new Error('Setup is already complete. Sign in instead.');
+    }
+    if (!confirmed && state.hasExistingData) {
+      throw new Error('This install has data already: setting it up needs the setup code.');
     }
     const store = await getStore();
     const findByEmail = (e: string) =>
@@ -450,17 +575,19 @@ export class AuthModule {
 
     // The account registered here is asked to verify its address; the email
     // it carried before (the local placeholder, or a bound one) proves nothing.
-    let id: string;
+    const id = local?.id ?? randomUUID();
     let onboarded = 0;
+    // Before the account exists, so it is never an admin's for a moment.
+    const settings = new AppSettingsStore();
+    if (!confirmed) await settings.set(SERVER_UNCONFIRMED_KEY, id);
+    else if (await this.serverUnconfirmed()) await settings.set(SERVER_UNCONFIRMED_KEY, '');
     if (local) {
-      id = local.id;
       onboarded = local.onboarding_completed;
       await store.run(
         "UPDATE users SET email = ?, password_hash = ?, app_role = 'admin', active = 1, password_set = 1, email_verify_required = 1, email_verified_at = NULL WHERE id = ?",
         [normalized, await hashPassword(password), id]
       );
     } else {
-      id = randomUUID();
       await store.run(
         "INSERT INTO users (id, email, password_hash, created_at, app_role, password_set, email_verify_required) VALUES (?, ?, ?, ?, 'admin', 1, 1)",
         [id, normalized, await hashPassword(password), new Date().toISOString()]
@@ -507,7 +634,8 @@ export class AuthModule {
     // Someone knows this password, so the install is past first-run setup.
     await store.run('UPDATE users SET password_set = 1 WHERE id = ? AND password_set = 0', [row.id]);
 
-    return { user: await this.toAuthUser(row), token: await this.createSession(row.id) };
+    const token = await this.createPasswordSession(row.id, row.password_hash);
+    return { user: await this.toAuthUser(row), token };
   }
 
   /**
@@ -599,6 +727,8 @@ export class AuthModule {
     if ((await this.setupState()).setupRequired) {
       throw new Error('Complete first-run administrator setup before signing in with SSO.');
     }
+    // It would add accounts, or a login that outlives a takeover.
+    if (await this.serverUnconfirmed()) throw new Error(CONFIRM_FIRST);
 
     if (provider && subject) {
       const linked = await store.get<{ user_id: string }>(
@@ -719,6 +849,7 @@ export class AuthModule {
     if (!provider || !subject || !normalized.includes('@')) {
       throw new Error('Invalid or expired SSO link request. Start the sign-in again.');
     }
+    if (await this.serverUnconfirmed()) throw new Error(CONFIRM_FIRST);
 
     const row = await store.get<UserRow & { password_hash: string | null }>(
       'SELECT id, email, password_hash, onboarding_completed, app_role, active FROM users WHERE id = ?',
@@ -862,6 +993,23 @@ export class AuthModule {
       return null;
     }
     return { user: await this.toAuthUser(user), launch };
+  }
+
+  /**
+   * A session for someone who just proved `passwordHash`'s password. Checking
+   * a password takes a while, and it may be replaced meanwhile (a reset, a
+   * takeover), which ends the account's sessions before this one exists: so
+   * the session goes again unless that password is still the account's.
+   */
+  private async createPasswordSession(userId: string, passwordHash: string): Promise<string> {
+    const token = await this.createSession(userId);
+    const store = await getStore();
+    const now = await store.get<{ password_hash: string }>('SELECT password_hash FROM users WHERE id = ?', [userId]);
+    if (now?.password_hash !== passwordHash) {
+      await this.logout(token);
+      throw new Error(ACCOUNT_CHANGED);
+    }
+    return token;
   }
 
   private async createSession(userId: string, via: 'launch' | null = null): Promise<string> {

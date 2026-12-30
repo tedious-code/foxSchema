@@ -6,11 +6,13 @@
  * Who may run first-run setup.
  *
  * Setup creates (or claims) the first admin account, so on a freshly started
- * server whoever reaches it first owns the install. Someone at the machine is
- * the owner by definition; anyone else has to prove access to the machine by
- * reading the setup code printed in the server's own log (deterministically
- * derived from the install's encryption key so it survives restarts during
- * initial install, or by supplying the install encryption key itself).
+ * server whoever reaches it first would own the install. Someone at the machine
+ * is the owner by definition. Anyone else creates an account that is limited
+ * (`AuthModule.serverUnconfirmed`) until they prove access to the machine: with
+ * the setup code printed in the server's own log (derived from the install's
+ * encryption key, so it survives restarts and can be worked out from the key),
+ * or the encryption key itself. On an install that already holds data they
+ * prove it first.
  */
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import type { AppRequest } from '../http/types';

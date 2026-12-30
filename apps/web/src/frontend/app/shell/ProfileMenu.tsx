@@ -74,7 +74,7 @@ export function ProfileMenu(): React.ReactElement | null {
               {launch ? 'This install’s owner (no account yet)' : user.email}
             </p>
             <p className="text-[11px] text-amber-300/90 mt-0.5 capitalize" data-testid="profile-role">
-              Role: {user.role}
+              Role: {user.serverUnconfirmed ? 'limited until you confirm this server' : user.role}
             </p>
           </div>
 

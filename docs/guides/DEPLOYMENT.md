@@ -23,13 +23,14 @@ Every install requires sign-in with an email and password — Docker and the CLI
   an install that was used before sign-in was required, setup *claims* the
   existing local account (email pre-filled from `fox setup` when bound), so
   saved connections and history carry over.
-- **Setup from another machine** (a server, a container) asks for a first-run
-  **setup code** (`XXXX-XXXX`), deterministically derived from the install's
-  encryption key and printed in the Fox server log when someone opens the setup
-  screen remotely (you can also paste the raw `APP_ENCRYPTION_KEY` directly).
+- **Setup from another machine** (a server, a container) creates the account
+  straight away, but keeps it **limited** until you enter the first-run **setup
+  code** under **Preferences → Security → Confirm this server**. See [The setup
+  code](#the-setup-code). On an install that already holds connections and
+  history, the code comes first, on the setup screen.
   From the machine itself no code is needed, when the browser addresses Fox as
   `localhost`, `127.0.0.1` or `[::1]`; opened by any other name (a hostname
-  alias, a LAN address) it asks for the code too. A web page can point a name
+  alias, a LAN address) it needs the code too. A web page can point a name
   it controls at 127.0.0.1 (DNS rebinding), so a connection from this machine
   alone does not prove that someone at it asked. Behind a reverse proxy every
   visitor counts as remote.
@@ -96,7 +97,7 @@ docker run -d --name foxschema \
 Open http://localhost:3210
 
 Defaults baked into the image: sign-in required (first open creates the admin —
-read the setup code from `docker logs`), SQLite metadata on
+confirm it with the setup code from `docker logs`), SQLite metadata on
 `/data`, port `3210`, **Db2 client included**. Image is **linux/amd64** only
 (`ibm_db` has no linux/arm64 build). Keep the same volume across upgrades so saved
 connections and the encryption key survive.
@@ -173,7 +174,7 @@ docker compose -f docker-compose.app.yml up -d
 | `SENTRY_RELEASE` | `foxschema@<version>` | Sentry release. |
 | `SENTRY_TRACES_SAMPLE_RATE` | `0` | Fraction of transactions to sample (`0`–`1`). Unset or invalid is `0` (no traces). |
 | `SENTRY_LOGS_ENABLED` | on | `0` skips forwarding `warn`/`error`/`fatal` Pino lines to Sentry. |
-| `FOX_SETUP_ALLOW_LOCAL_WITHOUT_CODE` | off | Skip the first-run setup code for a direct loopback request. The `foxschema open` launcher sets this because it binds only to loopback. Never enable it behind a reverse proxy: an unlabelled proxy request is indistinguishable from a local one. Applies only to a request addressed to `localhost`, `127.0.0.1` or `[::1]` (Host, and `X-Forwarded-Host` when present). |
+| `FOX_SETUP_ALLOW_LOCAL_WITHOUT_CODE` | off | Set Fox up without the first-run setup code from a direct loopback request. The `foxschema open` launcher sets this because it binds only to loopback. Never enable it behind a reverse proxy: an unlabelled proxy request is indistinguishable from a local one. Applies only to a request addressed to `localhost`, `127.0.0.1` or `[::1]` (Host, and `X-Forwarded-Host` when present). |
 | `NODE_ENV` | `production` | Set in the image; enables production security defaults (HSTS, Secure cookies, loopback proxy protection). Outside production the session cookie is still Secure whenever the request came over HTTPS, directly or through a proxy in `FOX_TRUST_PROXY` that sends `X-Forwarded-Proto: https`. The install `foxschema open` starts leaves it off for a direct request to `http://localhost`, where Safari does not keep a Secure cookie. |
 | `FOX_ALLOWED_ORIGINS` | — | Comma-separated browser origins allowed to call the API with cookies. When set, it is the entire allowlist. See [Origin policy](#origin-policy). |
 | `FOXFLOW_ALLOW_PRIVATE_HTTP` | off | `true` lets workflow HTTP pipes call RFC1918 / private LAN hosts. Loopback and cloud metadata stay blocked. Leave off on multi-user installs. |
@@ -440,11 +441,51 @@ what make that safe:
   session is refused and the app shows *Create your account*. Creating the
   account ends every launch session and every unused launch token for good.
 
+### The setup code
+
+Whoever opens a new server first can create its first account, so an account
+made from another machine proves nothing yet. Until someone enters the setup
+code, **every** account on the install can only look around, like the Demo role:
+it cannot save connections, connect to a database it types in, run workflows,
+add people, change sign-in settings or install drivers. Self-registration and
+SSO let nobody in, and Fox sends no email for it.
+
+The code is 8 characters, only `0-9` and `A-F` (`1A2B-3C4D`). Three ways to get it:
+
+1. Read it in the server log, on the line `First-run setup: enter code …`. On a
+   hosting service that is the app's runtime log. With Docker:
+
+   ```bash
+   docker logs foxschema 2>&1 | grep 'enter code'
+   ```
+
+2. Paste the whole `APP_ENCRYPTION_KEY` in the same box instead. A container that
+   made its own key keeps it in `/data/.app_encryption_key`.
+3. Work it out from the key. Run this, paste the key and press Enter (nothing is shown):
+
+   ```bash
+   read -rs APP_ENCRYPTION_KEY
+   ```
+
+   Then this, which prints the code:
+
+   ```bash
+   printf '%s' 'foxschema-first-run-setup-code:v1:0' | openssl dgst -sha256 -hmac "$APP_ENCRYPTION_KEY" | sed -E 's/.*= *//' | tr a-f A-F | sed -E 's/^(.{4})(.{4}).*/\1-\2/'
+   ```
+
+If someone else reached the server first, open its sign-in page and choose **Is
+this your server? Use its setup code**. Their account becomes yours, with your
+email and password, and they are signed out everywhere.
+
+Confirm a new server soon after you deploy it: until then anyone who can reach it
+can create that first account, although it is worth nothing without the code.
+
 ### Email verification
 
 The account created at first-run setup (from the setup page or from a launch
 session) is asked to verify its address: Fox sends a code, and the app shows a
-**Verify your email** banner until it is entered. Accounts an admin adds, and
+**Verify your email** banner until it is entered. A server set up from another
+machine sends it once it is confirmed. Accounts an admin adds, and
 every account that existed before this, are not asked. Verification codes are
 60 random bits like reset codes, work once for 30 minutes, are never accepted as
 a reset or invite code, and are **never written to the server log** — a code

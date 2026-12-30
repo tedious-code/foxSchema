@@ -8,7 +8,7 @@ or `TestIds` for the same tree with autocomplete. `{name}` marks a part filled i
 time; "in FilterPicker" marks an ID a shared component draws from the prop written here.
 How to write a test with them: [WRITING_E2E.md](WRITING_E2E.md).
 
-Every control has a test ID: **1440** buttons, text boxes, selects and textareas.
+Every control has a test ID: **1445** buttons, text boxes, selects and textareas.
 
 ## access
 
@@ -640,6 +640,9 @@ Every control has a test ID: **1440** buttons, text boxes, selects and textareas
 ## auth
 
 - **AccountBanners** · `features/auth/components/AccountBanners.tsx`
+  - `account-confirm-server-banner` · div
+  - `account-confirm-server-dismiss` · button · Hide until next time
+  - `account-confirm-server-open` · button · Confirm this server
   - `account-register-banner` · div
   - `account-register-close` · button · Close
   - `account-register-dialog` · div · Create your account
@@ -658,12 +661,12 @@ Every control has a test ID: **1440** buttons, text boxes, selects and textareas
   - `auth-login-email` · input · your@email.com
   - `auth-login-form` · form
   - `auth-login-submit` · button · Sign in
-  - `auth-setup-code` · input · ABCD-EFGH
-  - `auth-setup-code-announce` · button · Re-print code in server log
-  - `auth-setup-code-note` · p
+  - `auth-setup-code` · input in PasswordInput · Setup code
+  - `auth-setup-code-reveal` · button in PasswordInput · Hold to show password
+  - `auth-setup-confirm-later` · p
   - `auth-setup-email` · input · your@email.com
   - `auth-setup-form` · form
-  - `auth-setup-submit` · button · Create account
+  - `auth-setup-submit` · button
   - `auth-signin-link` · button · Already have an account? Sign in
   - `auth-signup-email` · input · your@email.com
   - `auth-signup-form` · form
@@ -675,12 +678,19 @@ Every control has a test ID: **1440** buttons, text boxes, selects and textareas
   - `auth-sso-link-password` · input in PasswordInput · ••••••••
   - `auth-sso-link-password-reveal` · button in PasswordInput · Hold to show password
   - `auth-sso-link-submit` · button · Link & sign in
+  - `auth-takeover-back` · button · Back to sign in
+  - `auth-takeover-link` · button · Is this your server? Use its setup code
 - **ClerkSignIn** · `features/auth/components/ClerkSignIn.tsx`
   - `auth-clerk-continue` · button · Sign in
   - `auth-clerk-have-code` · button · Have an invite or reset code?
   - `auth-clerk-opening` · div
   - `auth-clerk-signin` · div
   - `auth-clerk-use-password` · button · Use a Fox password instead
+- **ConfirmServer** · `features/auth/components/ConfirmServer.tsx`
+  - `confirm-server` · form
+  - `confirm-server-code` · input in PasswordInput · Setup code
+  - `confirm-server-code-reveal` · button in PasswordInput · Hold to show password
+  - `confirm-server-submit` · button · Confirm this server
 - **NewPasswordFields** · `features/auth/components/NewPasswordFields.tsx`
   - `auth-news-opt-in` · input
   - `auth-password-copy-generated` · button
@@ -711,6 +721,18 @@ Every control has a test ID: **1440** buttons, text boxes, selects and textareas
   - `auth-redeem-submit` · button
   - `auth-sent-back` · button · Back to sign in
   - `auth-sent-enter-code` · button · I have a code
+- **SetupCodeHelp** · `features/auth/components/SetupCodeHelp.tsx`
+  - `{testId}` · code · passed in by the parent
+  - `{testId}-copy` · button · passed in by the parent
+  - `auth-setup-code-announce` · button · Print it in the log again
+  - `auth-setup-code-note` · p
+  - `setup-code-command` · code in CommandLine
+  - `setup-code-command-copy` · button in CommandLine
+  - `setup-code-docker-command` · code in CommandLine
+  - `setup-code-docker-command-copy` · button in CommandLine
+  - `setup-code-help` · div
+  - `setup-code-key-command` · code in CommandLine
+  - `setup-code-key-command-copy` · button in CommandLine
 - **SignedInLinkNotice** · `features/auth/components/SignedInLinkNotice.tsx`
   - `auth-link-sign-out` · button · Sign out and continue
   - `auth-link-signed-in` · div

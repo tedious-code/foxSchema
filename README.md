@@ -57,7 +57,7 @@ A running `foxschema` also tells you when a new version is out, links to
 **What's new**, and on a local install offers **Update now**.
 Workflows from 0.3.89 or older need one extra step on npm 12:
 [Update](docs/guides/install.md#update).
-Release notes: [0.3.1](docs/releases/RELEASE_0.3.1.md) · [all versions](docs/releases/SUMMARY.md).
+Release notes: [0.3.132](docs/releases/RELEASE_0.3.132.md) · [all versions](docs/releases/SUMMARY.md).
 
 ## Use the app
 

@@ -12,9 +12,9 @@
 class Foxschema < Formula
   desc "Fox Schema — schema diff, migrations, and SQL Editor (local web UI)"
   homepage "https://foxschema.com"
-  url "https://registry.npmjs.org/foxschema/-/foxschema-0.3.1.tgz"
+  url "https://registry.npmjs.org/foxschema/-/foxschema-0.3.132.tgz"
   # shasum -a 256 of the npm tarball; refreshed by packaging/homebrew/update-formula.sh
-  sha256 "36b34a8e331e6ad94ded43269aa603f4c21f3eb7e9ca86a24ea5c5df9029dfbb"
+  sha256 "99f4a823d29dda61990896b8e3e986a3d972d00f526d63c29416c270685d813c"
   license "Apache-2.0"
 
   depends_on "node@22"

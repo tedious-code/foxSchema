@@ -81,7 +81,8 @@ install encryption key and printed in the server log (`docker logs <container>`
 on Docker), or you can paste your `APP_ENCRYPTION_KEY` directly. On the
 machine itself, the code is skipped only when the browser opened Fox as
 `localhost`, `127.0.0.1` or `[::1]`; any other name for it asks for the code.
-After that, only an administrator can add people by default; there is no open self-registration.
+After that, only an administrator can add people by default. An admin can turn on
+**Allow people to sign up** in **App users & roles → Sign-in**; new accounts are **Viewer**.
 
 **Sign in with Google, GitHub or Microsoft:** the sign-in page shows email and
 password, and a button for these below it. There are no keys to enter. The button
@@ -711,6 +712,16 @@ Tips:
   supports a read-only `EXPLAIN ANALYZE` (PostgreSQL family except CockroachDB
   and Redshift, MySQL, DuckDB, SQL Server / Azure SQL via `SHOWPLAN_XML`).
   MariaDB, TiDB and CockroachDB get a plain `EXPLAIN`.
+- **Schedule** — turn the selected SQL, or the whole tab, into a workflow that runs on a
+  schedule. It opens in the designer as an unsaved draft with the schedule paused: save
+  it and turn the schedule on yourself. The other way round, **Open in SQL Editor** on a
+  workflow's SQL step opens that SQL here, and a banner puts your changes back into the
+  draft. Shown to people who may design workflows.
+- **Two windows** — each browser tab or window keeps its own open queries. A second one
+  starts empty while the first is open, and the next one you open takes over the queries
+  of those you closed. Bookmarks, **Recent**, variables and settings are shared; another
+  open window shows a change after a reload. This needs https or `localhost`; at any other
+  address, use one window, because the last one to save replaces the other's queries.
 - **Format** (`⌘⇧F` / `Ctrl+Shift+F`) — pretty-print the buffer (SQL and JS/TS
   cells). **⌘S** / **Ctrl+S** bookmarks the active query; **⌘⇧S** / **Ctrl+Shift+S**
   toggles Safe mode; **⌘Enter** / **Ctrl+Enter** runs the selection or the

@@ -35,7 +35,10 @@ Every install requires sign-in with an email and password — Docker and the CLI
   visitor counts as remote.
 - **No self-registration** by default. Admins invite people under **Profile →
   App users & roles → App users**: an invite sends a one-time code, and the person chooses
-  their own password. (A starting password to hand over still works.)
+  their own password. (A starting password to hand over still works.) To let people
+  create their own account, turn on **Allow people to sign up** under **Access control →
+  Sign-in**, or set `FOX_SELF_REGISTRATION=on`, which overrides that switch. A new account
+  is always a **Viewer**. Anyone who can open the address can sign up.
 - **Forgot password** on the sign-in page sends a one-time reset code (30
   minutes, works once, ends every other session). Admins can also send one from
   the user's row. See [Email for invites and resets](#email-for-invites-and-resets).

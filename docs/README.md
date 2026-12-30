@@ -4,7 +4,9 @@ One file per topic, in one folder per kind of document. If two pages used to say
 
 Living documents (guides, architecture, conventions, testing, security) describe the tree as it is. Specs, plans and release notes are history: they record what was proposed and why, and their paths can be stale. A plan whose design was later replaced says so in a banner at its top.
 
-Not supported, and not documented on purpose: a desktop app (Tauri), Winget, and the separate FoxAgent/FoxFlow engine (archived; its engine runs inside `packages/server`, see [workflow.md](guides/workflow.md)).
+The desktop app has its own repository, [foxschema-desktop](https://github.com/tedious-code/foxschema-desktop), and is documented there. It has no installers yet.
+
+Not supported, and not documented on purpose: the old Tauri desktop app, Winget, and the separate FoxAgent/FoxFlow engine (archived; its engine runs inside `packages/server`, see [workflow.md](guides/workflow.md)).
 
 ## Where a new document goes
 

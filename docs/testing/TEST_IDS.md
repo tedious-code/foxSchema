@@ -521,6 +521,7 @@ Every control has a test ID: **1440** buttons, text boxes, selects and textareas
   - `updates-apply-btn` · button · Update now
   - `updates-check-btn` · button · Check
   - `updates-copy-cmd-btn` · button · Copy command
+  - `updates-managed-note` · span
 
 ## App.tsx
 

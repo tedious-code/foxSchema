@@ -41,6 +41,17 @@ describe('updates.module (npm publish channel)', () => {
     expect(DEFAULT_UPDATE_FEED_URL).toContain(NPM_PACKAGE);
   });
 
+  it('gives no command when Fox is part of the desktop app', async () => {
+    vi.stubEnv('FOXSCHEMA_MANAGED_DRIVERS', 'true');
+    vi.stubEnv('FOXSCHEMA_SELF_UPDATE', 'true');
+    process.env.APP_VERSION = '0.1.0';
+    const feed = vi.fn().mockResolvedValue(new Response(JSON.stringify({ version: '9.9.9' })));
+    const info = await checkForUpdate(feed as unknown as typeof fetch);
+    vi.unstubAllEnvs();
+    expect(info).toMatchObject({ updateAvailable: true, latest: '9.9.9', managed: true, canSelfUpdate: false });
+    expect(info.upgradeCommand).toBeUndefined();
+  });
+
   it('allows disabling the feed with off/false/none', () => {
     expect(resolveUpdateFeedUrl({ UPDATE_FEED_URL: 'off' })).toBeNull();
     expect(resolveUpdateFeedUrl({ UPDATE_FEED_URL: 'false' })).toBeNull();

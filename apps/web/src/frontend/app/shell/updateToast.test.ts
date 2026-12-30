@@ -52,6 +52,17 @@ describe('updateToast', () => {
     expect(toastMock).toHaveBeenCalledTimes(2);
   });
 
+  it('tells the desktop app to wait for its own update, and only when asked', () => {
+    const info = { current: '0.2.0', latest: '0.3.0', updateAvailable: true, configured: true, managed: true };
+    maybeToastUpdateAvailable(info);
+    expect(toastMock).not.toHaveBeenCalled();
+    toastUpdateCheckResult(info);
+    expect(toastMock).toHaveBeenCalledTimes(1);
+    const shown = toastMock.mock.calls[0][0];
+    expect(JSON.stringify(shown)).not.toMatch(/npm/);
+    expect(shown.onAction).toBeUndefined();
+  });
+
   it('toasts success when up to date', () => {
     toastUpdateCheckResult({
       current: '0.2.4',

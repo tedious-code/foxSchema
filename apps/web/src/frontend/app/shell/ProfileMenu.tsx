@@ -56,7 +56,8 @@ export function ProfileMenu(): React.ReactElement | null {
 
   if (!user) return null;
 
-  const updateAvailable = !!update?.updateAvailable;
+  // A dot that no one can clear says nothing: the desktop app is updated as a whole.
+  const updateAvailable = !!update?.updateAvailable && !update.managed;
 
   const menu = open
     ? createPortal(

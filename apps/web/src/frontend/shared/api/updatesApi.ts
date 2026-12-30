@@ -9,6 +9,8 @@ export interface UpdateInfo {
   configured: boolean;
   canSelfUpdate?: boolean;
   upgradeCommand?: string;
+  /** Fox is part of the desktop app and is updated with it. */
+  managed?: boolean;
 }
 
 export type ApplyUpdateResult = {

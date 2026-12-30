@@ -134,7 +134,7 @@ export const ScheduleQueryModal: React.FC<Props> = ({
               value={name}
               onChange={(event) => setName(event.target.value)}
               placeholder="e.g. Daily Orders Check"
-              className="w-full rounded-md border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs text-slate-100 placeholder:text-slate-500 focus:border-cyan-500 focus:outline-none"
+              className="w-full rounded-md border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none accent-focus"
               autoFocus
             />
           </div>
@@ -228,7 +228,7 @@ export const ScheduleQueryModal: React.FC<Props> = ({
                   value={cron}
                   onChange={(event) => setCron(event.target.value)}
                   placeholder="0 9 * * *"
-                  className="w-full rounded-md border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs font-mono text-slate-100 placeholder:text-slate-500 focus:border-cyan-500 focus:outline-none"
+                  className="w-full rounded-md border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs font-mono text-slate-100 placeholder:text-slate-500 focus:outline-none accent-focus"
                 />
               </div>
               <div>
@@ -240,7 +240,7 @@ export const ScheduleQueryModal: React.FC<Props> = ({
                   value={timezone}
                   onChange={(event) => setTimezone(event.target.value)}
                   placeholder="UTC"
-                  className="w-full rounded-md border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs text-slate-100 placeholder:text-slate-500 focus:border-cyan-500 focus:outline-none"
+                  className="w-full rounded-md border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none accent-focus"
                 />
               </div>
             </div>

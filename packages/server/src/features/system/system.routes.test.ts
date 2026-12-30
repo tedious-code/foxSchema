@@ -226,6 +226,14 @@ describe('driver inventory routes', () => {
     }
   });
 
+  it('does not update itself with npm when the app ships it', async () => {
+    process.env.FOXSCHEMA_MANAGED_DRIVERS = 'true';
+    const { reply, sent } = fakeReply();
+    await systemRoute('POST', '/updates/apply').handler({ body: {} } as unknown as AppRequest, reply);
+    expect(sent.status).toBe(403);
+    expect(JSON.stringify(sent.body)).not.toMatch(/npm install/);
+  });
+
   it('lets an admin install, update and remove', async () => {
     for (const path of ['/system/drivers/install', '/system/drivers/update', '/system/drivers/remove']) {
       expect(await guardsAnswer(systemRoute('POST', path).middlewares, caller('admin'))).toBe('passed');

@@ -17,7 +17,7 @@ import {
   type ConnectionAuthMethod,
 } from '@/shared/lib/provider-settings';
 import { fetchSchemaList, testConnection, type ConnectionRef } from "@/shared/api/schemaApi";
-import { driverStatusOf, installDriverFor, useDriverStatus } from '@/shared/lib/driverStatus';
+import { driverStatusOf, installDriverFor, useDialectsNotIncluded, useDriverStatus } from '@/shared/lib/driverStatus';
 import { DriverInstallHints } from '@/shared/components/DriverInstallHints';
 import { useAuthStore } from '@/platform/authStore';
 import { PasswordInput } from '@/shared/components/PasswordInput';
@@ -246,6 +246,7 @@ export const ConnectionModal: React.FC<Props> = ({
   const installing = driver.installing;
   const mayInstallDriver = useAuthStore((s) => s.can('admin.drivers'));
   const canInstallDriver = mayInstallDriver && !driverInfo?.managed;
+  const notIncluded = useDialectsNotIncluded(open && !!driverInfo?.managed);
 
   const [testingState, setTestingState] = useState<{
     status: 'idle' | 'testing' | 'success' | 'failed';
@@ -663,7 +664,9 @@ export const ConnectionModal: React.FC<Props> = ({
                 <label className={labelCls}>Dialect</label>
                 <select data-testid="conn-dialect-select" value={selDialect} onChange={(e) => changeDialect(e.target.value as Dialect)} className={inputCls}>
                   {dialectOptions.map((d) => (
-                    <option key={d.dialect} value={d.dialect}>{d.label}</option>
+                    <option key={d.dialect} value={d.dialect} disabled={notIncluded.has(d.dialect) && d.dialect !== selDialect}>
+{d.label}{notIncluded.has(d.dialect) ? ' (not in this app)' : ''}
+</option>
                   ))}
                 </select>
               </div>
@@ -675,7 +678,9 @@ export const ConnectionModal: React.FC<Props> = ({
               <label className={labelCls}>Provider</label>
               <select data-testid="conn-dialect-select" value={selDialect} onChange={(e) => changeDialect(e.target.value as Dialect)} className={inputCls}>
                 {dialectOptions.map((d) => (
-                  <option key={d.dialect} value={d.dialect}>{d.label}</option>
+                  <option key={d.dialect} value={d.dialect} disabled={notIncluded.has(d.dialect) && d.dialect !== selDialect}>
+{d.label}{notIncluded.has(d.dialect) ? ' (not in this app)' : ''}
+</option>
                 ))}
               </select>
             </div>
@@ -692,7 +697,7 @@ export const ConnectionModal: React.FC<Props> = ({
                 <div className="flex items-center justify-between gap-2">
                   <span className="flex items-center gap-1.5 text-xs font-semibold text-amber-300 min-w-0">
                     <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-                    Driver "{driverInfo.packageName}" is not installed
+                    Driver "{driverInfo.packageName}" is not {driverInfo.managed ? 'in this app' : 'installed'}
                   </span>
                   {canInstallDriver && <button data-testid="conn-install-driver-package"
                     onClick={handleInstall}

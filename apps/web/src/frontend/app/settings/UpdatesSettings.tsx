@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { RefreshCw, CheckCircle2, ArrowUpCircle, Loader2, Download } from 'lucide-react';
 import { checkForUpdates, type UpdateInfo } from '@/shared/api/updatesApi';
-import { runSelfUpdate, toastUpdateCheckResult } from '@/app/shell/updateToast';
+import { MANAGED_UPDATE_NOTE, runSelfUpdate, toastUpdateCheckResult } from '@/app/shell/updateToast';
 import { toast } from '@/platform/toastStore';
 
 /** Current version + check / one-click update controls, in Settings. */
@@ -51,7 +51,7 @@ export const UpdatesSettings: React.FC = () => {
           Current version <span className="font-mono text-slate-200">v{info?.current ?? '—'}</span>
         </p>
         {info?.updateAvailable ? (
-          <p className="mt-0.5 inline-flex items-center gap-1 text-amber-300">
+          <p className="mt-0.5 flex flex-wrap items-center gap-1 text-amber-300">
             <ArrowUpCircle className="w-3.5 h-3.5" /> v{info.latest} available
             {info.url ? (
               <>
@@ -66,6 +66,12 @@ export const UpdatesSettings: React.FC = () => {
                 </a>
               </>
             ) : null}
+            {info.managed && (
+              <span className="text-slate-400" data-testid="updates-managed-note">
+                {' · '}
+                {MANAGED_UPDATE_NOTE}
+              </span>
+            )}
           </p>
         ) : info ? (
           <p className="mt-0.5 inline-flex items-center gap-1 text-emerald-400">
@@ -91,7 +97,7 @@ export const UpdatesSettings: React.FC = () => {
             Update now
           </button>
         )}
-        {info?.updateAvailable && !info.canSelfUpdate && (
+        {info?.updateAvailable && !info.canSelfUpdate && !info.managed && (
           <button
             type="button"
             data-testid="updates-copy-cmd-btn"

@@ -2,6 +2,15 @@ import React from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+vi.mock('@/shared/api/servicesApi', () => ({
+  fetchDriverInventory: vi.fn().mockResolvedValue({
+    managed: true,
+    drivers: [
+      { packageName: 'ibm_db', dialects: ['db2'], installed: false },
+      { packageName: 'pg', dialects: ['postgres'], installed: true },
+    ],
+  }),
+}));
 vi.mock('@/shared/api/schemaApi', () => ({
   checkDriver: vi.fn().mockResolvedValue({ installed: true }),
   fetchSchemaList: vi.fn().mockResolvedValue([]),
@@ -79,6 +88,16 @@ describe('ConnectionModal', () => {
       render(modal());
       fireEvent.click(await screen.findByTestId('conn-install-driver-package'));
       await waitFor(() => expect(installDriver).toHaveBeenCalledWith('redis'));
+    });
+
+    it('does not offer a database whose driver the desktop app leaves out', async () => {
+      vi.mocked(checkDriver).mockResolvedValue({ provider: 'postgres', packageName: 'pg', installed: true, managed: true });
+      render(<ConnectionModal open dialect="postgres" onClose={() => undefined} onSave={() => undefined} />);
+      const option = (dialect: string) =>
+        [...(screen.getByTestId('conn-dialect-select') as HTMLSelectElement).options].find((o) => o.value === dialect)!;
+      await waitFor(() => expect(option('db2').disabled).toBe(true));
+      expect(option('db2').textContent).toContain('not in this app');
+      expect(option('postgres').disabled).toBe(false);
     });
 
     it('offers no Install without the Install drivers permission, and gives the command instead', async () => {

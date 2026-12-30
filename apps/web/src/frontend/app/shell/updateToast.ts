@@ -4,6 +4,8 @@ import { toast } from '@/platform/toastStore';
 
 const DISMISSED_KEY = 'foxschema-update-toast-v';
 const UPGRADE_CMD = 'npm install -g foxschema@latest';
+/** For the desktop app, whose Fox no command can update. */
+export const MANAGED_UPDATE_NOTE = 'It comes with the next version of the desktop app. There is nothing to run.';
 
 function dismissedFor(latest: string): boolean {
   try {
@@ -83,6 +85,19 @@ export async function runSelfUpdate(): Promise<void> {
  */
 export function maybeToastUpdateAvailable(info: UpdateInfo | null, opts?: { force?: boolean }): void {
   if (!info?.updateAvailable || !info.latest) return;
+  if (info.managed) {
+    // Nothing to do about it until the app itself is updated, so only when asked.
+    if (!opts?.force) return;
+    toast({
+      tone: 'info',
+      title: `Fox Schema v${info.latest} is out`,
+      body: MANAGED_UPDATE_NOTE,
+      actionLabel: info.url ? "What's new" : undefined,
+      actionHref: info.url,
+      durationMs: 14_000,
+    });
+    return;
+  }
   if (!opts?.force && dismissedFor(info.latest)) return;
 
   const cmd = info.upgradeCommand || UPGRADE_CMD;

@@ -3,7 +3,7 @@
  * Copyright 2024-2026 Huy Phan <huyplb@gmail.com>
  * SPDX-License-Identifier: Apache-2.0
  */
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { DriverInfo } from '@foxschema/sql';
 import {
   clearDriverLatestCache,
@@ -104,6 +104,17 @@ describe('listDriverInventory', () => {
     expect(pg?.version).toMatch(/^\d+\.\d+/);
     expect(pg?.latest).toBeUndefined();
     expect(pg?.dialects).toEqual(expect.arrayContaining(['postgres', 'cockroachdb']));
+  });
+
+  it('gives no install command when the app ships its drivers', async () => {
+    vi.stubEnv('FOXSCHEMA_MANAGED_DRIVERS', 'true');
+    try {
+      const report = await listDriverInventory();
+      expect(report.managed).toBe(true);
+      expect(report.drivers.filter((row) => row.installCommand || row.error)).toEqual([]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it('coalesces overlapping registry fetches for the same package', async () => {

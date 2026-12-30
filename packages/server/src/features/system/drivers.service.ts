@@ -167,11 +167,10 @@ export async function listDriverInventory(
     );
     latestByPackage = Object.fromEntries(pairs);
   }
+  const drivers = groupDriverInventory(infos, { isBundled: deps.isBundled, latestByPackage });
   return {
-    drivers: groupDriverInventory(infos, {
-      isBundled: deps.isBundled,
-      latestByPackage,
-    }),
+    // Why a driver did not load, and the npm command for it, are for someone who can act on them.
+    drivers: managed ? drivers.map(({ error: _error, installCommand: _command, ...row }) => row) : drivers,
     checkedAt: Date.now(),
     latestChecked: latest,
     ...(managed ? { managed } : {}),

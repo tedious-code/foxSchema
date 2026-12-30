@@ -44,6 +44,21 @@ describe('CLI: migrate command', () => {
     expect(log).toHaveBeenCalledWith(expect.stringContaining('nothing to migrate'));
   });
 
+  it('says what could not be read instead of "already matches"', async () => {
+    stubRefsAndCompare({
+      summary: { added: 0, removed: 0, modified: 0, unchanged: 1 },
+      tables: [],
+      warnings: ['Source — Routines could not be read for mariadb: fn_a.'],
+    });
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    await runMigrate({ source: 'demo_c', target: 'demo_d' });
+
+    expect(error).toHaveBeenCalledWith(expect.stringContaining('fn_a'));
+    expect(log).not.toHaveBeenCalledWith(expect.stringContaining('already matches'));
+  });
+
   it('prints dry-run SQL (default, no --execute) and does not execute', async () => {
     stubRefsAndCompare(ONE_ADDED);
     vi.spyOn(engine.sqlGenerator, 'generateMigrationSql').mockReturnValue('CREATE TABLE users (id INT PRIMARY KEY);');

@@ -4,6 +4,7 @@ import Spinner from 'ink-spinner';
 import SelectInput from 'ink-select-input';
 import { useCompare } from '../data/useCompare';
 import { buildMigrationPlan } from '../data/useMigrate';
+import { CompareWarnings } from '../components/CompareWarnings';
 import { KeyHints } from '../components/KeyHints';
 import type { ConnRef } from '../types';
 
@@ -41,8 +42,13 @@ export function MigrateConfirmScreen({ source, target, onConfirm, onCancel }: Pr
   const changed = allTables.filter((t) => t.status !== 'UNCHANGED');
   if (changed.length === 0) {
     return (
-      <Box paddingX={1}>
-        <Text color="green">✔ Target already matches source — nothing to migrate.</Text>
+      <Box paddingX={1} flexDirection="column">
+        <CompareWarnings warnings={state.data.warnings} />
+        {state.data.warnings ? (
+          <Text color="yellow">Nothing to migrate in what could be read.</Text>
+        ) : (
+          <Text color="green">✔ Target already matches source — nothing to migrate.</Text>
+        )}
       </Box>
     );
   }
@@ -59,6 +65,7 @@ export function MigrateConfirmScreen({ source, target, onConfirm, onCancel }: Pr
       <Text bold>
         Migrate {source.label} → {target.label} — {steps.length} change(s)
       </Text>
+      <CompareWarnings warnings={state.data.warnings} />
       <Box marginY={1} flexDirection="column">
         <Text dimColor>{sql}</Text>
       </Box>

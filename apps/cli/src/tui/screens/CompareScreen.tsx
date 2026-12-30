@@ -5,6 +5,7 @@ import SelectInput from 'ink-select-input';
 import type { TableDiff } from '@foxschema/db';
 import { useCompare } from '../data/useCompare';
 import { TYPE_LABEL, groupByType, sortSections, sortByStatusThenName } from '../../format/diffPresentation';
+import { CompareWarnings } from '../components/CompareWarnings';
 import { SummaryBox } from '../components/SummaryBox';
 import { StatusBadge } from '../components/StatusBadge';
 import { KeyHints } from '../components/KeyHints';
@@ -71,8 +72,13 @@ export function CompareScreen({ source, target, onSelectDiff, onMigrate }: Props
       <Box marginY={1}>
         <SummaryBox added={added} removed={removed} modified={modified} unchanged={unchanged} />
       </Box>
+      <CompareWarnings warnings={state.data.warnings} />
       {!drift ? (
-        <Text color="green">✔ Schemas are identical.</Text>
+        state.data.warnings ? (
+          <Text color="yellow">No differences in what could be read.</Text>
+        ) : (
+          <Text color="green">✔ Schemas are identical.</Text>
+        )
       ) : (
         <SelectInput
           items={items}

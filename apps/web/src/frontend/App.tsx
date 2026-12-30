@@ -105,7 +105,8 @@ const Workspace: React.FC = () => {
       {warnings.length > 0 && (
         <div data-testid="warning-banner" className="bg-amber-950/50 border-y border-amber-500/20 px-6 py-2.5 flex items-start gap-2.5 text-xs text-amber-300 font-medium animate-slide-down">
           <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
-          <div className="flex flex-col gap-0.5 flex-1">
+          {/* Names every object that could not be read, which can be hundreds. */}
+          <div className="flex flex-col gap-0.5 flex-1 max-h-32 overflow-y-auto">
             {warnings.map((w, i) => (
               <span key={i}>{w}</span>
             ))}

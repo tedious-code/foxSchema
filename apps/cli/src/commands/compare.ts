@@ -136,13 +136,15 @@ export async function runCompare(opts: CompareOptions): Promise<void> {
   });
   const { added, removed, modified, unchanged } = result.summary;
   const drift = added + removed + modified > 0;
+  // stderr: --json and --ddl are piped, and their stdout must stay one document.
+  for (const warning of result.warnings ?? []) console.error(chalk.yellow(`⚠ ${warning}`));
 
   if (opts.json) {
     console.log(JSON.stringify(result, null, 2));
   } else if (opts.ddl) {
     const changed = filterIndexDiffs(result.tables, !!opts.includeIndexes).filter((t: TableDiff) => t.status !== 'UNCHANGED');
     if (changed.length === 0) {
-      console.log(chalk.dim('-- schemas are identical; no migration needed'));
+      console.log(chalk.dim(result.warnings ? '-- no differences in what could be read' : '-- schemas are identical; no migration needed'));
     } else {
       console.log(sqlGenerator.generateMigrationSql(changed, tgt.dialect, mapping, result.tables));
     }
@@ -157,7 +159,7 @@ export async function runCompare(opts: CompareOptions): Promise<void> {
 
     if (!drift) {
       console.log();
-      console.log(chalk.green('✔ Schemas are identical.'));
+      console.log(result.warnings ? chalk.yellow('No differences in what could be read.') : chalk.green('✔ Schemas are identical.'));
     } else {
       renderTreeView(result.tables);
     }

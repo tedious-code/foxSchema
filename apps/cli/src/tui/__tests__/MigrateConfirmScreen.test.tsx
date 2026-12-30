@@ -48,6 +48,17 @@ describe('MigrateConfirmScreen', () => {
     await vi.waitFor(() => expect(lastFrame()).toContain('nothing to migrate'));
   });
 
+  it('shows what could not be read instead of "already matches"', async () => {
+    stubCompare({
+      summary: { added: 0, removed: 0, modified: 0, unchanged: 1 },
+      tables: [],
+      warnings: ['Source — Routines could not be read for mariadb: fn_a.'],
+    });
+    const { lastFrame } = render(<MigrateConfirmScreen source={source} target={target} onConfirm={() => {}} onCancel={() => {}} />);
+    await vi.waitFor(() => expect(lastFrame()).toContain('fn_a'));
+    expect(lastFrame()).not.toContain('already matches');
+  });
+
   it('calls onConfirm(false) for "stop on first failure" (the pre-selected default)', async () => {
     stubOnePlan();
     const onConfirm = vi.fn();

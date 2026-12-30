@@ -60,9 +60,10 @@ export async function runMigrate(opts: MigrateOptions): Promise<void> {
     source: src.dialect,
     target: tgt.dialect,
   });
+  for (const warning of result.warnings ?? []) console.error(chalk.yellow(`⚠ ${warning}`));
   const changed = filterIndexDiffs(result.tables, !!opts.includeIndexes).filter((d: TableDiff) => d.status !== 'UNCHANGED');
   if (changed.length === 0) {
-    console.log(chalk.green('✔ Target already matches source — nothing to migrate.'));
+    console.log(result.warnings ? chalk.yellow('Nothing to migrate in what could be read.') : chalk.green('✔ Target already matches source — nothing to migrate.'));
     return;
   }
 

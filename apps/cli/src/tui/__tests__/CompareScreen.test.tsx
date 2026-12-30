@@ -50,6 +50,17 @@ describe('CompareScreen', () => {
     await vi.waitFor(() => expect(lastFrame()).toContain('identical'));
   });
 
+  it('shows what could not be read instead of "identical"', async () => {
+    stubCompare({
+      summary: { added: 0, removed: 0, modified: 0, unchanged: 1 },
+      tables: [],
+      warnings: ['Source — Routines could not be read for mariadb: fn_a.'],
+    });
+    const { lastFrame } = render(<CompareScreen source={source} target={target} onSelectDiff={() => {}} onMigrate={() => {}} />);
+    await vi.waitFor(() => expect(lastFrame()).toContain('fn_a'));
+    expect(lastFrame()).not.toContain('identical');
+  });
+
   it('shows an error when the compare call rejects', async () => {
     vi.spyOn(engine, 'loadScopedTables').mockRejectedValueOnce(new Error('connection refused'));
     const { lastFrame } = render(<CompareScreen source={source} target={target} onSelectDiff={() => {}} onMigrate={() => {}} />);

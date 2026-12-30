@@ -15,14 +15,14 @@
  * an administrator invites them.
  */
 import React, { useEffect, useState } from 'react';
-import { Loader2, RefreshCw } from 'lucide-react';
+import { Loader2 } from 'lucide-react';
 import { useAuthStore } from '@/platform/authStore';
-import { apiAnnounceSetupCode } from '@/shared/api/authApi';
 import { Brand } from '@/shared/components/Brand';
 import { PasswordInput } from '@/shared/components/PasswordInput';
 import { SsoButtons } from './SsoButtons';
 import { ClerkRedirect, ClerkSignIn } from './ClerkSignIn';
 import { AuthError } from './AuthError';
+import { SetupCodeHelp } from './SetupCodeHelp';
 import { NewPasswordFields, NewsOptIn, newPasswordError, useCapsLock, CapsLockHint } from './NewPasswordFields';
 import { ForgotPasswordView, RedeemCodeView } from './PasswordRecovery';
 import { authInputCls, authLabelCls, authLinkCls, authSubmitCls } from './authStyles';
@@ -84,7 +84,7 @@ function linkCodeOnce(): string {
   return pendingLinkCode;
 }
 
-type View = 'signin' | 'signup' | 'forgot' | 'code' | 'link';
+type View = 'signin' | 'signup' | 'forgot' | 'code' | 'link' | 'takeover';
 
 const TITLES: Record<View | 'setup' | 'due' | 'signedOut', { title: string; subtitle: string }> = {
   setup: {
@@ -98,6 +98,10 @@ const TITLES: Record<View | 'setup' | 'due' | 'signedOut', { title: string; subt
   },
   signin: { title: 'Sign in to your workspace', subtitle: 'Welcome back.' },
   signup: { title: 'Create your account', subtitle: 'Sign up with your email and password.' },
+  takeover: {
+    title: 'Take over this install',
+    subtitle: 'For whoever runs this server. The account someone created here becomes yours, and they are signed out.',
+  },
   signedOut: { title: 'You are signed out', subtitle: '' },
   forgot: { title: 'Forgot your password?', subtitle: '' },
   code: { title: 'Use your code', subtitle: '' },
@@ -207,6 +211,8 @@ export const AuthPage: React.FC = () => {
                 setPendingSsoLink(null);
               }}
             />
+          ) : view === 'takeover' ? (
+            <FirstAccountForm takeover onBack={() => go('signin')} />
           ) : view === 'signup' ? (
             <SignUpForm email={email} onEmail={setEmail} onSignIn={() => go('signin')} />
           ) : view === 'forgot' ? (
@@ -231,6 +237,7 @@ export const AuthPage: React.FC = () => {
               onForgot={() => go('forgot')}
               onHaveCode={() => go('code')}
               onSignUp={() => go('signup')}
+              onTakeOver={() => go('takeover')}
               notice={ssoError || notice}
             />
           )}
@@ -246,10 +253,11 @@ const SignInForm: React.FC<{
   onForgot: () => void;
   onHaveCode: () => void;
   onSignUp: () => void;
+  onTakeOver: () => void;
   /** Why the person is back here, e.g. a link that ran out or an SSO sign-in that failed. */
   notice: string | null;
-}> = ({ email, onEmail, onForgot, onHaveCode, onSignUp, notice }) => {
-  const { login, error, busy, selfRegistration } = useAuthStore();
+}> = ({ email, onEmail, onForgot, onHaveCode, onSignUp, onTakeOver, notice }) => {
+  const { login, error, busy, selfRegistration, serverUnconfirmed } = useAuthStore();
   const [password, setPassword] = useState('');
   const caps = useCapsLock();
   const demo = useAuthStore((s) => s.demo);
@@ -327,6 +335,11 @@ const SignInForm: React.FC<{
           </button>
         ) : (
           <span>No account? Ask your administrator to invite you.</span>
+        )}
+        {serverUnconfirmed && (
+          <button type="button" onClick={onTakeOver} className={authLinkCls} data-testid="auth-takeover-link">
+            Is this your server? Use its setup code
+          </button>
         )}
       </div>
     </form>
@@ -409,8 +422,12 @@ const SignUpForm: React.FC<{
 /**
  * Sign up, the first time: the install's administrator account. Also what a
  * launch session's "Create your account" opens, in the workspace.
+ *
+ * It asks for the setup code only when it must be known now: data is here
+ * already, or (`takeover`) someone else created the first account. Otherwise
+ * the code can wait for Preferences.
  */
-export const FirstAccountForm: React.FC = () => {
+export const FirstAccountForm: React.FC<{ takeover?: boolean; onBack?: () => void }> = ({ takeover = false, onBack }) => {
   const { setup, setupState, error, busy } = useAuthStore();
   const boundEmail = setupState?.setupEmail ?? null;
   const [email, setEmail] = useState(boundEmail ?? '');
@@ -419,29 +436,15 @@ export const FirstAccountForm: React.FC = () => {
   const [code, setCode] = useState('');
   const [attempted, setAttempted] = useState(false);
   const [news, setNews] = useState(false);
-  const [announcing, setAnnouncing] = useState(false);
-  const [announceNote, setAnnounceNote] = useState<string | null>(null);
+  const needsCode = takeover || setupState?.setupCodeRequired === true;
   const accountEmail = boundEmail ?? email.trim();
   const problem = newPasswordError(password, confirm, accountEmail);
-
-  const announceCode = async () => {
-    setAnnouncing(true);
-    setAnnounceNote(null);
-    try {
-      await apiAnnounceSetupCode(false);
-      setAnnounceNote('The setup code was printed to the Fox server terminal log.');
-    } catch (err: unknown) {
-      setAnnounceNote(err instanceof Error ? err.message : 'Could not print the setup code.');
-    } finally {
-      setAnnouncing(false);
-    }
-  };
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     setAttempted(true);
     if (problem) return;
-    void setup(accountEmail, password, setupState?.setupCodeRequired ? code.trim() : undefined, news);
+    void setup(accountEmail, password, needsCode ? code.trim() : undefined, news);
   };
 
   return (
@@ -472,51 +475,32 @@ export const FirstAccountForm: React.FC = () => {
         showMismatch={attempted}
       />
 
-      {setupState?.setupCodeRequired && (
+      {needsCode && (
         <div className="flex flex-col gap-1.5">
-          <div className="flex items-baseline justify-between gap-2">
-            <label htmlFor="auth-setup-code" className={authLabelCls}>
-              Setup code
-            </label>
-            <button
-              type="button"
-              data-testid="auth-setup-code-announce"
-              disabled={announcing}
-              onClick={() => void announceCode()}
-              className={`${authLinkCls} inline-flex items-center gap-1 disabled:opacity-50`}
-            >
-              <RefreshCw className={`w-3 h-3 ${announcing ? 'animate-spin' : ''}`} />
-              Re-print code in server log
-            </button>
-          </div>
-          <input data-testid="auth-setup-code"
+          <label htmlFor="auth-setup-code" className={authLabelCls}>
+            Setup code
+          </label>
+          <PasswordInput
+            data-testid="auth-setup-code"
             id="auth-setup-code"
             required
             value={code}
             onChange={(e) => setCode(e.target.value)}
-            placeholder="ABCD-EFGH"
-            autoComplete="one-time-code"
+            autoComplete="off"
             spellCheck={false}
-            className={`${authInputCls} font-mono uppercase`}
+            className={`w-full ${authInputCls} font-mono`}
           />
-          <div className="rounded-md border border-slate-800 bg-slate-950/60 px-2.5 py-2 text-[11px] text-slate-400 space-y-1">
-            <p>
-              <strong className="text-slate-300">What is this?</strong> A first-run security code derived from your
-              install&apos;s encryption key that verifies you have access to the machine or container running Fox Schema
-              before claiming the administrator account.
-            </p>
-            <p>
-              <strong className="text-slate-300">Where to find it:</strong> Look in your Fox server terminal or
-              container logs for <code className="text-slate-300">First-run setup: enter code XXXX-XXXX</code> (or paste
-              your <code className="text-slate-300">APP_ENCRYPTION_KEY</code> directly).
-            </p>
+          <div className="rounded-md border border-slate-800 bg-slate-950/60 px-2.5 py-2">
+            <SetupCodeHelp />
           </div>
-          {announceNote && (
-            <p data-testid="auth-setup-code-note" className="text-[11px] text-cyan-300">
-              {announceNote}
-            </p>
-          )}
         </div>
+      )}
+
+      {!needsCode && setupState?.confirmLater && (
+        <p data-testid="auth-setup-confirm-later" className="text-xs text-slate-400">
+          Next, you confirm in Preferences that this server is yours. Until then the account can look around but not
+          save anything.
+        </p>
       )}
 
       <NewsOptIn checked={news} onChange={setNews} />
@@ -525,8 +509,14 @@ export const FirstAccountForm: React.FC = () => {
 
       <button data-testid="auth-setup-submit" type="submit" disabled={busy || (attempted && !!problem)} className={authSubmitCls}>
         {busy && <Loader2 className="w-4 h-4 animate-spin" />}
-        Create account
+        {takeover ? 'Take over this install' : 'Create account'}
       </button>
+
+      {onBack && (
+        <button type="button" onClick={onBack} className={authLinkCls} data-testid="auth-takeover-back">
+          Back to sign in
+        </button>
+      )}
     </form>
   );
 };

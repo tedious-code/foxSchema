@@ -28,3 +28,4 @@ export * from './workflow-constants';
 export * from './ui-bundle';
 export * from './drift';
 export * from './assistant';
+export * from './setup-code-command';

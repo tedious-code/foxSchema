@@ -710,7 +710,7 @@ const AREAS = [
 
 const FEATURES = [
   { id: 'platform.auth', area: 'platform', name: 'Sign-in & accounts',
-    subs: ['Password sign-in', 'Register', 'First-run setup code', 'Launch session', 'Email verification', 'Forgot / reset password', 'Clerk sign-in page: Google, GitHub, Microsoft, email', 'Own SSO apps (Enterprise)', 'Sign out other sessions', 'Onboarding wizard'],
+    subs: ['Password sign-in', 'Register', 'First-run setup code, entered later in Preferences', 'Launch session', 'Email verification', 'Forgot / reset password', 'Clerk sign-in page: Google, GitHub, Microsoft, email', 'Own SSO apps (Enterprise)', 'Sign out other sessions', 'Onboarding wizard'],
     ui: 'Sign-in page, account banners', api: '/api/auth (23), /api/signup (3)',
     code: 'server auth, users, platform/identity · web auth', perms: 'public routes',
     tables: 'users, sessions, auth_codes, user_preferences, email_signups, user_identities', tests: 'server 9 · web 3 · e2e auth-recovery, smoke' },

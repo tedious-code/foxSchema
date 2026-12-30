@@ -6,7 +6,7 @@
  * Preferences: appearance, app database, updates, and security.
  * Rail workspace by default; Profile can still open the same panel as a modal.
  */
-import React, { useEffect, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   X,
@@ -16,6 +16,7 @@ import {
   Palette,
   Type,
   RotateCcw,
+  ShieldAlert,
   ShieldCheck,
   Database,
   ArrowUpCircle,
@@ -32,9 +33,13 @@ import {
   type AccentId,
   type ThemePreset,
 } from '@/platform/uiStore';
-import { fetchAppInfo, type AppInfo } from '@/features/auth';
+import { useAuthStore } from '@/platform/authStore';
+import { fetchAppInfo, loadConfirmServer, type AppInfo } from '@/features/auth';
 import { EmailSettings } from './EmailSettings';
 import { UpdatesSettings } from './UpdatesSettings';
+
+// Only the first account of a server set up from another machine sees this.
+const ConfirmServer = lazy(loadConfirmServer);
 
 interface Props {
   open?: boolean;
@@ -95,6 +100,13 @@ export const SettingsPanel: React.FC<Props> = ({ open = true, onClose, embedded 
   const presetActive = (p: ThemePreset) => themeMode === p.mode && tone === p.tone && accent === p.accent;
   const [info, setInfo] = useState<AppInfo | null>(null);
   const [tab, setTab] = useState<SettingsTab>('appearance');
+  const unconfirmed = useAuthStore((s) => s.user?.serverUnconfirmed === true);
+  const confirmAsked = useAuthStore((s) => s.confirmServerAsked);
+
+  // The banner's button lands on the section, also when Preferences is open on another tab.
+  useEffect(() => {
+    if (confirmAsked > 0) setTab('security');
+  }, [confirmAsked]);
 
   useEffect(() => {
     if (!embedded && !open) return;
@@ -318,6 +330,15 @@ export const SettingsPanel: React.FC<Props> = ({ open = true, onClose, embedded 
           <Section icon={<ArrowUpCircle className="w-3 h-3" />} title="Updates">
             <UpdatesSettings />
           </Section>
+        )}
+        {tab === 'security' && unconfirmed && (
+          <div className="mb-6">
+            <Section icon={<ShieldAlert className="w-3 h-3" />} title="Confirm this server">
+              <Suspense fallback={<p className="text-xs text-slate-500">Loading…</p>}>
+                <ConfirmServer />
+              </Suspense>
+            </Section>
+          </div>
         )}
         {tab === 'security' && (
           <Section icon={<ShieldCheck className="w-3 h-3" />} title="Security">

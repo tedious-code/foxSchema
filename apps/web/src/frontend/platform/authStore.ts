@@ -5,6 +5,7 @@
  */
 import { create } from 'zustand';
 import {
+  apiConfirmServer,
   apiLaunch,
   apiLogin,
   apiLogout,
@@ -46,6 +47,10 @@ interface AuthState {
   signInPage: 'clerk' | null;
   /** Whether email & password self-registration is enabled by an admin. */
   selfRegistration: boolean;
+  /** An account exists but the setup code was never entered: the sign-in page offers the owner a way in. */
+  serverUnconfirmed: boolean;
+  /** Counts the clicks on "Confirm this server", so Preferences shows that section even when already open. */
+  confirmServerAsked: number;
   /**
    * Fox was just opened with no one signed in, so the sign-in page may open by
    * itself. Not after signing out: Clerk would sign the person straight back in.
@@ -65,6 +70,8 @@ interface AuthState {
   login: (email: string, password: string) => Promise<void>;
   register: (email: string, password: string, news?: boolean) => Promise<void>;
   setup: (email: string, password: string, code?: string, subscribe?: boolean) => Promise<void>;
+  /** Enter the setup code while signed in; the problem to show, or null when the server is confirmed. */
+  confirmServer: (code: string) => Promise<string | null>;
   /** Set a password with a reset or invite code, and sign in. */
   redeem: (code: string, password: string, subscribe?: boolean) => Promise<boolean>;
   logout: () => Promise<void>;
@@ -181,6 +188,17 @@ onWorkspaceUnavailable(() => {
 
 const SIGNED_OUT = { launch: false, registration: null, emailVerification: null } as const;
 
+/** Ask, a little later, whether the first verification code went out: the server sends it after answering. */
+function checkCodeSent(userId: string): void {
+  setTimeout(() => {
+    void apiSession().then((session) => {
+      if (session?.emailVerification && useAuthStore.getState().user?.id === userId) {
+        useAuthStore.setState({ emailVerification: session.emailVerification });
+      }
+    });
+  }, CODE_SENT_CHECK_MS);
+}
+
 /** The startup read in flight, so a second `init()` joins it instead of asking again. */
 let initRun: Promise<void> | null = null;
 
@@ -193,6 +211,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   demo: null,
   signInPage: null,
   selfRegistration: false,
+  serverUnconfirmed: false,
+  confirmServerAsked: 0,
   openSignInPage: false,
   ...SIGNED_OUT,
   registerDialogOpen: false,
@@ -223,6 +243,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         demo: setupState.demo ?? null,
         signInPage,
         selfRegistration: setupState.selfRegistration === true,
+        serverUnconfirmed: setupState.serverUnconfirmed === true,
         // A demo's sign-in page shows the login to use, so it stays on screen.
         openSignInPage: start.status === 'anon' && !!signInPage && !setupState.demo?.on && !notKept,
         ...(notKept ? { error: SESSION_NOT_KEPT } : {}),
@@ -288,7 +309,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     try {
       const user = await apiSetup(email, password, code, subscribe);
       if (reloadForNewUser(user)) return;
-      // The new account is asked to verify its email; the code is on its way.
+      // The new account is asked to verify its email; the code is on its way,
+      // unless the server has to be confirmed first.
       set({
         user,
         setupState: null,
@@ -296,19 +318,26 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         busy: false,
         launch: false,
         registration: null,
-        emailVerification: { verified: false },
+        emailVerification: user.serverUnconfirmed ? null : { verified: false },
+        serverUnconfirmed: user.serverUnconfirmed === true,
       });
-      // Whether the code went out: the server sends it after answering.
-      setTimeout(() => {
-        void apiSession().then((session) => {
-          if (session?.emailVerification && get().user?.id === user.id) set({ emailVerification: session.emailVerification });
-        });
-      }, CODE_SENT_CHECK_MS);
+      if (!user.serverUnconfirmed) checkCodeSent(user.id);
     } catch (e: unknown) {
       set({
         error: e instanceof Error ? e.message : 'Setup failed',
         busy: false,
       });
+    }
+  },
+
+  confirmServer: async (code) => {
+    try {
+      const user = await apiConfirmServer(code);
+      set({ user, serverUnconfirmed: false, emailVerification: { verified: false } });
+      checkCodeSent(user.id);
+      return null;
+    } catch (e: unknown) {
+      return e instanceof Error ? e.message : 'Could not confirm this server';
     }
   },
 
@@ -336,7 +365,12 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       error: null,
       ...SIGNED_OUT,
       ...(setupState
-        ? { demo: setupState.demo ?? null, signInPage, selfRegistration: setupState.selfRegistration === true }
+        ? {
+            demo: setupState.demo ?? null,
+            signInPage,
+            selfRegistration: setupState.selfRegistration === true,
+            serverUnconfirmed: setupState.serverUnconfirmed === true,
+          }
         : {}),
       ...(setupState?.setupRequired ? { setupState, status: 'setup' } : { status: 'anon' }),
       openSignInPage: !!signInPage && !setupState?.setupRequired && !setupState?.demo?.on,

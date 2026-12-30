@@ -6,9 +6,12 @@
  * First-run setup and account creation over HTTP, on a real listener.
  *
  * Setup makes whoever completes it the admin, so the protection is the point:
- * from anywhere but this machine it needs the code printed in the server log,
- * a proxy header never makes a request look local, it runs once, and after it
- * only an admin can let anyone else in.
+ * from anywhere but this machine a full account needs the code printed in the
+ * server log, a proxy header never makes a request look local, it runs once,
+ * and after it only an admin can let anyone else in. What an account made
+ * without the code may do is `confirm-server.routes.test.ts`.
+ *
+ * Here the CLI has already made the local account, so the code comes first.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
@@ -17,6 +20,7 @@ import { request as httpRequest } from 'node:http';
 process.env.APP_DB_PATH = ':memory:';
 process.env.APP_ENCRYPTION_KEY ||= '0'.repeat(64);
 
+import { AuthModule } from '../../platform/identity/auth.service';
 import { setupCode } from '../../platform/identity/setup-code';
 
 let app: FastifyInstance;
@@ -93,6 +97,7 @@ beforeAll(async () => {
   app = await createFastifyApp({});
   await app.listen({ port: 0, host: '127.0.0.1' });
   base = `http://127.0.0.1:${(app.server.address() as { port: number }).port}/api`;
+  await new AuthModule().ownerAccount();
 }, 120_000);
 
 afterAll(async () => {

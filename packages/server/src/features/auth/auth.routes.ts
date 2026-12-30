@@ -87,24 +87,30 @@ export function createAuthRoutes(
 
   /**
    * What the app needs before anyone signs in, read once at startup: whether
-   * first-run setup is open and this caller needs the setup code, and whether
-   * the install is a demo (with, only then, the admin's sign-in hint).
+   * first-run setup is open, whether this caller needs the setup code for it
+   * now (data is here already) or can confirm the server afterwards, and
+   * whether the install is a demo (with, only then, the admin's sign-in hint).
    */
   router.get('/setup', async (req: AppRequest, res: FastifyReply) => {
-    const [state, demoView, signInPage, selfReg] = await Promise.all([
+    const [{ hasExistingData, ...state }, unconfirmed, demoView, signInPage, selfReg] = await Promise.all([
       auth.setupState(),
+      auth.serverUnconfirmed(),
       demo.publicView(),
       settings.publicUrl().then(({ url }) => settings.signInPage(installOrigin(req, url))),
       settings.selfRegistration(),
     ]);
-    const codeRequired = state.setupRequired && !isDirectLocalRequest(req);
-    if (codeRequired) announceSetupCode();
+    const unproven = state.setupRequired && !isDirectLocalRequest(req);
+    if (unproven || unconfirmed) announceSetupCode();
     res.send({
       ...state,
-      setupCodeRequired: codeRequired,
+      setupCodeRequired: unproven && hasExistingData,
+      // This browser may create the account now and enter the code later.
+      confirmLater: unproven && !hasExistingData,
+      serverUnconfirmed: !state.setupRequired && unconfirmed,
       demo: demoView,
-      signInPage,
-      selfRegistration: selfReg.enabled,
+      // Neither lets anyone in before the server is confirmed.
+      signInPage: unconfirmed ? null : signInPage,
+      selfRegistration: selfReg.enabled && !unconfirmed,
     });
   });
 
@@ -116,21 +122,27 @@ export function createAuthRoutes(
       subscribe?: unknown;
     };
     const state = await auth.setupState();
-    if (!state.setupRequired) {
+    const typedCode = typeof code === 'string' && code.trim() !== '';
+    // Someone else got to an unconfirmed server first: its owner, who has the
+    // code, runs setup again and takes that account over.
+    const takeover = !state.setupRequired && typedCode && (await auth.serverUnconfirmed());
+    if (!state.setupRequired && !takeover) {
       sendError(res, 'conflict', 'Setup is already complete. Sign in instead.');
       return;
     }
     // Someone who came in by launch link already proved they run the install.
     const launched = (await auth.resolveSession(readCookie(req, SESSION_COOKIE)))?.launch === true;
-    if (!launched && !isDirectLocalRequest(req) && !setupCodeMatches(code)) {
+    const proven = setupCodeMatches(code) || (!takeover && (launched || isDirectLocalRequest(req)));
+    if (!proven && (typedCode || state.hasExistingData)) {
       announceSetupCode();
-      sendError(res, 'forbidden', 'Enter the setup code printed in the Fox server log.');
+      sendError(res, 'forbidden', typedCode ? WRONG_SETUP_CODE : SETUP_CODE_NEEDED);
       return;
     }
     try {
-      const { user, token } = await auth.completeSetup(email ?? '', password ?? '');
-      resetSetupCode();
-      announced = false;
+      const { user, token } = takeover
+        ? await auth.takeOverUnconfirmed(email ?? '', password ?? '')
+        : await auth.completeSetup(email ?? '', password ?? '', { confirmed: proven });
+      if (proven) forgetSetupCode();
       setSessionCookie(res, token);
       res.send({ user });
       subscribeIfAsked(subscribe, user.email);
@@ -143,16 +155,39 @@ export function createAuthRoutes(
           );
         });
       }
-      // After the reply: the account exists whether or not the mail goes out,
-      // and the app offers to send the code again.
-      sendVerificationCode(user).catch((error: unknown) => {
-        getLogger().warn(
-          `Could not send the email-verification code: ${error instanceof Error ? error.message : String(error)}`
-        );
-      });
+      // Not for an unconfirmed server: whoever this is could have Fox mail anyone.
+      if (proven) sendFirstVerification(user);
     } catch (error: unknown) {
       sendError(res, 'invalid_input', error instanceof Error ? error.message : 'Setup failed');
     }
+  });
+
+  /**
+   * Preferences → Security → Confirm this server: the first account was made
+   * from another machine without the code, and stays limited until it is
+   * entered here. The answer never says what the code is.
+   */
+  router.post('/setup/confirm', signInLimiter, async (req: AppRequest, res: FastifyReply) => {
+    const user = await auth.getUserByToken(readCookie(req, SESSION_COOKIE));
+    if (!user) {
+      sendError(res, 'unauthenticated', 'Sign in first, then confirm this server.');
+      return;
+    }
+    if (!user.serverUnconfirmed) {
+      sendError(res, 'conflict', 'This server is already confirmed.');
+      return;
+    }
+    const { code } = (req.body ?? {}) as { code?: unknown };
+    if (!setupCodeMatches(code)) {
+      announceSetupCode();
+      sendError(res, 'forbidden', WRONG_SETUP_CODE);
+      return;
+    }
+    await auth.confirmServer();
+    forgetSetupCode();
+    const confirmed = await auth.activeAccount(user.id);
+    res.send({ user: confirmed });
+    if (confirmed) sendFirstVerification(confirmed);
   });
 
   /**
@@ -163,8 +198,7 @@ export function createAuthRoutes(
    * Never returns the code in the HTTP body.
    */
   router.post('/setup/code-announce', signInLimiter, async (req: AppRequest, res: FastifyReply) => {
-    const state = await auth.setupState();
-    if (!state.setupRequired) {
+    if (!(await auth.setupState()).setupRequired && !(await auth.serverUnconfirmed())) {
       sendError(res, 'conflict', 'Setup is already complete. Sign in instead.');
       return;
     }
@@ -195,6 +229,17 @@ export function createAuthRoutes(
     const delivery = await mailer.sendVerification(await auth.issueVerifyCode(user.id));
     codeSentTo.add(user.id);
     return delivery;
+  };
+  /**
+   * The new account's first code, after the reply: the account exists whether
+   * or not the mail goes out, and the app offers to send the code again.
+   */
+  const sendFirstVerification = (user: AuthUser): void => {
+    sendVerificationCode(user).catch((error: unknown) => {
+      getLogger().warn(
+        `Could not send the email-verification code: ${error instanceof Error ? error.message : String(error)}`
+      );
+    });
   };
   /** `sent`: a code is on its way. `off`: this install has no way to send one. */
   const verificationMail = async (userId: string): Promise<'sent' | 'not_sent' | 'off'> =>
@@ -236,6 +281,10 @@ export function createAuthRoutes(
     // visitor could mail its address over and over.
     if (!session.user.permissions.includes('account.self')) {
       sendError(res, 'forbidden', READ_ONLY_ACCOUNT);
+      return;
+    }
+    if (session.user.serverUnconfirmed) {
+      sendError(res, 'forbidden', 'Confirm this server first, under Preferences → Security.');
       return;
     }
     if ((await auth.emailVerification(session.user.id)).verified) {
@@ -358,7 +407,7 @@ export function createAuthRoutes(
     const session = await auth.resolveSession(readCookie(req, SESSION_COOKIE));
     if (session) {
       const { user, launch } = session;
-      const verification = launch ? null : await auth.emailVerification(user.id);
+      const verification = launch || user.serverUnconfirmed ? null : await auth.emailVerification(user.id);
       // A workspace the browser remembers but the account left: answer with
       // the default one, so the app can boot and switch.
       const { workspace, permissions } = await auth
@@ -386,14 +435,28 @@ export function createAuthRoutes(
   return router;
 }
 
+const WRONG_SETUP_CODE =
+  'That setup code is not right. It has 8 characters, only 0-9 and A-F, like 1A2B-3C4D. ' +
+  'You can also paste the whole APP_ENCRYPTION_KEY.';
+const SETUP_CODE_NEEDED =
+  'This install already has connections and history, so it needs the setup code first. ' +
+  'It is in the Fox server log, or paste APP_ENCRYPTION_KEY.';
+
 let announced = false;
+
+/** The code did its job: the next one is new, and is printed when it is asked for. */
+function forgetSetupCode(): void {
+  resetSetupCode();
+  announced = false;
+}
 
 /** Print the setup code to the server log, once (or again when `force` is true). */
 function announceSetupCode(force = false): void {
   if (announced && !force) return;
   announced = true;
   getLogger().warn(
-    `First-run setup: enter code ${setupCode()} on the sign-in screen to create the admin account ` +
-      '(derived from your install encryption key; only needed when setting up from another machine).'
+    `First-run setup: enter code ${setupCode()} to confirm that you run this server: in Fox, under ` +
+      'Preferences > Security, or on the sign-in screen if it asks. It is derived from your encryption key, and ' +
+      'only needed when you set Fox up from another machine.'
   );
 }

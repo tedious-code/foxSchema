@@ -3,21 +3,25 @@
  * Copyright 2024-2026 Huy Phan <huyplb@gmail.com>
  * SPDX-License-Identifier: Apache-2.0
  *
- * The two account reminders in the workspace.
+ * The account reminders in the workspace.
  *
  * - Create your account: the owner came in through a `foxschema open` launch
  *   link and has no account yet. Says how long until one is required; the
  *   button (and the profile menu) opens the form first-run setup uses.
  *   Dismissing hides it until the page is reloaded. When the time is up the
  *   form takes the whole screen.
+ * - Confirm this server: the account was created from another machine without
+ *   the setup code, so it is limited. Opens Preferences → Security, which says
+ *   how to find the code.
  * - Verify your email: the account was asked to prove its address. A code is
  *   emailed when the account is created, if it can be; entering it ends the
  *   reminder. It says a code was sent only when the server says one was.
  */
 import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Loader2, MailCheck, UserPlus, X } from 'lucide-react';
+import { Loader2, MailCheck, ShieldAlert, UserPlus, X } from 'lucide-react';
 import { useAuthStore } from '@/platform/authStore';
+import { useUiStore } from '@/platform/uiStore';
 import { FirstAccountForm } from './AuthPage';
 import { authInputCls } from './authStyles';
 
@@ -37,8 +41,10 @@ export const AccountBanners: React.FC = () => {
   const launch = useAuthStore((s) => s.launch);
   const registration = useAuthStore((s) => s.registration);
   const verification = useAuthStore((s) => s.emailVerification);
+  const unconfirmed = useAuthStore((s) => s.user?.serverUnconfirmed === true);
   return (
     <>
+      {unconfirmed && <ConfirmServerBanner />}
       {launch && registration && !registration.required && <RegisterBanner dueAt={registration.dueAt} />}
       {!launch && verification && !verification.verified && <VerifyEmailBanner />}
     </>
@@ -49,6 +55,41 @@ export default AccountBanners;
 
 const bannerCls = 'border-y px-6 py-2.5 flex flex-wrap items-center gap-x-3 gap-y-2 text-xs font-medium animate-slide-down';
 const dismissCls = 'ml-auto p-1 rounded accent-focus focus:outline-none opacity-70 hover:opacity-100';
+
+const ConfirmServerBanner: React.FC = () => {
+  const [hidden, setHidden] = useState(false);
+  const setActiveView = useUiStore((s) => s.setActiveView);
+  if (hidden) return null;
+  return (
+    <div
+      data-testid="account-confirm-server-banner"
+      className={`${bannerCls} bg-amber-950/50 border-amber-500/20 text-amber-200`}
+    >
+      <ShieldAlert className="w-4 h-4 text-amber-400 shrink-0" />
+      <span>Your account is limited until you confirm that this server is yours. You need its setup code.</span>
+      <button
+        type="button"
+        data-testid="account-confirm-server-open"
+        onClick={() => {
+          useAuthStore.setState((s) => ({ confirmServerAsked: s.confirmServerAsked + 1 }));
+          setActiveView('settings');
+        }}
+        className="rounded-md border border-amber-400/40 bg-amber-400/15 px-2.5 py-1 font-bold text-amber-100 accent-focus focus:outline-none"
+      >
+        Confirm this server
+      </button>
+      <button
+        type="button"
+        data-testid="account-confirm-server-dismiss"
+        aria-label="Hide until next time"
+        onClick={() => setHidden(true)}
+        className={dismissCls}
+      >
+        <X className="w-3.5 h-3.5" />
+      </button>
+    </div>
+  );
+};
 
 const RegisterBanner: React.FC<{ dueAt: string }> = ({ dueAt }) => {
   const [hidden, setHidden] = useState(false);

@@ -26,6 +26,7 @@ vi.mock('@/shared/api/authApi', async (importOriginal) => ({
 vi.mock('./SsoButtons', () => ({ SsoButtons: () => null }));
 
 import { useAuthStore } from '@/platform/authStore';
+import { useUiStore } from '@/platform/uiStore';
 import type { AuthUser } from '@/shared/api/authApi';
 import { AccountBanners, dueIn } from './AccountBanners';
 
@@ -195,5 +196,24 @@ describe('verify your email', () => {
     useAuthStore.setState({ launch: true, registration: { dueAt: new Date(Date.now() + DAY_MS).toISOString(), required: false } });
     render(<AccountBanners />);
     expect(screen.queryByTestId('account-verify-banner')).toBeNull();
+  });
+});
+
+describe('confirming a server set up from another machine', () => {
+  it('points to Preferences until it is done, and can be put away', () => {
+    useAuthStore.setState({ status: 'ready', user: { ...OWNER, role: 'demo', serverUnconfirmed: true }, confirmServerAsked: 0 });
+    useUiStore.setState({ activeView: 'home' });
+    render(<AccountBanners />);
+    fireEvent.click(screen.getByTestId('account-confirm-server-open'));
+    expect(useUiStore.getState().activeView).toBe('settings');
+    expect(useAuthStore.getState().confirmServerAsked).toBe(1);
+    fireEvent.click(screen.getByTestId('account-confirm-server-dismiss'));
+    expect(screen.queryByTestId('account-confirm-server-banner')).toBeNull();
+  });
+
+  it('says nothing once the server is confirmed', () => {
+    useAuthStore.setState({ status: 'ready', user: OWNER });
+    render(<AccountBanners />);
+    expect(screen.queryByTestId('account-confirm-server-banner')).toBeNull();
   });
 });

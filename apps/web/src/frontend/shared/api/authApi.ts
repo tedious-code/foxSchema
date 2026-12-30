@@ -15,6 +15,8 @@ export interface AuthUser {
   onboardingCompleted: boolean;
   role: AppRole;
   permissions: Permission[];
+  /** Nobody has entered this server's setup code yet: the role and permissions are limited until someone does. */
+  serverUnconfirmed?: boolean;
 }
 
 export interface UserPreferences {
@@ -33,8 +35,12 @@ export interface SetupState {
   setupRequired: boolean;
   /** The install's bound email; setup must use it. */
   setupEmail: string | null;
-  /** This browser is not on the server's machine: setup needs the code from the server log. */
+  /** Setup needs the setup code now: this browser is not on the server's machine, and data is here already. */
   setupCodeRequired: boolean;
+  /** Setup needs no code now; the account is limited until the code is entered in Preferences. */
+  confirmLater?: boolean;
+  /** An account exists, but nobody has entered the setup code yet: the owner can still take over with it. */
+  serverUnconfirmed?: boolean;
   /** Whether the install is a demo; absent from a server that predates demo mode. */
   demo?: DemoModeInfo;
   /** `clerk`: people sign in on Clerk's page. Absent from a server that predates it. */
@@ -61,6 +67,11 @@ export async function apiSetup(email: string, password: string, code?: string, s
     EMPTY_OK
   );
   return user;
+}
+
+/** Prove with the setup code that this server is yours; answers the account with its full role. */
+export async function apiConfirmServer(code: string): Promise<AuthUser> {
+  return (await api.post<{ user: AuthUser }>('/auth/setup/confirm', { code })).user;
 }
 
 /** Print (and optionally rotate) the setup code in the Fox server terminal log. */

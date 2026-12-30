@@ -1210,6 +1210,12 @@ export const TestIds = {
   auth: {
     AccountBanners: {
       /** div */
+      accountConfirmServerBanner: 'account-confirm-server-banner',
+      /** button · Hide until next time */
+      accountConfirmServerDismiss: 'account-confirm-server-dismiss',
+      /** button · Confirm this server */
+      accountConfirmServerOpen: 'account-confirm-server-open',
+      /** div */
       accountRegisterBanner: 'account-register-banner',
       /** button · Close */
       accountRegisterClose: 'account-register-close',
@@ -1245,17 +1251,17 @@ export const TestIds = {
       authLoginForm: 'auth-login-form',
       /** button · Sign in */
       authLoginSubmit: 'auth-login-submit',
-      /** input · ABCD-EFGH */
+      /** input · Setup code */
       authSetupCode: 'auth-setup-code',
-      /** button · Re-print code in server log */
-      authSetupCodeAnnounce: 'auth-setup-code-announce',
+      /** button · Hold to show password */
+      authSetupCodeReveal: 'auth-setup-code-reveal',
       /** p */
-      authSetupCodeNote: 'auth-setup-code-note',
+      authSetupConfirmLater: 'auth-setup-confirm-later',
       /** input · your@email.com */
       authSetupEmail: 'auth-setup-email',
       /** form */
       authSetupForm: 'auth-setup-form',
-      /** button · Create account */
+      /** button */
       authSetupSubmit: 'auth-setup-submit',
       /** button · Already have an account? Sign in */
       authSigninLink: 'auth-signin-link',
@@ -1279,6 +1285,10 @@ export const TestIds = {
       authSsoLinkPasswordReveal: 'auth-sso-link-password-reveal',
       /** button · Link & sign in */
       authSsoLinkSubmit: 'auth-sso-link-submit',
+      /** button · Back to sign in */
+      authTakeoverBack: 'auth-takeover-back',
+      /** button · Is this your server? Use its setup code */
+      authTakeoverLink: 'auth-takeover-link',
     },
     ClerkSignIn: {
       /** button · Sign in */
@@ -1291,6 +1301,16 @@ export const TestIds = {
       authClerkSignin: 'auth-clerk-signin',
       /** button · Use a Fox password instead */
       authClerkUsePassword: 'auth-clerk-use-password',
+    },
+    ConfirmServer: {
+      /** form */
+      confirmServer: 'confirm-server',
+      /** input · Setup code */
+      confirmServerCode: 'confirm-server-code',
+      /** button · Hold to show password */
+      confirmServerCodeReveal: 'confirm-server-code-reveal',
+      /** button · Confirm this server */
+      confirmServerSubmit: 'confirm-server-submit',
     },
     NewPasswordFields: {
       /** input */
@@ -1351,6 +1371,26 @@ export const TestIds = {
       authSentBack: 'auth-sent-back',
       /** button · I have a code */
       authSentEnterCode: 'auth-sent-enter-code',
+    },
+    SetupCodeHelp: {
+      /** button · Print it in the log again */
+      authSetupCodeAnnounce: 'auth-setup-code-announce',
+      /** p */
+      authSetupCodeNote: 'auth-setup-code-note',
+      /** code */
+      setupCodeCommand: 'setup-code-command',
+      /** button */
+      setupCodeCommandCopy: 'setup-code-command-copy',
+      /** code */
+      setupCodeDockerCommand: 'setup-code-docker-command',
+      /** button */
+      setupCodeDockerCommandCopy: 'setup-code-docker-command-copy',
+      /** div */
+      setupCodeHelp: 'setup-code-help',
+      /** code */
+      setupCodeKeyCommand: 'setup-code-key-command',
+      /** button */
+      setupCodeKeyCommandCopy: 'setup-code-key-command-copy',
     },
     SignedInLinkNotice: {
       /** button · Sign out and continue */
@@ -5846,6 +5886,9 @@ export type TestId =
   | 'access-report'
   | `access-tab-${string}`
   | 'access-view'
+  | 'account-confirm-server-banner'
+  | 'account-confirm-server-dismiss'
+  | 'account-confirm-server-open'
   | 'account-register-banner'
   | 'account-register-close'
   | 'account-register-dialog'
@@ -6032,6 +6075,8 @@ export type TestId =
   | 'auth-setup-code'
   | 'auth-setup-code-announce'
   | 'auth-setup-code-note'
+  | 'auth-setup-code-reveal'
+  | 'auth-setup-confirm-later'
   | 'auth-setup-email'
   | 'auth-setup-form'
   | 'auth-setup-submit'
@@ -6047,6 +6092,8 @@ export type TestId =
   | 'auth-sso-link-password'
   | 'auth-sso-link-password-reveal'
   | 'auth-sso-link-submit'
+  | 'auth-takeover-back'
+  | 'auth-takeover-link'
   | 'backend-offline-banner'
   | 'backend-offline-retry'
   | 'backup-command'
@@ -6321,6 +6368,10 @@ export type TestId =
   | 'command-palette-input'
   | `command-palette-item-${string}`
   | 'compare-btn'
+  | 'confirm-server'
+  | 'confirm-server-code'
+  | 'confirm-server-code-reveal'
+  | 'confirm-server-submit'
   | 'conn-auth-method'
   | 'conn-auth-source-input'
   | 'conn-cancel'
@@ -7223,6 +7274,13 @@ export type TestId =
   | `settings-tone-${string}`
   | 'settings-view'
   | 'settings-workspace'
+  | 'setup-code-command'
+  | 'setup-code-command-copy'
+  | 'setup-code-docker-command'
+  | 'setup-code-docker-command-copy'
+  | 'setup-code-help'
+  | 'setup-code-key-command'
+  | 'setup-code-key-command-copy'
   | 'shortcuts-close-btn'
   | 'shortcuts-modal'
   | 'sign-in-advanced'

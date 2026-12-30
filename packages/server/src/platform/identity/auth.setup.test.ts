@@ -68,6 +68,13 @@ describe('first-run setup', () => {
     expect(signedIn.id).toBe(legacyId);
   });
 
+  it('never opens existing data to someone who has not shown they run the server', async () => {
+    await legacyLocalUser();
+    await expect(auth.completeSetup('first@example.com', 'correct-horse-9', { confirmed: false })).rejects.toThrow(/setup code/);
+    expect((await auth.setupState()).setupRequired).toBe(true);
+    expect(await auth.serverUnconfirmed()).toBe(false);
+  });
+
   it('uses the email the install is bound to, whatever is typed', async () => {
     process.env.APP_USER_EMAIL = 'bound@example.com';
     const legacyId = await legacyLocalUser('bound@example.com');

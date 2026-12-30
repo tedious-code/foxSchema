@@ -24,8 +24,7 @@ import { ConnectionStore } from '../../platform/connections/connection-store.ser
 import { ServiceError } from '../../platform/contracts/actor';
 import type { WorkspaceScope } from '../../platform/http/scope';
 import type { SqlUse } from './engine-routes';
-import { RbacModule, toAppRole } from '../../platform/authorization/rbac.service';
-import { AuthModule, type AuthUser } from '../../platform/identity/auth.service';
+import { AuthModule } from '../../platform/identity/auth.service';
 
 /** A saved connection as the engine receives it, with what its lender may run through it. */
 export type LentWorkflowConnection = ResolvedWorkflowConnection & {
@@ -57,22 +56,11 @@ export function sqlCategoriesOf(permissions: Iterable<Permission>): SqlStatement
  * one that is no longer a member.
  */
 export async function sqlCategoriesIn(userId: string, workspaceId: string): Promise<SqlStatementCategory[]> {
-  const store = await getStore();
-  const row = await store.get<{ id: string; email: string; app_role: string | null; active: number | null }>(
-    'SELECT id, email, app_role, active FROM users WHERE id = ?',
-    [userId],
-  );
-  if (!row || (row.active !== null && row.active !== undefined && Number(row.active) === 0)) return [];
-  const role = toAppRole(row.app_role);
-  const user: AuthUser = {
-    id: row.id,
-    email: row.email,
-    onboardingCompleted: true,
-    role,
-    permissions: await new RbacModule().permissionsForRole(role),
-  };
+  const auth = new AuthModule();
+  const user = await auth.activeAccount(userId);
+  if (!user) return [];
   try {
-    const { permissions } = await new AuthModule().inWorkspace(user, workspaceId);
+    const { permissions } = await auth.inWorkspace(user, workspaceId);
     return sqlCategoriesOf(permissions);
   } catch (error) {
     if (error instanceof ServiceError) return [];

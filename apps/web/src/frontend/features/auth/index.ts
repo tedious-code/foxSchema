@@ -13,6 +13,8 @@ export { fetchAppInfo } from './api/authApi';
 export type { AppInfo } from './api/authApi';
 export { useLinkCodePurpose } from './lib/linkCode';
 
+export const loadConfirmServer = () =>
+  import('./components/ConfirmServer').then((m) => ({ default: m.ConfirmServer }));
 export const loadAuthPage = () => import('./components/AuthPage').then((m) => ({ default: m.AuthPage }));
 export const loadOnboardingWizard = () =>
   import('./components/OnboardingWizard').then((m) => ({ default: m.OnboardingWizard }));

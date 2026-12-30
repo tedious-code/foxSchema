@@ -80,7 +80,7 @@ beforeEach(() => {
   }
   apiCancelSsoLink.mockResolvedValue(undefined);
   apiPendingSsoLink.mockResolvedValue({ email: 'ana@example.com', provider: 'Clerk' });
-  useAuthStore.setState({ status: 'loading', user: null, error: null, busy: false, setupState: null, selfRegistration: false });
+  useAuthStore.setState({ status: 'loading', user: null, error: null, busy: false, setupState: null, selfRegistration: false, serverUnconfirmed: false });
   window.history.replaceState(null, '', '/');
 });
 
@@ -103,6 +103,7 @@ describe('first-time sign-up', () => {
       setupState: { setupRequired: true, setupEmail: null, setupCodeRequired: false },
     });
     render(<AuthPage />);
+    expect(screen.queryByTestId('auth-setup-confirm-later')).toBeNull();
     expect(screen.getByRole('heading', { name: /create your account/i })).toBeTruthy();
     expect(screen.queryByLabelText(/setup code/i)).toBeNull();
 
@@ -120,6 +121,46 @@ describe('first-time sign-up', () => {
     fireEvent.submit(screen.getByTestId('auth-setup-form'));
     await waitFor(() => expect(apiSetup).toHaveBeenCalledWith('owner@example.com', GOOD, undefined, false));
     await waitFor(() => expect(useAuthStore.getState().status).toBe('ready'));
+  });
+
+  it('from another machine, creates the account without a code and says what comes next', async () => {
+    apiSetup.mockResolvedValue({ ...ADMIN, role: 'demo', serverUnconfirmed: true });
+    useAuthStore.setState({
+      status: 'setup',
+      setupState: { setupRequired: true, setupEmail: null, setupCodeRequired: false, confirmLater: true },
+    });
+    render(<AuthPage />);
+    expect(screen.queryByTestId('auth-setup-code')).toBeNull();
+    expect(screen.getByTestId('auth-setup-confirm-later').textContent).toMatch(/confirm in Preferences/i);
+    type(/^email$/i, 'owner@example.com');
+    type(/^password$/i, GOOD);
+    type(/confirm password/i, GOOD);
+    fireEvent.submit(screen.getByTestId('auth-setup-form'));
+    await waitFor(() => expect(useAuthStore.getState().status).toBe('ready'));
+    expect(apiSetup).toHaveBeenCalledWith('owner@example.com', GOOD, undefined, false);
+    // No mail went out, so nothing asks for a code from one.
+    expect(useAuthStore.getState().emailVerification).toBeNull();
+  });
+
+  it('lets the owner take over a server someone else set up, with the setup code', async () => {
+    apiSetup.mockResolvedValue(ADMIN);
+    useAuthStore.setState({ status: 'anon', serverUnconfirmed: true });
+    render(<AuthPage />);
+    fireEvent.click(screen.getByTestId('auth-takeover-link'));
+    expect(screen.getByRole('heading', { name: /take over this install/i })).toBeTruthy();
+    type(/^email$/i, 'owner@example.com');
+    type(/^password$/i, GOOD);
+    type(/confirm password/i, GOOD);
+    fireEvent.change(screen.getByTestId('auth-setup-code'), { target: { value: ' 1A2B-3C4D ' } });
+    fireEvent.submit(screen.getByTestId('auth-setup-form'));
+    await waitFor(() => expect(apiSetup).toHaveBeenCalledWith('owner@example.com', GOOD, '1A2B-3C4D', false));
+    await waitFor(() => expect(useAuthStore.getState().serverUnconfirmed).toBe(false));
+  });
+
+  it('offers no takeover on a confirmed server', () => {
+    useAuthStore.setState({ status: 'anon', serverUnconfirmed: false });
+    render(<AuthPage />);
+    expect(screen.queryByTestId('auth-takeover-link')).toBeNull();
   });
 
   it('uses the bound email and asks for the setup code when not on the server machine', async () => {

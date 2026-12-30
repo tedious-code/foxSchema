@@ -31,7 +31,7 @@ const AuthPage = lazy(loadAuthPage);
 const OnboardingWizard = lazy(loadOnboardingWizard);
 // Only a signed-in browser that opens an emailed invite or reset link sees this.
 const SignedInLinkNotice = lazy(loadSignedInLinkNotice);
-// Only an owner without an account yet, or an email still to verify, sees these.
+// Only an owner without an account yet, a server to confirm, or an email to verify needs these.
 const AccountBanners = lazy(loadAccountBanners);
 // Only someone who opens the AI chat outside the SQL editor sees this.
 const AssistantDrawer = lazy(() => import('@/app/shell/AssistantDrawer').then((m) => ({ default: m.AssistantDrawer })));
@@ -55,7 +55,10 @@ const Workspace: React.FC = () => {
   const activeView = useUiStore((s) => s.activeView);
   const setActiveView = useUiStore((s) => s.setActiveView);
   const accountReminder = useAuthStore(
-    (s) => (s.launch && !!s.registration) || (!!s.emailVerification && !s.emailVerification.verified)
+    (s) =>
+      (s.launch && !!s.registration) ||
+      (!!s.emailVerification && !s.emailVerification.verified) ||
+      s.user?.serverUnconfirmed === true
   );
   // A value, not `can`: the store hands out the same function whatever the
   // permissions, so selecting the answer is what re-runs this on a change.

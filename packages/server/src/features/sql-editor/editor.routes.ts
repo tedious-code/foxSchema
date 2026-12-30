@@ -45,6 +45,7 @@ import {
   SESSION_ID,
   type EditorSessionRegistry,
 } from './editor-session.service';
+import { SHARED_LOGIN_BUSY, SharedLoginRuns, sharedLoginQuerySeconds, withTimeout } from './shared-login-limits.service';
 import type { SqlActivityFeed } from '../../platform/sql-activity/sql-activity';
 import { MAX_CODE_CELL_LENGTH, runCodeCellOnServer, transpileTs } from './code-cell-execute.service';
 import { sendConnectionRefError, sendError, sendThrown } from '../../platform/http/respond';
@@ -215,6 +216,7 @@ export function createEditorRoutes(deps: EditorRouteDeps): Router {
   // statements; 120 leaves room for several destinations, paging and Peek.
   const sqlExecuteLimiter = rateLimit({ windowMs: 60 * 1000, max: 120 });
   const codeCellLimiter = rateLimit({ windowMs: 60 * 1000, max: 30 });
+  const sharedLoginRuns = new SharedLoginRuns();
   // `idempotency` is a factory, not the middleware. Passing the factory itself
   // made Express call it with (req, res, next); it returned a handler and never
   // called next(), so the request hung with no error and no response.
@@ -380,8 +382,24 @@ export function createEditorRoutes(deps: EditorRouteDeps): Router {
       sendError(res, 'unavailable', 'Editor sessions are not available on this server. Nothing was run.');
       return;
     }
+    // A shared login's visitors must not hold each other up: few runs at once,
+    // and each one short.
+    const shared = authed.sharedLogin === true && authed.userId !== undefined;
+    const leave = shared ? sharedLoginRuns.enter(authed.userId!, authed.ip) : undefined;
+    if (leave === null) {
+      sendError(res, 'rate_limited', SHARED_LOGIN_BUSY);
+      return;
+    }
     // `close` also fires after a normal reply; only an unfinished one is a Stop.
     const stop = new AbortController();
+    const limitSeconds = sharedLoginQuerySeconds();
+    let timedOut = false;
+    const timer = shared
+      ? setTimeout(() => {
+          timedOut = true;
+          stop.abort();
+        }, limitSeconds * 1000)
+      : undefined;
     const onClose = () => {
       if (!res.raw.writableFinished) stop.abort();
     };
@@ -407,8 +425,9 @@ export function createEditorRoutes(deps: EditorRouteDeps): Router {
         transaction: transaction === true,
         orderBy: parsedOrder.value,
         readOnly: mayOnlyRead(authed),
-        ...(cancelOnClose === true ? { signal: stop.signal } : {}),
+        ...(cancelOnClose === true || shared ? { signal: stop.signal } : {}),
       });
+      if (timedOut) outcome.results = withTimeout(outcome.results, statements.length, limitSeconds);
       reportActivity(deps.sqlActivity, ref.connectionId, resolved.option, statements as string[], outcome.results);
       res.send(outcome.session ? { results: outcome.results, session: outcome.session } : { results: outcome.results });
     } catch (error: unknown) {
@@ -418,6 +437,8 @@ export function createEditorRoutes(deps: EditorRouteDeps): Router {
       }
       sendThrown(res, error, 'Query execution failed');
     } finally {
+      clearTimeout(timer);
+      leave?.();
       if (cancelOnClose === true) res.raw.off('close', onClose);
     }
   });

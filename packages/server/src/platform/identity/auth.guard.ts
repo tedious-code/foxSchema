@@ -27,6 +27,8 @@ export function attachAuthUser(
   req.userId = user.id;
   req.appRole = user.role;
   req.permissions = new Set(workspace?.permissions ?? user.permissions);
+  // The account's own grants, not the workspace's: a workspace cannot unshare a login.
+  req.sharedLogin = !user.permissions.includes('account.self');
   req.launchSession = launchSession;
   req.workspaceId = workspace?.id;
   req.workspaceRole = workspace?.role;

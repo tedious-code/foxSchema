@@ -8,6 +8,16 @@ Current map of the product: [CODE_MAP.md](../architecture/CODE_MAP.md). How to i
 
 [UNRELEASED.md](UNRELEASED.md)
 
+## 0.3.132
+
+[RELEASE_0.3.132.md](RELEASE_0.3.132.md) — since 0.3.78
+
+- An AI chat on every screen: it drafts and explains, and never changes data. Off until an admin turns it on.
+- SQL Editor: EXPLAIN diagram with index suggestions, scheduled queries, Stop, and a grid you can edit and search. Large IDs are exact, two windows keep their own queries, and a run shows at most 64 MB.
+- Drift alerts, Drop Column, Drop Type, early warnings in the Health Scorecard, `foxschema mcp` and `foxschema lint`.
+- The encryption key moves to the system keychain, SSL connections check the server's certificate, and Access shows what each server really allows.
+- An update no longer deletes saved workflows. On npm 12, follow the update command in the notes.
+
 ## 0.3.1
 
 [RELEASE_0.3.1.md](RELEASE_0.3.1.md) — since 0.2.111

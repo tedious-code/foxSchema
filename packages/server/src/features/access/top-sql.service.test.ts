@@ -12,6 +12,13 @@ import {
   probeTopSql,
 } from './top-sql.service';
 
+/** Answer the extension lookup with `schema` and everything else with `answer`. */
+function mockPostgres(schema: string | null, answer: (sql: string) => Promise<Record<string, unknown>[]>) {
+  return vi.spyOn(ConnectionFactory, 'executeQuery').mockImplementation(async (_d, _o, sql) =>
+    /pg_extension/.test(sql) ? (schema === null ? [] : [{ schema_name: schema }]) : answer(sql),
+  );
+}
+
 describe('top-sql.service', () => {
   afterEach(() => {
     vi.restoreAllMocks();
@@ -126,7 +133,7 @@ describe('top-sql.service', () => {
     );
 
     it('redacts passwords and secrets from returned SQL digests', async () => {
-      vi.spyOn(ConnectionFactory, 'executeQuery').mockResolvedValue([
+      mockPostgres('public', async () => [
         {
           query: "ALTER USER alice WITH PASSWORD 'super-secret-pw'",
           calls: 3,
@@ -184,11 +191,52 @@ describe('top-sql.service', () => {
       expect(res.value.hint).toContain('CREATE EXTENSION pg_stat_statements');
     });
 
+    // 2026-12-29: the panel said "not enabled" on a server where it was. A pooled
+    // connection keeps the search_path the SQL editor or a migration set on it,
+    // so the bare name resolved only while that path happened to include the
+    // extension's schema.
+    it.each([
+      ['postgres', 'public', '"public"'],
+      ['yugabytedb', 'pg_catalog', '"pg_catalog"'],
+      ['postgres', 'Odd "name', '"Odd ""name"'],
+    ])('finds the %s statistics in schema %s whatever the search_path is', async (dialect, schema, quoted) => {
+      const row = { query: 'SELECT 1', calls: 1, total_time_ms: 2, mean_time_ms: 2, rows_processed: 1 };
+      mockPostgres(schema, async (sql) => {
+        if (!sql.includes(`FROM ${quoted}.pg_stat_statements`)) {
+          throw new Error('relation "pg_stat_statements" does not exist');
+        }
+        return [row];
+      });
+
+      const res = await probeTopSql({ dialect, option: {} });
+      expect(res.ok && res.value.available).toBe(true);
+      expect(res.ok && res.value.rows).toHaveLength(1);
+      expect(res.ok && res.value.hint).toBeUndefined();
+    });
+
+    it('says to create the extension when this database does not have it', async () => {
+      const execSpy = mockPostgres(null, async () => {
+        throw new Error('must not be asked');
+      });
+      const res = await probeTopSql({ dialect: 'postgres', option: {} });
+      expect(res.ok && res.value.available).toBe(false);
+      expect(res.ok && res.value.hint).toContain('CREATE EXTENSION pg_stat_statements');
+      expect(execSpy).toHaveBeenCalledTimes(1);
+    });
+
+    it('still says to preload the library when the extension exists but is not loaded', async () => {
+      mockPostgres('public', async () => {
+        throw new Error('pg_stat_statements must be loaded via "shared_preload_libraries"');
+      });
+      const res = await probeTopSql({ dialect: 'postgres', option: {} });
+      expect(res.ok && res.value.available).toBe(false);
+      expect(res.ok && res.value.hint).toContain('shared_preload_libraries');
+    });
+
     it('falls back to PG < 13 total_time/mean_time columns when total_exec_time does not exist', async () => {
-      const execSpy = vi
-        .spyOn(ConnectionFactory, 'executeQuery')
-        .mockRejectedValueOnce(new Error('column "total_exec_time" does not exist'))
-        .mockResolvedValueOnce([
+      const execSpy = mockPostgres('public', async (sql) => {
+        if (sql.includes('total_exec_time')) throw new Error('column "total_exec_time" does not exist');
+        return [
           {
             query: 'SELECT id FROM orders WHERE status = $1',
             calls: 120,
@@ -198,7 +246,8 @@ describe('top-sql.service', () => {
             shared_blks_read: 80,
             temp_blks_written: 0,
           },
-        ]);
+        ];
+      });
 
       const res = await probeTopSql({
         dialect: 'postgres',
@@ -206,8 +255,9 @@ describe('top-sql.service', () => {
         sortBy: 'totalTime',
         limit: 25,
       });
-      expect(execSpy).toHaveBeenCalledTimes(2);
-      expect(execSpy.mock.calls[1]![2]).toContain('total_time AS total_time_ms');
+      const lastSql = execSpy.mock.calls.at(-1)![2];
+      expect(lastSql).toContain('total_time AS total_time_ms');
+      expect(lastSql).toContain('FROM "public".pg_stat_statements');
       expect(res.ok).toBe(true);
       if (!res.ok) return;
       expect(res.value.available).toBe(true);

@@ -23,6 +23,9 @@ Demo GIFs for README / npm / docs: `docs/demo/*.gif` (Schema Sync + SQL Editor).
 ## 1. Merge to `main`
 
 - Patch: CI bumps `0.2.N` → `0.2.N+1` after ordinary merges.
+- Notes: rename `docs/releases/UNRELEASED.md` to the version this merge will give,
+  and start a new one. Keep the word `release` out of the branch name: the version
+  bump skips a merge whose subject has it.
 - Minor/major: merge a PR that already sets `0.2.0` with message
   `chore: release 0.2.0` (or include `[no bump]`).
 
@@ -156,8 +159,14 @@ After publish, installed CLIs check
 - **Docker / locked-down hosts** — toast offers **Copy command** instead
   (`npm install -g foxschema@latest`).
 
-Always create the GitHub Release with the RELEASE notes file in the same ship
-step as the npm tag, so the toast link is not a 404.
+**Release Gate** leaves a draft GitHub Release for the tag. Fill it with the RELEASE
+notes file, with links made absolute, and publish it as soon as npm serves the new
+version, so the toast link is not a 404.
+
+- npm can need several minutes after a green **npm Publish** run: it accepts the
+  package first and processes it afterwards. Check `npm view foxschema version`.
+- Publishing the GitHub Release starts **npm Publish** and **Ship Release** again.
+  They fail because that version is already on npm. That is expected.
 
 No extra feed hosting is required for the npm channel. Override with
 `UPDATE_FEED_URL` only if you need a custom/GitHub feed; set `off` to disable.

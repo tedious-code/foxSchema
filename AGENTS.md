@@ -10,7 +10,8 @@ engine packages are **git submodules** (public repos
 after cloning or creating a worktree, and change them in their own repo first
 (CONTRIBUTING.md, "Engine packages"). The workflow engine runs in-process in `packages/server` ([docs/guides/workflow.md](docs/guides/workflow.md)).
 See `README.md` and `CONTRIBUTING.md` for the product overview and the canonical
-dev/test/build commands. There is **no desktop app**: do not plan, test or document one.
+dev/test/build commands. There is **no desktop app in this repository**: it lives in
+`tedious-code/foxschema-desktop` and runs `foxschema serve`. Keep its code, plans and tests there.
 
 ## Read first
 

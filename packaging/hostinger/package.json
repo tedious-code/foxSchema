@@ -1,0 +1,16 @@
+{
+  "name": "fox-demo",
+  "version": "1.0.0",
+  "private": true,
+  "description": "The public Fox demo, as a Hostinger Node.js website",
+  "type": "module",
+  "engines": {
+    "node": "24.x"
+  },
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "foxschema": "0.3.132"
+  }
+}

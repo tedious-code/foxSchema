@@ -179,6 +179,7 @@ docker compose -f docker-compose.app.yml up -d
 | `FOXFLOW_ALLOW_PRIVATE_HTTP` | off | `true` lets workflow HTTP pipes call RFC1918 / private LAN hosts. Loopback and cloud metadata stay blocked. Leave off on multi-user installs. |
 | `FOX_CODE_CELL_ALLOW_PRIVATE_FETCH` | off | `true` lets `-- @node` / `-- @nodets` `fetch` skip the private-IP filter (loopback, metadata, RFC1918). Lab / test only. |
 | `FOX_EDITOR_MAX_SESSIONS_PER_DATABASE` | `20` | Cap on dedicated SQL-editor sessions (open transaction or session settings: `SET`, `USE`, `ALTER SESSION`, a temporary table) per destination, all users together. A Run that would need one more is refused before anything runs. Reads and autocommitted writes still use the pool. |
+| `FOX_SHARED_LOGIN_QUERY_SECONDS` | `5` | How long one SQL-editor run of a shared login (an account without **Manage own account**, as the Demo role is) may take before Fox stops it; at most `300`. See [Publishing a demo](#publishing-a-demo). |
 | `FOX_EDITOR_SESSION_IDLE_MS` | `600000` (10 min) | Unused pinned editor session is closed (rolled back first). |
 | `FOX_EDITOR_TRANSACTION_IDLE_MS` | `1800000` (30 min) | Pinned editor session that still holds a transaction is closed after this idle time (rolled back). |
 
@@ -640,9 +641,25 @@ To set one up:
    join its workspace (Access control → Workspaces → Join), open it, add the
    connections, then leave.
 3. Point those connections at **read-only database accounts** with a statement
-   timeout. The Demo role refuses writes, and the database account is what
-   stops a slow query from tying the demo up.
+   timeout. The Demo role refuses writes and Fox stops a visitor's slow query
+   (below); the database account is the second lock on both.
 4. Turn on demo mode and enter the hint.
+
+Visitors of a shared login are kept out of each other's way. Request limits count
+each visitor's address, with ten visitors' worth for the login as a whole. A
+visitor may have 3 editor runs going at once and all visitors together 6, and
+Fox stops a run after 5 seconds (`FOX_SHARED_LOGIN_QUERY_SECONDS`). It does this
+itself because a visitor can lift MySQL's and MariaDB's own timeout from inside a
+SELECT. Behind a proxy this needs the visitor's real address: see
+`FOX_TRUST_PROXY`.
+
+Do not publish a demo on **SQLite or DuckDB** connections: they run inside the
+Fox process, so a heavy query cannot be stopped and holds up every visitor. Nor
+can Fox stop a query on SQL Server, Db2, ClickHouse, Redis or MongoDB; there the
+database account's own timeout is the only limit.
+
+To run one on a Hostinger website, see
+[`packaging/hostinger`](../../packaging/hostinger/README.md).
 
 Limits worth knowing: the shared account's sign-in lockout is shared too — 50
 wrong passwords from all addresses within 15 minutes lock it for everyone until

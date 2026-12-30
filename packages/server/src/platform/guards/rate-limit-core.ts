@@ -152,9 +152,13 @@ export class RateLimitCore {
  * A session user is the fairest unit — it survives a changing IP and stops one
  * noisy caller from spending everyone else's allowance. IP is the fallback for
  * unauthenticated traffic, which is also the traffic most worth limiting.
+ *
+ * A shared login (a published demo's) is many people, so there each address
+ * under it is its own caller: otherwise one visitor spends everyone's.
  */
-export function rateLimitKey(scope: string, userId: string | undefined, ip: string | undefined): string {
-  return userId ? `${scope}:u:${userId}` : `${scope}:ip:${ip || 'unknown'}`;
+export function rateLimitKey(scope: string, userId: string | undefined, ip: string | undefined, sharedLogin = false): string {
+  if (!userId) return `${scope}:ip:${ip || 'unknown'}`;
+  return sharedLogin ? `${scope}:u:${userId}:ip:${ip || 'unknown'}` : `${scope}:u:${userId}`;
 }
 
 /**
@@ -171,13 +175,18 @@ export const PEER_FACTOR = 10;
  * such peer can claim a new address on every request and never meet its
  * per-address limit. Charging its own connection as well bounds that at
  * `PEER_FACTOR` clients' worth, while a real proxy's users share that much.
+ *
+ * A shared login is charged as a whole in the same way, so visitors changing
+ * address cannot spend without bound either.
  */
 export function peerRateLimitKey(
   scope: string,
   userId: string | undefined,
   ip: string | undefined,
-  peer: string | undefined
+  peer: string | undefined,
+  sharedLogin = false
 ): string | undefined {
+  if (userId && sharedLogin) return `${scope}:shared:${userId}`;
   if (userId || !peer || peer === ip) return undefined;
   return `${scope}:peer:${peer}`;
 }

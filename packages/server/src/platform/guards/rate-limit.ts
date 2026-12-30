@@ -30,14 +30,18 @@ export function rateLimit(options: RateLimitOptions): Middleware {
   const peers = new RateLimitCore({ windowMs, max: max * PEER_FACTOR });
 
   return (req: AuthedRequest, res: FastifyReply, next: NextFunction): void => {
-    // Signed-in callers get their own bucket; anonymous ones share by IP.
-    const decision = core.consume(rateLimitKey(name, req.userId, req.ip));
+    // Signed-in callers get their own bucket; anonymous ones share by IP, and
+    // the visitors of a shared login are told apart by theirs.
+    const decision = core.consume(rateLimitKey(name, req.userId, req.ip, req.sharedLogin));
 
     res.header('RateLimit-Limit', String(decision.limit));
     res.header('RateLimit-Remaining', String(decision.remaining));
 
-    // A forwarded address is only a claim: the connection that made it pays too.
-    const peerKey = decision.allowed ? peerRateLimitKey(name, req.userId, req.ip, req.raw?.socket?.remoteAddress) : undefined;
+    // A forwarded address is only a claim: the connection that made it (or the
+    // shared login it signed in with) pays too.
+    const peerKey = decision.allowed
+      ? peerRateLimitKey(name, req.userId, req.ip, req.raw?.socket?.remoteAddress, req.sharedLogin)
+      : undefined;
     const blocked = !decision.allowed ? decision : peerKey ? peers.consume(peerKey) : undefined;
 
     if (blocked && !blocked.allowed) {

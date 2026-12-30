@@ -55,6 +55,11 @@ export interface AuthedRequest extends AppRequest {
   userId?: string;
   appRole?: AppRole;
   permissions?: Set<Permission>;
+  /**
+   * The account's login is shared (it lacks `account.self`, as the Demo role
+   * does): many visitors act as this one user, so limits count each address too.
+   */
+  sharedLogin?: boolean;
   /** The owner of a personal install, in by launch link before creating an account. */
   launchSession?: boolean;
   /** The workspace this request acts in (`X-Fox-Workspace`, else the last used or personal one). */

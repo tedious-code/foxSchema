@@ -190,6 +190,18 @@ describe('a demo account', () => {
     expect((await call('POST', `/workspaces/${own.id}/select`, demo, {})).status).toBe(200);
   });
 
+  it('spends its own allowance, not the next visitor’s, on the same login', async () => {
+    const from = (ip: string) => call('POST', '/sql/execute', demo, {}, { 'x-forwarded-for': ip });
+    const first = await Promise.all(Array.from({ length: 121 }, () => from('203.0.113.1')));
+    expect(first.filter((r) => r.status === 429)).toHaveLength(1);
+    expect((await from('203.0.113.2')).status).toBe(400);
+
+    // An ordinary account is one caller wherever it calls from.
+    const own = (ip: string) => call('POST', '/sql/execute', viewer, {}, { 'x-forwarded-for': ip });
+    await Promise.all(Array.from({ length: 120 }, () => own('203.0.113.1')));
+    expect((await own('203.0.113.2')).status).toBe(429);
+  });
+
   it('cannot sign the other visitors out', async () => {
     const otherVisitor = await login(DEMO_EMAIL, DEMO_PASSWORD);
     const res = await call('POST', '/auth/sign-out-others', demo, {});

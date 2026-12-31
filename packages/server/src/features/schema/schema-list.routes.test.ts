@@ -32,6 +32,18 @@ describe('POST /schema/list', () => {
     expect(sent.body).toEqual({ schemas: ['public'] });
   });
 
+  it('places the resolved saved schema first so demo clients auto-select the configured schema', async () => {
+    const deps = {
+      resolveRef: vi.fn().mockResolvedValue({ dialect: 'postgres', option: { host: 'db' }, schema: 'demo_b' }),
+      connectionModule: { getProvider: () => ({ listSchemas: async () => ['demo_a', 'demo_b', 'public'] }) },
+      loadScopedTables: vi.fn(),
+    };
+    const handler = routeHandler(createSchemaRoutes(deps as never), 'POST', '/schema/list');
+    const { reply, sent } = fakeReply();
+    await handler({ body: { connectionId: 'c-demo-b' }, userId: 'u1' } as never, reply as never);
+    expect(sent.body).toEqual({ schemas: ['demo_b', 'demo_a', 'public'] });
+  });
+
   it('answers a failed login as a connection error (4xx), never a 500', async () => {
     const sent = await call(async () => {
       throw new Error('password authentication failed for user "app"');

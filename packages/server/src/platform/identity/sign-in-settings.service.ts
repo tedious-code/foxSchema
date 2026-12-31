@@ -134,12 +134,12 @@ export interface ClerkSignInPage {
   builtIn: boolean;
 }
 
-export type SelfRegistrationRole = Exclude<AppRole, 'demo'>;
+export type SelfRegistrationRole = AppRole;
 
-export const SELF_REGISTRATION_ROLES: readonly SelfRegistrationRole[] = ['viewer', 'editor', 'owner', 'admin'];
+export const SELF_REGISTRATION_ROLES: readonly SelfRegistrationRole[] = ['demo', 'viewer', 'editor', 'owner', 'admin'];
 
 export function isSelfRegistrationRole(value: unknown): value is SelfRegistrationRole {
-  return isAppRole(value) && value !== 'demo';
+  return isAppRole(value);
 }
 
 export interface SelfRegistrationSummary {

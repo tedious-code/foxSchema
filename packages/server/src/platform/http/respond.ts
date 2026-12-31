@@ -16,7 +16,7 @@
 import { ERROR_STATUS, type ApiErrorBody, type ErrorCode, type FieldError } from '@foxschema/shared';
 import { ServiceError, toApiError } from '../contracts/actor';
 import type { FastifyReply } from 'fastify';
-import { redactCredentials } from './redact';
+import { redactCredentials, redactServerDetails } from './redact';
 
 /** Extra fields a specific failure carries beyond the standard envelope. */
 export interface ErrorDetails {
@@ -40,12 +40,14 @@ export function sendError(
   message: string,
   details: ErrorDetails = {}
 ): void {
+  const isDemo = (res.request as { appRole?: string } | undefined)?.appRole === 'demo';
   const body: ApiErrorBody & Record<string, unknown> = {
     ok: false,
     // Every error body leaves through here, so this is the one place that has
     // to strip credentials — some drivers quote the connection string back,
-    // password included, and that used to reach the client verbatim.
-    error: redactCredentials(message),
+    // password included, and that used to reach the client verbatim. For Demo
+    // accounts, also strip server IPs, internal API URLs, and host paths.
+    error: isDemo ? redactServerDetails(message) : redactCredentials(message),
     code,
     ...(details.fields?.length ? { fields: details.fields } : {}),
     ...(details.retryAfterSec !== undefined ? { retryAfterSec: details.retryAfterSec } : {}),

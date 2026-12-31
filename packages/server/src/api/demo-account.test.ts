@@ -255,15 +255,27 @@ describe('a demo account', () => {
     ).toBe(200);
     const privWs = (await call('POST', '/workspaces', admin, { name: 'Private Admin Workspace' })).json.workspace;
 
-    // Admin adds a shared SQLite connection in the public workspace and a private one in the private workspace.
+    // Admin adds a shared SQLite connection + a shared MySQL connection (with real host/port/user) in the public workspace.
     const sharedConn = await call(
       'POST',
       '/connections',
       admin,
-      { name: 'Demo Shared DB', dialect: 'sqlite', option: { database: ':memory:' } },
+      { name: 'Demo Shared DB', dialect: 'sqlite', option: { database: '/tmp/secret-demo-path.db' } },
       { 'x-fox-workspace': pubWs.id }
     );
     expect(sharedConn.status, sharedConn.text).toBe(200);
+    const sharedMysql = await call(
+      'POST',
+      '/connections',
+      admin,
+      {
+        name: 'Demo MariaDB',
+        dialect: 'mariadb',
+        option: { host: '195.35.39.55', port: 3306, database: 'demo_a', username: 'u698797151_demo', password: 'secret-db-password' },
+      },
+      { 'x-fox-workspace': pubWs.id }
+    );
+    expect(sharedMysql.status, sharedMysql.text).toBe(200);
     const privConn = await call(
       'POST',
       '/connections',
@@ -288,12 +300,17 @@ describe('a demo account', () => {
     // Demo cannot join a private workspace by ID (404, no existence leak).
     expect((await call('POST', `/workspaces/${privWs.id}/join`, demo, {})).status).toBe(404);
 
-    // Demo selects the public workspace and sees ONLY its shared connection (no password, no private connections).
+    // Demo selects the public workspace and sees ONLY its shared connections — with ZERO server IP, port, username, password, or file path leaked.
     expect((await call('POST', `/workspaces/${pubWs.id}/select`, demo, {})).status).toBe(200);
     const conns = await call('GET', `/connections?uid=${admin}`, demo, undefined, { 'x-fox-workspace': pubWs.id });
     expect(conns.status).toBe(200);
-    expect(conns.json.connections.map((c: { name: string }) => c.name)).toEqual(['Demo Shared DB']);
+    expect(conns.json.connections.map((c: { name: string }) => c.name).sort()).toEqual(['Demo MariaDB', 'Demo Shared DB']);
     expect(conns.text).not.toContain('Secret Admin DB');
+    expect(conns.text).not.toContain('195.35.39.55');
+    expect(conns.text).not.toContain('3306');
+    expect(conns.text).not.toContain('u698797151_demo');
+    expect(conns.text).not.toContain('secret-db-password');
+    expect(conns.text).not.toContain('/tmp/secret-demo-path.db');
 
     // Demo cannot access the private workspace via header spoofing (404, no existence leak).
     const spoofed = await call('GET', '/connections', demo, undefined, { 'x-fox-workspace': privWs.id });

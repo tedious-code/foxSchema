@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 import { describe, it, expect } from 'vitest';
-import { redactCredentials } from './redact';
+import { redactCredentials, redactServerDetails } from './redact';
 
 describe('redactCredentials', () => {
   it('censors the password in a connection URL but keeps the user', () => {
@@ -61,5 +61,24 @@ describe('redactCredentials', () => {
     const began = performance.now();
     for (const bit of ['a', 'a.', 'x://a:']) redactCredentials(bit.repeat(50_000 / bit.length));
     expect(performance.now() - began).toBeLessThan(1_000);
+  });
+});
+
+describe('redactServerDetails', () => {
+  it('strips server IPs, internal API URLs, connection hosts, and host file paths', () => {
+    const raw =
+      'connect ECONNREFUSED 195.35.39.55:3306 via http://127.0.0.1:3210/api/sql ' +
+      'from mysql://u698797151:secret@db.internal:3306/demo at /home/u698797151/domains/demo.foxschema.com/foxschema.db and [::1]:5432';
+    const out = redactServerDetails(raw);
+    expect(out).not.toContain('195.35.39.55');
+    expect(out).not.toContain('127.0.0.1');
+    expect(out).not.toContain('3210');
+    expect(out).not.toContain('secret');
+    expect(out).not.toContain('db.internal');
+    expect(out).not.toContain('/home/u698797151');
+    expect(out).not.toContain('[::1]');
+    expect(out).toContain('<redacted-host>');
+    expect(out).toContain('<redacted-url>');
+    expect(out).toContain('<redacted-path>');
   });
 });

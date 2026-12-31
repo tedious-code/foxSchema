@@ -17,7 +17,25 @@ export function createConnectionStoreRoutes(store: ConnectionStore): Router {
     // Drop stale Query-files workspaces whose temp DB expired — keeps upgrades
     // and long-running sessions free of dead `Files:` credentials.
     await pruneOrphanFileQueryConnections(store, scopeOf(req)!).catch(() => undefined);
-    res.send({ connections: await store.list(scopeOf(req)!) });
+    const list = await store.list(scopeOf(req)!);
+    // Demo visitors use saved connections by ID only: never expose the backing
+    // database server IP/host, port, username, TLS details, or server file path.
+    const connections =
+      req.appRole === 'demo'
+        ? list.map((c) => {
+            const isFile = c.dialect === 'sqlite' || c.dialect === 'duckdb';
+            return {
+              id: c.id,
+              name: c.name,
+              dialect: c.dialect,
+              ...(c.schema ? { schema: c.schema } : {}),
+              ...(!isFile && c.database ? { database: c.database } : {}),
+              hasPassword: c.hasPassword,
+              createdAt: c.createdAt,
+            };
+          })
+        : list;
+    res.send({ connections });
   });
 
   router.post('/', async (req: AuthedRequest, res: FastifyReply) => {

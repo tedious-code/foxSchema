@@ -42,3 +42,24 @@ const KEY_VALUE = /\b(password|passwd|pwd)\s*=\s*([^;,&\s"')]+)/gi;
 export function redactCredentials(text: string): string {
   return text.replace(URL_USERINFO, `$1$2:${CENSOR}@`).replace(KEY_VALUE, `$1=${CENSOR}`);
 }
+
+const LOOPBACK_URL = /https?:\/\/(?:localhost|127\.0\.0\.1|\[::1\])[^\s'",)]*/gi;
+const CONN_URL_HOST = /([a-z][a-z0-9+.-]{0,30}:\/\/)([^/\s'",)]+)/gi;
+const IPV4_ADDR = /\b\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b/g;
+const IPV6_BRACKET = /\[[0-9a-f:]+\]/gi;
+const REDACTED_HOST_PORT = /<redacted-host>:\d+/g;
+const SERVER_PATH = /(?:^|[\s'"(=:])(\/(?:home|Users|var|srv|domains|opt|etc|tmp|root)\/[^\s'",):;]+)/g;
+
+/**
+ * Strip server IPs, internal API URLs, connection hostnames, and server
+ * filesystem paths from error messages shown to read-only Demo accounts.
+ */
+export function redactServerDetails(text: string): string {
+  return redactCredentials(text)
+    .replace(LOOPBACK_URL, '<redacted-url>')
+    .replace(CONN_URL_HOST, '$1<redacted-host>')
+    .replace(IPV4_ADDR, '<redacted-host>')
+    .replace(IPV6_BRACKET, '<redacted-host>')
+    .replace(REDACTED_HOST_PORT, '<redacted-host>')
+    .replace(SERVER_PATH, (match, pathPart: string) => match.slice(0, match.length - pathPart.length) + '<redacted-path>');
+}

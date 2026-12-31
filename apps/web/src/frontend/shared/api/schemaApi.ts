@@ -63,7 +63,7 @@ export function cacheKeyForRef(ref: ConnectionRef): string {
   const pwFp = nonSecretFingerprint(ref.password ?? ref.option?.password ?? '');
   const o = ref.option;
   if (ref.connectionId) {
-    return `ws:${activeEditorWorkspaceId() ?? ''}|id:${ref.connectionId}|schema:${schema}|pw:${pwFp}`;
+    return `id:${ref.connectionId}|schema:${schema}|pw:${pwFp}|ws:${activeEditorWorkspaceId() ?? ''}`;
   }
   return [
     ref.dialect ?? '',

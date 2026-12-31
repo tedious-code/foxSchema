@@ -1813,6 +1813,8 @@ export const TestIds = {
       credGroup: (dialect: string | number) => `cred-group-${dialect}`,
       /** div · Saved Credentials */
       credManager: 'cred-manager',
+      /** p */
+      credReadonlyNotice: 'cred-readonly-notice',
       /** input · Search name, host, database, user, port… */
       credSearch: 'cred-search',
       /** select · Sort */
@@ -6458,6 +6460,7 @@ export type TestId =
   | `cred-edit-credential-${string}`
   | `cred-group-${string}`
   | 'cred-manager'
+  | 'cred-readonly-notice'
   | 'cred-search'
   | 'cred-sort'
   | 'cred-tab-cloud'

@@ -28,6 +28,23 @@ export function isDemoRole(role: unknown): boolean {
   return role === 'demo';
 }
 
+/**
+ * Permissions that may never be granted to the `demo` role — neither by
+ * default nor through Admin → Roles. A shared demo account must never save
+ * credentials/writes (`app.write`), modify its own account (`account.self`),
+ * or execute schema migrations (`schema.migrate`, `schema.migrate.force`).
+ */
+export const DEMO_FORBIDDEN_PERMISSIONS: readonly Permission[] = [
+  'app.write',
+  'account.self',
+  'schema.migrate',
+  'schema.migrate.force',
+] as const;
+
+export function isDemoForbiddenPermission(permission: Permission): boolean {
+  return (DEMO_FORBIDDEN_PERMISSIONS as readonly Permission[]).includes(permission);
+}
+
 /** Longest sign-in hint demo mode keeps; the admin panel's box stops at the same length. */
 export const DEMO_HINT_MAX = 300;
 

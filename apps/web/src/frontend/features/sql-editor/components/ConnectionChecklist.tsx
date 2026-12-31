@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { createPortal } from 'react-dom';
 import { KeyRound, Plus } from 'lucide-react';
 import { useSyncStore } from '@/features/compare';
+import { useAuthStore } from '@/platform/authStore';
 import { useUiStore } from '@/platform/uiStore';
 import { useSqlEditorStore } from '@/features/sql-editor/state/useSqlEditorStore';
 import { effectiveConnectionIds } from '@/features/sql-editor/state/sqlEditorTabLogic';
@@ -16,6 +17,7 @@ import { dialectLabel } from '@/shared/lib/dialectLabel';
 export const ConnectionChecklist: React.FC<{ variant?: 'list' | 'chips' }> = ({
   variant = 'list',
 }) => {
+  const canWrite = useAuthStore((s) => s.can('app.write'));
   const connections = useSyncStore((s) => s.connections);
   const connectionsLoaded = useSyncStore((s) => s.connectionsLoaded);
   const tabs = useSqlEditorStore((s) => s.tabs);
@@ -132,17 +134,21 @@ export const ConnectionChecklist: React.FC<{ variant?: 'list' | 'chips' }> = ({
         {!connectionsLoaded ? (
           <span className="text-[11px] text-slate-500">Loading…</span>
         ) : connections.length === 0 ? (
-          <button
-            type="button"
-            data-testid="sql-add-connection-btn"
-            onClick={() => {
-              useUiStore.getState().setActiveView('sync');
-              useSyncStore.getState().setShowConnectionModal(true);
-            }}
-            className="inline-flex items-center gap-1 rounded-full border border-amber-400/70 bg-amber-950/50 px-2.5 py-0.5 text-[11px] font-semibold text-amber-200 ring-1 ring-amber-400/30 hover:border-amber-300 hover:bg-amber-950/70 hover:text-amber-100 cursor-pointer transition"
-          >
-            <Plus className="h-3 w-3 shrink-0" /> Add connection
-          </button>
+          canWrite ? (
+            <button
+              type="button"
+              data-testid="sql-add-connection-btn"
+              onClick={() => {
+                useUiStore.getState().setActiveView('sync');
+                useSyncStore.getState().setShowConnectionModal(true);
+              }}
+              className="inline-flex items-center gap-1 rounded-full border border-amber-400/70 bg-amber-950/50 px-2.5 py-0.5 text-[11px] font-semibold text-amber-200 ring-1 ring-amber-400/30 hover:border-amber-300 hover:bg-amber-950/70 hover:text-amber-100 cursor-pointer transition"
+            >
+              <Plus className="h-3 w-3 shrink-0" /> Add connection
+            </button>
+          ) : (
+            <span className="text-[11px] text-slate-500">No saved connections</span>
+          )
         ) : (
           /* A dropdown, not a scrolling strip: with a dozen saved servers the
              strip pushed most of them off-screen behind a scrollbar, so the

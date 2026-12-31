@@ -295,7 +295,15 @@ describe('first-run setup over HTTP', () => {
     }
   });
 
-  it('keeps self-registration closed', async () => {
+  it('enables self-registration by default and allows an admin to close it', async () => {
+    expect((await call('GET', '/auth/setup')).json.selfRegistration).toBe(true);
+    const disable = await call(
+      'PUT',
+      '/admin/sign-in/self-registration',
+      { enabled: false },
+      { cookie: adminCookie }
+    );
+    expect(disable.status).toBe(200);
     expect((await call('GET', '/auth/setup')).json.selfRegistration).toBe(false);
     const res = await call('POST', '/auth/register', { email: 'walk-in@example.com', password: 'walk-in-pass' });
     expect(res.status).toBe(403);

@@ -12,6 +12,7 @@ import { sendError } from '../../platform/http/respond';
 import { setCookie, clearCookie } from '../../platform/http/reply';
 import { rateLimit } from '../../platform/guards/rate-limit';
 import { redactCredentials } from '../../platform/http/redact';
+import { isDirectLocalRequest } from '../../platform/identity/setup-code';
 
 const STATE_COOKIE = 'sso_state';
 const LINK_COOKIE = 'sso_link';
@@ -286,11 +287,24 @@ export function createSsoRoutes(
 
       const { url } = await settings.publicUrl();
       const signIn = await exchangeSignInCode(provider, code, redirectUri(req, provider.id, url), verifier);
+      const [setupState, selfReg, unconfirmed] = await Promise.all([
+        auth.setupState(),
+        settings.selfRegistration(),
+        auth.serverUnconfirmed(),
+      ]);
+      const directLocal = isDirectLocalRequest(req);
+      const needsCodeNow = setupState.setupRequired && !directLocal && setupState.hasExistingData;
       const resolved = await auth.resolveSsoSignIn({
         provider: identityProviderKey(provider),
         subject: signIn.subject,
         email: signIn.email,
         autoProvision: await settings.autoProvisionFor(provider),
+        allowFirstAdminSetup: setupState.setupRequired && !needsCodeNow,
+        unconfirmed: setupState.setupRequired && !directLocal,
+        openSignUp: {
+          enabled: selfReg.enabled && !unconfirmed,
+          defaultRole: selfReg.defaultRole,
+        },
       });
       if (resolved.kind === 'link_required') {
         const pending: PendingLink = {

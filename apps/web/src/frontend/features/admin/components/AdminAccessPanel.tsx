@@ -46,6 +46,7 @@ import {
 } from '../lib/adminAccess';
 import {
   APP_ROLES,
+  isDemoForbiddenPermission,
   type AppRole,
   type Permission,
   type PermissionMeta,
@@ -428,6 +429,7 @@ export const AdminAccessPanel: React.FC<{ open: boolean; onClose: () => void }> 
 
   const togglePerm = (id: Permission) => {
     if (readOnlyRole) return;
+    if (editRole === 'demo' && isDemoForbiddenPermission(id)) return;
     setSavedMsg(null);
     setDraftByRole((prev) => {
       const current = new Set(prev[editRole] ?? matrix?.[editRole] ?? []);
@@ -955,7 +957,9 @@ export const AdminAccessPanel: React.FC<{ open: boolean; onClose: () => void }> 
               >
                 {readOnlyRole
                   ? 'Admin always has every FoxSchema permission, including database GRANT/REVOKE. This role cannot be reduced — pick editor, owner, or viewer to edit grants, then Save.'
-                  : `Check boxes for ${editRole}, then Save ${editRole} permissions. Grant privileges (SQL Editor) unlocks GRANT / REVOKE under Access → Permission.`}
+                  : editRole === 'demo'
+                    ? 'Demo is a shared read-only role. Adding credentials (Save and change), executing migrations, and account changes stay permanently locked off for Demo.'
+                    : `Check boxes for ${editRole}, then Save ${editRole} permissions. Grant privileges (SQL Editor) unlocks GRANT / REVOKE under Access → Permission.`}
               </p>
 
               <div className="flex items-center justify-between gap-2">
@@ -1021,24 +1025,36 @@ export const AdminAccessPanel: React.FC<{ open: boolean; onClose: () => void }> 
                   )}
                   {open &&
                     items.map((m) => {
-                    const checked = readOnlyRole || draft.has(m.id);
+                    const demoLocked = editRole === 'demo' && isDemoForbiddenPermission(m.id);
+                    const checked = !demoLocked && (readOnlyRole || draft.has(m.id));
+                    const disabled = readOnlyRole || demoLocked;
                     return (
                       <label
                         key={m.id}
+                        title={
+                          demoLocked
+                            ? 'Always disabled for the Demo role — demo accounts cannot add credentials or execute migrations.'
+                            : undefined
+                        }
                         className={`flex items-start gap-2 text-xs text-slate-300 ${
-                          readOnlyRole ? 'cursor-default opacity-80' : 'cursor-pointer'
+                          disabled ? 'cursor-default opacity-70' : 'cursor-pointer'
                         }`}
                       >
                         <input
                           type="checkbox"
                           checked={checked}
-                          disabled={readOnlyRole}
+                          disabled={disabled}
                           data-testid={`admin-perm-${m.id}`}
                           onChange={() => togglePerm(m.id)}
                           className="mt-0.5"
                         />
                         <span>
                           <span className="font-semibold text-slate-200">{m.label}</span>
+                          {demoLocked && (
+                            <span className="ml-1.5 rounded border border-slate-700 bg-slate-900 px-1.5 py-0.5 text-[10px] font-medium text-slate-400">
+                              Locked off for Demo
+                            </span>
+                          )}
                           <span className="block text-slate-500">{m.description}</span>
                         </span>
                       </label>

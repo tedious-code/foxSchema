@@ -439,7 +439,19 @@ describe('SSO routes security hardening', () => {
         );
         return call('GET', `/auth/sso/clerk/callback?code=ok&state=${encodeURIComponent(state)}`, undefined, start.cookies[0]);
       };
-      // Anyone can sign up at Fox's Clerk app: "any verified email" was not said about it.
+      // Self-registration is ON by default: a new user can sign in via SSO without an invite code.
+      const openRes = await signIn('welcome@other.org');
+      const openSid = openRes.cookies.find((c) => c.startsWith('sid=') && c !== 'sid=');
+      expect(openSid).toBeTruthy();
+      const openMe = await call('GET', '/auth/me', undefined, openSid);
+      expect((openMe.json?.user as { email: string; role: string })).toMatchObject({
+        email: 'welcome@other.org',
+        role: 'viewer',
+      });
+
+      // When an admin disables self-registration, invite-only mode blocks new users on built-in Clerk
+      // unless Clerk sign-in page + auto-provision is explicitly enabled.
+      vi.stubEnv('FOX_SELF_REGISTRATION', 'off');
       vi.stubEnv('SSO_AUTO_PROVISION', 'on');
       vi.stubEnv('SSO_ALLOWED_DOMAINS', '*');
       expect(decodeURIComponent((await signIn('stranger@other.org')).location)).toContain('No account for stranger@other.org');
@@ -532,5 +544,122 @@ describe('SSO routes security hardening', () => {
       'SSO sign-in failed. Please try again.'
     );
     expect(safeSsoError(new Error('Incorrect password.'))).toBe('Incorrect password.');
+  });
+
+  it('allows first-run admin setup via SSO on a fresh local install and blocks it when a setup code is required', async () => {
+    const { createFastifyApp } = await import('../../api/fastify-server');
+    const { getStore } = await import('../../database/store');
+    const { AuthModule } = await import('../../platform/identity/auth.service');
+    const freshApp = await createFastifyApp({});
+    await freshApp.listen({ port: 0, host: '127.0.0.1' });
+    const freshBase = `http://127.0.0.1:${(freshApp.server.address() as { port: number }).port}/api`;
+    const freshCall = async (
+      method: string,
+      path: string,
+      cookie = '',
+      extraHeaders: Record<string, string> = {}
+    ) => {
+      const res = await realFetch(`${freshBase}${path}`, {
+        method,
+        redirect: 'manual',
+        headers: {
+          ...(cookie ? { cookie } : {}),
+          ...extraHeaders,
+        },
+      });
+      const json = (await res.json().catch(() => null)) as Record<string, unknown> | null;
+      return {
+        status: res.status,
+        json,
+        location: res.headers.get('location') ?? '',
+        cookies: res.headers.getSetCookie().map((c) => c.split(';')[0]!),
+      };
+    };
+
+    const store = await getStore();
+    const savedUsers = await store.all<Record<string, string | number | null>>('SELECT * FROM users');
+    const savedIdentities = await store.all<Record<string, string | number | null>>('SELECT * FROM user_identities');
+    const savedWorkspaces = await store.all<Record<string, string | number | null>>('SELECT * FROM workspaces');
+    const savedMembers = await store.all<Record<string, string | number | null>>('SELECT * FROM workspace_members');
+    const savedSessions = await store.all<Record<string, string | number | null>>('SELECT * FROM sessions');
+
+    const runClerkCallback = async (
+      email: string,
+      userId: string,
+      extraHeaders: Record<string, string> = {}
+    ) => {
+      const start = await freshCall('GET', '/auth/sso/clerk/start', '', extraHeaders);
+      const state = new URL(start.location).searchParams.get('state')!;
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+          const json = (b: unknown) =>
+            new Response(JSON.stringify(b), { headers: { 'content-type': 'application/json' } });
+          if (String(input).endsWith('/oauth/token')) return json({ access_token: 'at' });
+          if (String(input).endsWith('/oauth/userinfo')) return json({ email, email_verified: true, user_id: userId });
+          return realFetch(input, init);
+        })
+      );
+      const back = await freshCall(
+        'GET',
+        `/auth/sso/clerk/callback?code=ok&state=${encodeURIComponent(state)}`,
+        start.cookies[0],
+        extraHeaders
+      );
+      vi.unstubAllGlobals();
+      return back;
+    };
+
+    try {
+      for (const table of ['sessions', 'user_identities', 'workspace_members', 'workspaces', 'users']) {
+        await store.run(`DELETE FROM ${table}`);
+      }
+
+      // 1. Existing data + proxied request => setupCodeRequired is true => SSO first-run setup is blocked.
+      await new AuthModule().ownerAccount();
+      const blocked = await runClerkCallback('remote-first@acme.com', 'user_remote_first', {
+        'x-forwarded-for': '203.0.113.7',
+      });
+      expect(blocked.status).toBe(302);
+      expect(decodeURIComponent(blocked.location)).toContain(
+        'Complete first-run administrator setup with your setup code before signing in with SSO.'
+      );
+      expect(blocked.cookies.find((c) => c.startsWith('sid=') && c !== 'sid=')).toBeUndefined();
+
+      // 2. Direct local request => SSO creates first admin account and completes setup.
+      for (const table of ['sessions', 'user_identities', 'workspace_members', 'workspaces', 'users']) {
+        await store.run(`DELETE FROM ${table}`);
+      }
+      const created = await runClerkCallback('local-first@acme.com', 'user_local_first');
+      expect(created.status).toBe(302);
+      expect(created.location).toBe('/');
+      const sid = created.cookies.find((c) => c.startsWith('sid=') && c !== 'sid=');
+      expect(sid).toBeTruthy();
+
+      const me = await freshCall('GET', '/auth/me', sid);
+      expect(me.status).toBe(200);
+      expect(me.json?.user).toMatchObject({ email: 'local-first@acme.com', role: 'admin' });
+      expect(me.json?.workspace).toMatchObject({ personal: true, role: 'owner' });
+      expect((await freshCall('GET', '/auth/setup')).json?.setupRequired).toBe(false);
+    } finally {
+      await freshApp.close();
+      for (const table of ['sessions', 'user_identities', 'workspace_members', 'workspaces', 'users']) {
+        await store.run(`DELETE FROM ${table}`);
+      }
+      const restore = async (table: string, rows: Record<string, string | number | null>[]) => {
+        for (const row of rows) {
+          const cols = Object.keys(row);
+          await store.run(
+            `INSERT INTO ${table} (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`,
+            cols.map((c) => row[c] ?? null)
+          );
+        }
+      };
+      await restore('users', savedUsers);
+      await restore('workspaces', savedWorkspaces);
+      await restore('workspace_members', savedMembers);
+      await restore('user_identities', savedIdentities);
+      await restore('sessions', savedSessions);
+    }
   });
 });

@@ -136,6 +136,7 @@ export const CompareToolbarStart: React.FC = () => {
   );
   const canSchemaBrowse = useAuthStore((s) => s.can('schema.browse'));
   const canSchemaCompare = useAuthStore((s) => s.can('schema.compare'));
+  const canWrite = useAuthStore((s) => s.can('app.write'));
 
   /**
    * Whether the engines in play can be compared at all, as opposed to whether
@@ -323,6 +324,7 @@ export const CompareToolbarStart: React.FC = () => {
             summary={connectionSummary(sourceConfig)}
             connected={sourceConnected}
             connecting={isTestingSource}
+            canWrite={canWrite}
             onSelect={(id) => selectSavedConnection('source', id)}
             onEdit={() => {
               setActiveModalTarget('source');
@@ -347,6 +349,7 @@ export const CompareToolbarStart: React.FC = () => {
             summary={connectionSummary(targetConfig)}
             connected={targetConnected}
             connecting={isTestingTarget}
+            canWrite={canWrite}
             onSelect={(id) => selectSavedConnection('target', id)}
             onEdit={() => {
               setActiveModalTarget('target');
@@ -440,9 +443,9 @@ export const CompareToolbarStart: React.FC = () => {
         </button>
       )}
 
-      <MountWhenOpened open={showConnectionModal}>
+      <MountWhenOpened open={showConnectionModal && canWrite}>
       <ConnectionModal
-        open={showConnectionModal}
+        open={showConnectionModal && canWrite}
         mode="credential"
         dialect={activeModalTarget === 'target' ? targetConfig.dialect : sourceConfig.dialect}
         initialOptions={activeModalTarget === 'target' ? targetConfig.option : sourceConfig.option}

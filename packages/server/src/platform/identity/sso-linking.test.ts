@@ -233,6 +233,16 @@ describe('safe SSO ↔ manual account linking', () => {
     expect(identity?.user_id).toBe(created.user.id);
 
     // Refuses auto-provisioning when first-run admin setup is still required
+    const savedIdentities = await store.all<{
+      id: string;
+      user_id: string;
+      provider: string;
+      subject: string;
+      email: string;
+      verified_at: string;
+      created_at: string;
+    }>('SELECT id, user_id, provider, subject, email, verified_at, created_at FROM user_identities');
+    await store.run('DELETE FROM user_identities');
     await store.run('UPDATE users SET password_set = 0');
     try {
       expect((await auth.setupState()).setupRequired).toBe(true);
@@ -243,9 +253,124 @@ describe('safe SSO ↔ manual account linking', () => {
           email: 'early@acme.com',
           autoProvision: { enabled: true },
         })
-      ).rejects.toThrow('Complete first-run administrator setup before signing in with SSO.');
+      ).rejects.toThrow('Complete first-run administrator setup with your setup code before signing in with SSO.');
     } finally {
       await store.run('UPDATE users SET password_set = 1 WHERE email = ?', ['alice@example.com']);
+      for (const row of savedIdentities) {
+        await store.run(
+          'INSERT INTO user_identities (id, user_id, provider, subject, email, verified_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+          [row.id, row.user_id, row.provider, row.subject, row.email, row.verified_at, row.created_at]
+        );
+      }
+    }
+  });
+
+  it('supports openSignUp via SSO without an invite code when enabled, and blocks when disabled', async () => {
+    // Blocked when openSignUp is disabled
+    await expect(
+      auth.resolveSsoSignIn({
+        provider: 'clerk',
+        subject: 'user_open_off',
+        email: 'blocked-open@example.org',
+        openSignUp: { enabled: false, defaultRole: 'viewer' },
+      })
+    ).rejects.toThrow('No account for blocked-open@example.org. Ask an administrator to add you.');
+
+    // Creates viewer account + personal workspace + identity link when openSignUp is enabled
+    const created = await auth.resolveSsoSignIn({
+      provider: 'clerk',
+      subject: 'user_open_on',
+      email: 'OpenUser@Example.org',
+      openSignUp: { enabled: true, defaultRole: 'editor' },
+    });
+    expect(created.kind).toBe('ok');
+    if (created.kind !== 'ok') return;
+    expect(created.user.email).toBe('openuser@example.org');
+    expect(created.user.role).toBe('editor');
+
+    const store = await getStore();
+    const ws = await store.get<{ id: string }>('SELECT id FROM workspaces WHERE personal_owner_id = ?', [
+      created.user.id,
+    ]);
+    expect(ws?.id).toBeTruthy();
+    const identity = await store.get<{ user_id: string }>(
+      'SELECT user_id FROM user_identities WHERE provider = ? AND subject = ?',
+      ['clerk', 'user_open_on']
+    );
+    expect(identity?.user_id).toBe(created.user.id);
+  });
+
+  it('creates the first admin account via SSO when allowFirstAdminSetup is true, and respects unconfirmed & existing-data guards', async () => {
+    const store = await getStore();
+    const savedUsers = await store.all<Record<string, string | number | null>>('SELECT * FROM users');
+    const savedIdentities = await store.all<Record<string, string | number | null>>('SELECT * FROM user_identities');
+    const savedWorkspaces = await store.all<Record<string, string | number | null>>('SELECT * FROM workspaces');
+    const savedMembers = await store.all<Record<string, string | number | null>>('SELECT * FROM workspace_members');
+    const savedSessions = await store.all<Record<string, string | number | null>>('SELECT * FROM sessions');
+    try {
+      for (const table of ['sessions', 'user_identities', 'workspace_members', 'workspaces', 'users']) {
+        await store.run(`DELETE FROM ${table}`);
+      }
+      expect((await auth.setupState()).setupRequired).toBe(true);
+
+      // Refused without allowFirstAdminSetup
+      await expect(
+        auth.resolveSsoSignIn({
+          provider: 'google',
+          subject: 'sub_first_admin',
+          email: 'founder@example.com',
+        })
+      ).rejects.toThrow('Complete first-run administrator setup with your setup code before signing in with SSO.');
+
+      // Succeeds with allowFirstAdminSetup: true on fresh install
+      const first = await auth.resolveSsoSignIn({
+        provider: 'google',
+        subject: 'sub_first_admin',
+        email: 'Founder@Example.com',
+        allowFirstAdminSetup: true,
+      });
+      expect(first.kind).toBe('ok');
+      if (first.kind !== 'ok') return;
+      expect(first.user.email).toBe('founder@example.com');
+      expect(first.user.role).toBe('admin');
+      expect(first.token).toBeTruthy();
+
+      // Setup is now complete (even though password_set is 0)
+      expect((await auth.setupState()).setupRequired).toBe(false);
+
+      const dbRow = await store.get<{ app_role: string; password_set: number; email_verified_at: string | null }>(
+        'SELECT app_role, password_set, email_verified_at FROM users WHERE id = ?',
+        [first.user.id]
+      );
+      expect(dbRow).toMatchObject({ app_role: 'admin', password_set: 0 });
+      expect(dbRow?.email_verified_at).toBeTruthy();
+
+      const { workspace } = await auth.inWorkspace(first.user, undefined);
+      expect(workspace).toMatchObject({ personal: true, role: 'owner' });
+
+      const identity = await store.get<{ user_id: string }>(
+        'SELECT user_id FROM user_identities WHERE provider = ? AND subject = ?',
+        ['google', 'sub_first_admin']
+      );
+      expect(identity?.user_id).toBe(first.user.id);
+    } finally {
+      for (const table of ['sessions', 'user_identities', 'workspace_members', 'workspaces', 'users']) {
+        await store.run(`DELETE FROM ${table}`);
+      }
+      const restore = async (table: string, rows: Record<string, string | number | null>[]) => {
+        for (const row of rows) {
+          const cols = Object.keys(row);
+          await store.run(
+            `INSERT INTO ${table} (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`,
+            cols.map((c) => row[c] ?? null)
+          );
+        }
+      };
+      await restore('users', savedUsers);
+      await restore('workspaces', savedWorkspaces);
+      await restore('workspace_members', savedMembers);
+      await restore('user_identities', savedIdentities);
+      await restore('sessions', savedSessions);
     }
   });
 

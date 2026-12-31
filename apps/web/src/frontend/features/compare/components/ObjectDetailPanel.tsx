@@ -424,6 +424,7 @@ export const ObjectDetailPanel: React.FC = () => {
   // review instead of deploying (see executeGate). Dependencies disable the
   // button, so that branch is a defensive re-check.
   const handleExecuteClick = () => {
+    if (!canMigrate) return;
     const next = executeClick({
       missingFkTargets: missingFkIssues.length,
       unresolvedDropDeps: liveDropDeps.length,

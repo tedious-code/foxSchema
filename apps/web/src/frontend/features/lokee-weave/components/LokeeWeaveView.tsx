@@ -138,6 +138,7 @@ export function LokeeWeaveView({
    * reader nothing about why it is refused.
    */
   const canForceMigrate = useAuthStore((s) => s.can('schema.migrate.force'));
+  const canWrite = useAuthStore((s) => s.can('app.write'));
   const [forceMigrateOpen, setForceMigrateOpen] = useState(false);
   // Bumped to re-run the effect; a plain refetch() would race the in-flight one.
   const [reloadToken, setReloadToken] = useState(0);
@@ -555,7 +556,7 @@ export function LokeeWeaveView({
               {capturing ? 'Taking snapshot…' : 'Take first snapshot'}
             </button>
           </div>
-          {connections.length === 0 && (
+          {connections.length === 0 && canWrite && (
             <div className="flex flex-col items-center gap-2">
               <p className="text-[11px] text-slate-400">
                 No saved connections yet — add a database connection to take your first snapshot.

@@ -154,7 +154,7 @@ export const SignInSettingsPanel: React.FC = () => {
       <EasySignInSection page={state.clerkSignInPage} enterprise={state.enterpriseSso} run={run} />
 
       <SelfRegistrationSection
-        selfRegistration={state.selfRegistration ?? { enabled: false, source: null, defaultRole: 'viewer', roleSource: null }}
+        selfRegistration={state.selfRegistration ?? { enabled: true, source: null, defaultRole: 'viewer', roleSource: null }}
         run={run}
       />
 
@@ -442,7 +442,7 @@ const SelfRegistrationSection: React.FC<{
               `New sign-ups will receive the ${SELF_REG_ROLE_NAME[nextRole]} role.`
             );
           }}
-          className="rounded-md border border-slate-700 bg-slate-900 px-2 py-1 text-xs text-slate-100 focus:border-cyan-500 focus:outline-none disabled:opacity-60"
+          className="rounded-md border border-slate-700 bg-slate-900 px-2 py-1 text-xs text-slate-100 accent-focus outline-none disabled:opacity-60"
         >
           {(['viewer', 'editor', 'owner', 'admin'] as const).map((role) => (
             <option key={role} value={role}>
@@ -474,8 +474,8 @@ const SelfRegistrationSection: React.FC<{
         </div>
       )}
       <p id="sign-in-self-registration-help" className="text-[11px] text-slate-400 leading-snug">
-        Off by default (invite-only). When on, anyone who can reach this URL can create an account with the{' '}
-        <b className="text-slate-200">{SELF_REG_ROLE_NAME[defaultRole]}</b> role using their email and password.
+        On by default. When on, anyone who can reach this URL can create an account with the{' '}
+        <b className="text-slate-200">{SELF_REG_ROLE_NAME[defaultRole]}</b> role using their email and password or SSO.
         {locked && ' Set on the server (FOX_SELF_REGISTRATION).'}
       </p>
     </section>

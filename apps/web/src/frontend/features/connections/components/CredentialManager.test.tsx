@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import React from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { DEFAULT_ROLE_PERMISSIONS } from '@foxschema/shared';
 
 // The editor store loads the theme store, which reads the colour scheme.
 window.matchMedia ??= ((media: string) => ({
@@ -26,9 +27,21 @@ vi.mock('./ConnectionModal', () => ({
 }));
 
 import { useSyncStore } from '@/features/compare';
+import { useAuthStore } from '@/platform/authStore';
 import { CredentialManager } from './CredentialManager';
 
 describe('CredentialManager', () => {
+  beforeEach(() => {
+    useAuthStore.setState({
+      user: {
+        id: 'u-editor',
+        email: 'editor@example.com',
+        role: 'editor',
+        permissions: [...DEFAULT_ROLE_PERMISSIONS.editor],
+        onboardingCompleted: true,
+      },
+    });
+  });
   it('is a modal dialog named Saved Credentials, with a named close button', () => {
     render(<CredentialManager open onClose={() => undefined} />);
     const dialog = screen.getByRole('dialog', { name: 'Saved Credentials' });
@@ -99,5 +112,29 @@ describe('CredentialManager', () => {
     render(<CredentialManager open onClose={() => undefined} />);
     expect(screen.getByTestId('cred-cert-unchecked-old')).toBeTruthy();
     for (const id of ['safe', 'plain', 'pg']) expect(screen.queryByTestId(`cred-cert-unchecked-${id}`)).toBeNull();
+  });
+
+  it('hides Add, Edit, Delete, and Cloud providers for the Demo role', () => {
+    useAuthStore.setState({
+      user: {
+        id: 'u-demo',
+        email: 'demo@example.com',
+        role: 'demo',
+        permissions: [...DEFAULT_ROLE_PERMISSIONS.demo],
+        onboardingCompleted: true,
+      },
+    });
+    useSyncStore.setState({
+      connections: [
+        { id: 'c-demo', name: 'Demo PG', dialect: 'postgres', host: 'db.local', port: 5432, database: 'app', hasPassword: true, createdAt: '' },
+      ],
+    });
+    render(<CredentialManager open onClose={() => undefined} />);
+    expect(screen.queryByTestId('cred-add-btn')).toBeNull();
+    expect(screen.queryByTestId('cred-edit-c-demo')).toBeNull();
+    expect(screen.queryByTestId('cred-edit-credential-c-demo')).toBeNull();
+    expect(screen.queryByTestId('cred-delete-c-demo')).toBeNull();
+    expect(screen.queryByTestId('cred-tab-cloud')).toBeNull();
+    expect(screen.getByTestId('cred-readonly-notice')).toBeTruthy();
   });
 });

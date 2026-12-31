@@ -856,9 +856,10 @@ export class SignInSettings {
   }
 
   /**
-   * Whether people may create their own email & password account on the
-   * sign-in screen, and which role those accounts receive. Off by default
-   * (invite-only) with least-privilege `viewer` role.
+   * Whether people may create their own account on the sign-in screen (email &
+   * password or SSO), and which role those accounts receive. On by default
+   * with least-privilege `viewer` role; any administrator can turn it off for
+   * invite-only access.
    * FOX_SELF_REGISTRATION=on|off|true|false and
    * FOX_SELF_REGISTRATION_ROLE=viewer|editor|owner|admin set them on the server.
    */
@@ -874,8 +875,13 @@ export class SignInSettings {
       source = 'env';
     } else {
       const stored = await this.settings.get(SELF_REGISTRATION_KEY);
-      enabled = stored === 'on';
-      source = stored ? 'app' : null;
+      if (stored) {
+        enabled = stored === 'on';
+        source = 'app';
+      } else {
+        enabled = true;
+        source = null;
+      }
     }
 
     const roleFromEnv = env('FOX_SELF_REGISTRATION_ROLE').toLowerCase();

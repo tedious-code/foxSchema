@@ -332,7 +332,7 @@ export const AccessPermissionPanel: React.FC<{
               testId="access-permission-needs-connection"
             />
           </div>
-          {connections.length === 0 && (
+          {connections.length === 0 && useAuthStore.getState().can('app.write') && (
             <button
               type="button"
               data-testid="access-permission-add-connection"

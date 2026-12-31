@@ -472,29 +472,29 @@ describe('opt-in SSO auto-provisioning settings', () => {
 });
 
 describe('self-registration settings', () => {
-  it('defaults to disabled (invite-only) with viewer role and persists admin toggles & role', async () => {
+  it('defaults to enabled with viewer role and persists admin toggles & role', async () => {
     expect(await settings.selfRegistration()).toEqual({
-      enabled: false,
+      enabled: true,
       source: null,
       defaultRole: 'viewer',
       roleSource: null,
     });
     expect((await settings.summary()).selfRegistration).toEqual({
-      enabled: false,
+      enabled: true,
       source: null,
       defaultRole: 'viewer',
       roleSource: null,
     });
 
-    await settings.setSelfRegistration(true);
+    await settings.setSelfRegistration(false);
     expect(await settings.selfRegistration()).toEqual({
-      enabled: true,
+      enabled: false,
       source: 'app',
       defaultRole: 'viewer',
       roleSource: null,
     });
 
-    await settings.setSelfRegistration(undefined, 'admin');
+    await settings.setSelfRegistration(true, 'admin');
     expect(await settings.selfRegistration()).toEqual({
       enabled: true,
       source: 'app',

@@ -6,7 +6,7 @@
  * Frontend helpers for app RBAC, over the shared in-app catalog.
  */
 export type { AppRole, Permission, PermissionMeta } from '@foxschema/shared';
-export { APP_ROLES } from '@foxschema/shared';
+export { APP_ROLES, DEMO_FORBIDDEN_PERMISSIONS, isDemoForbiddenPermission } from '@foxschema/shared';
 
 import { permissionSatisfied } from '@foxschema/shared';
 import type { AppRole, Permission } from '@foxschema/shared';

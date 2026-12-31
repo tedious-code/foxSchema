@@ -948,6 +948,7 @@ Every control has a test ID: **1448** buttons, text boxes, selects and textareas
   - `cred-edit-credential-{id}` · button · Edit credential
   - `cred-group-{dialect}` · div
   - `cred-manager` · div · Saved Credentials
+  - `cred-readonly-notice` · p
   - `cred-search` · input · Search name, host, database, user, port…
   - `cred-sort` · select · Sort
   - `cred-tab-cloud` · button · Cloud providers

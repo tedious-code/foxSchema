@@ -11,6 +11,10 @@ import { link, mkdtemp, mkdir, readdir, rm, writeFile, symlink } from 'node:fs/p
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
+import type { Permission } from '@foxschema/shared';
+import type { AuthedRequest, Middleware } from '../../platform/http/types';
+import { fakeReply } from '../../platform/http/route-doubles';
+import { createFileBrowseRoutes } from './file-browse.routes';
 import {
   browseDirectory,
   browseErrorMessage,
@@ -181,5 +185,43 @@ describe('browseErrorMessage', () => {
 
   it('falls back to the error message for anything else', () => {
     expect(browseErrorMessage(new Error('disk on fire'), '/x')).toBe('disk on fire');
+  });
+});
+
+describe('GET /files/browse route guard', () => {
+  it('blocks read-only demo accounts without app.write and allows viewers with app.write', async () => {
+    const route = createFileBrowseRoutes()
+      .flatten()
+      .find((r) => r.method === 'GET' && r.path === '/files/browse');
+    expect(route).toBeDefined();
+
+    const runGuards = async (appRole: 'demo' | 'viewer', permissions: Permission[]) => {
+      const { reply, sent } = fakeReply();
+      const req = {
+        userId: `${appRole}-1`,
+        appRole,
+        permissions: new Set<Permission>(permissions),
+        ip: '127.0.0.1',
+        headers: {},
+      } as unknown as AuthedRequest;
+      for (const mw of route!.middlewares as Middleware[]) {
+        let nextCalled = false;
+        await mw(req, reply, () => {
+          nextCalled = true;
+        });
+        if (!nextCalled) return sent;
+      }
+      return 'passed' as const;
+    };
+
+    const demoResult = await runGuards('demo', ['schema.browse']);
+    expect(demoResult).not.toBe('passed');
+    if (demoResult !== 'passed') {
+      expect(demoResult.status).toBe(403);
+      expect(demoResult.body.missing).toEqual(['app.write']);
+    }
+
+    const viewerResult = await runGuards('viewer', ['schema.browse', 'app.write']);
+    expect(viewerResult).toBe('passed');
   });
 });

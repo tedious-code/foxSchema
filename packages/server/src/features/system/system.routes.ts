@@ -8,7 +8,7 @@
  * these, so they live here rather than in the HTTP bootstrap.
  */
 import type { FastifyReply } from 'fastify';
-import { API_CONTRACT } from '@foxschema/shared';
+import { API_CONTRACT, isDemoRole } from '@foxschema/shared';
 import type { AppRequest, AuthedRequest } from '../../platform/http/types';
 import { Router } from '../../platform/http/router';
 import type { AppSettingsStore } from '../../platform/settings/app-settings.service';
@@ -20,7 +20,7 @@ import {
   MANAGED_UPDATE_ERROR,
 } from '../../platform/runtime/deployment';
 import { sendError } from '../../platform/http/respond';
-import { redactCredentials } from '../../platform/http/redact';
+import { redactCredentials, redactServerDetails } from '../../platform/http/redact';
 import { requirePermissions } from '../../platform/authorization/rbac.guard';
 import { WorkflowSettingsService } from '../workflow';
 import { readServiceStatus, type ServiceStatusDeps } from './service-status';
@@ -204,6 +204,7 @@ export function createSystemRoutes(
   router.get('/activity', (req: AppRequest, res: FastifyReply) => {
     const authed = req as AuthedRequest;
     const isAdmin = authed.appRole === 'admin';
+    const isDemo = isDemoRole(authed.appRole);
     const running = targetLocks.active().filter((t) => {
       if (isAdmin) return true;
       if (t.workspaceId) return Boolean(authed.workspaceId && t.workspaceId === authed.workspaceId);
@@ -213,10 +214,11 @@ export function createSystemRoutes(
       count: running.length,
       tasks: running.map((t) => ({
         operation: t.operation,
-        label: t.label,
+        label: isDemo ? redactServerDetails(t.label) : t.label,
         startedAt: t.startedAt,
-        // The key names host/database/schema, never a credential.
-        target: t.key,
+        // The key names host/database/schema, never a credential. Demo accounts
+        // must not see internal connection hosts, database names or schemas.
+        target: isDemo ? '' : t.key,
       })),
     });
   });

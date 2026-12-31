@@ -181,6 +181,12 @@ describe('GET /activity', () => {
     const asA2 = await ask({ userId: 'u-a2', appRole: 'viewer', workspaceId: 'ws-a' });
     expect(asA2.tasks.map((t) => t.target)).toEqual(['postgres://db-a/app/public']);
 
+    // Demo member of ws-a sees task count/operation, never the host/database/schema target.
+    const asDemo = await ask({ userId: 'demo-1', appRole: 'demo', workspaceId: 'ws-a' });
+    expect(asDemo.count).toBe(1);
+    expect(asDemo.tasks[0].target).toBe('');
+    expect(JSON.stringify(asDemo)).not.toContain('db-a');
+
     // Member of ws-b sees only ws-b tasks.
     const asB = await ask({ userId: 'u-b', appRole: 'editor', workspaceId: 'ws-b' });
     expect(asB.tasks.map((t) => t.target)).toEqual(['postgres://db-b/secret/private']);

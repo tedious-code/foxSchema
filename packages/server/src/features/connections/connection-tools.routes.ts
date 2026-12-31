@@ -9,7 +9,7 @@
 import type { FastifyReply } from 'fastify';
 import { DriverDetector, IBM_DB_VERSION, type ConnectionModule } from '@foxschema/db';
 import type { AppRequest, AuthedRequest } from '../../platform/http/types';
-import { Router } from '../../platform/http/router';
+import { Router, reads } from '../../platform/http/router';
 import { scopeOf } from '../../platform/http/scope';
 import { sendError, sendThrown } from '../../platform/http/respond';
 import { driversManaged, MANAGED_DRIVERS_ERROR } from '../../platform/runtime/deployment';
@@ -124,6 +124,7 @@ export function createConnectionToolRoutes(deps: {
 
   router.post(
     '/connection/test',
+    reads,
     requireAnyPermission('schema.browse', 'schema.compare', 'editor.run', 'utility.access'),
     async (req: AppRequest, res: FastifyReply) => {
       let resolved: Awaited<ReturnType<typeof resolveRef>>;

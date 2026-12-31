@@ -10,7 +10,15 @@ import type {
 } from '../lib/types';
 import { nonSecretFingerprint, type ColumnDropScan, type DbPrincipal, type DbPrivilege, type EarlyWarningReport } from '@foxschema/ui-shared';
 import { emitDriverReady } from '../lib/driverEvents';
+import { activeEditorWorkspaceId } from '../lib/editorWorkspaceStorage';
 import { getApiBase, parseJsonBody, parseJsonResponse } from './apiBase';
+
+function jsonHeaders(): Record<string, string> {
+  const workspaceId = activeEditorWorkspaceId();
+  return workspaceId
+    ? { 'Content-Type': 'application/json', 'X-Fox-Workspace': workspaceId }
+    : { 'Content-Type': 'application/json' };
+}
 
 // Re-exported for existing callers; the one copy lives in `@foxschema/sql`.
 export { nonSecretFingerprint };
@@ -55,7 +63,7 @@ export function cacheKeyForRef(ref: ConnectionRef): string {
   const pwFp = nonSecretFingerprint(ref.password ?? ref.option?.password ?? '');
   const o = ref.option;
   if (ref.connectionId) {
-    return `id:${ref.connectionId}|schema:${schema}|pw:${pwFp}`;
+    return `ws:${activeEditorWorkspaceId() ?? ''}|id:${ref.connectionId}|schema:${schema}|pw:${pwFp}`;
   }
   return [
     ref.dialect ?? '',
@@ -152,7 +160,7 @@ export async function compareSchemas(
       await fetch(`${getApiBase()}/compare`, {
         method: 'POST',
         credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
+        headers: jsonHeaders(),
         body: JSON.stringify({ source, target, scope }),
       })
     )
@@ -171,7 +179,7 @@ export async function loadSchema(
       await fetch(`${getApiBase()}/schema/load`, {
         method: 'POST',
         credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
+        headers: jsonHeaders(),
         body: JSON.stringify({ ...ref, scope }),
       })
     )
@@ -251,7 +259,7 @@ export async function fetchIndexFragmentation(
   const res = await fetch(`${getApiBase()}/schema/index-fragmentation`, {
     method: 'POST',
     credentials: 'include',
-    headers: { 'Content-Type': 'application/json' },
+    headers: jsonHeaders(),
     body: JSON.stringify({
       ...ref,
       table: opts.table,
@@ -300,7 +308,7 @@ export async function fetchIndexFragmentationBatch(
   const res = await fetch(`${getApiBase()}/schema/index-fragmentation-batch`, {
     method: 'POST',
     credentials: 'include',
-    headers: { 'Content-Type': 'application/json' },
+    headers: jsonHeaders(),
     body: JSON.stringify({
       ...ref,
       tables: opts.tables,
@@ -380,7 +388,7 @@ export async function fetchDbaUtility(
   const res = await fetch(`${getApiBase()}/schema/dba-utility`, {
     method: 'POST',
     credentials: 'include',
-    headers: { 'Content-Type': 'application/json' },
+    headers: jsonHeaders(),
     body: JSON.stringify({
       ...ref,
       kind: opts.kind,
@@ -429,7 +437,7 @@ export async function fetchSessionLocks(
   const res = await fetch(`${getApiBase()}/schema/session-locks`, {
     method: 'POST',
     credentials: 'include',
-    headers: { 'Content-Type': 'application/json' },
+    headers: jsonHeaders(),
     body: JSON.stringify({ ...ref, schema: opts?.schema }),
   });
   const data = await parseJsonBody<SessionLocksResponse & { error?: string }>(res);
@@ -447,7 +455,7 @@ export async function runSessionControl(
   const res = await fetch(`${getApiBase()}/schema/session-control`, {
     method: 'POST',
     credentials: 'include',
-    headers: { 'Content-Type': 'application/json' },
+    headers: jsonHeaders(),
     body: JSON.stringify({ ...ref, action: opts.action, sessionId: opts.sessionId }),
   });
   const data = await parseJsonBody<{ ok?: true; sql?: string; description?: string; error?: string }>(res);
@@ -490,7 +498,7 @@ export async function fetchTableHealth(
   const res = await fetch(`${getApiBase()}/schema/table-health`, {
     method: 'POST',
     credentials: 'include',
-    headers: { 'Content-Type': 'application/json' },
+    headers: jsonHeaders(),
     body: JSON.stringify({ ...ref, schema: opts?.schema }),
   });
   const data = await parseJsonBody<TableHealthResponse & { error?: string }>(res);
@@ -508,7 +516,7 @@ export async function fetchEarlyWarnings(
   const res = await fetch(`${getApiBase()}/schema/early-warnings`, {
     method: 'POST',
     credentials: 'include',
-    headers: { 'Content-Type': 'application/json' },
+    headers: jsonHeaders(),
     body: JSON.stringify({ ...ref, schema: opts?.schema }),
   });
   const data = await parseJsonBody<{ checks: EarlyWarningReport; error?: string }>(res);
@@ -526,7 +534,7 @@ export async function runTableMaintenance(
   const res = await fetch(`${getApiBase()}/schema/table-maintenance`, {
     method: 'POST',
     credentials: 'include',
-    headers: { 'Content-Type': 'application/json' },
+    headers: jsonHeaders(),
     body: JSON.stringify({
       ...ref,
       action: opts.action,
@@ -569,7 +577,7 @@ export async function fetchTableInsight(
       const res = await fetch(`${getApiBase()}/schema/table-insight`, {
         method: 'POST',
         credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
+        headers: jsonHeaders(),
         body: JSON.stringify({
           ...ref,
           schema,
@@ -594,7 +602,7 @@ export async function fetchColumnDependencies(
   const res = await fetch(`${getApiBase()}/schema/column-dependencies`, {
     method: 'POST',
     credentials: 'include',
-    headers: { 'Content-Type': 'application/json' },
+    headers: jsonHeaders(),
     body: JSON.stringify({ ...ref, schema: opts.schema ?? ref.schema, table: opts.table, column: opts.column }),
   });
   const data = await parseJsonBody<ColumnDropScan & { error?: string }>(res);
@@ -644,7 +652,7 @@ export async function fetchDbAccess(
       const res = await fetch(`${getApiBase()}/schema/db-access`, {
         method: 'POST',
         credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
+        headers: jsonHeaders(),
         body: JSON.stringify({
           ...ref,
           schema,
@@ -706,7 +714,7 @@ export async function fetchSchemaList(ref: ConnectionRef): Promise<string[]> {
         await fetch(`${getApiBase()}/schema/list`, {
           method: 'POST',
           credentials: 'include',
-          headers: { 'Content-Type': 'application/json' },
+          headers: jsonHeaders(),
           body: JSON.stringify(ref),
         })
       );
@@ -740,7 +748,7 @@ export async function executeMigration(
   const res = await fetch(`${getApiBase()}/migration/execute`, {
     method: 'POST',
     credentials: 'include',
-    headers: { 'Content-Type': 'application/json' },
+    headers: jsonHeaders(),
     body: JSON.stringify({ ...ref, steps, continueOnError: !!continueOnError, ...(git ? { git } : {}) }),
   });
 

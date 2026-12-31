@@ -325,7 +325,7 @@ export class WorkspaceDirectory {
       [workspaceId]
     );
     // Owners first by the role as it takes effect, not as stored (the sort is stable, so by email within a role).
-    return rows
+    const list = rows
       .flatMap((r) => {
         const role = cappedRole(r);
         if (!role) return [];
@@ -339,6 +339,14 @@ export class WorkspaceDirectory {
         }];
       })
       .sort((a, b) => WORKSPACE_ROLES.indexOf(b.role) - WORKSPACE_ROLES.indexOf(a.role));
+    // Demo accounts may join a public demo workspace without learning other
+    // members' user IDs or email addresses. Return only the caller's own row.
+    if (actor.appRole === 'demo') {
+      return list
+        .filter((m) => m.userId === actor.userId)
+        .map((m) => ({ ...m, addedBy: null }));
+    }
+    return list;
   }
 
   private async assertOwnerRemains(store: MetadataStore, workspaceId: string, leavingUserId: string) {

@@ -72,7 +72,7 @@ export function createWorkspaceRoutes(
     res.send({ workspaces: await directory.discover(req.userId!) });
   });
 
-  router.post('/:id/join', async (req: AuthedRequest, res: FastifyReply) => {
+  router.post('/:id/join', reads, async (req: AuthedRequest, res: FastifyReply) => {
     try {
       res.send({ role: await directory.join(req.userId!, id(req)) });
     } catch (error) {

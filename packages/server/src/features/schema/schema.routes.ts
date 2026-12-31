@@ -42,7 +42,17 @@ export function createSchemaRoutes(deps: SchemaRouteDeps): Router {
       return;
     }
     try {
-      const schemas = await provider.listSchemas(option);
+      const rawSchemas: string[] = await provider.listSchemas(option);
+      // Put the connection's configured default schema first so clients that do
+      // not receive saved schema metadata (e.g. Demo role) pick the right one.
+      const preferred = resolved.schema?.trim();
+      const schemas =
+        preferred && rawSchemas.length > 1
+          ? [
+              ...rawSchemas.filter((s: string) => s.toLowerCase() === preferred.toLowerCase()),
+              ...rawSchemas.filter((s: string) => s.toLowerCase() !== preferred.toLowerCase()),
+            ]
+          : rawSchemas;
       res.send({ schemas });
     } catch (error: unknown) {
       // A refused login or an unreachable server is the answer, not a fault in

@@ -446,7 +446,7 @@ const SelfRegistrationSection: React.FC<{
           }}
           className="rounded-md border border-slate-700 bg-slate-900 px-2 py-1 text-xs text-slate-100 accent-focus outline-none disabled:opacity-60"
         >
-          {(['viewer', 'editor', 'owner', 'admin'] as const).map((role) => (
+          {(['demo', 'viewer', 'editor', 'owner', 'admin'] as const).map((role) => (
             <option key={role} value={role}>
               {SELF_REG_ROLE_LABELS[role]}
             </option>

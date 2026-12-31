@@ -374,6 +374,7 @@ const parseAllowedDomains = (raw: string): string[] => {
 };
 
 const SELF_REG_ROLE_LABELS: Record<SelfRegistrationRole, string> = {
+  demo: 'Demo (public demo — read-only, no credentials or migrations)',
   viewer: 'Viewer (read-only — recommended)',
   editor: 'Editor (run SQL & edit)',
   owner: 'Owner (manage workspaces)',
@@ -381,6 +382,7 @@ const SELF_REG_ROLE_LABELS: Record<SelfRegistrationRole, string> = {
 };
 
 const SELF_REG_ROLE_NAME: Record<SelfRegistrationRole, string> = {
+  demo: 'Demo',
   viewer: 'Viewer',
   editor: 'Editor',
   owner: 'Owner',

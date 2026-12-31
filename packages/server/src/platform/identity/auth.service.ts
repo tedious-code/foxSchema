@@ -293,7 +293,7 @@ export class AuthModule {
   async registerUser(
     email: string,
     password: string,
-    role: Exclude<AppRole, 'demo'> = 'viewer'
+    role: AppRole = 'viewer'
   ): Promise<{ user: AuthUser; token: string }> {
     if (await this.serverUnconfirmed()) throw new ServiceError('forbidden', CONFIRM_FIRST);
     const normalized = (email ?? '').trim().toLowerCase();
@@ -722,7 +722,7 @@ export class AuthModule {
     autoProvision?: { enabled: boolean; allowedDomains?: string[] };
     allowFirstAdminSetup?: boolean;
     unconfirmed?: boolean;
-    openSignUp?: { enabled: boolean; defaultRole: Exclude<AppRole, 'demo'> };
+    openSignUp?: { enabled: boolean; defaultRole: AppRole };
   }): Promise<
     | { kind: 'ok'; user: AuthUser; token: string }
     | { kind: 'link_required'; userId: string; email: string; provider: string; subject: string }

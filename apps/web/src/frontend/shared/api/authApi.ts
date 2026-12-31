@@ -355,7 +355,7 @@ export interface SignInSettingsState {
   selfRegistration: SelfRegistrationSettings;
 }
 
-export type SelfRegistrationRole = 'viewer' | 'editor' | 'owner' | 'admin';
+export type SelfRegistrationRole = 'demo' | 'viewer' | 'editor' | 'owner' | 'admin';
 
 export interface SelfRegistrationSettings {
   enabled: boolean;

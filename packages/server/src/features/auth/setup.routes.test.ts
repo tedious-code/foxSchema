@@ -363,14 +363,31 @@ describe('first-run setup over HTTP', () => {
     });
     expect(dup.status).toBe(409);
 
-    // Admin can configure defaultRole for new sign-ups (e.g. admin) and rejects invalid roles.
+    // Admin can configure defaultRole for new sign-ups (including demo or admin) and rejects invalid roles.
     const badRole = await call(
+      'PUT',
+      '/admin/sign-in/self-registration',
+      { defaultRole: 'superadmin' },
+      { cookie: adminCookie }
+    );
+    expect(badRole.status).toBe(400);
+
+    const setDemoRole = await call(
       'PUT',
       '/admin/sign-in/self-registration',
       { defaultRole: 'demo' },
       { cookie: adminCookie }
     );
-    expect(badRole.status).toBe(400);
+    expect(setDemoRole.status).toBe(200);
+
+    const demoSignup = await call('POST', '/auth/register', {
+      email: 'signup-demo@example.com',
+      password: 'amber-forest-77',
+    });
+    expect(demoSignup.status).toBe(200);
+    expect(demoSignup.json.user.role).toBe('demo');
+    expect(demoSignup.json.user.permissions).not.toContain('app.write');
+    expect(demoSignup.json.user.permissions).not.toContain('schema.migrate');
 
     const setAdminRole = await call(
       'PUT',

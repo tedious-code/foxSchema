@@ -143,7 +143,7 @@ export function createSignInSettingsRoutes(
       return;
     }
     if (defaultRole !== undefined && !isSelfRegistrationRole(defaultRole)) {
-      sendError(res, 'invalid_input', 'defaultRole must be viewer, editor, owner, or admin.');
+      sendError(res, 'invalid_input', 'defaultRole must be demo, viewer, editor, owner, or admin.');
       return;
     }
     try {

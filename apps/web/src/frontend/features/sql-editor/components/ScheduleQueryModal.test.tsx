@@ -66,8 +66,24 @@ describe('ScheduleQueryModal', () => {
     );
 
     expect(screen.getByTestId('schedule-pipe-kind-write').getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByText('1 line')).toBeTruthy();
 
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(onCancel).toHaveBeenCalledTimes(1);
+  });
+
+  it('pluralizes multi-line SQL preview count properly', () => {
+    render(
+      <ScheduleQueryModal
+        open
+        initialName="Multi-line"
+        sql={'SELECT 1\nFROM orders;'}
+        connection={CONNECTION}
+        onCancel={vi.fn()}
+        onSubmit={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText('2 lines')).toBeTruthy();
   });
 });

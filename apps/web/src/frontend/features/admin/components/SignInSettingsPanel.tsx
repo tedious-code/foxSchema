@@ -28,6 +28,7 @@ import {
   apiSetGoogleCloudAtSignIn,
   apiSignInSettings,
   type MailSettings,
+  type SelfRegistrationRole,
   type SignInSettingsState,
   type SsoAutoProvisionSettings,
   type SsoProviderSettings,
@@ -152,7 +153,10 @@ export const SignInSettingsPanel: React.FC = () => {
 
       <EasySignInSection page={state.clerkSignInPage} enterprise={state.enterpriseSso} run={run} />
 
-      <SelfRegistrationSection selfRegistration={state.selfRegistration ?? { enabled: false, source: null }} run={run} />
+      <SelfRegistrationSection
+        selfRegistration={state.selfRegistration ?? { enabled: false, source: null, defaultRole: 'viewer', roleSource: null }}
+        run={run}
+      />
 
       <SsoAutoProvisionSection autoProvision={state.autoProvision} run={run} />
 
@@ -369,20 +373,36 @@ const parseAllowedDomains = (raw: string): string[] => {
   return out;
 };
 
+const SELF_REG_ROLE_LABELS: Record<SelfRegistrationRole, string> = {
+  viewer: 'Viewer (read-only — recommended)',
+  editor: 'Editor (run SQL & edit)',
+  owner: 'Owner (manage workspaces)',
+  admin: 'Admin (full access)',
+};
+
+const SELF_REG_ROLE_NAME: Record<SelfRegistrationRole, string> = {
+  viewer: 'Viewer',
+  editor: 'Editor',
+  owner: 'Owner',
+  admin: 'Admin',
+};
+
 /**
  * Admin-toggleable email & password self-registration: off by default
- * (invite-only). When enabled, anyone who can reach this install may create a
- * non-admin Viewer account with email and password.
+ * (invite-only). When enabled, anyone who can reach this install may create an
+ * account with the configured default role (Viewer by default).
  */
 const SelfRegistrationSection: React.FC<{
   selfRegistration: SignInSettingsState['selfRegistration'];
   run: Run;
 }> = ({ selfRegistration, run }) => {
   const locked = selfRegistration.source === 'env';
+  const roleLocked = selfRegistration.roleSource === 'env';
+  const defaultRole: SelfRegistrationRole = selfRegistration.defaultRole ?? 'viewer';
   return (
     <section
       data-testid="sign-in-self-registration"
-      className="rounded-lg border border-slate-800 bg-slate-950/40 px-3 py-2.5 space-y-2"
+      className="rounded-lg border border-slate-800 bg-slate-950/40 px-3 py-2.5 space-y-2.5"
     >
       <div className="flex items-center gap-2">
         <h3 className="text-xs font-bold text-slate-200 flex-1">Email &amp; password sign-up</h3>
@@ -397,18 +417,65 @@ const SelfRegistrationSection: React.FC<{
           disabled={locked}
           onChange={(e) =>
             void run(
-              () => apiSetSelfRegistration(e.target.checked),
+              () => apiSetSelfRegistration({ enabled: e.target.checked }),
               e.target.checked
-                ? 'Self-registration is on. Anyone with the URL can create a non-admin account.'
+                ? `Self-registration is on. New sign-ups receive the ${SELF_REG_ROLE_NAME[defaultRole]} role.`
                 : 'Self-registration is off. Only administrators can add accounts.'
             )
           }
         />
         Allow people to sign up
       </label>
+      <div className="flex flex-wrap items-center gap-2">
+        <label htmlFor="admin-signin-self-registration-role" className="text-[11px] font-medium text-slate-300">
+          Default role for new sign-ups
+        </label>
+        <select
+          id="admin-signin-self-registration-role"
+          data-testid="admin-signin-self-registration-role"
+          value={defaultRole}
+          disabled={roleLocked}
+          onChange={(e) => {
+            const nextRole = e.target.value as SelfRegistrationRole;
+            void run(
+              () => apiSetSelfRegistration({ defaultRole: nextRole }),
+              `New sign-ups will receive the ${SELF_REG_ROLE_NAME[nextRole]} role.`
+            );
+          }}
+          className="rounded-md border border-slate-700 bg-slate-900 px-2 py-1 text-xs text-slate-100 focus:border-cyan-500 focus:outline-none disabled:opacity-60"
+        >
+          {(['viewer', 'editor', 'owner', 'admin'] as const).map((role) => (
+            <option key={role} value={role}>
+              {SELF_REG_ROLE_LABELS[role]}
+            </option>
+          ))}
+        </select>
+        {roleLocked && <span className="text-[10px] text-slate-400">(set via FOX_SELF_REGISTRATION_ROLE)</span>}
+      </div>
+      {(defaultRole === 'admin' || defaultRole === 'owner') && (
+        <div
+          role={defaultRole === 'admin' ? 'alert' : 'note'}
+          data-testid="admin-signin-self-registration-role-warning"
+          className={
+            defaultRole === 'admin'
+              ? 'rounded-md border border-amber-500/40 bg-amber-950/30 px-2.5 py-2 text-[11px] text-amber-200 leading-snug'
+              : 'rounded-md border border-amber-500/30 bg-amber-950/20 px-2.5 py-1.5 text-[11px] text-amber-200/90 leading-snug'
+          }
+        >
+          {defaultRole === 'admin' ? (
+            <>
+              <strong className="font-semibold text-amber-100">Security warning:</strong> Anyone who can reach this URL
+              will get full <b className="text-amber-100">Admin</b> access, including saved connections, user management,
+              and settings. Only use Admin on a private local or trusted install.
+            </>
+          ) : (
+            'New sign-ups will be able to manage workspaces and connections.'
+          )}
+        </div>
+      )}
       <p id="sign-in-self-registration-help" className="text-[11px] text-slate-400 leading-snug">
-        Off by default (invite-only). When on, anyone who can reach this URL can create a non-admin{' '}
-        <b className="text-slate-200">Viewer</b> account with their email and password.
+        Off by default (invite-only). When on, anyone who can reach this URL can create an account with the{' '}
+        <b className="text-slate-200">{SELF_REG_ROLE_NAME[defaultRole]}</b> role using their email and password.
         {locked && ' Set on the server (FOX_SELF_REGISTRATION).'}
       </p>
     </section>

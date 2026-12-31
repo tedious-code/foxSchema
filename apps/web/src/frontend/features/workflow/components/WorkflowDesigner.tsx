@@ -160,7 +160,7 @@ const DEFAULT_EDGE_OPTIONS = edgePresentation();
 // draws a selection box (React Flow's default). Module-level for one identity.
 const MULTI_SELECT_KEYS = ['Meta', 'Control', 'Shift'];
 const DELETE_KEYS = ['Backspace', 'Delete'];
-const FIT_VIEW_OPTIONS = { padding: 0.2 };
+const FIT_VIEW_OPTIONS = { padding: '20%' } as const;
 const MINIMAP_STYLE = { width: 150, height: 100 };
 
 const DEFAULT_PIPE_CONFIGS: Record<string, Record<string, unknown>> = {
@@ -1028,7 +1028,9 @@ function Designer() {
         });
       });
       if (options.fit) {
-        requestAnimationFrame(() => void fitView({ duration: 250, padding: '14%' }));
+        requestAnimationFrame(() =>
+          requestAnimationFrame(() => void fitView({ duration: 250, padding: '16%' })),
+        );
       }
     },
     [edges, fitView, setNodes],
@@ -1200,8 +1202,15 @@ function Designer() {
       pendingBaselineRef.current = true;
       useWorkflowUiStore.getState().setPendingDraftConnections([]);
       setView('designer');
+      // Auto-fit once React commits the newly loaded nodes so trigger nodes are
+      // never clipped off the left edge on load.
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          void fitView({ padding: '20%', duration: 150 });
+        });
+      });
     },
-    [portsByType, setEdges, setNodes, setView, setWorkflowId],
+    [fitView, portsByType, setEdges, setNodes, setView, setWorkflowId],
   );
 
   const load = useCallback(async (id?: string) => {
@@ -1307,6 +1316,7 @@ function Designer() {
 
   const pendingSqlPatch = useWorkflowUiStore((state) => state.pendingSqlPatch);
   const loadingSqlPatchTargetRef = useRef<string | null>(null);
+  const lastHandledPatchRef = useRef<typeof pendingSqlPatch>(null);
   useEffect(() => {
     if (!pendingSqlPatch) {
       loadingSqlPatchTargetRef.current = null;
@@ -1316,6 +1326,11 @@ function Designer() {
     if (targetWorkflowId !== workflowId) {
       const hasUnsavedWork = isDirty || (savedSnapshot === null && nodes.length > 0);
       if (hasUnsavedWork) {
+        const livePatch = useWorkflowUiStore.getState().pendingSqlPatch;
+        if (!livePatch || livePatch !== pendingSqlPatch || lastHandledPatchRef.current === pendingSqlPatch) {
+          return;
+        }
+        lastHandledPatchRef.current = pendingSqlPatch;
         useWorkflowUiStore.getState().setPendingSqlPatch(null);
         toast.warning('Could not apply SQL edit to another workflow', {
           description: `You have unsaved edits in "${workflowId}". Save or discard them first, then apply again.`,
@@ -1343,6 +1358,15 @@ function Designer() {
       return;
     }
 
+    // Claim the patch atomically so React StrictMode double-invocations or rapid
+    // re-renders never apply the same patch or fire the toast twice.
+    const livePatch = useWorkflowUiStore.getState().pendingSqlPatch;
+    if (!livePatch || livePatch !== pendingSqlPatch || lastHandledPatchRef.current === pendingSqlPatch) {
+      return;
+    }
+    lastHandledPatchRef.current = pendingSqlPatch;
+    useWorkflowUiStore.getState().setPendingSqlPatch(null);
+
     // Ensure the baseline reflects the pre-patch document so the patched draft stays dirty.
     if (pendingBaselineRef.current) {
       pendingBaselineRef.current = false;
@@ -1359,7 +1383,6 @@ function Designer() {
       pendingDraftConnections: useWorkflowUiStore.getState().pendingDraftConnections,
       patch: pendingSqlPatch,
     });
-    useWorkflowUiStore.getState().setPendingSqlPatch(null);
 
     if (!result.applied) {
       toast.warning('Could not apply SQL edit', {
@@ -1961,7 +1984,7 @@ function Designer() {
 
           <div className="canvas-toolbar">
             <div className="canvas-tools-left">
-              <Button data-testid="workflow-designer-fit" onClick={() => void fitView()} title="Fit the pipeline to the canvas">Fit</Button>
+              <Button data-testid="workflow-designer-fit" onClick={() => void fitView({ padding: '20%', duration: 150 })} title="Fit the pipeline to the canvas">Fit</Button>
               <Button
                 data-testid="workflow-designer-auto-layout"
                 onClick={() => layoutStage(activePipelineId, { fit: true })}

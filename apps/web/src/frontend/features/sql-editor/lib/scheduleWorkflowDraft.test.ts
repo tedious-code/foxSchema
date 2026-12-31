@@ -36,7 +36,7 @@ describe('scheduleWorkflowDraft', () => {
     expect(slugifyWorkflowId('   ')).toBe('scheduled-sql');
   });
 
-  it('builds a paused cron + source.db.sql workflow draft referencing connectionCredentialId', () => {
+  it('builds a paused cron + enabled manual trigger + source.db.sql workflow draft referencing connectionCredentialId', () => {
     const { document, connections, origin } = buildScheduledSqlWorkflowDraft({
       name: 'Hourly Order Check',
       sql: 'SELECT COUNT(*) FROM orders;',
@@ -50,7 +50,7 @@ describe('scheduleWorkflowDraft', () => {
     expect(document.version).toBe(1);
 
     const triggers = document.triggers as Array<Record<string, unknown>>;
-    expect(triggers).toHaveLength(1);
+    expect(triggers).toHaveLength(2);
     expect(triggers[0]).toMatchObject({
       id: 'schedule',
       kind: 'cron',
@@ -59,6 +59,11 @@ describe('scheduleWorkflowDraft', () => {
       timezone: 'UTC',
       catchUp: 'none',
       executionType: 'workflow',
+    });
+    expect(triggers[1]).toEqual({
+      id: 'manual',
+      kind: 'manual',
+      enabled: true,
     });
 
     const pipelines = document.pipelines as Array<{

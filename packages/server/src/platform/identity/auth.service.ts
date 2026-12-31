@@ -290,11 +290,15 @@ export class AuthModule {
    * non-admin (`viewer`) account with its own personal workspace and returns a
    * session token. Never accepts a caller-supplied role.
    */
-  async registerUser(email: string, password: string): Promise<{ user: AuthUser; token: string }> {
+  async registerUser(
+    email: string,
+    password: string,
+    role: Exclude<AppRole, 'demo'> = 'viewer'
+  ): Promise<{ user: AuthUser; token: string }> {
     if (await this.serverUnconfirmed()) throw new ServiceError('forbidden', CONFIRM_FIRST);
     const normalized = (email ?? '').trim().toLowerCase();
     validateCredentials(normalized, password);
-    const defaultRole: AppRole = 'viewer';
+    const defaultRole: AppRole = role;
     const store = await getStore();
     const existing = await store.get('SELECT id FROM users WHERE email = ?', [normalized]);
     if (existing) {

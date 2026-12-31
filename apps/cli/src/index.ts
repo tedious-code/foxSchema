@@ -198,6 +198,8 @@ program
   .option('--connection <name...>', 'saved connection names or ids the tool may read')
   .option('--connections <list>', 'the same names in one comma-separated value')
   .option('--schema-only [true|false]', 'share table definitions but never rows')
+  .option('--allow-open', 'let the AI tool open saved connections or allowed env-var connections dynamically')
+  .option('--allow-env <prefix>', 'env var prefix allowlist for open_connection (default: FOX_MCP_DB_)')
   .action((opts) => runMcp(opts));
 
 const history = program.command('history').description('Migration run history');

@@ -25,9 +25,26 @@ const AIS = {
 };
 const send = vi.fn();
 const answer = vi.fn();
+const removeSession = vi.fn();
+vi.mock('@/features/connections', () => ({
+  loadConnectionModal: async () => ({
+    default: ({ open, onClose }: { open: boolean; onClose: () => void }) =>
+      open ? (
+        <div data-testid="mock-connection-modal">
+          <button type="button" data-testid="mock-connection-modal-close" onClick={onClose}>
+            Close
+          </button>
+        </div>
+      ) : null,
+  }),
+}));
+
 vi.mock('../api/assistantApi', () => ({
   sendToAssistant: (...args: unknown[]) => send(...args),
   answerAssistant: (...args: unknown[]) => answer(...args),
+  deleteSessionConnection: (...args: unknown[]) => removeSession(...args),
+  createSessionConnection: vi.fn(),
+  saveAssistantSettings: vi.fn(),
 }));
 
 const props = (over: Partial<AssistantPanelProps> = {}): AssistantPanelProps => ({
@@ -59,6 +76,7 @@ const say = async (words: string) => {
 beforeEach(() => {
   send.mockReset();
   answer.mockReset();
+  removeSession.mockReset().mockResolvedValue(undefined);
   useChat.getState().reset();
   useChat.getState().choose('claude-opus-5-6');
   useAssistant.setState({ status: { enabled: true, connectionIds: ['c1'], ...AIS }, open: true, asked: null, openWorkflow: null });
@@ -431,6 +449,40 @@ describe('a drafted workflow', () => {
     rerender(<AssistantPanel {...props()} />);
     gone('sql-ai-quick-workflow');
     expect(id('sql-ai-sends').textContent).not.toContain('other connections');
+  });
+
+  it('opens the connect modal from the header and no-connections banner, and shows a Session badge with Disconnect', async () => {
+    const loadMock = vi.fn().mockResolvedValue(undefined);
+    useAssistant.setState({
+      status: { enabled: true, connectionIds: [], ...AIS },
+      load: loadMock,
+    });
+    const { rerender } = render(<AssistantPanel {...props({ connection: null, choices: [] })} />);
+    expect(id('sql-ai-no-connections-connect-btn')).toBeTruthy();
+    fireEvent.click(id('sql-ai-connect-btn'));
+    expect(await screen.findByTestId('mock-connection-modal')).toBeTruthy();
+    fireEvent.click(id('mock-connection-modal-close'));
+    gone('mock-connection-modal');
+
+    // When an ephemeral session connection is active, show Session badge + Disconnect
+    useAssistant.setState({
+      status: {
+        enabled: true,
+        connectionIds: ['session:s1'],
+        sessionConnections: [{ id: 'session:s1', name: 'Temp SQLite', dialect: 'sqlite', schema: 'main' }],
+        ...AIS,
+      },
+      load: loadMock,
+    });
+    useChat.setState({ connectionId: 'session:s1', schema: 'main' });
+    rerender(<AssistantPanel {...props({ connection: null, choices: [] })} />);
+    expect(id('sql-ai-session-badge').textContent).toBe('Session');
+    expect(id('sql-ai-session-bar').textContent).toContain('Temp SQLite');
+
+    await act(async () => void fireEvent.click(id('sql-ai-disconnect-session-btn')));
+    expect(removeSession).toHaveBeenCalledWith('session:s1');
+    expect(loadMock).toHaveBeenCalledTimes(1);
+    expect(useChat.getState().connectionId).toBeNull();
   });
 });
 

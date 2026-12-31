@@ -12,6 +12,8 @@ import type {
   AssistantMessage,
   AssistantProviderInput,
   AssistantReply,
+  AssistantSessionConnectionInput,
+  AssistantSessionConnectionSummary,
   AssistantSettings,
   AssistantSettingsInput,
   AssistantStatus,
@@ -41,3 +43,12 @@ export const testAssistantProvider = (id?: string): Promise<AssistantTest> => ap
 export const fetchAssistantUsage = (days: number): Promise<AssistantUsage> => api.get<AssistantUsage>(`/assistant/usage?days=${days}`);
 export const fetchAssistantActivity = async (): Promise<AssistantActivity[]> =>
   (await api.get<{ activity: AssistantActivity[] }>('/assistant/activity')).activity;
+
+export const createSessionConnection = async (
+  input: AssistantSessionConnectionInput
+): Promise<AssistantSessionConnectionSummary> =>
+  (await api.post<{ connection: AssistantSessionConnectionSummary }>('/assistant/session-connections', input)).connection;
+
+export const deleteSessionConnection = async (id: string): Promise<void> => {
+  await api.delete<{ ok: true }>(`/assistant/session-connections/${encodeURIComponent(id)}`);
+};

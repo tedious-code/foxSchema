@@ -351,8 +351,17 @@ export interface SignInSettingsState {
     /** False when that app cannot send people back to this address. */
     works: boolean;
   };
-  /** Whether people may create their own non-admin email & password account. */
-  selfRegistration: { enabled: boolean; source: SettingSource | null };
+  /** Whether people may create their own email & password account, and which role they receive. */
+  selfRegistration: SelfRegistrationSettings;
+}
+
+export type SelfRegistrationRole = 'viewer' | 'editor' | 'owner' | 'admin';
+
+export interface SelfRegistrationSettings {
+  enabled: boolean;
+  source: SettingSource | null;
+  defaultRole?: SelfRegistrationRole;
+  roleSource?: SettingSource | null;
 }
 
 export async function apiSignInSettings(): Promise<SignInSettingsState> {
@@ -411,9 +420,12 @@ export async function apiSetClerkSignInPage(enabled: boolean): Promise<void> {
   await api.put('/admin/sign-in/clerk-page', { enabled }, EMPTY_OK);
 }
 
-/** Whether people may create their own non-admin email & password account. */
-export async function apiSetSelfRegistration(enabled: boolean): Promise<void> {
-  await api.put('/admin/sign-in/self-registration', { enabled }, EMPTY_OK);
+/** Whether people may create their own email & password account, and which role they receive. */
+export async function apiSetSelfRegistration(
+  input: boolean | { enabled?: boolean; defaultRole?: SelfRegistrationRole }
+): Promise<void> {
+  const body = typeof input === 'boolean' ? { enabled: input } : input;
+  await api.put('/admin/sign-in/self-registration', body, EMPTY_OK);
 }
 
 export async function apiSavePublicUrl(url: string): Promise<void> {

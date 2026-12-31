@@ -248,10 +248,15 @@ export const ScheduleQueryModal: React.FC<Props> = ({
 
           {/* SQL preview */}
           <div>
-            <div className="flex items-center justify-between text-[11px] text-slate-400 mb-1">
-              <span>{isSelection ? 'Selected SQL preview' : 'SQL preview'}</span>
-              <span>{sql.split('\n').length} lines</span>
-            </div>
+            {(() => {
+              const lineCount = sql.split('\n').length;
+              return (
+                <div className="flex items-center justify-between text-[11px] text-slate-400 mb-1">
+                  <span>{isSelection ? 'Selected SQL preview' : 'SQL preview'}</span>
+                  <span>{lineCount === 1 ? '1 line' : `${lineCount} lines`}</span>
+                </div>
+              );
+            })()}
             <pre className="max-h-24 overflow-auto rounded-md border border-slate-800 bg-slate-950 p-2.5 text-[11px] font-mono text-slate-300 whitespace-pre-wrap">
               {sql}
             </pre>

@@ -23,12 +23,18 @@ const PARTS = [
   { id: 'activity', label: 'Activity' },
 ] as const;
 
-export const AssistantSettingsPanel: React.FC = () => {
+export const AssistantSettingsPanel: React.FC<{ initialPart?: (typeof PARTS)[number]['id'] }> = ({
+  initialPart = 'providers',
+}) => {
   const [settings, setSettings] = useState<AssistantSettings | null>(null);
-  const [part, setPart] = useState<(typeof PARTS)[number]['id']>('providers');
+  const [part, setPart] = useState<(typeof PARTS)[number]['id']>(initialPart);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    setPart(initialPart);
+  }, [initialPart]);
 
   useEffect(() => {
     fetchAssistantSettings()

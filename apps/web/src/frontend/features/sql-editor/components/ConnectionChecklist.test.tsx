@@ -28,10 +28,12 @@ vi.mock('@/features/compare/state/useSyncStore', () => ({
     sel({ connections, connectionsLoaded: true }),
 }));
 
+let selectedIds: string[] = ['c1'];
+
 vi.mock('@/features/sql-editor/state/useSqlEditorStore', () => ({
   useSqlEditorStore: (sel: (s: Record<string, unknown>) => unknown) =>
     sel({
-      tabs: [{ id: 't1', selectedConnectionIds: ['c1'] }],
+      tabs: [{ id: 't1', selectedConnectionIds: selectedIds }],
       activeTabId: 't1',
       shareDestinations: false,
       sharedConnectionIds: [],
@@ -50,6 +52,7 @@ const open = () => fireEvent.click(screen.getByTestId('sql-destinations-trigger'
 
 describe('destination picker (chips variant)', () => {
   beforeEach(() => {
+    selectedIds = ['c1'];
     toggleConnection.mockReset();
     setShareDestinations.mockReset();
   });
@@ -131,5 +134,13 @@ describe('destination picker (chips variant)', () => {
     render(<ConnectionChecklist variant="chips" />);
     fireEvent.click(screen.getByTestId('sql-share-destinations-chip'));
     expect(setShareDestinations).toHaveBeenCalledWith(true);
+  });
+
+  it('highlights the destination picker when nothing is selected so users know why Run is disabled', () => {
+    selectedIds = [];
+    render(<ConnectionChecklist variant="chips" />);
+    const trigger = screen.getByTestId('sql-destinations-trigger');
+    expect(trigger.textContent).toContain('Select destination');
+    expect(trigger.className).toContain('border-amber-400');
   });
 });

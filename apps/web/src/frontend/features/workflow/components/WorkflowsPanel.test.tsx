@@ -139,4 +139,24 @@ describe('WorkflowsPanel filters and quick run', () => {
     await waitFor(() => expect(deleteWorkflowMock).toHaveBeenCalledWith('custom-http-flow'));
     expect(refreshMock).toHaveBeenCalled();
   });
+
+  it('shows plain-English step counts, spaced tag badges, and a helpful tooltip on disabled + New', () => {
+    render(
+      <WorkflowsPanel
+        currentId=""
+        onOpen={vi.fn()}
+        onLogs={vi.fn()}
+        onCreate={vi.fn()}
+        onApplySample={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText('6 steps')).toBeTruthy();
+    expect(screen.getByText('2 steps')).toBeTruthy();
+    expect(screen.queryByText(/pl ·/)).toBeNull();
+
+    const newBtn = screen.getByRole('button', { name: /New/i }) as HTMLButtonElement;
+    expect(newBtn.disabled).toBe(true);
+    expect(newBtn.getAttribute('title')).toBe('Type a workflow name first');
+  });
 });

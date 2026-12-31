@@ -5,10 +5,11 @@
  */
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { useState } from 'react';
+import { StrictMode, useState } from 'react';
 import { DEFAULT_ROLE_PERMISSIONS } from '@foxschema/shared';
 import { useAuthStore } from '@/platform/authStore';
 import { api } from '../api/engineClient';
+import { toast } from '../lib/notify';
 import { useWorkflowUiStore } from '../store/workflowUiStore';
 import { WorkflowDesigner } from './WorkflowDesigner';
 
@@ -25,6 +26,8 @@ vi.mock('../api/workflowApi', () => ({
     grant: (id: string) => grantConnection(id),
   },
 }));
+
+const fitViewMock = vi.fn(async () => true);
 
 vi.mock('@xyflow/react', () => ({
   ReactFlowProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
@@ -49,7 +52,7 @@ vi.mock('@xyflow/react', () => ({
   useNodesInitialized: () => true,
   useReactFlow: () => ({
     screenToFlowPosition: (p: { x: number; y: number }) => p,
-    fitView: vi.fn(async () => true),
+    fitView: fitViewMock,
     deleteElements: vi.fn(async () => ({ deletedNodes: [], deletedEdges: [] })),
   }),
 }));
@@ -248,5 +251,67 @@ describe('a workflow drafted by the AI', () => {
     await waitFor(() => expect(api.save).toHaveBeenCalled());
     expect(grantConnection).toHaveBeenCalledTimes(1);
     expect(grantConnection).toHaveBeenCalledWith('conn-a');
+  });
+
+  it('auto-fits the canvas when loading a workflow document', async () => {
+    render(<WorkflowDesigner />);
+    arrive();
+    await waitFor(() => expect(useWorkflowUiStore.getState().workflowId).toBe('copy-1'));
+    await waitFor(() =>
+      expect(fitViewMock).toHaveBeenCalledWith({ padding: '20%', duration: 150 }),
+    );
+  });
+
+  it('applies pendingSqlPatch and fires the success toast strictly once under React StrictMode', async () => {
+    const toastSuccess = vi.spyOn(toast, 'success');
+    const draftWithSql = {
+      id: 'sql-wf',
+      name: 'SQL WF',
+      pipelines: [
+        {
+          id: 'main',
+          name: 'Main',
+          pipes: [
+            {
+              id: 'run_sql',
+              role: 'source',
+              type: 'source.db.sql',
+              config: { dialect: 'sqlite', sql: 'SELECT 1;' },
+            },
+          ],
+          edges: [],
+        },
+      ],
+    };
+
+    render(
+      <StrictMode>
+        <WorkflowDesigner />
+      </StrictMode>,
+    );
+
+    act(() => useWorkflowUiStore.getState().setIncomingDraft(draftWithSql));
+    await waitFor(() => expect(useWorkflowUiStore.getState().workflowId).toBe('sql-wf'));
+
+    toastSuccess.mockClear();
+    act(() =>
+      useWorkflowUiStore.getState().setPendingSqlPatch({
+        origin: {
+          workflowId: 'sql-wf',
+          workflowName: 'SQL WF',
+          targetKind: 'pipe',
+          nodeId: 'main::run_sql',
+          label: 'Run SQL Query',
+        },
+        sql: 'SELECT 2;',
+      }),
+    );
+
+    await waitFor(() => expect(useWorkflowUiStore.getState().pendingSqlPatch).toBeNull());
+    const sqlToastCalls = toastSuccess.mock.calls.filter(
+      (call) => call[0] === 'Updated SQL from SQL Editor',
+    );
+    expect(sqlToastCalls).toHaveLength(1);
+    toastSuccess.mockRestore();
   });
 });

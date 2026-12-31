@@ -235,6 +235,9 @@ export const SqlEditorView: React.FC = () => {
   const [secretsRefreshing, setSecretsRefreshing] = useState(false);
   const [runsOpen, setRunsOpen] = useState(false);
   const [scheduleModal, setScheduleModal] = useState<{ sql: string; isSelection: boolean } | null>(null);
+  const canUseAi = useAuthStore(
+    (s) => s.can('admin.users') || (s.can('editor.run') && s.can('schema.browse') && s.can('app.write'))
+  );
   const aiEnabled = useAssistant((s) => s.status.enabled);
   const aiOpen = useAssistant((s) => s.open);
   const toggleAi = useAssistant((s) => s.toggle);
@@ -1158,15 +1161,19 @@ export const SqlEditorView: React.FC = () => {
               <CalendarClock className="w-3.5 h-3.5 text-cyan-400" strokeWidth={SQL_ICON_STROKE} /> Schedule
             </button>
           )}
-          {aiEnabled && (
+          {canUseAi && (
             <button
               type="button"
               data-testid="sql-ai-btn"
-              aria-pressed={aiOpen}
+              aria-pressed={aiEnabled ? aiOpen : undefined}
               onClick={toggleAi}
-              title="Chat with AI about your SQL and tables. It drafts; you run."
+              title={
+                aiEnabled
+                  ? 'Chat with AI about your SQL and tables. It drafts; you run.'
+                  : 'Set up Ask AI (API key or local Ollama / LM Studio)'
+              }
               className={`flex shrink-0 items-center gap-1 whitespace-nowrap px-2.5 py-1.5 rounded text-[11px] font-semibold transition ${
-                aiOpen
+                aiEnabled && aiOpen
                   ? 'bg-slate-800 text-violet-300'
                   : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/60'
               }`}

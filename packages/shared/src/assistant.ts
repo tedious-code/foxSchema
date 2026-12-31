@@ -46,12 +46,30 @@ export interface AssistantModelChoice {
   provider: string;
 }
 
+/** Safe summary of an in-memory ephemeral session connection (never includes credentials). */
+export interface AssistantSessionConnectionSummary {
+  id: string;
+  name: string;
+  dialect: string;
+  schema?: string;
+}
+
+/** Input for creating an in-memory ephemeral session connection for Ask AI. */
+export interface AssistantSessionConnectionInput {
+  name?: string;
+  dialect: string;
+  schema?: string;
+  option: Record<string, unknown>;
+}
+
 /** What the editor needs to know: on, for which of this workspace's connections, and which AIs. */
 export interface AssistantStatus {
   enabled: boolean;
   connectionIds: string[];
   models: AssistantModelChoice[];
   defaultModel: string;
+  /** Active in-memory ephemeral session connections owned by this user in this workspace. */
+  sessionConnections?: AssistantSessionConnectionSummary[];
 }
 
 /** One message from the person. Without `chatId` it starts a chat. */

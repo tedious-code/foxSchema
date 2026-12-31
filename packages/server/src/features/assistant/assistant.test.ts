@@ -292,6 +292,63 @@ describe('the assistant', () => {
   });
 });
 
+describe('ephemeral session connections', () => {
+  it('creates a session SQLite connection, exposes it in status, chats against it, blocks foxschema.db, and deletes it', async () => {
+    // Protected internal paths are blocked with 403
+    const blocked = await call('POST', '/assistant/session-connections', {
+      name: 'Sneaky',
+      dialect: 'sqlite',
+      schema: 'main',
+      option: { database: '/tmp/foxschema.db' },
+    });
+    expect(blocked.status).toBe(403);
+
+    // Create a valid session SQLite connection pointing at secondFile
+    const created = await call<{ connection: { id: string; name: string; dialect: string; schema?: string } }>(
+      'POST',
+      '/assistant/session-connections',
+      {
+        name: 'Quick SQLite',
+        dialect: 'sqlite',
+        schema: 'main',
+        option: { database: secondFile },
+      }
+    );
+    expect(created.status).toBe(200);
+    const sessionId = created.json.connection.id;
+    expect(sessionId.startsWith('session:')).toBe(true);
+    expect(created.json.connection).toEqual({
+      id: sessionId,
+      name: 'Quick SQLite',
+      dialect: 'sqlite',
+      schema: 'main',
+    });
+
+    // GET /assistant includes it in sessionConnections and connectionIds
+    const status = await call<AssistantStatus>('GET', '/assistant');
+    expect(status.json.connectionIds).toContain(sessionId);
+    expect(status.json.sessionConnections).toEqual([created.json.connection]);
+
+    // Chat against the session connection directly without admin allowlisting
+    script(says('Found customers table.'));
+    const reply = await chat({ connectionId: sessionId, text: 'what tables exist?' });
+    expect(reply.status).toBe(200);
+    expect(reply.json.items).toEqual([
+      { kind: 'looked', tables: ['customers'], leftOut: 0 },
+      { kind: 'text', text: 'Found customers table.' },
+    ]);
+
+    // Delete the session connection
+    const deleted = await call<{ ok: boolean }>('DELETE', `/assistant/session-connections/${encodeURIComponent(sessionId)}`);
+    expect(deleted.status).toBe(200);
+    expect(deleted.json).toEqual({ ok: true });
+
+    // No longer usable after deletion
+    const afterDelete = await chat({ connectionId: sessionId, text: 'still there?' });
+    expect(afterDelete.status).toBe(404);
+  });
+});
+
 describe('reading rows', () => {
   it('is refused while the admin switch is off, even if the AI asks', async () => {
     script(wantsRows(COUNT), says('I cannot.'));

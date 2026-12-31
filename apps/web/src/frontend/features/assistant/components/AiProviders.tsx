@@ -18,6 +18,7 @@ import {
 import { PasswordInput } from '@/shared/components/PasswordInput';
 import { testAssistantProvider } from '../api/assistantApi';
 import { AddAi } from './AddAi';
+import { AiKeyGuide } from './AiKeyGuide';
 import { buttonCls, cardCls, inputCls, labelCls } from './settingsStyles';
 
 interface AiCardProps {
@@ -119,6 +120,7 @@ export const AiProviders: React.FC<AiProvidersProps> = ({ settings, busy, onSave
 
   return (
     <>
+      <AiKeyGuide />
       <ul className="space-y-3">
         <AiCard
           id=""

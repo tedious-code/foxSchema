@@ -12,3 +12,5 @@ export const loadAssistantPanel = () =>
   import('./components/AssistantPanel').then((m) => ({ default: m.AssistantPanel }));
 export const loadAssistantSettings = () =>
   import('./components/AssistantSettingsPanel').then((m) => ({ default: m.AssistantSettingsPanel }));
+export const loadAiSetupModal = () =>
+  import('./components/AiSetupModal').then((m) => ({ default: m.AiSetupModal }));

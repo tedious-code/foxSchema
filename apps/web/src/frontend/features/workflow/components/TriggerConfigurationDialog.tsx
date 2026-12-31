@@ -318,6 +318,7 @@ export function TriggerConfigurationDialog({
             })}
             <div className="trigger-list-add">
               <Select
+                className="w-full min-w-0"
                 aria-label="New trigger kind"
                 value={addKind}
                 onChange={(event) =>
@@ -330,8 +331,8 @@ export function TriggerConfigurationDialog({
                   </option>
                 ))}
               </Select>
-              <Button onClick={addTrigger} aria-label="Add trigger">
-                <Plus /> Add
+              <Button className="w-full" onClick={addTrigger} aria-label="Add trigger">
+                <Plus /> Add trigger
               </Button>
             </div>
           </aside>

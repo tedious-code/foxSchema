@@ -271,6 +271,7 @@ describe('a demo account', () => {
       {
         name: 'Demo MariaDB',
         dialect: 'mariadb',
+        schema: 'demo_schema_a',
         option: { host: '195.35.39.55', port: 3306, database: 'demo_a', username: 'u698797151_demo', password: 'secret-db-password' },
       },
       { 'x-fox-workspace': pubWs.id }
@@ -300,7 +301,7 @@ describe('a demo account', () => {
     // Demo cannot join a private workspace by ID (404, no existence leak).
     expect((await call('POST', `/workspaces/${privWs.id}/join`, demo, {})).status).toBe(404);
 
-    // Demo selects the public workspace and sees ONLY its shared connections — with ZERO server IP, port, username, password, or file path leaked.
+    // Demo selects the public workspace and sees ONLY credential name + dialect (no host, port, database, schema, username, password, or file path).
     expect((await call('POST', `/workspaces/${pubWs.id}/select`, demo, {})).status).toBe(200);
     const conns = await call('GET', `/connections?uid=${admin}`, demo, undefined, { 'x-fox-workspace': pubWs.id });
     expect(conns.status).toBe(200);
@@ -308,6 +309,8 @@ describe('a demo account', () => {
     expect(conns.text).not.toContain('Secret Admin DB');
     expect(conns.text).not.toContain('195.35.39.55');
     expect(conns.text).not.toContain('3306');
+    expect(conns.text).not.toContain('demo_a');
+    expect(conns.text).not.toContain('demo_schema_a');
     expect(conns.text).not.toContain('u698797151_demo');
     expect(conns.text).not.toContain('secret-db-password');
     expect(conns.text).not.toContain('/tmp/secret-demo-path.db');

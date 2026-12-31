@@ -264,7 +264,7 @@ export function makeConnectionResolver(
         option.connectionString = buildConnectionString(resolved.dialect, option);
       }
       assertSafeUserDatabasePath(resolved.dialect, option);
-      return { dialect: resolved.dialect, option, schema: ref.schema ?? resolved.schema ?? '' };
+      return { dialect: resolved.dialect, option, schema: (ref.schema?.trim() || resolved.schema) ?? '' };
     }
     if (!ref.dialect || !ref.option) {
       throw new ServiceError(

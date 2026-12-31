@@ -18,22 +18,18 @@ export function createConnectionStoreRoutes(store: ConnectionStore): Router {
     // and long-running sessions free of dead `Files:` credentials.
     await pruneOrphanFileQueryConnections(store, scopeOf(req)!).catch(() => undefined);
     const list = await store.list(scopeOf(req)!);
-    // Demo visitors use saved connections by ID only: never expose the backing
-    // database server IP/host, port, username, TLS details, or server file path.
+    // Demo visitors use saved connections by ID only: expose only the
+    // credential name and dialect — never the backing host/IP, port, database,
+    // schema, username, TLS details, created date, or server file path.
     const connections =
       req.appRole === 'demo'
-        ? list.map((c) => {
-            const isFile = c.dialect === 'sqlite' || c.dialect === 'duckdb';
-            return {
-              id: c.id,
-              name: c.name,
-              dialect: c.dialect,
-              ...(c.schema ? { schema: c.schema } : {}),
-              ...(!isFile && c.database ? { database: c.database } : {}),
-              hasPassword: c.hasPassword,
-              createdAt: c.createdAt,
-            };
-          })
+        ? list.map((c) => ({
+            id: c.id,
+            name: c.name,
+            dialect: c.dialect,
+            hasPassword: c.hasPassword,
+            createdAt: '',
+          }))
         : list;
     res.send({ connections });
   });

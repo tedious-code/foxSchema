@@ -380,11 +380,10 @@ export class AuthModule {
       [normalized]
     );
     if (!row || (row.active !== null && row.active !== undefined && Number(row.active) === 0)) return null;
-    // A shared login (no account.self, the Demo role) has a public password: a
-    // visitor asking for a reset would change it for everyone. Only an admin
-    // resets it. Answered exactly like an unknown email, so the reply says
-    // nothing either way.
-    if (!(await this.rbac.permissionsForRole(toAppRole(row.app_role))).includes('account.self')) return null;
+    // Active accounts — including demo accounts — may request a password reset
+    // code delivered to their registered inbox (or server log when SMTP is off).
+    // Only the inbox owner can redeem the single-use code, and the HTTP reply
+    // is identical for known and unknown emails.
     return this.issueCode(row.id, 'reset');
   }
 

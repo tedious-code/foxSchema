@@ -67,6 +67,9 @@ const REVIEWED_READS = [
   // nothing another visitor shares, and a read-only visitor's SELECTs open
   // sessions too, so it must be able to end them.
   'POST /api/sql/session/release',
+  // Joining a public workspace lets a demo account access shared demo
+  // connections while staying capped at viewer/demo read-only permissions.
+  'POST /api/workspaces/:id/join',
   'POST /api/workspaces/:id/select',
   'PUT /api/user/preferences',
 ];
@@ -218,7 +221,7 @@ describe('a demo account', () => {
     expect(res.json.error).toBe(DEMO_READ_ONLY);
   });
 
-  it('cannot have its password reset by a visitor: forgot sends nothing for it', async () => {
+  it('can request a password reset code without leaking account existence or uids', async () => {
     const store = await getStore();
     const codes = async (email: string) =>
       Number(
@@ -229,11 +232,100 @@ describe('a demo account', () => {
           )
         )?.n ?? 0
       );
-    // The reply is the same either way; the code is issued after it.
-    expect((await call('POST', '/auth/password/forgot', '', { email: 'demo-viewer@example.com' })).status).toBe(200);
-    expect((await call('POST', '/auth/password/forgot', '', { email: DEMO_EMAIL })).status).toBe(200);
+    // Identical reply for demo, viewer, and unknown addresses (no user enumeration).
+    const knownViewer = await call('POST', '/auth/password/forgot', '', { email: 'demo-viewer@example.com' });
+    const knownDemo = await call('POST', '/auth/password/forgot', '', { email: DEMO_EMAIL });
+    const unknown = await call('POST', '/auth/password/forgot', '', { email: 'nobody-here@example.com' });
+    expect(knownViewer.status).toBe(200);
+    expect(knownDemo.status).toBe(200);
+    expect(unknown.status).toBe(200);
+    expect(knownDemo.json).toEqual(unknown.json);
     await expect.poll(() => codes('demo-viewer@example.com'), { timeout: 5_000 }).toBe(1);
-    expect(await codes(DEMO_EMAIL)).toBe(0);
+    await expect.poll(() => codes(DEMO_EMAIL), { timeout: 5_000 }).toBe(1);
+    // Probing /password/code with a userId or guessed code never leaks an account.
+    expect((await call('POST', '/auth/password/code', '', { code: demoId })).status).toBe(404);
+    expect((await call('POST', '/auth/password/code', '', { uid: demoId })).status).toBe(404);
+  });
+
+  it('can join a public demo workspace and use shared connections without leaking other users or private workspaces', async () => {
+    // Admin sets up a public Demo Workspace (even with joinRole=editor) + a private workspace.
+    const pubWs = (await call('POST', '/workspaces', admin, { name: 'Public Demo Workspace' })).json.workspace;
+    expect(
+      (await call('PATCH', `/workspaces/${pubWs.id}`, admin, { visibility: 'public', joinRole: 'editor' })).status
+    ).toBe(200);
+    const privWs = (await call('POST', '/workspaces', admin, { name: 'Private Admin Workspace' })).json.workspace;
+
+    // Admin adds a shared SQLite connection in the public workspace and a private one in the private workspace.
+    const sharedConn = await call(
+      'POST',
+      '/connections',
+      admin,
+      { name: 'Demo Shared DB', dialect: 'sqlite', option: { database: ':memory:' } },
+      { 'x-fox-workspace': pubWs.id }
+    );
+    expect(sharedConn.status, sharedConn.text).toBe(200);
+    const privConn = await call(
+      'POST',
+      '/connections',
+      admin,
+      { name: 'Secret Admin DB', dialect: 'sqlite', option: { database: ':memory:' } },
+      { 'x-fox-workspace': privWs.id }
+    );
+    expect(privConn.status, privConn.text).toBe(200);
+
+    // Discover lists only the public workspace, with no user IDs or emails.
+    const discovered = await call('GET', '/workspaces/discover', demo);
+    expect(discovered.status).toBe(200);
+    expect(discovered.json.workspaces.map((w: { id: string }) => w.id)).toContain(pubWs.id);
+    expect(discovered.json.workspaces.map((w: { id: string }) => w.id)).not.toContain(privWs.id);
+    expect(discovered.text).not.toContain('demo-admin@example.com');
+
+    // Demo joins the public workspace: capped to viewer, never editor.
+    const joined = await call('POST', `/workspaces/${pubWs.id}/join`, demo, {});
+    expect(joined.status, joined.text).toBe(200);
+    expect(joined.json.role).toBe('viewer');
+
+    // Demo cannot join a private workspace by ID (404, no existence leak).
+    expect((await call('POST', `/workspaces/${privWs.id}/join`, demo, {})).status).toBe(404);
+
+    // Demo selects the public workspace and sees ONLY its shared connection (no password, no private connections).
+    expect((await call('POST', `/workspaces/${pubWs.id}/select`, demo, {})).status).toBe(200);
+    const conns = await call('GET', `/connections?uid=${admin}`, demo, undefined, { 'x-fox-workspace': pubWs.id });
+    expect(conns.status).toBe(200);
+    expect(conns.json.connections.map((c: { name: string }) => c.name)).toEqual(['Demo Shared DB']);
+    expect(conns.text).not.toContain('Secret Admin DB');
+
+    // Demo cannot access the private workspace via header spoofing (404, no existence leak).
+    const spoofed = await call('GET', '/connections', demo, undefined, { 'x-fox-workspace': privWs.id });
+    expect(spoofed.status).toBe(404);
+
+    // Demo cannot add, edit, or delete connections in the public workspace.
+    expect(
+      (
+        await call(
+          'POST',
+          '/connections',
+          demo,
+          { name: 'Rogue DB', dialect: 'sqlite', option: { database: ':memory:' } },
+          { 'x-fox-workspace': pubWs.id }
+        )
+      ).status
+    ).toBe(403);
+    expect(
+      (await call('DELETE', `/connections/${sharedConn.json.connection.id}`, demo, undefined, { 'x-fox-workspace': pubWs.id })).status
+    ).toBe(403);
+
+    // Security: listing members of the public workspace must NOT leak other users' IDs or emails.
+    const members = await call('GET', `/workspaces/${pubWs.id}/members`, demo);
+    expect(members.status).toBe(200);
+    expect(members.json.members).toHaveLength(1);
+    expect(members.json.members[0]).toMatchObject({ userId: demoId, email: DEMO_EMAIL, addedBy: null });
+    expect(members.text).not.toContain('demo-admin@example.com');
+
+    // Security: invites, admin users, and all-workspaces stay forbidden.
+    expect((await call('GET', `/workspaces/${pubWs.id}/invites`, demo)).status).toBe(403);
+    expect((await call('GET', '/workspaces/all', demo)).status).toBe(403);
+    expect((await call('GET', '/admin/users', demo)).status).toBe(403);
   });
 });
 

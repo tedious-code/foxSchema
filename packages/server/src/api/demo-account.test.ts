@@ -47,6 +47,9 @@ function mountedRoutes() {
  */
 const REVIEWED_READS = [
   'POST /api/compare',
+  // Testing a saved connection by connectionId only reads; inline details are
+  // still refused inside resolveRef (inline-connections.routes.test.ts).
+  'POST /api/connection/test',
   'POST /api/schema/column-dependencies',
   'POST /api/schema/db-access',
   'POST /api/schema/dba-utility',
@@ -314,6 +317,26 @@ describe('a demo account', () => {
     expect(conns.text).not.toContain('u698797151_demo');
     expect(conns.text).not.toContain('secret-db-password');
     expect(conns.text).not.toContain('/tmp/secret-demo-path.db');
+
+    // Demo can test a saved connection in the joined public workspace (needed for Compare —
+    // reaches the driver instead of 403 READ_ONLY_ACCOUNT), while inline connection details stay refused.
+    const testSaved = await call(
+      'POST',
+      '/connection/test',
+      demo,
+      { connectionId: sharedConn.json.connection.id },
+      { 'x-fox-workspace': pubWs.id }
+    );
+    expect(testSaved.status, testSaved.text).not.toBe(403);
+    expect(testSaved.json.error).not.toBe(DEMO_READ_ONLY);
+    const testInline = await call(
+      'POST',
+      '/connection/test',
+      demo,
+      { dialect: 'sqlite', option: { database: ':memory:' } },
+      { 'x-fox-workspace': pubWs.id }
+    );
+    expect(testInline.status).toBe(403);
 
     // Demo cannot access the private workspace via header spoofing (404, no existence leak).
     const spoofed = await call('GET', '/connections', demo, undefined, { 'x-fox-workspace': privWs.id });

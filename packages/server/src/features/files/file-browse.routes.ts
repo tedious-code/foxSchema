@@ -18,14 +18,15 @@ export function createFileBrowseRoutes(): Router {
 
   // Directory listing for the SQLite / DuckDB file picker. Read-only and
   // name-only: it never returns file contents, and only names files a database
-  // driver could open. `schema.browse` because picking a database file is the
-  // first step of browsing one.
+  // driver could open. Requires `app.write` alongside `schema.browse` so
+  // read-only Demo accounts (which cannot add connections or pass inline file
+  // paths) cannot enumerate directories on the server host.
   const fileBrowseLimiter = rateLimit({ windowMs: 60 * 1000, max: 60 });
 
   router.get(
     '/files/browse',
     fileBrowseLimiter,
-    requirePermissions('schema.browse'),
+    requirePermissions('schema.browse', 'app.write'),
     async (req: AppRequest, res: FastifyReply) => {
       const requested = typeof req.query.path === 'string' ? req.query.path : undefined;
       try {

@@ -8,7 +8,7 @@ or `TestIds` for the same tree with autocomplete. `{name}` marks a part filled i
 time; "in FilterPicker" marks an ID a shared component draws from the prop written here.
 How to write a test with them: [WRITING_E2E.md](WRITING_E2E.md).
 
-Every control has a test ID: **1440** buttons, text boxes, selects and textareas.
+Every control has a test ID: **1448** buttons, text boxes, selects and textareas.
 
 ## access
 
@@ -369,6 +369,8 @@ Every control has a test ID: **1440** buttons, text boxes, selects and textareas
   - `{testId}` · details · passed in by the parent
   - `admin-sign-in-settings` · div
   - `admin-signin-self-registration` · input
+  - `admin-signin-self-registration-role` · select · Default role for new sign-ups
+  - `admin-signin-self-registration-role-warning` · div
   - `sign-in-advanced` · details in Folded · Advanced
   - `sign-in-auto-provision` · section · New people
   - `sign-in-auto-provision-any-warning` · p
@@ -512,7 +514,7 @@ Every control has a test ID: **1440** buttons, text boxes, selects and textareas
 - **TopToolbar** · `app/shell/TopToolbar.tsx`
   - `command-palette-btn` · button · Command palette (⌘K)
   - `toolbar` · header
-  - `toolbar-ai-btn` · button · Ask AI about your databases
+  - `toolbar-ai-btn` · button · AI
   - `toolbar-feedback-btn` · button · Report a bug or send feedback
   - `toolbar-shortcuts-btn` · button · Keyboard shortcuts
   - `toolbar-theme-toggle` · button
@@ -550,6 +552,10 @@ Every control has a test ID: **1440** buttons, text boxes, selects and textareas
 - **AiChoice** · `features/assistant/components/AiChoice.tsx`
   - `sql-ai-choice` · select · AI model
   - `sql-ai-choice-note` · span
+- **AiKeyGuide** · `features/assistant/components/AiKeyGuide.tsx`
+  - `admin-ai-guide-link-{id}` · a
+  - `admin-ai-guide-local` · div
+  - `admin-ai-key-guide` · details
 - **AiProviders** · `features/assistant/components/AiProviders.tsx`
   - `admin-ai-key` · input in PasswordInput · Claude API key
   - `admin-ai-key-link` · a
@@ -560,6 +566,11 @@ Every control has a test ID: **1440** buttons, text boxes, selects and textareas
   - `admin-ai-remove-claude` · button · Remove
   - `admin-ai-result-claude` · p
   - `admin-ai-test-claude` · button
+- **AiSetupModal** · `features/assistant/components/AiSetupModal.tsx`
+  - `ai-setup-modal` · div
+  - `ai-setup-modal-backdrop` · div
+  - `ai-setup-modal-close` · button · Close
+  - `ai-setup-non-admin-notice` · div
 - **AiUsage** · `features/assistant/components/AiUsage.tsx`
   - `{testId}` · input · passed in by the parent
   - `admin-ai-price-{id}-{id2}` · input
@@ -576,6 +587,7 @@ Every control has a test ID: **1440** buttons, text boxes, selects and textareas
   - `admin-ai-activity-refresh` · button · Refresh
 - **AssistantPanel** · `features/assistant/components/AssistantPanel.tsx`
   - `sql-ai-allow` · button · Run once and send rows
+  - `sql-ai-allow-connection-btn` · button · Open AI Permissions
   - `sql-ai-answer` · p
   - `sql-ai-attach` · button · Add SQL from editor
   - `sql-ai-attached` · div
@@ -584,10 +596,12 @@ Every control has a test ID: **1440** buttons, text boxes, selects and textareas
   - `sql-ai-blocked` · p
   - `sql-ai-busy` · p
   - `sql-ai-close` · button · Close AI chat
+  - `sql-ai-connect-btn` · button · Connect a database for Ask AI
   - `sql-ai-connection` · select · Choose a database
   - `sql-ai-connections` · p
   - `sql-ai-decline` · button · Don't run
   - `sql-ai-detach` · button · Remove what is attached
+  - `sql-ai-disconnect-session-btn` · button · Disconnect
   - `sql-ai-elsewhere` · p
   - `sql-ai-error` · textarea
   - `sql-ai-failed` · p
@@ -596,8 +610,11 @@ Every control has a test ID: **1440** buttons, text boxes, selects and textareas
   - `sql-ai-looked` · p
   - `sql-ai-mine` · div
   - `sql-ai-new-chat` · button · New chat
-  - `sql-ai-not-allowed` · p
+  - `sql-ai-no-connections` · div
+  - `sql-ai-no-connections-connect-btn` · button · + Connect database
+  - `sql-ai-not-allowed` · div
   - `sql-ai-off-topic` · p
+  - `sql-ai-open-permissions-btn` · button · Open AI Permissions
   - `sql-ai-other-ai` · p
   - `sql-ai-panel` · aside · AI chat
   - `sql-ai-pick-connection` · section · Choose a database for the AI
@@ -611,6 +628,8 @@ Every control has a test ID: **1440** buttons, text boxes, selects and textareas
   - `sql-ai-rows` · details
   - `sql-ai-send` · button · Enter. Shift+Enter for a new line
   - `sql-ai-sends` · p
+  - `sql-ai-session-badge` · span
+  - `sql-ai-session-bar` · div
   - `sql-ai-stop` · button · Stop
   - `sql-ai-too-long` · p
   - `sql-ai-total` · span · Tokens read and written in this chat
@@ -929,6 +948,7 @@ Every control has a test ID: **1440** buttons, text boxes, selects and textareas
   - `cred-edit-credential-{id}` · button · Edit credential
   - `cred-group-{dialect}` · div
   - `cred-manager` · div · Saved Credentials
+  - `cred-readonly-notice` · p
   - `cred-search` · input · Search name, host, database, user, port…
   - `cred-sort` · select · Sort
   - `cred-tab-cloud` · button · Cloud providers
@@ -1360,6 +1380,7 @@ Every control has a test ID: **1440** buttons, text boxes, selects and textareas
   - `sql-destinations-filter` · input in FilterPicker · Filter by name, host, database, user, port…
   - `sql-destinations-group-{group}` · div in FilterPicker · Filter by name, host, database, user, port…
   - `sql-destinations-option-{id}` · input in FilterPicker · Filter by name, host, database, user, port…
+  - `sql-destinations-select-hint` · p
   - `sql-destinations-trigger` · button in FilterPicker · Filter by name, host, database, user, port…
   - `sql-session-password` · div · Password for “ ”
   - `sql-session-password-cancel` · button · Cancel
@@ -1820,7 +1841,7 @@ Every control has a test ID: **1440** buttons, text boxes, selects and textareas
   - `sql-workspace-script-save` · button · Save the current query for everyone in this workspace
   - `sql-workspace-scripts-tab` · button · Workspace
 - **SqlEditorView** · `features/sql-editor/components/SqlEditorView.tsx`
-  - `sql-ai-btn` · button · Chat with AI about your SQL and tables. It drafts; you run.
+  - `sql-ai-btn` · button · Ask AI
   - `sql-apply-to-workflow-btn` · button · Update the Workflow Designer draft in-place and switch back to review before saving
   - `sql-bookmark-save` · button · Save current query as a bookmark (uses the tab title)
   - `sql-bookmark-save-toolbar` · button · Bookmark this query (uses the tab title) (Cmd/Ctrl+S)
@@ -2890,6 +2911,8 @@ Every control has a test ID: **1440** buttons, text boxes, selects and textareas
   - `workflow-trigger-endpoint-copy-curl` · button · Copy cURL command
   - `workflow-trigger-endpoint-copy-url` · button · Copy full URL
 - **TriggerInlineSettings** · `features/workflow/components/TriggerInlineSettings.tsx`
+  - `workflow-trigger-advanced-options` · details
+  - `workflow-trigger-inline-enabled` · input
   - `workflow-trigger-settings-catch-up` · select · No catch-up One missed run All missed runs
   - `workflow-trigger-settings-cron` · input
   - `workflow-trigger-settings-execution-type` · select

@@ -311,4 +311,28 @@ describe('RbacModule', () => {
       await rbac.setRolePermissions('editor', DEFAULT_ROLE_PERMISSIONS.editor);
     }
   });
+
+  it('never grants app.write, account.self, schema.migrate, or schema.migrate.force to the Demo role', async () => {
+    const store = await getStore();
+    try {
+      const saved = await rbac.setRolePermissions('demo', [
+        ...DEFAULT_ROLE_PERMISSIONS.demo,
+        'app.write',
+        'account.self',
+        'schema.migrate',
+        'schema.migrate.force',
+      ]);
+      for (const forbidden of ['app.write', 'account.self', 'schema.migrate', 'schema.migrate.force']) {
+        expect(saved).not.toContain(forbidden);
+      }
+      // Even if legacy rows were inserted directly into role_permissions, permissionsForRole strips them.
+      await store.run('INSERT OR IGNORE INTO role_permissions (role, permission) VALUES (?, ?)', ['demo', 'app.write']);
+      await store.run('INSERT OR IGNORE INTO role_permissions (role, permission) VALUES (?, ?)', ['demo', 'schema.migrate']);
+      const resolved = await rbac.permissionsForRole('demo');
+      expect(resolved).not.toContain('app.write');
+      expect(resolved).not.toContain('schema.migrate');
+    } finally {
+      await rbac.setRolePermissions('demo', DEFAULT_ROLE_PERMISSIONS.demo);
+    }
+  });
 });

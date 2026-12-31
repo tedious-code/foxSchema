@@ -13,7 +13,14 @@ import type { AuthedRequest } from '../../platform/http/types';
 import { requirePermissions } from '../../platform/authorization/rbac.guard';
 import { sendError } from '../../platform/http/respond';
 import { rateLimit } from '../../platform/guards/rate-limit';
-import { DEFAULT_CLERK_ORIGINS, enterpriseSso, isSsoProviderId, SignInSettings } from '../../platform/identity/sign-in-settings.service';
+import {
+  DEFAULT_CLERK_ORIGINS,
+  enterpriseSso,
+  isSelfRegistrationRole,
+  isSsoProviderId,
+  SignInSettings,
+  type SelfRegistrationRole,
+} from '../../platform/identity/sign-in-settings.service';
 import { AuthMailer } from '../../platform/identity/auth-mail';
 import { installOrigin, redirectUri } from '../../platform/identity/sso.service';
 import { DemoMode } from '../../platform/identity/demo-mode.service';
@@ -124,15 +131,26 @@ export function createSignInSettingsRoutes(
     }
   });
 
-  /** Whether people may create their own non-admin email & password account. */
+  /** Whether people may create their own email & password account, and which role they receive. */
   router.put('/self-registration', guard, async (req: AuthedRequest, res: FastifyReply) => {
-    const { enabled } = (req.body ?? {}) as { enabled?: unknown };
-    if (typeof enabled !== 'boolean') {
+    const { enabled, defaultRole } = (req.body ?? {}) as { enabled?: unknown; defaultRole?: unknown };
+    if (enabled === undefined && defaultRole === undefined) {
+      sendError(res, 'invalid_input', 'Provide enabled or defaultRole.');
+      return;
+    }
+    if (enabled !== undefined && typeof enabled !== 'boolean') {
       sendError(res, 'invalid_input', 'enabled must be true or false.');
       return;
     }
+    if (defaultRole !== undefined && !isSelfRegistrationRole(defaultRole)) {
+      sendError(res, 'invalid_input', 'defaultRole must be viewer, editor, owner, or admin.');
+      return;
+    }
     try {
-      await settings.setSelfRegistration(enabled);
+      await settings.setSelfRegistration(
+        enabled as boolean | undefined,
+        defaultRole as SelfRegistrationRole | undefined
+      );
       res.send({ ok: true });
     } catch (error: unknown) {
       fail(res, error);

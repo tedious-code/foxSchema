@@ -16,6 +16,7 @@
  */
 import { lookup as dnsLookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
+import { isAppRole, type AppRole } from '@foxschema/shared';
 import type { SmtpOptions, SmtpSecurity } from '@foxschema/db/mail';
 import { AppSettingsStore } from '../settings/app-settings.service';
 import { decryptSecret, encryptSecret } from '../crypto/crypto';
@@ -133,9 +134,19 @@ export interface ClerkSignInPage {
   builtIn: boolean;
 }
 
+export type SelfRegistrationRole = Exclude<AppRole, 'demo'>;
+
+export const SELF_REGISTRATION_ROLES: readonly SelfRegistrationRole[] = ['viewer', 'editor', 'owner', 'admin'];
+
+export function isSelfRegistrationRole(value: unknown): value is SelfRegistrationRole {
+  return isAppRole(value) && value !== 'demo';
+}
+
 export interface SelfRegistrationSummary {
   enabled: boolean;
   source: SettingSource | null;
+  defaultRole: SelfRegistrationRole;
+  roleSource: SettingSource | null;
 }
 
 export interface SignInSettingsSummary {
@@ -181,6 +192,7 @@ const GOOGLE_CLOUD_KEY = 'auth.sso.google.cloud';
 const AUTO_PROVISION_KEY = 'auth.sso.auto_provision';
 const CLERK_PAGE_KEY = 'auth.sso.clerk.sign_in_page';
 const SELF_REGISTRATION_KEY = 'auth.self_registration';
+const SELF_REGISTRATION_ROLE_KEY = 'auth.self_registration.default_role';
 const SECURITIES: SmtpSecurity[] = ['tls', 'starttls', 'none'];
 
 const CLERK_API_KEY_PREFIX = /^(pk_test_|pk_live_|sk_test_|sk_live_)/i;
@@ -844,24 +856,67 @@ export class SignInSettings {
   }
 
   /**
-   * Whether people may create their own email & password account on the
-   * sign-in screen. Off by default (invite-only). FOX_SELF_REGISTRATION=on|off|true|false
-   * sets it on the server.
+   * Whether people may create their own account on the sign-in screen (email &
+   * password or SSO), and which role those accounts receive. On by default
+   * with least-privilege `viewer` role; any administrator can turn it off for
+   * invite-only access.
+   * FOX_SELF_REGISTRATION=on|off|true|false and
+   * FOX_SELF_REGISTRATION_ROLE=viewer|editor|owner|admin set them on the server.
    */
   async selfRegistration(): Promise<SelfRegistrationSummary> {
     const fromEnv = env('FOX_SELF_REGISTRATION').toLowerCase();
-    if (fromEnv === 'on' || fromEnv === 'true') return { enabled: true, source: 'env' };
-    if (fromEnv === 'off' || fromEnv === 'false') return { enabled: false, source: 'env' };
-    if (fromEnv) return { enabled: false, source: 'env' };
-    const stored = await this.settings.get(SELF_REGISTRATION_KEY);
-    return { enabled: stored === 'on', source: stored ? 'app' : null };
+    let enabled: boolean;
+    let source: SettingSource | null;
+    if (fromEnv === 'on' || fromEnv === 'true') {
+      enabled = true;
+      source = 'env';
+    } else if (fromEnv) {
+      enabled = false;
+      source = 'env';
+    } else {
+      const stored = await this.settings.get(SELF_REGISTRATION_KEY);
+      if (stored) {
+        enabled = stored === 'on';
+        source = 'app';
+      } else {
+        enabled = true;
+        source = null;
+      }
+    }
+
+    const roleFromEnv = env('FOX_SELF_REGISTRATION_ROLE').toLowerCase();
+    let defaultRole: SelfRegistrationRole = 'viewer';
+    let roleSource: SettingSource | null = null;
+    if (roleFromEnv) {
+      defaultRole = isSelfRegistrationRole(roleFromEnv) ? roleFromEnv : 'viewer';
+      roleSource = 'env';
+    } else {
+      const storedRole = (await this.settings.get(SELF_REGISTRATION_ROLE_KEY))?.toLowerCase();
+      if (isSelfRegistrationRole(storedRole)) {
+        defaultRole = storedRole;
+        roleSource = 'app';
+      }
+    }
+
+    return { enabled, source, defaultRole, roleSource };
   }
 
-  async setSelfRegistration(enabled: boolean): Promise<void> {
-    if (env('FOX_SELF_REGISTRATION')) {
-      throw new Error('Self-registration is set by FOX_SELF_REGISTRATION on the server.');
+  async setSelfRegistration(enabled?: boolean, defaultRole?: SelfRegistrationRole): Promise<void> {
+    if (enabled !== undefined) {
+      if (env('FOX_SELF_REGISTRATION')) {
+        throw new Error('Self-registration is set by FOX_SELF_REGISTRATION on the server.');
+      }
+      await this.settings.set(SELF_REGISTRATION_KEY, enabled ? 'on' : 'off');
     }
-    await this.settings.set(SELF_REGISTRATION_KEY, enabled ? 'on' : 'off');
+    if (defaultRole !== undefined) {
+      if (env('FOX_SELF_REGISTRATION_ROLE')) {
+        throw new Error('Self-registration default role is set by FOX_SELF_REGISTRATION_ROLE on the server.');
+      }
+      if (!isSelfRegistrationRole(defaultRole)) {
+        throw new Error('Default role must be viewer, editor, owner, or admin.');
+      }
+      await this.settings.set(SELF_REGISTRATION_ROLE_KEY, defaultRole);
+    }
   }
 
   async summary(): Promise<SignInSettingsSummary> {

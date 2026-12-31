@@ -114,7 +114,7 @@ export const AccessView: React.FC = () => {
           );
         })}
         <div className="ml-auto flex items-end gap-2 px-1 py-0.5">
-          {connections.length === 0 && (
+          {connections.length === 0 && can('app.write') && (
             <button
               type="button"
               data-testid="access-add-connection"

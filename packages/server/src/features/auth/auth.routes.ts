@@ -51,9 +51,10 @@ export function createAuthRoutes(
   const resetLimiter = rateLimit({ name: 'password-reset', windowMs: 15 * 60 * 1000, max: 10 });
 
   // Opt-in self-registration: closed by default (invite-only) unless an admin
-  // explicitly enables it. Always creates a least-privilege non-admin account.
+  // explicitly enables it. Assigns the admin-configured default role (viewer by default).
   router.post('/register', signInLimiter, async (req: AppRequest, res: FastifyReply) => {
-    if (!(await settings.selfRegistration()).enabled) {
+    const selfReg = await settings.selfRegistration();
+    if (!selfReg.enabled) {
       sendError(res, 'forbidden', 'Accounts are created by an administrator. Ask yours to add you.');
       return;
     }
@@ -72,7 +73,7 @@ export function createAuthRoutes(
       return;
     }
     try {
-      const { user, token } = await auth.registerUser(email, password);
+      const { user, token } = await auth.registerUser(email, password, selfReg.defaultRole);
       setSessionCookie(res, token);
       res.send({ user });
       subscribeIfAsked(news === true || subscribe === true, user.email);

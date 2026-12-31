@@ -13,12 +13,14 @@ import { AssistantGuards } from './assistant-guards';
 import { AssistantSettingsStore } from './assistant-settings.service';
 import { createAssistantRoutes } from './assistant.routes';
 import { AssistantService } from './assistant.service';
+import { SessionConnectionStore } from './session-connections';
 
 interface Assistant {
   settings: AssistantSettingsStore;
   activity: AssistantActivityStore;
   service: AssistantService;
   guards: AssistantGuards;
+  sessionConnections: SessionConnectionStore;
 }
 const made = new WeakMap<FeatureContext, Assistant>();
 
@@ -29,8 +31,18 @@ export function assistantFor(ctx: FeatureContext): Assistant {
   const settings = new AssistantSettingsStore(ctx.connectionStore);
   const activity = new AssistantActivityStore();
   const guards = new AssistantGuards({ settings, activity });
-  const service = new AssistantService({ settings, activity, guards, connections: ctx.connectionStore, resolver: ctx.resolver });
-  const assistant = { settings, activity, service, guards };
+  const sessionConnections = new SessionConnectionStore({
+    testConnection: (dialect, option) => ctx.connectionModule.testConnection(dialect, option),
+  });
+  const service = new AssistantService({
+    settings,
+    activity,
+    guards,
+    connections: ctx.connectionStore,
+    resolver: ctx.resolver,
+    sessionConnections,
+  });
+  const assistant = { settings, activity, service, guards, sessionConnections };
   made.set(ctx, assistant);
   return assistant;
 }
@@ -45,8 +57,8 @@ export const assistantFeature: ServerFeatureModule = {
       access: 'user',
       rateLimited: true,
       routes: (ctx) => {
-        const { service, settings, activity, guards } = assistantFor(ctx);
-        return createAssistantRoutes(service, settings, activity, guards);
+        const { service, settings, activity, guards, sessionConnections } = assistantFor(ctx);
+        return createAssistantRoutes(service, settings, activity, guards, sessionConnections);
       },
     },
   ],

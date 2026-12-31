@@ -25,15 +25,18 @@ import { asServiceError, type AssistantGuards } from './assistant-guards';
 import { summarise } from './assistant-usage';
 import { parseDecision, parseMessage, type AssistantService } from './assistant.service';
 import { parseProviderInput, parseSettingsInput, parseTarget, type AssistantSettingsStore } from './assistant-settings.service';
+import { parseSessionConnectionInput, type SessionConnectionStore } from './session-connections';
 
 export function createAssistantRoutes(
   service: AssistantService,
   settings: AssistantSettingsStore,
   activity: AssistantActivityStore,
-  guards: Pick<AssistantGuards, 'pausedFor'>
+  guards: Pick<AssistantGuards, 'pausedFor'>,
+  sessionConnections: SessionConnectionStore
 ): Router {
   const router = Router();
   const use = requirePermissions('editor.run', 'schema.browse');
+  const useSession = requirePermissions('editor.run', 'schema.browse', 'app.write');
   const manage = requirePermissions('admin.users');
   const may = (req: AuthedRequest) => ({ design: !!req.permissions && permissionSatisfied(req.permissions, 'workflow.design') });
   const questions = rateLimit({
@@ -47,6 +50,12 @@ export function createAssistantRoutes(
     windowMs: 60_000,
     max: 20,
     message: 'That is a lot of answers in one minute. Wait a little and try again.',
+  });
+  const sessionConnect = rateLimit({
+    name: 'assistant-session-connect',
+    windowMs: 60_000,
+    max: 15,
+    message: 'Too many connection attempts in one minute. Wait a little and try again.',
   });
 
   /** A message sent again because its reply got lost is not asked, or paid for, twice. */
@@ -64,7 +73,40 @@ export function createAssistantRoutes(
       }
     };
 
-  router.get('/', use, answer((scope) => settings.status(scope)));
+  router.get(
+    '/',
+    use,
+    answer(async (scope) => {
+      const status = await settings.status(scope);
+      const sessions = sessionConnections.list(scope);
+      if (sessions.length === 0) return status;
+      return {
+        ...status,
+        connectionIds: status.enabled ? [...status.connectionIds, ...sessions.map((s) => s.id)] : status.connectionIds,
+        sessionConnections: sessions,
+      };
+    })
+  );
+
+  router.post(
+    '/session-connections',
+    sessionConnect,
+    useSession,
+    answer(async (scope, req) => {
+      const connection = await sessionConnections.create(scope, parseSessionConnectionInput(req.body));
+      return { connection };
+    })
+  );
+
+  router.delete(
+    '/session-connections/:id',
+    useSession,
+    answer(async (scope, req) => {
+      const id = String((req.params as { id: string }).id);
+      sessionConnections.remove(scope, id);
+      return { ok: true };
+    })
+  );
   /** Closing the panel stops the work, and what it would still cost. */
   const whileOpen = async <T>(res: FastifyReply, work: (signal: AbortSignal) => Promise<T>): Promise<T> => {
     const gone = new AbortController();

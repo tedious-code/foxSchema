@@ -44,7 +44,7 @@ vi.mock('@/shared/api/authApi', () => ({
   apiLogout: vi.fn(async () => undefined),
   apiPutPreferences: vi.fn(async () => ({})),
 }));
-vi.mock('./SsoButtons', () => ({ SsoButtons: () => null }));
+vi.mock('./SsoButtons', () => ({ SsoButtons: () => <div data-testid="mock-sso-buttons" /> }));
 vi.mock('../api/authApi', () => ({
   apiCancelSsoLink: (...a: unknown[]) => apiCancelSsoLink(...a),
   apiPendingSsoLink: () => apiPendingSsoLink(),
@@ -106,6 +106,7 @@ describe('first-time sign-up', () => {
     expect(screen.queryByTestId('auth-setup-confirm-later')).toBeNull();
     expect(screen.getByRole('heading', { name: /create your account/i })).toBeTruthy();
     expect(screen.queryByLabelText(/setup code/i)).toBeNull();
+    expect(screen.getByTestId('mock-sso-buttons')).toBeTruthy();
 
     type(/^email$/i, 'owner@example.com');
     type(/^password$/i, 'password123');
@@ -148,6 +149,7 @@ describe('first-time sign-up', () => {
     render(<AuthPage />);
     fireEvent.click(screen.getByTestId('auth-takeover-link'));
     expect(screen.getByRole('heading', { name: /take over this install/i })).toBeTruthy();
+    expect(screen.queryByTestId('mock-sso-buttons')).toBeNull();
     type(/^email$/i, 'owner@example.com');
     type(/^password$/i, GOOD);
     type(/confirm password/i, GOOD);
@@ -170,6 +172,7 @@ describe('first-time sign-up', () => {
       setupState: { setupRequired: true, setupEmail: 'bound@example.com', setupCodeRequired: true },
     });
     render(<AuthPage />);
+    expect(screen.queryByTestId('mock-sso-buttons')).toBeNull();
     const email = screen.getByLabelText(/^email$/i) as HTMLInputElement;
     expect(email.value).toBe('bound@example.com');
     expect(email.readOnly).toBe(true);

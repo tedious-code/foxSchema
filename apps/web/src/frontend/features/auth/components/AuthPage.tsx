@@ -188,7 +188,7 @@ export const AuthPage: React.FC = () => {
 
         <div className="bg-slate-900/60 border border-slate-800 rounded-xl p-6">
           {settingUp ? (
-            <FirstAccountForm />
+            <FirstAccountForm notice={ssoError} />
           ) : loadingLink ? (
             <div role="status" className="flex justify-center py-6">
               <Loader2 className="w-5 h-5 animate-spin text-slate-400" aria-label="Loading" />
@@ -427,7 +427,11 @@ const SignUpForm: React.FC<{
  * already, or (`takeover`) someone else created the first account. Otherwise
  * the code can wait for Preferences.
  */
-export const FirstAccountForm: React.FC<{ takeover?: boolean; onBack?: () => void }> = ({ takeover = false, onBack }) => {
+export const FirstAccountForm: React.FC<{ takeover?: boolean; onBack?: () => void; notice?: string | null }> = ({
+  takeover = false,
+  onBack,
+  notice = null,
+}) => {
   const { setup, setupState, error, busy } = useAuthStore();
   const boundEmail = setupState?.setupEmail ?? null;
   const [email, setEmail] = useState(boundEmail ?? '');
@@ -505,12 +509,14 @@ export const FirstAccountForm: React.FC<{ takeover?: boolean; onBack?: () => voi
 
       <NewsOptIn checked={news} onChange={setNews} />
 
-      <AuthError message={error} />
+      <AuthError message={error || notice} />
 
       <button data-testid="auth-setup-submit" type="submit" disabled={busy || (attempted && !!problem)} className={authSubmitCls}>
         {busy && <Loader2 className="w-4 h-4 animate-spin" />}
         {takeover ? 'Take over this install' : 'Create account'}
       </button>
+
+      {!takeover && !needsCode && <SsoButtons />}
 
       {onBack && (
         <button type="button" onClick={onBack} className={authLinkCls} data-testid="auth-takeover-back">

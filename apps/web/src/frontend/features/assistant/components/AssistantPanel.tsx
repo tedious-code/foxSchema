@@ -10,16 +10,22 @@
  * only when the person puts it there. A query the AI wants to run is shown in
  * full and waits for a click; the click names the request, not the SQL.
  */
-import React, { useEffect, useRef, useState } from 'react';
-import { AlertTriangle, Database, Loader2, Plus, Send, Sparkles, Square, X } from 'lucide-react';
+import React, { Suspense, lazy, useEffect, useRef, useState } from 'react';
+import { AlertTriangle, Database, Loader2, Plug, Plus, Send, Sparkles, Square, Unplug, X } from 'lucide-react';
 import { ASSISTANT_MAX_ERROR, ASSISTANT_MAX_QUESTION, ASSISTANT_MAX_REPORT, ASSISTANT_MAX_SQL, type AssistantItem, type AssistantUsed } from '@foxschema/shared';
+import { loadConnectionModal } from '@/features/connections';
 import { useAuthStore } from '@/platform/authStore';
+import { apiCreateConnection } from '@/shared/api/authApi';
+import { setSessionPassword } from '@/shared/lib/sessionPasswords';
+import { deleteSessionConnection, saveAssistantSettings } from '../api/assistantApi';
 import { useAssistant } from '../state/assistantStore';
 import { useChat, type Entry } from '../state/chatStore';
 import { AiChoice, defaultChoice, isKnown, providerFor } from './AiChoice';
 import { DraftSql } from './DraftSql';
 import { DraftWorkflow } from './DraftWorkflow';
 import { Risks } from './Risks';
+
+const ConnectionModal = lazy(loadConnectionModal);
 
 const buttonCls =
   'rounded-md border border-slate-700 bg-slate-950 px-2.5 py-1 text-xs text-slate-300 hover:border-slate-500 hover:text-white accent-focus disabled:opacity-40';
@@ -162,6 +168,8 @@ export const AssistantPanel: React.FC<AssistantPanelProps> = (props) => {
   const asked = useAssistant((s) => s.asked);
   const openWorkflow = useAssistant((s) => s.openWorkflow);
   const mayDesign = useAuthStore((s) => s.can('workflow.design'));
+  const canManageAi = useAuthStore((s) => s.can('admin.users'));
+  const openSetupModal = useAssistant((s) => s.openSetupModal);
   const taken = useAssistant((s) => s.taken);
   const close = useAssistant((s) => s.close);
   const chat = useChat();
@@ -174,6 +182,8 @@ export const AssistantPanel: React.FC<AssistantPanelProps> = (props) => {
   const end = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLTextAreaElement>(null);
   const [pickingConnection, setPickingConnection] = useState(false);
+  const [connectModalOpen, setConnectModalOpen] = useState(false);
+  const [disconnecting, setDisconnecting] = useState(false);
 
   // "Ask AI" on a screen: put it in the box. A chat about another database cannot take it.
   useEffect(() => {
@@ -197,11 +207,25 @@ export const AssistantPanel: React.FC<AssistantPanelProps> = (props) => {
   }, [entries, busy, problem, attached, pickingConnection]);
 
   // A chat keeps its own connection, whatever is checked now.
+  const sessionConnections = status.sessionConnections ?? [];
+  const resolveName = (id: string): string => sessionConnections.find((c) => c.id === id)?.name ?? connectionName(id);
+  const effectiveChoices = choices
+    ? [
+        ...choices,
+        ...sessionConnections
+          .filter((sc) => !choices.some((c) => c.id === sc.id))
+          .map((sc) => ({ id: sc.id, name: `${sc.name} (Session)` })),
+      ]
+    : sessionConnections.length > 0
+      ? sessionConnections.map((sc) => ({ id: sc.id, name: `${sc.name} (Session)` }))
+      : undefined;
+
   const connectionId = chat.connectionId ?? connection?.id ?? null;
-  const target = connectionId ? `${connectionName(connectionId)}${chat.schema ? ` (${chat.schema})` : ''}` : '';
+  const activeSession = connectionId ? sessionConnections.find((c) => c.id === connectionId) ?? null : null;
+  const target = connectionId ? `${resolveName(connectionId)}${chat.schema ? ` (${chat.schema})` : ''}` : '';
   const elsewhere = chat.connectionId !== null && connection !== null && connection.id !== chat.connectionId;
   const allowed = connectionId !== null && status.connectionIds.includes(connectionId);
-  const canPickConnection = connectionId === null && (choices?.length ?? 0) > 0;
+  const canPickConnection = connectionId === null && (effectiveChoices?.length ?? 0) > 0;
   const waiting = entries.some((e) => e.from === 'ai' && e.item.kind === 'request' && !e.answer);
   const activeChoice = isKnown(chat.choice, status) ? chat.choice : fallback;
   const selectedProvider = providerFor(activeChoice, status);
@@ -219,22 +243,35 @@ export const AssistantPanel: React.FC<AssistantPanelProps> = (props) => {
       void chat.send(connectionId, passwordFor);
       return;
     }
-    if (choices && choices.length === 1) {
-      const only = choices[0]!;
+    if (effectiveChoices && effectiveChoices.length === 1) {
+      const only = effectiveChoices[0]!;
       setPickingConnection(false);
       useChat.setState({ connectionId: only.id });
       void chat.send(only.id, passwordFor);
       return;
     }
-    const matched = matchConnectionInText(chat.text, choices);
+    const matched = matchConnectionInText(chat.text, effectiveChoices);
     if (matched) {
       setPickingConnection(false);
       useChat.setState({ connectionId: matched.id });
       void chat.send(matched.id, passwordFor);
       return;
     }
-    if (choices && choices.length > 1) {
+    if (effectiveChoices && effectiveChoices.length > 1) {
       setPickingConnection(true);
+    }
+  };
+
+  const handleDisconnectSession = async () => {
+    if (!activeSession || disconnecting) return;
+    setDisconnecting(true);
+    try {
+      await deleteSessionConnection(activeSession.id);
+      await useAssistant.getState().load();
+      setPickingConnection(false);
+      chat.reset();
+    } finally {
+      setDisconnecting(false);
     }
   };
 
@@ -357,6 +394,15 @@ export const AssistantPanel: React.FC<AssistantPanelProps> = (props) => {
         )}
         <button
           type="button"
+          data-testid="sql-ai-connect-btn"
+          title="Connect a database for Ask AI"
+          onClick={() => setConnectModalOpen(true)}
+          className="inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-900 px-1.5 py-0.5 text-[11px] text-slate-300 hover:border-slate-500 hover:text-white accent-focus"
+        >
+          <Plug className="h-3 w-3" /> + Connect
+        </button>
+        <button
+          type="button"
           data-testid="sql-ai-new-chat"
           aria-label="New chat"
           title="New chat"
@@ -373,6 +419,32 @@ export const AssistantPanel: React.FC<AssistantPanelProps> = (props) => {
           <X className="h-3.5 w-3.5" />
         </button>
       </header>
+
+      {activeSession && (
+        <div
+          data-testid="sql-ai-session-bar"
+          className="flex items-center justify-between gap-2 border-b border-slate-800 bg-emerald-950/20 px-3 py-1.5 text-[11px]"
+        >
+          <span className="flex min-w-0 items-center gap-1.5 text-emerald-200">
+            <span
+              data-testid="sql-ai-session-badge"
+              className="shrink-0 rounded bg-emerald-500/20 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-emerald-300"
+            >
+              Session
+            </span>
+            <span className="truncate text-slate-300">{activeSession.name}</span>
+          </span>
+          <button
+            type="button"
+            data-testid="sql-ai-disconnect-session-btn"
+            disabled={disconnecting}
+            onClick={() => void handleDisconnectSession()}
+            className="inline-flex shrink-0 items-center gap-1 rounded border border-slate-700 bg-slate-900 px-2 py-0.5 text-[11px] text-slate-300 hover:border-rose-500/50 hover:text-rose-200 accent-focus disabled:opacity-40"
+          >
+            <Unplug className="h-3 w-3" /> Disconnect
+          </button>
+        </div>
+      )}
 
       <div role="log" aria-live="polite" className="min-h-0 flex-1 space-y-3 overflow-y-auto px-3 py-3">
         {entries.length === 0 && (
@@ -416,7 +488,7 @@ export const AssistantPanel: React.FC<AssistantPanelProps> = (props) => {
           </button>
         )}
         {entries.map(show)}
-        {pickingConnection && connectionId === null && choices && choices.length > 0 && (
+        {pickingConnection && connectionId === null && effectiveChoices && effectiveChoices.length > 0 && (
           <section
             data-testid="sql-ai-pick-connection"
             aria-label="Choose a database for the AI"
@@ -441,7 +513,7 @@ export const AssistantPanel: React.FC<AssistantPanelProps> = (props) => {
               className="w-full rounded-md border border-slate-700 bg-slate-900 px-2 py-1.5 text-xs text-slate-200 outline-none accent-focus"
             >
               <option value="">Choose a connection…</option>
-              {choices.map((c) => (
+              {effectiveChoices.map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.name}
                 </option>
@@ -551,18 +623,63 @@ export const AssistantPanel: React.FC<AssistantPanelProps> = (props) => {
         </div>
         <AiChoice status={status} value={activeChoice} onChange={chat.choose} />
         {connectionId === null && !canPickConnection ? (
-          <p className="text-[11px] text-amber-300">
-            {choices ? 'Allow a connection in App users & roles → AI first.' : 'Check a destination first, so the AI knows which tables to use.'}
-          </p>
+          <div
+            data-testid="sql-ai-no-connections"
+            className="rounded-md border border-amber-500/30 bg-amber-950/25 px-2.5 py-2 space-y-1.5 text-[11px] text-amber-200"
+          >
+            <p className="flex items-start gap-1.5 leading-snug">
+              <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-400" />
+              <span>
+                {choices
+                  ? 'No database connections are allowed for Ask AI yet. Save a connection first if needed, then allow it in AI Permissions so Ask AI can see its schema.'
+                  : 'Select a saved connection first so Ask AI knows which database and tables to use.'}
+              </span>
+            </p>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                data-testid="sql-ai-no-connections-connect-btn"
+                onClick={() => setConnectModalOpen(true)}
+                className="inline-flex items-center gap-1 rounded border border-amber-400/50 bg-amber-500/15 px-2 py-1 text-[11px] font-semibold text-amber-100 hover:bg-amber-500/25 cursor-pointer transition"
+              >
+                <Plug className="h-3 w-3" /> + Connect database
+              </button>
+              {choices && canManageAi && (
+                <button
+                  type="button"
+                  data-testid="sql-ai-open-permissions-btn"
+                  onClick={() => openSetupModal('permissions')}
+                  className="inline-flex items-center gap-1 rounded border border-amber-400/50 bg-amber-500/15 px-2 py-1 text-[11px] font-semibold text-amber-100 hover:bg-amber-500/25 cursor-pointer transition"
+                >
+                  Open AI Permissions
+                </button>
+              )}
+            </div>
+          </div>
         ) : connectionId === null && canPickConnection ? (
           <p data-testid="sql-ai-sends" className="text-[11px] text-slate-500">
             Ask a question — Fox will only ask which database to use when needed. AI can be wrong.
           </p>
         ) : !allowed ? (
-          <p data-testid="sql-ai-not-allowed" className="flex items-start gap-1.5 text-[11px] text-amber-300">
-            <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />
-            The AI may not use {target}. An admin can allow it in App users &amp; roles → AI.
-          </p>
+          <div
+            data-testid="sql-ai-not-allowed"
+            className="rounded-md border border-amber-500/30 bg-amber-950/25 px-2.5 py-2 space-y-1.5 text-[11px] text-amber-200"
+          >
+            <p className="flex items-start gap-1.5 leading-snug">
+              <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-400" />
+              <span>The AI may not use {target} yet. Allow this connection in AI Permissions to start chatting.</span>
+            </p>
+            {canManageAi && (
+              <button
+                type="button"
+                data-testid="sql-ai-allow-connection-btn"
+                onClick={() => openSetupModal('permissions')}
+                className="inline-flex items-center gap-1 rounded border border-amber-400/50 bg-amber-500/15 px-2 py-1 text-[11px] font-semibold text-amber-100 hover:bg-amber-500/25 cursor-pointer transition"
+              >
+                Open AI Permissions
+              </button>
+            )}
+          </div>
         ) : otherAi ? (
           <p data-testid="sql-ai-other-ai" className="text-[11px] text-amber-300">
             This chat is with {chat.provider}. Start a new one to use {selectedProvider}.
@@ -580,6 +697,35 @@ export const AssistantPanel: React.FC<AssistantPanelProps> = (props) => {
           </p>
         )}
       </footer>
+      {connectModalOpen && (
+        <Suspense fallback={null}>
+          <ConnectionModal
+            open={connectModalOpen}
+            mode="credential"
+            dialect="postgres"
+            onClose={() => setConnectModalOpen(false)}
+            onSaveCredential={async (input) => {
+              const saved = await apiCreateConnection({
+                name: input.name,
+                dialect: input.dialect,
+                schema: input.schema,
+                option: input.option,
+                savePassword: input.savePassword,
+              });
+              if (!saved.hasPassword && input.option.password) {
+                setSessionPassword(saved.id, input.option.password);
+              }
+              await import('@/features/compare').then((m) => m.useSyncStore.getState().loadConnections());
+              if (canManageAi) {
+                const persistedIds = useAssistant.getState().status.connectionIds.filter((id) => !id.startsWith('session:'));
+                await saveAssistantSettings({ connectionIds: [...new Set([...persistedIds, saved.id])] });
+              }
+              await useAssistant.getState().load();
+              useChat.setState({ connectionId: saved.id, schema: input.schema?.trim() || null });
+            }}
+          />
+        </Suspense>
+      )}
     </aside>
   );
 };

@@ -15,7 +15,7 @@ import { CommandPalette } from '@/app/shell/CommandPalette';
 import { WORKSPACE_VIEWS, redirectFor } from '@/app/features/featureRegistry';
 import type { ActiveView } from '@/platform/viewIds';
 import { useDriftLink } from '@/features/drift';
-import { useAssistant } from '@/features/assistant';
+import { loadAiSetupModal, useAssistant } from '@/features/assistant';
 import { openWorkflowDraft } from '@/features/workflow';
 import {
   loadAccountBanners,
@@ -35,6 +35,8 @@ const SignedInLinkNotice = lazy(loadSignedInLinkNotice);
 const AccountBanners = lazy(loadAccountBanners);
 // Only someone who opens the AI chat outside the SQL editor sees this.
 const AssistantDrawer = lazy(() => import('@/app/shell/AssistantDrawer').then((m) => ({ default: m.AssistantDrawer })));
+// Only someone who clicks Ask AI before an AI provider is configured sees this.
+const AiSetupModal = lazy(loadAiSetupModal);
 
 // Every view comes from the registry: shown directly (Home), or loaded when
 // first shown or when its rail button is reached. One lazy component per view,
@@ -69,6 +71,7 @@ const Workspace: React.FC = () => {
   }, [redirect, setActiveView]);
 
   const aiOpen = useAssistant((s) => s.status.enabled && s.open);
+  const aiSetupOpen = useAssistant((s) => s.setupModalOpen);
   useEffect(() => {
     useAssistant.setState({
       openWorkflow: async (document, connections) => {
@@ -142,6 +145,11 @@ const Workspace: React.FC = () => {
       {aiOpen && activeView !== 'sqlEditor' && (
         <Suspense fallback={null}>
           <AssistantDrawer />
+        </Suspense>
+      )}
+      {aiSetupOpen && (
+        <Suspense fallback={null}>
+          <AiSetupModal />
         </Suspense>
       )}
     </div>

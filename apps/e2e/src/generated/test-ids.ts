@@ -699,6 +699,10 @@ export const TestIds = {
       adminSignInSettings: 'admin-sign-in-settings',
       /** input */
       adminSigninSelfRegistration: 'admin-signin-self-registration',
+      /** select · Default role for new sign-ups */
+      adminSigninSelfRegistrationRole: 'admin-signin-self-registration-role',
+      /** div */
+      adminSigninSelfRegistrationRoleWarning: 'admin-signin-self-registration-role-warning',
       /** details · Advanced */
       signInAdvanced: 'sign-in-advanced',
       /** section · New people */
@@ -971,7 +975,7 @@ export const TestIds = {
       commandPaletteBtn: 'command-palette-btn',
       /** header */
       toolbar: 'toolbar',
-      /** button · Ask AI about your databases */
+      /** button · AI */
       toolbarAiBtn: 'toolbar-ai-btn',
       /** button · Report a bug or send feedback */
       toolbarFeedbackBtn: 'toolbar-feedback-btn',
@@ -1040,6 +1044,14 @@ export const TestIds = {
       /** span */
       sqlAiChoiceNote: 'sql-ai-choice-note',
     },
+    AiKeyGuide: {
+      /** a */
+      adminAiGuideLink: (id: string | number) => `admin-ai-guide-link-${id}`,
+      /** div */
+      adminAiGuideLocal: 'admin-ai-guide-local',
+      /** details */
+      adminAiKeyGuide: 'admin-ai-key-guide',
+    },
     AiProviders: {
       /** input · Claude API key */
       adminAiKey: 'admin-ai-key',
@@ -1059,6 +1071,16 @@ export const TestIds = {
       adminAiResultClaude: 'admin-ai-result-claude',
       /** button */
       adminAiTestClaude: 'admin-ai-test-claude',
+    },
+    AiSetupModal: {
+      /** div */
+      aiSetupModal: 'ai-setup-modal',
+      /** div */
+      aiSetupModalBackdrop: 'ai-setup-modal-backdrop',
+      /** button · Close */
+      aiSetupModalClose: 'ai-setup-modal-close',
+      /** div */
+      aiSetupNonAdminNotice: 'ai-setup-non-admin-notice',
     },
     AiUsage: {
       /** input */
@@ -1085,6 +1107,8 @@ export const TestIds = {
     AssistantPanel: {
       /** button · Run once and send rows */
       sqlAiAllow: 'sql-ai-allow',
+      /** button · Open AI Permissions */
+      sqlAiAllowConnectionBtn: 'sql-ai-allow-connection-btn',
       /** p */
       sqlAiAnswer: 'sql-ai-answer',
       /** button · Add SQL from editor */
@@ -1101,6 +1125,8 @@ export const TestIds = {
       sqlAiBusy: 'sql-ai-busy',
       /** button · Close AI chat */
       sqlAiClose: 'sql-ai-close',
+      /** button · Connect a database for Ask AI */
+      sqlAiConnectBtn: 'sql-ai-connect-btn',
       /** select · Choose a database */
       sqlAiConnection: 'sql-ai-connection',
       /** p */
@@ -1109,6 +1135,8 @@ export const TestIds = {
       sqlAiDecline: 'sql-ai-decline',
       /** button · Remove what is attached */
       sqlAiDetach: 'sql-ai-detach',
+      /** button · Disconnect */
+      sqlAiDisconnectSessionBtn: 'sql-ai-disconnect-session-btn',
       /** p */
       sqlAiElsewhere: 'sql-ai-elsewhere',
       /** textarea */
@@ -1125,10 +1153,16 @@ export const TestIds = {
       sqlAiMine: 'sql-ai-mine',
       /** button · New chat */
       sqlAiNewChat: 'sql-ai-new-chat',
-      /** p */
+      /** div */
+      sqlAiNoConnections: 'sql-ai-no-connections',
+      /** button · + Connect database */
+      sqlAiNoConnectionsConnectBtn: 'sql-ai-no-connections-connect-btn',
+      /** div */
       sqlAiNotAllowed: 'sql-ai-not-allowed',
       /** p */
       sqlAiOffTopic: 'sql-ai-off-topic',
+      /** button · Open AI Permissions */
+      sqlAiOpenPermissionsBtn: 'sql-ai-open-permissions-btn',
       /** p */
       sqlAiOtherAi: 'sql-ai-other-ai',
       /** aside · AI chat */
@@ -1155,6 +1189,10 @@ export const TestIds = {
       sqlAiSend: 'sql-ai-send',
       /** p */
       sqlAiSends: 'sql-ai-sends',
+      /** span */
+      sqlAiSessionBadge: 'sql-ai-session-badge',
+      /** div */
+      sqlAiSessionBar: 'sql-ai-session-bar',
       /** button · Stop */
       sqlAiStop: 'sql-ai-stop',
       /** p */
@@ -1775,6 +1813,8 @@ export const TestIds = {
       credGroup: (dialect: string | number) => `cred-group-${dialect}`,
       /** div · Saved Credentials */
       credManager: 'cred-manager',
+      /** p */
+      credReadonlyNotice: 'cred-readonly-notice',
       /** input · Search name, host, database, user, port… */
       credSearch: 'cred-search',
       /** select · Sort */
@@ -2533,6 +2573,8 @@ export const TestIds = {
       sqlDestinationsGroup: (group: string | number) => `sql-destinations-group-${group}`,
       /** input · Filter by name, host, database, user, port… */
       sqlDestinationsOption: (id: string | number) => `sql-destinations-option-${id}`,
+      /** p */
+      sqlDestinationsSelectHint: 'sql-destinations-select-hint',
       /** button · Filter by name, host, database, user, port… */
       sqlDestinationsTrigger: 'sql-destinations-trigger',
       /** div · Password for “ ” */
@@ -3435,7 +3477,7 @@ export const TestIds = {
       sqlWorkspaceScriptsTab: 'sql-workspace-scripts-tab',
     },
     SqlEditorView: {
-      /** button · Chat with AI about your SQL and tables. It drafts; you run. */
+      /** button · Ask AI */
       sqlAiBtn: 'sql-ai-btn',
       /** button · Update the Workflow Designer draft in-place and switch back to review before saving */
       sqlApplyToWorkflowBtn: 'sql-apply-to-workflow-btn',
@@ -5519,6 +5561,10 @@ export const TestIds = {
       workflowTriggerEndpointCopyUrl: 'workflow-trigger-endpoint-copy-url',
     },
     TriggerInlineSettings: {
+      /** details */
+      workflowTriggerAdvancedOptions: 'workflow-trigger-advanced-options',
+      /** input */
+      workflowTriggerInlineEnabled: 'workflow-trigger-inline-enabled',
       /** select · No catch-up One missed run All missed runs */
       workflowTriggerSettingsCatchUp: 'workflow-trigger-settings-catch-up',
       /** input */
@@ -5898,7 +5944,10 @@ export type TestId =
   | 'admin-ai-activity-refresh'
   | `admin-ai-connection-${string}`
   | 'admin-ai-enabled'
+  | `admin-ai-guide-link-${string}`
+  | 'admin-ai-guide-local'
   | 'admin-ai-key'
+  | 'admin-ai-key-guide'
   | 'admin-ai-key-link'
   | 'admin-ai-key-reveal'
   | 'admin-ai-key-save'
@@ -5983,6 +6032,8 @@ export type TestId =
   | 'admin-save-status'
   | 'admin-sign-in-settings'
   | 'admin-signin-self-registration'
+  | 'admin-signin-self-registration-role'
+  | 'admin-signin-self-registration-role-warning'
   | 'admin-tab-ai'
   | 'admin-tab-git'
   | 'admin-tab-roles'
@@ -6016,6 +6067,10 @@ export type TestId =
   | 'admin-workspaces-error'
   | 'admin-workspaces-list'
   | 'admin-workspaces-show-archived'
+  | 'ai-setup-modal'
+  | 'ai-setup-modal-backdrop'
+  | 'ai-setup-modal-close'
+  | 'ai-setup-non-admin-notice'
   | 'app-error-boundary-dismiss'
   | 'app-toast'
   | 'applies-git-btn'
@@ -6405,6 +6460,7 @@ export type TestId =
   | `cred-edit-credential-${string}`
   | `cred-group-${string}`
   | 'cred-manager'
+  | 'cred-readonly-notice'
   | 'cred-search'
   | 'cred-sort'
   | 'cred-tab-cloud'
@@ -7316,6 +7372,7 @@ export type TestId =
   | 'source-saved-select-trigger'
   | 'sql-add-connection-btn'
   | 'sql-ai-allow'
+  | 'sql-ai-allow-connection-btn'
   | 'sql-ai-answer'
   | 'sql-ai-attach'
   | 'sql-ai-attached'
@@ -7328,11 +7385,13 @@ export type TestId =
   | 'sql-ai-choice'
   | 'sql-ai-choice-note'
   | 'sql-ai-close'
+  | 'sql-ai-connect-btn'
   | 'sql-ai-connection'
   | 'sql-ai-connections'
   | 'sql-ai-copy'
   | 'sql-ai-decline'
   | 'sql-ai-detach'
+  | 'sql-ai-disconnect-session-btn'
   | 'sql-ai-draft'
   | 'sql-ai-elsewhere'
   | 'sql-ai-error'
@@ -7344,8 +7403,11 @@ export type TestId =
   | 'sql-ai-mine'
   | 'sql-ai-new-chat'
   | 'sql-ai-new-tab'
+  | 'sql-ai-no-connections'
+  | 'sql-ai-no-connections-connect-btn'
   | 'sql-ai-not-allowed'
   | 'sql-ai-off-topic'
+  | 'sql-ai-open-permissions-btn'
   | 'sql-ai-other-ai'
   | 'sql-ai-panel'
   | 'sql-ai-pick-connection'
@@ -7361,6 +7423,8 @@ export type TestId =
   | 'sql-ai-rows'
   | 'sql-ai-send'
   | 'sql-ai-sends'
+  | 'sql-ai-session-badge'
+  | 'sql-ai-session-bar'
   | 'sql-ai-stop'
   | 'sql-ai-too-long'
   | 'sql-ai-total'
@@ -7431,6 +7495,7 @@ export type TestId =
   | 'sql-destinations-filter'
   | `sql-destinations-group-${string}`
   | `sql-destinations-option-${string}`
+  | 'sql-destinations-select-hint'
   | 'sql-destinations-trigger'
   | 'sql-editor-loading'
   | 'sql-editor-open-transaction'
@@ -8425,6 +8490,7 @@ export type TestId =
   | `workflow-switch-case-value-${string}`
   | 'workflow-switch-first-match-only'
   | `workflow-tab-${string}`
+  | 'workflow-trigger-advanced-options'
   | 'workflow-trigger-config'
   | `workflow-trigger-config-item-${string}`
   | 'workflow-trigger-config-note'
@@ -8433,6 +8499,7 @@ export type TestId =
   | `workflow-trigger-config-workflow-${string}`
   | 'workflow-trigger-endpoint-copy-curl'
   | 'workflow-trigger-endpoint-copy-url'
+  | 'workflow-trigger-inline-enabled'
   | 'workflow-trigger-settings-catch-up'
   | 'workflow-trigger-settings-cron'
   | 'workflow-trigger-settings-execution-type'

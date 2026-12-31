@@ -34,6 +34,8 @@ export interface ConnectionChipProps {
   onSelect: (id: string) => void;
   onEdit: () => void;
   onConnect: () => void;
+  /** False for read-only accounts (e.g. Demo): hides Add/Edit credential controls. */
+  canWrite?: boolean;
 }
 
 const TONE: Record<
@@ -65,6 +67,7 @@ export function ConnectionChip({
   onSelect,
   onEdit,
   onConnect,
+  canWrite = true,
 }: ConnectionChipProps): React.ReactElement {
   const tone = TONE[side];
   const savedTestId = side === 'source' ? 'source-saved-select' : 'target-saved-select';
@@ -121,7 +124,7 @@ export function ConnectionChip({
           placeholder="Search name, host, db, user, port…"
           triggerClassName="flex w-full min-w-0 items-center gap-1 truncate rounded-full border border-slate-700/60 bg-slate-950 px-2 py-0.5 text-left text-[11px] text-slate-200 accent-focus focus:outline-none"
         />
-      ) : (
+      ) : canWrite ? (
         <button
           type="button"
           data-testid={side === 'source' ? 'source-add-btn' : 'target-add-btn'}
@@ -131,6 +134,10 @@ export function ConnectionChip({
           <Plus className="h-3 w-3 shrink-0" />
           <span className="truncate">Add connection</span>
         </button>
+      ) : (
+        <span className="min-w-0 flex-1 truncate px-2 py-0.5 text-[11px] text-slate-500">
+          No saved connections
+        </span>
       )}
       {displaySummary && (
         <span
@@ -140,16 +147,18 @@ export function ConnectionChip({
           {displaySummary}
         </span>
       )}
-      <button
-        type="button"
-        data-testid={editTestId}
-        onClick={onEdit}
-        title="Add or edit this connection's credentials"
-        className="shrink-0 rounded-full p-1 text-slate-400 hover:bg-slate-800 hover:text-slate-100"
-      >
-        <Settings className="h-3.5 w-3.5" />
-        <span className="sr-only">{summary ? 'Edit' : 'Add'} Connection</span>
-      </button>
+      {canWrite && (
+        <button
+          type="button"
+          data-testid={editTestId}
+          onClick={onEdit}
+          title="Add or edit this connection's credentials"
+          className="shrink-0 rounded-full p-1 text-slate-400 hover:bg-slate-800 hover:text-slate-100"
+        >
+          <Settings className="h-3.5 w-3.5" />
+          <span className="sr-only">{summary ? 'Edit' : 'Add'} Connection</span>
+        </button>
+      )}
       {connecting ? (
         <span className={`flex shrink-0 items-center gap-1 text-[11px] font-medium ${tone.label}`}>
           <RefreshCw className="h-3.5 w-3.5 animate-spin" />

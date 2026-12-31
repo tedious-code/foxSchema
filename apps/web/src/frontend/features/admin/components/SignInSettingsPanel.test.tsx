@@ -66,7 +66,7 @@ beforeEach(() => {
     autoProvision: { enabled: false, allowedDomains: [], source: null },
     enterpriseSso: true,
     clerkSignInPage: { enabled: false, source: null, builtIn: true, works: true },
-    selfRegistration: { enabled: false, source: null },
+    selfRegistration: { enabled: true, source: null, defaultRole: 'viewer', roleSource: null },
   });
   apiSaveDemoMode.mockReset().mockResolvedValue(undefined);
   apiSetGoogleCloudAtSignIn.mockReset().mockResolvedValue(undefined);
@@ -368,25 +368,38 @@ describe('SignInSettingsPanel · Clerk OIDC & SSO auto-provisioning', () => {
     expect(secretInput.value).toBe('');
   });
 
-  it('toggles email & password self-registration and disables when pinned by FOX_SELF_REGISTRATION', async () => {
+  it('toggles email & password self-registration, changes default role with admin warning, and respects env locks', async () => {
     const first = render(<SignInSettingsPanel />);
     const toggle = (await screen.findByTestId('admin-signin-self-registration')) as HTMLInputElement;
-    expect(toggle.checked).toBe(false);
+    const roleSelect = screen.getByTestId('admin-signin-self-registration-role') as HTMLSelectElement;
+    expect(toggle.checked).toBe(true);
     expect(toggle.disabled).toBe(false);
+    expect(roleSelect.value).toBe('viewer');
+    expect(screen.queryByTestId('admin-signin-self-registration-role-warning')).toBeNull();
+    expect(screen.getByTestId('sign-in-self-registration').textContent).toMatch(/On by default/i);
     expect(screen.getByTestId('sign-in-self-registration').textContent).toMatch(/Viewer/);
+
     fireEvent.click(toggle);
-    await waitFor(() => expect(apiSetSelfRegistration).toHaveBeenCalledWith(true));
+    await waitFor(() => expect(apiSetSelfRegistration).toHaveBeenCalledWith({ enabled: false }));
+
+    fireEvent.change(roleSelect, { target: { value: 'admin' } });
+    await waitFor(() => expect(apiSetSelfRegistration).toHaveBeenCalledWith({ defaultRole: 'admin' }));
     first.unmount();
 
     apiSignInSettings.mockResolvedValue({
       ...(await apiSignInSettings()),
-      selfRegistration: { enabled: true, source: 'env' },
+      selfRegistration: { enabled: true, source: 'env', defaultRole: 'admin', roleSource: 'env' },
     });
     render(<SignInSettingsPanel />);
     const lockedToggle = (await screen.findByTestId('admin-signin-self-registration')) as HTMLInputElement;
+    const lockedRole = screen.getByTestId('admin-signin-self-registration-role') as HTMLSelectElement;
     expect(lockedToggle.checked).toBe(true);
     expect(lockedToggle.disabled).toBe(true);
+    expect(lockedRole.value).toBe('admin');
+    expect(lockedRole.disabled).toBe(true);
+    expect(screen.getByTestId('admin-signin-self-registration-role-warning').textContent).toMatch(/Security warning/i);
     expect(screen.getByTestId('sign-in-self-registration').textContent).toMatch(/FOX_SELF_REGISTRATION/);
+    expect(screen.getByTestId('sign-in-self-registration').textContent).toMatch(/FOX_SELF_REGISTRATION_ROLE/);
   });
 
   it('normalizes case, leading @, and duplicates in allowed domains so Save domains is not stuck enabled', async () => {

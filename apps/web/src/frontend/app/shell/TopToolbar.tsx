@@ -9,6 +9,7 @@
  */
 import React, { lazy, useEffect, useState } from 'react';
 import { Bug, HelpCircle, Moon, Search, Sparkles, Sun } from 'lucide-react';
+import { useAuthStore } from '@/platform/authStore';
 import { useUiStore, type ActiveView } from '@/platform/uiStore';
 import { WORKSPACE_VIEWS } from '@/app/features/featureRegistry';
 import { useAssistant } from '@/features/assistant';
@@ -45,7 +46,12 @@ export const TopToolbar: React.FC = () => {
   const resolvedMode = useUiStore((s) => s.resolvedMode);
   const setThemeMode = useUiStore((s) => s.setThemeMode);
   // The SQL editor has its own button, in its own toolbar.
-  const hasAi = useAssistant((s) => s.status.enabled) && activeView !== 'sqlEditor';
+  // Always show Ask AI for eligible users: when unconfigured it opens the AI setup modal.
+  const canUseAi = useAuthStore(
+    (s) => s.can('admin.users') || (s.can('editor.run') && s.can('schema.browse') && s.can('app.write'))
+  );
+  const aiEnabled = useAssistant((s) => s.status.enabled);
+  const hasAi = canUseAi && activeView !== 'sqlEditor';
   const aiOpen = useAssistant((s) => s.open);
   const toggleAi = useAssistant((s) => s.toggle);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
@@ -101,8 +107,8 @@ export const TopToolbar: React.FC = () => {
                 type="button"
                 data-testid="toolbar-ai-btn"
                 onClick={toggleAi}
-                aria-pressed={aiOpen}
-                title="Ask AI about your databases"
+                aria-pressed={aiEnabled ? aiOpen : undefined}
+                title={aiEnabled ? 'Ask AI about your databases' : 'Set up Ask AI'}
                 className="inline-flex items-center gap-1.5 rounded-full border border-slate-700 px-2.5 py-1 text-[11px] font-semibold text-slate-300 hover:border-slate-500 hover:text-slate-100 cursor-pointer transition"
               >
                 <Sparkles className="h-3.5 w-3.5 text-violet-400" /> AI

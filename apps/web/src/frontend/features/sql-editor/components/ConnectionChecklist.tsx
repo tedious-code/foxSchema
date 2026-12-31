@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { createPortal } from 'react-dom';
 import { KeyRound, Plus } from 'lucide-react';
 import { useSyncStore } from '@/features/compare';
+import { useAuthStore } from '@/platform/authStore';
 import { useUiStore } from '@/platform/uiStore';
 import { useSqlEditorStore } from '@/features/sql-editor/state/useSqlEditorStore';
 import { effectiveConnectionIds } from '@/features/sql-editor/state/sqlEditorTabLogic';
@@ -16,6 +17,7 @@ import { dialectLabel } from '@/shared/lib/dialectLabel';
 export const ConnectionChecklist: React.FC<{ variant?: 'list' | 'chips' }> = ({
   variant = 'list',
 }) => {
+  const canWrite = useAuthStore((s) => s.can('app.write'));
   const connections = useSyncStore((s) => s.connections);
   const connectionsLoaded = useSyncStore((s) => s.connectionsLoaded);
   const tabs = useSqlEditorStore((s) => s.tabs);
@@ -104,7 +106,7 @@ export const ConnectionChecklist: React.FC<{ variant?: 'list' | 'chips' }> = ({
     const groupNo = new Map(chosen.map((c, i) => [c.id, i + 1]));
     const summary =
       chosen.length === 0
-        ? 'No destinations'
+        ? 'Select destination'
         : chosen.length === 1
           ? `#1 ${chosen[0]!.name || '(unnamed)'}`
           : `${chosen.length} destinations · #1–#${chosen.length}`;
@@ -132,17 +134,21 @@ export const ConnectionChecklist: React.FC<{ variant?: 'list' | 'chips' }> = ({
         {!connectionsLoaded ? (
           <span className="text-[11px] text-slate-500">Loading…</span>
         ) : connections.length === 0 ? (
-          <button
-            type="button"
-            data-testid="sql-add-connection-btn"
-            onClick={() => {
-              useUiStore.getState().setActiveView('sync');
-              useSyncStore.getState().setShowConnectionModal(true);
-            }}
-            className="inline-flex items-center gap-1 rounded-full border border-dashed border-cyan-500/40 bg-cyan-950/30 px-2.5 py-0.5 text-[11px] font-semibold text-cyan-200 hover:border-cyan-400 hover:bg-cyan-950/50 cursor-pointer transition"
-          >
-            <Plus className="h-3 w-3 shrink-0" /> Add connection
-          </button>
+          canWrite ? (
+            <button
+              type="button"
+              data-testid="sql-add-connection-btn"
+              onClick={() => {
+                useUiStore.getState().setActiveView('sync');
+                useSyncStore.getState().setShowConnectionModal(true);
+              }}
+              className="inline-flex items-center gap-1 rounded-full border border-amber-400/70 bg-amber-950/50 px-2.5 py-0.5 text-[11px] font-semibold text-amber-200 ring-1 ring-amber-400/30 hover:border-amber-300 hover:bg-amber-950/70 hover:text-amber-100 cursor-pointer transition"
+            >
+              <Plus className="h-3 w-3 shrink-0" /> Add connection
+            </button>
+          ) : (
+            <span className="text-[11px] text-slate-500">No saved connections</span>
+          )
         ) : (
           /* A dropdown, not a scrolling strip: with a dozen saved servers the
              strip pushed most of them off-screen behind a scrollbar, so the
@@ -158,7 +164,10 @@ export const ConnectionChecklist: React.FC<{ variant?: 'list' | 'chips' }> = ({
             selectedIds={selectedConnectionIds}
             onToggle={toggleConnection}
             summary={summary}
-            title={chosen.map((c) => c.name || c.id).join(', ') || 'Choose destinations'}
+            title={
+              chosen.map((c) => c.name || c.id).join(', ') ||
+              'Select at least one destination database to enable Run'
+            }
             placeholder="Filter by name, host, database, user, port…"
             renderLead={(option) => {
               const n = groupNo.get(option.id);
@@ -176,10 +185,10 @@ export const ConnectionChecklist: React.FC<{ variant?: 'list' | 'chips' }> = ({
             /* `w-full`, not `max-w`: the wrapper is a block, so a button sized by
                its own content overflows it and lands on top of the Run button
                next door, swallowing its clicks. */
-            triggerClassName={`flex w-full min-w-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-semibold ${
+            triggerClassName={`flex w-full min-w-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-semibold transition ${
               chosen.length > 0
                 ? 'border-cyan-500/40 bg-cyan-950/50 text-cyan-100'
-                : 'border-slate-700 text-slate-400 hover:border-slate-500 hover:text-slate-200'
+                : 'border-amber-400/70 bg-amber-950/50 text-amber-200 ring-1 ring-amber-400/30 hover:border-amber-300 hover:bg-amber-950/70 hover:text-amber-100'
             }`}
           />
         )}
@@ -214,10 +223,19 @@ export const ConnectionChecklist: React.FC<{ variant?: 'list' | 'chips' }> = ({
       {!connectionsLoaded ? (
         <p className="text-[13px] font-medium text-slate-500">Loading connections…</p>
       ) : connections.length === 0 ? (
-        <p className="text-[13px] font-medium text-slate-500">
-          No saved connections yet — add one via Credentials in the side menu.
+        <p className="text-[13px] font-medium text-amber-200/90 rounded-md border border-amber-500/30 bg-amber-950/25 px-2.5 py-2">
+          No saved connections yet — add one via Credentials in the side menu to enable Run.
         </p>
       ) : (
+        <>
+          {selectedConnectionIds.length === 0 && (
+            <p
+              data-testid="sql-destinations-select-hint"
+              className="rounded-md border border-amber-500/35 bg-amber-950/30 px-2.5 py-1.5 text-[11px] font-semibold text-amber-200 shrink-0"
+            >
+              Select a destination below to enable Run.
+            </p>
+          )}
         <div className="flex flex-col gap-0.5 overflow-y-auto min-h-0 flex-1 pr-0.5">
           {connections.map((c) => {
             const n = selectedConnectionIds.indexOf(c.id);
@@ -260,6 +278,7 @@ export const ConnectionChecklist: React.FC<{ variant?: 'list' | 'chips' }> = ({
             );
           })}
         </div>
+        </>
       )}
     </div>
   );

@@ -32,6 +32,7 @@ const ENV_KEYS = [
   'SSO_AUTO_PROVISION',
   'SSO_ALLOWED_DOMAINS',
   'FOX_SELF_REGISTRATION',
+  'FOX_SELF_REGISTRATION_ROLE',
   'FOX_ALLOW_LOCAL_ISSUER',
   'NODE_ENV',
   'SMTP_HOST',
@@ -471,29 +472,64 @@ describe('opt-in SSO auto-provisioning settings', () => {
 });
 
 describe('self-registration settings', () => {
-  it('defaults to disabled (invite-only) and persists admin toggles', async () => {
-    expect(await settings.selfRegistration()).toEqual({ enabled: false, source: null });
-    expect((await settings.summary()).selfRegistration).toEqual({ enabled: false, source: null });
-
-    await settings.setSelfRegistration(true);
-    expect(await settings.selfRegistration()).toEqual({ enabled: true, source: 'app' });
-    expect((await settings.summary()).selfRegistration).toEqual({ enabled: true, source: 'app' });
+  it('defaults to enabled with viewer role and persists admin toggles & role', async () => {
+    expect(await settings.selfRegistration()).toEqual({
+      enabled: true,
+      source: null,
+      defaultRole: 'viewer',
+      roleSource: null,
+    });
+    expect((await settings.summary()).selfRegistration).toEqual({
+      enabled: true,
+      source: null,
+      defaultRole: 'viewer',
+      roleSource: null,
+    });
 
     await settings.setSelfRegistration(false);
-    expect(await settings.selfRegistration()).toEqual({ enabled: false, source: 'app' });
+    expect(await settings.selfRegistration()).toEqual({
+      enabled: false,
+      source: 'app',
+      defaultRole: 'viewer',
+      roleSource: null,
+    });
+
+    await settings.setSelfRegistration(true, 'admin');
+    expect(await settings.selfRegistration()).toEqual({
+      enabled: true,
+      source: 'app',
+      defaultRole: 'admin',
+      roleSource: 'app',
+    });
+
+    await settings.setSelfRegistration(false, 'editor');
+    expect(await settings.selfRegistration()).toEqual({
+      enabled: false,
+      source: 'app',
+      defaultRole: 'editor',
+      roleSource: 'app',
+    });
   });
 
-  it('honors FOX_SELF_REGISTRATION env var as read-only and refuses changes', async () => {
+  it('honors FOX_SELF_REGISTRATION and FOX_SELF_REGISTRATION_ROLE env vars as read-only', async () => {
     for (const onVal of ['on', 'true', 'TRUE']) {
       process.env.FOX_SELF_REGISTRATION = onVal;
-      expect(await settings.selfRegistration()).toEqual({ enabled: true, source: 'env' });
+      expect(await settings.selfRegistration()).toMatchObject({ enabled: true, source: 'env' });
       await expect(settings.setSelfRegistration(false)).rejects.toThrow(/FOX_SELF_REGISTRATION/);
     }
     for (const offVal of ['off', 'false', 'FALSE']) {
       process.env.FOX_SELF_REGISTRATION = offVal;
-      expect(await settings.selfRegistration()).toEqual({ enabled: false, source: 'env' });
+      expect(await settings.selfRegistration()).toMatchObject({ enabled: false, source: 'env' });
       await expect(settings.setSelfRegistration(true)).rejects.toThrow(/FOX_SELF_REGISTRATION/);
     }
+
+    process.env.FOX_SELF_REGISTRATION_ROLE = 'admin';
+    expect(await settings.selfRegistration()).toMatchObject({ defaultRole: 'admin', roleSource: 'env' });
+    await expect(settings.setSelfRegistration(undefined, 'viewer')).rejects.toThrow(/FOX_SELF_REGISTRATION_ROLE/);
+
+    // Invalid env role fails safe to viewer.
+    process.env.FOX_SELF_REGISTRATION_ROLE = 'superadmin';
+    expect(await settings.selfRegistration()).toMatchObject({ defaultRole: 'viewer', roleSource: 'env' });
   });
 });
 

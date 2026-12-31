@@ -48,6 +48,12 @@ function relativeTime(iso?: string): string {
   return `${Math.round(hours / 24)}d ago`;
 }
 
+function formatWorkflowSize(pipelines: number, pipes: number): string {
+  const stepLabel = pipes === 1 ? '1 step' : `${pipes} steps`;
+  if (pipelines <= 1) return stepLabel;
+  return `${pipelines} pipelines · ${stepLabel}`;
+}
+
 type WorkflowCategoryFilter = 'all' | 'dba' | 'samples' | 'scheduled';
 
 const DBA_TAGS = new Set(['dba', 'sql', 'cdc', 'postgres', 'sqlite', 'upsert', 'audit', 'maintenance', 'retention', 'quality']);
@@ -281,7 +287,13 @@ export function WorkflowsPanel({
             variant="primary"
             onClick={create}
             disabled={!canDesign || !newId.trim()}
-            title={canDesign ? undefined : 'Creating a workflow needs the workflow design permission'}
+            title={
+              !canDesign
+                ? 'Creating a workflow needs the workflow design permission'
+                : !newId.trim()
+                  ? 'Type a workflow name first'
+                  : 'Create a new workflow'
+            }
           >
             <FilePlus2 /> New
           </Button>
@@ -403,16 +415,17 @@ export function WorkflowsPanel({
                     </small>
                   )}
                   {(workflow.tags?.length ?? 0) > 0 && (
-                    <span className="trigger-chips">
-                      {workflow.tags!.map((tag) => (
+                    <span className="trigger-chips gap-1.5">
+                      {workflow.tags!.map((tag, index) => (
                         <small key={tag} className="chip">
+                          {index > 0 ? ' ' : ''}
                           {tag}
                         </small>
                       ))}
                     </span>
                   )}
                   {workflow.callable && (
-                    <span className="trigger-chips">
+                    <span className="trigger-chips gap-1.5">
                       <small className="chip" title="Callable via parent trigger">
                         reusable
                       </small>
@@ -420,9 +433,9 @@ export function WorkflowsPanel({
                   )}
                 </td>
                 <td>
-                  <span className="trigger-chips">
+                  <span className="trigger-chips gap-1.5">
                     {workflow.triggers.length === 0 && <small>none</small>}
-                    {workflow.triggers.map((trigger) => (
+                    {workflow.triggers.map((trigger, index) => (
                       <small
                         key={trigger.id}
                         className={trigger.enabled ? 'chip' : 'chip disabled'}
@@ -432,13 +445,14 @@ export function WorkflowsPanel({
                             : `${trigger.id} (disabled)`
                         }
                       >
+                        {index > 0 ? ' ' : ''}
                         {trigger.kind}
                       </small>
                     ))}
                   </span>
                 </td>
                 <td className="numeric">
-                  {workflow.pipelines} pl · {workflow.pipes} pipes
+                  {formatWorkflowSize(workflow.pipelines, workflow.pipes)}
                 </td>
                 <td>
                   {workflow.lastRun ? (

@@ -4,11 +4,20 @@
  *
  * No SDK: MCP over stdio is newline-delimited JSON-RPC, a few methods.
  */
-import { hasSqlDialect, redactCredentials, type TableSchema } from '@foxschema/db';
+import {
+  assertSafeEmbeddedDatabasePath,
+  hasSqlDialect,
+  isFileDialect,
+  PROVIDER_SETTINGS,
+  redactCredentials,
+  type ConnectionOptions,
+  type TableSchema,
+} from '@foxschema/db';
 import { lintMigration, schemaCompareBlocker } from '@foxschema/features';
 import { databaseKeepsReadOnly, runAgentQuery } from '@foxschema/server';
-import type { ResolvedRef } from './connectionRef';
+import { resolveRef, type ResolvedRef } from './connectionRef';
 import { compareModule, filterIndexDiffs, loadScopedTables, sqlGenerator } from './engine';
+import { getContext } from './store';
 
 const PROTOCOL_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 const MAX_ROWS = 500;
@@ -18,9 +27,82 @@ const MAX_OBJECTS = 200;
 /** An agent asks about one schema many times in a row; reading it whole each time is slow. */
 const SCHEMA_FRESH_MS = 60_000;
 
+export const DEFAULT_MCP_ENV_PREFIX = 'FOX_MCP_DB_';
+const ENV_NAME_PATTERN = /^[A-Z0-9_]+$/;
+
+const FORBIDDEN_CREDENTIAL_ARGS = new Set([
+  'password',
+  'connectionString',
+  'connection_string',
+  'url',
+  'uri',
+  'dsn',
+  'secret',
+  'token',
+]);
+
+const SENSITIVE_ENV_EXACT = new Set([
+  'APP_ENCRYPTION_KEY',
+  'FOXFLOW_ENCRYPTION_KEY',
+  'SESSION_SECRET',
+  'ANTHROPIC_API_KEY',
+  'OPENAI_API_KEY',
+  'GEMINI_API_KEY',
+  'GOOGLE_API_KEY',
+  'CLERK_SECRET_KEY',
+  'GITHUB_TOKEN',
+  'GH_TOKEN',
+]);
+
+const SENSITIVE_ENV_PREFIXES = [
+  'AWS_',
+  'AZURE_',
+  'GCP_',
+  'GOOGLE_CLOUD_',
+  'STRIPE_',
+  'NPM_',
+  'SSH_',
+  'GPG_',
+  'CLERK_',
+  'ANTHROPIC_',
+  'OPENAI_',
+];
+
+const SENSITIVE_ENV_SUBSTRINGS = [
+  'ENCRYPTION_KEY',
+  'SESSION_SECRET',
+  'API_KEY',
+  'PRIVATE_KEY',
+  'ACCESS_KEY',
+  'SECRET_KEY',
+  'CLIENT_SECRET',
+  'JWT_SECRET',
+  'SIGNING_KEY',
+];
+
 export interface McpConnection {
   name: string;
   ref: ResolvedRef;
+}
+
+export interface SavedConnectionSummary {
+  name: string;
+  dialect: string;
+  database?: string;
+  schema?: string;
+}
+
+export interface McpServerOptions {
+  version: string;
+  schemaOnly?: boolean;
+  allowOpen?: boolean;
+  /** Env var prefix allowlist for open_connection({ env_var }). Defaults to 'FOX_MCP_DB_'. */
+  envPrefix?: string;
+  /** Optional overrides for saved-connection lookup (defaults to local FoxSchema store). */
+  listSavedConnections?: () => Promise<SavedConnectionSummary[]>;
+  resolveSavedConnection?: (name: string) => Promise<ResolvedRef>;
+  /** Optional env source for testing (defaults to process.env). */
+  env?: Readonly<Record<string, string | undefined>>;
 }
 
 type Args = Record<string, unknown>;
@@ -29,7 +111,7 @@ interface Tool {
   /** Shown to the person. Anthropic's directory requires one on every tool. */
   title: string;
   description: string;
-  inputSchema: { type: 'object'; properties: Record<string, unknown>; required: string[] };
+  inputSchema: { type: 'object'; properties: Record<string, unknown>; required: string[]; additionalProperties?: boolean };
   annotations: { readOnlyHint: true };
   run: (args: Args) => unknown;
 }
@@ -52,14 +134,82 @@ function clip(value: string, max: number): string {
   return value.length <= max ? value : `${value.slice(0, max)}… (${value.length - max} more characters)`;
 }
 
-export function createMcpServer(connections: readonly McpConnection[], opts: { version: string; schemaOnly?: boolean }) {
+function isSensitiveEnvVar(name: string): boolean {
+  if (SENSITIVE_ENV_EXACT.has(name)) return true;
+  if (SENSITIVE_ENV_PREFIXES.some((prefix) => name.startsWith(prefix))) return true;
+  if (SENSITIVE_ENV_SUBSTRINGS.some((token) => name.includes(token))) return true;
+  return false;
+}
+
+export function validateEnvPrefix(prefix: string): string {
+  if (!prefix || prefix.length < 2 || !ENV_NAME_PATTERN.test(prefix)) {
+    throw new Error('Invalid --allow-env prefix: use at least 2 uppercase letters, digits, or underscores (e.g. FOX_MCP_DB_).');
+  }
+  if (isSensitiveEnvVar(prefix)) {
+    throw new Error(`Refusing sensitive --allow-env prefix "${prefix}".`);
+  }
+  return prefix;
+}
+
+function extractSafeDatabaseName(rawConnectionString: string): string | undefined {
+  try {
+    const parsed = new URL(rawConnectionString);
+    const db = decodeURIComponent(parsed.pathname.replace(/^\/+/, '')).trim();
+    if (db && !db.includes('@') && !db.includes('://')) return db;
+  } catch {
+    // Fall through to key=value connection string extraction.
+  }
+  const match = /(?:^|;)\s*(?:Database|Initial Catalog)\s*=\s*([^;]+)/i.exec(rawConnectionString);
+  const kvDb = match?.[1]?.trim();
+  if (kvDb && !kvDb.includes('@') && !kvDb.includes('://')) return kvDb;
+  return undefined;
+}
+
+function describeConnection(name: string, ref: ResolvedRef) {
+  return {
+    name,
+    dialect: ref.dialect,
+    database: ref.option.database,
+    schema: ref.schema || undefined,
+    writes_refused_by: databaseKeepsReadOnly(ref.dialect) ? 'the database and Fox' : 'Fox',
+  };
+}
+
+async function defaultListSavedConnections(): Promise<SavedConnectionSummary[]> {
+  const ctx = await getContext();
+  const rows = await ctx.connections.list(ctx.scope);
+  return rows.map((c) => ({
+    name: c.name || c.id,
+    dialect: c.dialect,
+    database: c.database || undefined,
+    schema: c.schema || undefined,
+  }));
+}
+
+export function createMcpServer(connections: readonly McpConnection[], opts: McpServerOptions) {
+  const envPrefix = opts.allowOpen ? validateEnvPrefix(opts.envPrefix ?? DEFAULT_MCP_ENV_PREFIX) : DEFAULT_MCP_ENV_PREFIX;
+  const activeConnections = new Map<string, McpConnection>(connections.map((c) => [c.name, c]));
+  const preSharedNames = new Set(connections.map((c) => c.name));
   const loaded = new Map<string, { at: number; tables: Promise<TableSchema[]> }>();
 
   function find(args: Args, key = 'connection'): ResolvedRef & { name: string } {
     const name = required(args, key);
-    const match = connections.find((c) => c.name === name);
-    if (!match) throw new ToolError(`No connection "${name}" is shared with you. Shared: ${connections.map((c) => c.name).join(', ')}.`);
+    const match = activeConnections.get(name);
+    if (!match) {
+      const shared = [...activeConnections.keys()];
+      if (shared.length === 0 && opts.allowOpen) {
+        throw new ToolError(`No connection "${name}" is open. Use list_saved_connections and open_connection first.`);
+      }
+      throw new ToolError(`No connection "${name}" is shared with you. Shared: ${shared.join(', ')}.`);
+    }
     return { ...match.ref, name };
+  }
+
+  function clearSchemaCache(name: string) {
+    const prefix = `[${JSON.stringify(name)},`;
+    for (const key of loaded.keys()) {
+      if (key.startsWith(prefix)) loaded.delete(key);
+    }
   }
 
   function schemaOf(ref: ResolvedRef & { name: string }, schema = ref.schema): Promise<TableSchema[]> {
@@ -83,14 +233,7 @@ export function createMcpServer(connections: readonly McpConnection[], opts: { v
       description: 'The databases you may read.',
       inputSchema: { type: 'object', properties: {}, required: [] },
       annotations: { readOnlyHint: true },
-      run: () =>
-        connections.map(({ name, ref }) => ({
-          name,
-          dialect: ref.dialect,
-          database: ref.option.database,
-          schema: ref.schema || undefined,
-          writes_refused_by: databaseKeepsReadOnly(ref.dialect) ? 'the database and Fox' : 'Fox',
-        })),
+      run: () => [...activeConnections.values()].map(({ name, ref }) => describeConnection(name, ref)),
     },
     {
       name: 'search_schema',
@@ -218,6 +361,138 @@ export function createMcpServer(connections: readonly McpConnection[], opts: { v
     });
   }
 
+  if (opts.allowOpen) {
+    const listSaved = opts.listSavedConnections ?? defaultListSavedConnections;
+    const resolveSaved = opts.resolveSavedConnection ?? ((name: string) => resolveRef({ connection: name }));
+
+    tools.push(
+      {
+        name: 'list_saved_connections',
+        title: 'List saved connections',
+        description: 'Saved FoxSchema connections you may open with open_connection. Never returns passwords or secrets.',
+        inputSchema: { type: 'object', properties: {}, required: [], additionalProperties: false },
+        annotations: { readOnlyHint: true },
+        run: async () => {
+          const saved = await listSaved();
+          return {
+            connections: saved.map((c) => ({
+              name: c.name,
+              dialect: c.dialect,
+              database: c.database || undefined,
+              schema: c.schema || undefined,
+            })),
+          };
+        },
+      },
+      {
+        name: 'open_connection',
+        title: 'Open connection',
+        description:
+          'Open a read-only database connection by saved FoxSchema connection name, or from an allowed local environment variable ' +
+          `(prefix "${envPrefix}"). Never pass raw passwords or connection strings.`,
+        inputSchema: {
+          type: 'object',
+          properties: {
+            connection: text('Saved FoxSchema connection name or id (from list_saved_connections)'),
+            env_var: text(`Local environment variable name starting with "${envPrefix}" holding a connection string or embedded DB file path`),
+            dialect: text('Database dialect (required when using env_var, e.g. postgres, mysql, sqlite, duckdb)'),
+            schema: text('Optional default schema override'),
+            alias: text('Optional name to use for this connection in subsequent tool calls'),
+          },
+          required: [],
+          additionalProperties: false,
+        },
+        annotations: { readOnlyHint: true },
+        run: async (args) => {
+          for (const [key, value] of Object.entries(args)) {
+            if (FORBIDDEN_CREDENTIAL_ARGS.has(key) && value !== undefined) {
+              throw new ToolError(
+                'Raw passwords and connection strings are not accepted by open_connection. Use a saved connection name or an allowed env_var.',
+              );
+            }
+          }
+
+          const savedName = optional(args, 'connection')?.trim();
+          const envVar = optional(args, 'env_var')?.trim();
+          if (savedName && envVar) {
+            throw new ToolError('Provide either "connection" or "env_var", not both.');
+          }
+          if (!savedName && !envVar) {
+            throw new ToolError('Provide either "connection" (saved connection name) or "env_var" (with "dialect").');
+          }
+
+          const schemaOverride = optional(args, 'schema')?.trim();
+          const aliasArg = optional(args, 'alias')?.trim();
+          if (args.alias !== undefined && !aliasArg) {
+            throw new ToolError('"alias" must be a non-empty string.');
+          }
+          const targetName = aliasArg ?? (savedName || envVar)!;
+          if (preSharedNames.has(targetName)) {
+            throw new ToolError(`Connection "${targetName}" is pre-shared and cannot be overwritten. Pass a different "alias".`);
+          }
+
+          let ref: ResolvedRef;
+          if (savedName) {
+            const resolved = await resolveSaved(savedName);
+            if (isFileDialect(resolved.dialect)) {
+              const targetPath = resolved.option.connectionString || resolved.option.database || '';
+              if (targetPath) assertSafeEmbeddedDatabasePath(targetPath);
+            }
+            ref = {
+              dialect: resolved.dialect,
+              option: resolved.option,
+              schema: schemaOverride ?? resolved.schema,
+            };
+          } else {
+            const varName = envVar!;
+            if (!ENV_NAME_PATTERN.test(varName)) {
+              throw new ToolError(`Invalid env_var "${varName}". Must match /^[A-Z0-9_]+$/.`);
+            }
+            if (isSensitiveEnvVar(varName)) {
+              throw new ToolError(`Environment variable "${varName}" is blocked for security reasons.`);
+            }
+            if (!varName.startsWith(envPrefix)) {
+              throw new ToolError(`Environment variable "${varName}" is not allowed. Must start with "${envPrefix}".`);
+            }
+
+            const dialect = required(args, 'dialect').trim().toLowerCase();
+            if (!hasSqlDialect(dialect) && !Object.hasOwn(PROVIDER_SETTINGS, dialect)) {
+              throw new ToolError(`"${dialect}" is not a dialect Fox knows.`);
+            }
+
+            const envSource = opts.env ?? process.env;
+            const rawValue = new Map(Object.entries(envSource)).get(varName);
+            const trimmedValue = typeof rawValue === 'string' ? rawValue.trim() : '';
+            if (!trimmedValue) {
+              throw new ToolError(`Environment variable "${varName}" is not set or empty.`);
+            }
+
+            let option: ConnectionOptions;
+            if (isFileDialect(dialect)) {
+              assertSafeEmbeddedDatabasePath(trimmedValue);
+              option = { database: trimmedValue };
+            } else {
+              option = {
+                connectionString: trimmedValue,
+                database: extractSafeDatabaseName(trimmedValue),
+                schema: schemaOverride || undefined,
+              };
+            }
+            ref = {
+              dialect,
+              option,
+              schema: schemaOverride ?? '',
+            };
+          }
+
+          activeConnections.set(targetName, { name: targetName, ref });
+          clearSchemaCache(targetName);
+          return describeConnection(targetName, ref);
+        },
+      },
+    );
+  }
+
   async function call(params: { name?: string; arguments?: unknown } = {}) {
     const tool = tools.find((t) => t.name === params.name);
     const say = (body: string, isError = false) => ({ content: [{ type: 'text', text: body }], ...(isError ? { isError } : {}) });
@@ -241,8 +516,9 @@ export function createMcpServer(connections: readonly McpConnection[], opts: { v
           protocolVersion: PROTOCOL_VERSIONS.includes(asked) ? asked : PROTOCOL_VERSIONS[0],
           capabilities: { tools: {} },
           serverInfo: { name: 'foxschema', version: opts.version },
-          instructions:
-            'Read-only access to the databases the user shared. Look at the schema before writing SQL, and run check_migration on any migration you write.',
+          instructions: opts.allowOpen
+            ? 'Read-only access to the databases the user shared, plus list_saved_connections and open_connection for opening saved or allowed env-var connections. Look at the schema before writing SQL, and run check_migration on any migration you write.'
+            : 'Read-only access to the databases the user shared. Look at the schema before writing SQL, and run check_migration on any migration you write.',
         });
       }
       case 'ping':

@@ -16,6 +16,7 @@ import {
   Cloud,
 } from 'lucide-react';
 import { useSyncStore } from '@/features/compare';
+import { useAuthStore } from '@/platform/authStore';
 import { useSqlEditorStore } from '@/features/sql-editor/state';
 import { ConnectionModal } from './ConnectionModal';
 import { isCertificateUnchecked } from '../lib/certificateCheck';
@@ -59,6 +60,8 @@ function formatDate(iso: string): string {
 
 /** Manage reusable, encrypted credentials (DB + cloud providers). */
 export const CredentialManager: React.FC<Props> = ({ open, onClose }) => {
+  const canWrite = useAuthStore((s) => s.can('app.write'));
+  const canViewSecrets = useAuthStore((s) => s.can('secrets.view'));
   const connections = useSyncStore((s) => s.connections);
   const addConnection = useSyncStore((s) => s.addConnection);
   const updateConnection = useSyncStore((s) => s.updateConnection);
@@ -251,21 +254,23 @@ export const CredentialManager: React.FC<Props> = ({ open, onClose }) => {
           >
             <Database className="w-3.5 h-3.5" /> Database
           </button>
-          <button
-            type="button"
-            data-testid="cred-tab-cloud"
-            onClick={() => setTab('cloud')}
-            className={`flex items-center gap-1.5 px-3 py-2 text-xs font-bold rounded-t-lg border-b-2 transition ${
-              tab === 'cloud'
-                ? 'text-amber-300 border-amber-500 bg-slate-950/40'
-                : 'text-slate-500 border-transparent hover:text-slate-300'
-            }`}
-          >
-            <Cloud className="w-3.5 h-3.5" /> Cloud providers
-          </button>
+          {(canWrite || canViewSecrets) && (
+            <button
+              type="button"
+              data-testid="cred-tab-cloud"
+              onClick={() => setTab('cloud')}
+              className={`flex items-center gap-1.5 px-3 py-2 text-xs font-bold rounded-t-lg border-b-2 transition ${
+                tab === 'cloud'
+                  ? 'text-amber-300 border-amber-500 bg-slate-950/40'
+                  : 'text-slate-500 border-transparent hover:text-slate-300'
+              }`}
+            >
+              <Cloud className="w-3.5 h-3.5" /> Cloud providers
+            </button>
+          )}
         </div>
 
-        {tab === 'cloud' ? (
+        {tab === 'cloud' && (canWrite || canViewSecrets) ? (
           <div
             className="p-4"
             style={{
@@ -338,7 +343,9 @@ export const CredentialManager: React.FC<Props> = ({ open, onClose }) => {
                   </div>
                   <p className="font-medium text-slate-400">No saved credentials yet</p>
                   <p className="text-xs text-slate-600 mt-1">
-                    Add one to reuse connections across comparisons
+                    {canWrite
+                      ? 'Add one to reuse connections across comparisons'
+                      : 'Ask a workspace editor or admin to add saved connections.'}
                   </p>
                 </div>
               ) : visible.length === 0 ? (
@@ -348,7 +355,9 @@ export const CredentialManager: React.FC<Props> = ({ open, onClose }) => {
                   </div>
                   <p className="font-medium text-slate-400">No credentials match your filters</p>
                   <p className="text-xs text-slate-600 mt-1">
-                    Pick a provider here only filters the list — use Add Credential to create one
+                    {canWrite
+                      ? 'Pick a provider here only filters the list — use Add Credential to create one'
+                      : 'Try clearing the search or provider filter'}
                   </p>
                   <button data-testid="cred-clear-filters"
                     onClick={() => {
@@ -385,81 +394,107 @@ export const CredentialManager: React.FC<Props> = ({ open, onClose }) => {
                       className="rounded-xl bg-slate-950/60 border border-slate-800 hover:border-slate-700 transition group"
                     >
                       <div className="flex items-start justify-between gap-3 px-4 pt-4 pb-3">
-                        <button data-testid={`cred-edit-credential-${c.id}`}
-                          onClick={() => setEditing(c)}
-                          title="Edit credential"
-                          className="flex items-start gap-3 min-w-0 flex-1 text-left cursor-pointer"
-                        >
-                          <div className="mt-0.5 shrink-0">
-                            <span
-                              className={`inline-flex items-center gap-1.5 text-[10px] font-bold px-2 py-1 rounded-md border ${styles.badge}`}
-                            >
-                              <span className={`w-1.5 h-1.5 rounded-full ${styles.dot}`} />
-                              {dialectLabel(c.dialect)}
-                            </span>
-                          </div>
-                          <div className="min-w-0">
-                            <p className="text-sm font-semibold text-slate-100 truncate leading-tight">
-                              {c.name || `${c.host ?? ''}/${c.database ?? ''}`}
-                            </p>
-                            {c.name && (hostLine || dbLine) && (
-                              <p className="text-xs text-slate-500 font-mono truncate mt-0.5">
-                                {hostLine}
-                                {dbLine ? (hostLine ? ` / ${dbLine}` : dbLine) : ''}
+                        {canWrite ? (
+                          <button data-testid={`cred-edit-credential-${c.id}`}
+                            onClick={() => setEditing(c)}
+                            title="Edit credential"
+                            className="flex items-start gap-3 min-w-0 flex-1 text-left cursor-pointer"
+                          >
+                            <div className="mt-0.5 shrink-0">
+                              <span
+                                className={`inline-flex items-center gap-1.5 text-[10px] font-bold px-2 py-1 rounded-md border ${styles.badge}`}
+                              >
+                                <span className={`w-1.5 h-1.5 rounded-full ${styles.dot}`} />
+                                {dialectLabel(c.dialect)}
+                              </span>
+                            </div>
+                            <div className="min-w-0">
+                              <p className="text-sm font-semibold text-slate-100 truncate leading-tight">
+                                {c.name || `${c.host ?? ''}/${c.database ?? ''}`}
                               </p>
+                              {c.name && (hostLine || dbLine) && (
+                                <p className="text-xs text-slate-500 font-mono truncate mt-0.5">
+                                  {hostLine}
+                                  {dbLine ? (hostLine ? ` / ${dbLine}` : dbLine) : ''}
+                                </p>
+                              )}
+                            </div>
+                          </button>
+                        ) : (
+                          <div className="flex items-start gap-3 min-w-0 flex-1 text-left">
+                            <div className="mt-0.5 shrink-0">
+                              <span
+                                className={`inline-flex items-center gap-1.5 text-[10px] font-bold px-2 py-1 rounded-md border ${styles.badge}`}
+                              >
+                                <span className={`w-1.5 h-1.5 rounded-full ${styles.dot}`} />
+                                {dialectLabel(c.dialect)}
+                              </span>
+                            </div>
+                            <div className="min-w-0">
+                              <p className="text-sm font-semibold text-slate-100 truncate leading-tight">
+                                {c.name || `${c.host ?? ''}/${c.database ?? ''}`}
+                              </p>
+                              {c.name && (hostLine || dbLine) && (
+                                <p className="text-xs text-slate-500 font-mono truncate mt-0.5">
+                                  {hostLine}
+                                  {dbLine ? (hostLine ? ` / ${dbLine}` : dbLine) : ''}
+                                </p>
+                              )}
+                            </div>
+                          </div>
+                        )}
+                        {canWrite && (
+                          <div className="flex items-center gap-1 shrink-0 mt-0.5">
+                            <button data-testid={`cred-edit-${c.id}`}
+                              onClick={() => {
+                                setConfirmDeleteId(null);
+                                setEditing(c);
+                              }}
+                              title="Edit"
+                              className="p-2 text-slate-500 hover:text-cyan-300 hover:bg-cyan-950/30 rounded-lg transition cursor-pointer"
+                            >
+                              <Pencil className="w-3.5 h-3.5" />
+                            </button>
+                            {confirmDeleteId === c.id ? (
+                              <div className="flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  data-testid={`cred-delete-confirm-${c.id}`}
+                                  onClick={async () => {
+                                    setDeletingId(c.id);
+                                    try {
+                                      await removeConnection(c.id);
+                                    } finally {
+                                      setDeletingId(null);
+                                      setConfirmDeleteId(null);
+                                    }
+                                  }}
+                                  disabled={deletingId === c.id}
+                                  className="rounded-md border border-rose-500/40 bg-rose-950/60 px-2 py-1 text-[11px] font-bold text-rose-200 hover:bg-rose-900/60 transition disabled:opacity-50 cursor-pointer"
+                                >
+                                  {deletingId === c.id ? 'Deleting…' : 'Confirm'}
+                                </button>
+                                <button
+                                  type="button"
+                                  data-testid={`cred-delete-cancel-${c.id}`}
+                                  onClick={() => setConfirmDeleteId(null)}
+                                  className="rounded-md border border-slate-700 px-2 py-1 text-[11px] font-semibold text-slate-400 hover:text-slate-200 transition cursor-pointer"
+                                >
+                                  Cancel
+                                </button>
+                              </div>
+                            ) : (
+                              <button data-testid={`cred-delete-${c.id}`}
+                                onClick={() => setConfirmDeleteId(c.id)}
+                                disabled={deletingId === c.id}
+                                title="Delete"
+                                className="p-2 text-slate-500 hover:text-rose-300 hover:bg-rose-950/30 rounded-lg transition disabled:opacity-50 cursor-pointer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
                             )}
                           </div>
-                        </button>
-                        <div className="flex items-center gap-1 shrink-0 mt-0.5">
-                          <button data-testid={`cred-edit-${c.id}`}
-                            onClick={() => {
-                              setConfirmDeleteId(null);
-                              setEditing(c);
-                            }}
-                            title="Edit"
-                            className="p-2 text-slate-500 hover:text-cyan-300 hover:bg-cyan-950/30 rounded-lg transition cursor-pointer"
-                          >
-                            <Pencil className="w-3.5 h-3.5" />
-                          </button>
-                          {confirmDeleteId === c.id ? (
-                            <div className="flex items-center gap-1">
-                              <button
-                                type="button"
-                                data-testid={`cred-delete-confirm-${c.id}`}
-                                onClick={async () => {
-                                  setDeletingId(c.id);
-                                  try {
-                                    await removeConnection(c.id);
-                                  } finally {
-                                    setDeletingId(null);
-                                    setConfirmDeleteId(null);
-                                  }
-                                }}
-                                disabled={deletingId === c.id}
-                                className="rounded-md border border-rose-500/40 bg-rose-950/60 px-2 py-1 text-[11px] font-bold text-rose-200 hover:bg-rose-900/60 transition disabled:opacity-50 cursor-pointer"
-                              >
-                                {deletingId === c.id ? 'Deleting…' : 'Confirm'}
-                              </button>
-                              <button
-                                type="button"
-                                data-testid={`cred-delete-cancel-${c.id}`}
-                                onClick={() => setConfirmDeleteId(null)}
-                                className="rounded-md border border-slate-700 px-2 py-1 text-[11px] font-semibold text-slate-400 hover:text-slate-200 transition cursor-pointer"
-                              >
-                                Cancel
-                              </button>
-                            </div>
-                          ) : (
-                            <button data-testid={`cred-delete-${c.id}`}
-                              onClick={() => setConfirmDeleteId(c.id)}
-                              disabled={deletingId === c.id}
-                              title="Delete"
-                              className="p-2 text-slate-500 hover:text-rose-300 hover:bg-rose-950/30 rounded-lg transition disabled:opacity-50 cursor-pointer"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          )}
-                        </div>
+                        )}
                       </div>
 
                       <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5 px-4 pb-3.5 border-t border-slate-800/60 pt-3">
@@ -520,20 +555,29 @@ export const CredentialManager: React.FC<Props> = ({ open, onClose }) => {
             </div>
 
             <div className="px-4 py-4 bg-slate-950/60 border-t border-slate-800">
-              <button
-                data-testid="cred-add-btn"
-                onClick={() => setAdding(true)}
-                className="w-full flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-bold accent-grad on-accent-fg rounded-lg transition cursor-pointer"
-              >
-                <Plus className="w-4 h-4" /> Add Credential
-              </button>
+              {canWrite ? (
+                <button
+                  data-testid="cred-add-btn"
+                  onClick={() => setAdding(true)}
+                  className="w-full flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-bold accent-grad on-accent-fg rounded-lg transition cursor-pointer"
+                >
+                  <Plus className="w-4 h-4" /> Add Credential
+                </button>
+              ) : (
+                <p
+                  data-testid="cred-readonly-notice"
+                  className="text-center text-xs text-slate-400"
+                >
+                  Read-only role — adding, editing, or deleting credentials is disabled.
+                </p>
+              )}
             </div>
           </>
         )}
       </div>
 
       <ConnectionModal
-        open={adding || !!editing}
+        open={canWrite && (adding || !!editing)}
         mode="credential"
         dialect={(editing?.dialect as Dialect) ?? 'postgres'}
         initialName={editing?.name}

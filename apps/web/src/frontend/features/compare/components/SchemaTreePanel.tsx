@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { useSyncStore } from '../state/useSyncStore';
 import { useShallow } from 'zustand/react/shallow';
 import { useUiStore } from '@/platform/uiStore';
+import { useAuthStore } from '@/platform/authStore';
 import { Search, Layers, Plus, Eye } from 'lucide-react';
 import type { TableDiff } from '@/shared/lib/types';
 import { SchemaDiffTree } from '@/features/schema-diff/ui';
@@ -13,6 +14,7 @@ const MAX_WIDTH = 640;
 export const SchemaTreePanel: React.FC = () => {
   const syncPane = useUiStore((s) => s.syncPane);
   const setSyncPane = useUiStore((s) => s.setSyncPane);
+  const canWrite = useAuthStore((s) => s.can('app.write'));
   const connectionsCount = useSyncStore((s) => s.connections.length);
   const setShowConnectionModal = useSyncStore((s) => s.setShowConnectionModal);
   // Only these fields: a whole-store subscription re-rendered every row of the
@@ -151,7 +153,7 @@ export const SchemaTreePanel: React.FC = () => {
             : '1. Pick Original & Target above  2. Click Compare  3. Review diffs and migration SQL.'}
         </p>
         <div className="mt-4 flex flex-col items-stretch gap-2 w-full max-w-[220px]">
-          {connectionsCount === 0 && (
+          {canWrite && connectionsCount === 0 && (
             <button
               type="button"
               data-testid="schema-tree-add-connection"

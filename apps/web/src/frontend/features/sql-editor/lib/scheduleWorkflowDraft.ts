@@ -122,6 +122,11 @@ export function buildScheduledSqlWorkflowDraft({
         catchUp: 'none',
         executionType: 'workflow',
       },
+      {
+        id: 'manual',
+        kind: 'manual',
+        enabled: true,
+      },
     ],
     pipelines: [
       {

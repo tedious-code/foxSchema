@@ -290,11 +290,15 @@ export class AuthModule {
    * non-admin (`viewer`) account with its own personal workspace and returns a
    * session token. Never accepts a caller-supplied role.
    */
-  async registerUser(email: string, password: string): Promise<{ user: AuthUser; token: string }> {
+  async registerUser(
+    email: string,
+    password: string,
+    role: Exclude<AppRole, 'demo'> = 'viewer'
+  ): Promise<{ user: AuthUser; token: string }> {
     if (await this.serverUnconfirmed()) throw new ServiceError('forbidden', CONFIRM_FIRST);
     const normalized = (email ?? '').trim().toLowerCase();
     validateCredentials(normalized, password);
-    const defaultRole: AppRole = 'viewer';
+    const defaultRole: AppRole = role;
     const store = await getStore();
     const existing = await store.get('SELECT id FROM users WHERE email = ?', [normalized]);
     if (existing) {
@@ -461,7 +465,9 @@ export class AuthModule {
   async setupState(): Promise<SetupState> {
     const store = await getStore();
     const counts = await store.get<{ total: number; usable: number }>(
-      'SELECT COUNT(*) AS total, COALESCE(SUM(CASE WHEN password_set = 1 THEN 1 ELSE 0 END), 0) AS usable FROM users'
+      `SELECT COUNT(*) AS total,
+              COALESCE(SUM(CASE WHEN password_set = 1 OR EXISTS (SELECT 1 FROM user_identities ui WHERE ui.user_id = users.id) THEN 1 ELSE 0 END), 0) AS usable
+         FROM users`
     );
     const total = Number(counts?.total ?? 0);
     const usable = Number(counts?.usable ?? 0);
@@ -715,6 +721,9 @@ export class AuthModule {
     subject?: string;
     email: string;
     autoProvision?: { enabled: boolean; allowedDomains?: string[] };
+    allowFirstAdminSetup?: boolean;
+    unconfirmed?: boolean;
+    openSignUp?: { enabled: boolean; defaultRole: Exclude<AppRole, 'demo'> };
   }): Promise<
     | { kind: 'ok'; user: AuthUser; token: string }
     | { kind: 'link_required'; userId: string; email: string; provider: string; subject: string }
@@ -725,7 +734,69 @@ export class AuthModule {
     const normalized = (input.email ?? '').trim().toLowerCase();
     if (!normalized.includes('@')) throw new Error('SSO did not return a valid email.');
     if ((await this.setupState()).setupRequired) {
-      throw new Error('Complete first-run administrator setup before signing in with SSO.');
+      if (!input.allowFirstAdminSetup) {
+        throw new Error('Complete first-run administrator setup with your setup code before signing in with SSO.');
+      }
+      const firstAdmin = await this.inSetupOrder(async () => {
+        const state = await this.setupState();
+        if (!state.setupRequired) return null;
+        if (!provider || !subject) {
+          throw new Error('SSO provider did not return a stable account identifier.');
+        }
+        assertEmail(normalized);
+        const bound = boundEmail();
+        if (bound && normalized !== bound) {
+          throw new Error(`First-run setup must use ${bound}.`);
+        }
+        if (input.unconfirmed && state.hasExistingData) {
+          throw new Error('This install has data already: setting it up needs the setup code.');
+        }
+        const findByEmail = (e: string) =>
+          store.get<UserRow>(
+            'SELECT id, email, onboarding_completed, app_role, active FROM users WHERE email = ?',
+            [e]
+          );
+        const local =
+          (bound ? await findByEmail(bound) : undefined) ?? (await findByEmail(LEGACY_LOCAL_EMAIL));
+        const clash = await findByEmail(normalized);
+        if (clash && (!local || clash.id !== local.id)) {
+          throw new Error('An account with this email already exists.');
+        }
+        const id = local?.id ?? randomUUID();
+        const now = new Date().toISOString();
+        const passwordHash = await hashPassword(randomUUID());
+        let onboarded = 0;
+        const settings = new AppSettingsStore();
+        if (input.unconfirmed) await settings.set(SERVER_UNCONFIRMED_KEY, id);
+        else if (await this.serverUnconfirmed()) await settings.set(SERVER_UNCONFIRMED_KEY, '');
+        if (local) {
+          onboarded = local.onboarding_completed;
+          await store.run(
+            "UPDATE users SET email = ?, password_hash = ?, app_role = 'admin', active = 1, password_set = 0, email_verify_required = 0, email_verified_at = ? WHERE id = ?",
+            [normalized, passwordHash, now, id]
+          );
+        } else {
+          await store.run(
+            "INSERT INTO users (id, email, password_hash, created_at, app_role, password_set, email_verified_at) VALUES (?, ?, ?, ?, 'admin', 0, ?)",
+            [id, normalized, passwordHash, now, now]
+          );
+        }
+        const localName = local ? personalWorkspaceName(local.email) : '';
+        await ensurePersonalWorkspace(store, id, normalized, 'admin');
+        if (localName) {
+          await store.run('UPDATE workspaces SET name = ? WHERE personal_owner_id = ? AND name = ?', [
+            personalWorkspaceName(normalized),
+            id,
+            localName,
+          ]);
+        }
+        await this.insertSsoIdentityIdempotent(store, id, provider, subject, normalized, now);
+        await store.run("DELETE FROM sessions WHERE user_id = ? AND via = 'launch'", [id]);
+        await store.run("DELETE FROM auth_codes WHERE user_id = ? AND purpose = 'launch'", [id]);
+        const user = await this.toAuthUser({ id, email: normalized, onboarding_completed: onboarded, app_role: 'admin' });
+        return { kind: 'ok' as const, user, token: await this.createSession(id) };
+      });
+      if (firstAdmin) return firstAdmin;
     }
     // It would add accounts, or a login that outlives a takeover.
     if (await this.serverUnconfirmed()) throw new Error(CONFIRM_FIRST);
@@ -752,25 +823,33 @@ export class AuthModule {
       [normalized]
     );
     if (!row) {
-      if (!input.autoProvision?.enabled) {
+      let defaultRole: AppRole;
+      if (input.autoProvision?.enabled) {
+        if (!provider || !subject) {
+          throw new Error('SSO provider did not return a stable account identifier.');
+        }
+        assertEmail(normalized);
+        const allowed = (input.autoProvision.allowedDomains ?? [])
+          .map((d) => d.trim().toLowerCase().replace(/^@/, ''))
+          .filter(Boolean);
+        const domain = normalized.split('@')[1] ?? '';
+        if (!allowed.includes(ANY_DOMAIN) && !allowed.includes(domain)) {
+          throw new Error(
+            `Sign-in with ${normalized} is not allowed on this install. Use an approved email domain or ask an administrator to invite you.`
+          );
+        }
+        defaultRole = input.openSignUp?.defaultRole ?? 'viewer';
+      } else if (input.openSignUp?.enabled) {
+        if (!provider || !subject) {
+          throw new Error('SSO provider did not return a stable account identifier.');
+        }
+        assertEmail(normalized);
+        defaultRole = input.openSignUp.defaultRole ?? 'viewer';
+      } else {
         throw new Error(`No account for ${normalized}. Ask an administrator to add you.`);
-      }
-      if (!provider || !subject) {
-        throw new Error('SSO provider did not return a stable account identifier.');
-      }
-      assertEmail(normalized);
-      const allowed = (input.autoProvision.allowedDomains ?? [])
-        .map((d) => d.trim().toLowerCase().replace(/^@/, ''))
-        .filter(Boolean);
-      const domain = normalized.split('@')[1] ?? '';
-      if (!allowed.includes(ANY_DOMAIN) && !allowed.includes(domain)) {
-        throw new Error(
-          `Sign-in with ${normalized} is not allowed on this install. Use an approved email domain or ask an administrator to invite you.`
-        );
       }
       const now = new Date().toISOString();
       const userId = randomUUID();
-      const defaultRole: AppRole = 'viewer';
       const passwordHash = await hashPassword(randomUUID());
       let targetRow: (UserRow & { password_set?: number | null }) | undefined;
       try {

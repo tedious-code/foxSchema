@@ -76,6 +76,9 @@ export function TriggerInlineSettings({
       : JSON.stringify(manual.inputData, null, 2),
   );
   const [inputError, setInputError] = useState<string | null>(null);
+  const [advancedOpen, setAdvancedOpen] = useState(() =>
+    Boolean(cron && (cron.executionType !== 'workflow' || cron.retryConfig != null)),
+  );
   // undefined while the cron libraries load; null for an invalid expression.
   const cronTools = useLoaded(loadCronTools);
   const nextRuns = useMemo(
@@ -84,8 +87,45 @@ export function TriggerInlineSettings({
     [cronTools, cron?.cron, cron?.timezone],
   );
 
+  const isCron = trigger.kind === 'cron';
+  const enabledToggle = (
+    <label className="trigger-inline-status">
+      <input
+        data-testid="workflow-trigger-inline-enabled"
+        type="checkbox"
+        checked={trigger.enabled}
+        onChange={(event) => onChange({ ...trigger, enabled: event.target.checked })}
+      />
+      <span className="trigger-inline-status-text">
+        <strong>
+          {isCron
+            ? trigger.enabled
+              ? 'Schedule enabled'
+              : 'Schedule paused'
+            : trigger.enabled
+              ? 'Trigger enabled'
+              : 'Trigger paused'}
+        </strong>
+        <small>
+          {isCron
+            ? trigger.enabled
+              ? 'Runs automatically on the schedule below.'
+              : 'Won’t run automatically until enabled and saved.'
+            : trigger.enabled
+              ? 'Ready to start runs.'
+              : 'Turned off — won’t start runs until enabled.'}
+        </small>
+      </span>
+      <span className={`trigger-inline-badge ${trigger.enabled ? 'enabled' : 'paused'}`}>
+        {trigger.enabled ? 'Enabled' : 'Paused'}
+      </span>
+    </label>
+  );
+
+  let body: React.JSX.Element | null = null;
+
   if (manual) {
-    return (
+    body = (
       <>
         <label>Input data (JSON)</label>
         <textarea data-testid="workflow-trigger-settings-input"
@@ -133,10 +173,8 @@ export function TriggerInlineSettings({
         )}
       </>
     );
-  }
-
-  if (cron) {
-    return (
+  } else if (cron) {
+    body = (
       <>
         <label>Cron expression</label>
         <input data-testid="workflow-trigger-settings-cron"
@@ -152,169 +190,6 @@ export function TriggerInlineSettings({
             onChange={(timezone) => onChange({ ...cron, timezone })}
           />
         </div>
-
-        <label>Execution type</label>
-        <select data-testid="workflow-trigger-settings-execution-type"
-          value={cron.executionType}
-          onChange={(event) => {
-            const executionType = event.target
-              .value as typeof cron.executionType;
-            onChange(withExecutionType(cron, executionType, EMPTY_HTTP_REQUEST));
-          }}
-        >
-          {(
-            Object.keys(CRON_EXECUTION_TYPES) as Array<
-              keyof typeof CRON_EXECUTION_TYPES
-            >
-          ).map((value) => (
-            <option key={value} value={value}>
-              {CRON_EXECUTION_TYPES[value].label}
-            </option>
-          ))}
-        </select>
-        <div className="hint">
-          {CRON_EXECUTION_TYPES[cron.executionType].description}
-        </div>
-        {cron.executionType === 'http' && (
-          <>
-            <label>Outgoing HTTP Request</label>
-            <div className="hint">
-              Outgoing call made when the schedule fires. (To start this workflow from outside, use a Webhook Trigger.)
-            </div>
-            <HttpRequestEditor
-              key={trigger.id}
-              compact
-              value={toHttpRequestValue(cron.http ?? EMPTY_HTTP_REQUEST)}
-              credentials={credentials}
-              onChange={(http) => onChange({ ...cron, http })}
-            />
-          </>
-        )}
-        {cron.executionType === 'sql' && (
-          <CronSqlEditor
-            key={trigger.id}
-            editorHeight="140px"
-            value={cron.sql ?? createCronSql()}
-            onChange={(sql) => onChange({ ...cron, sql })}
-            {...(currentWorkflowId
-              ? {
-                  sqlEditorContext: {
-                    workflowId: currentWorkflowId,
-                    workflowName,
-                    triggerId: trigger.id,
-                    label: `Schedule (${trigger.id})`,
-                  },
-                }
-              : {})}
-          />
-        )}
-
-        <label>Catch-up behavior</label>
-        <select data-testid="workflow-trigger-settings-catch-up"
-          value={cron.catchUp}
-          onChange={(event) =>
-            onChange({
-              ...cron,
-              catchUp: event.target.value as typeof cron.catchUp,
-            })
-          }
-        >
-          <option value="none">No catch-up</option>
-          <option value="one">One missed run</option>
-          <option value="all">All missed runs</option>
-        </select>
-
-        <label className="checkbox-row">
-          <input data-testid="workflow-trigger-settings-retry"
-            type="checkbox"
-            checked={cron.retryConfig != null}
-            onChange={(event) =>
-              onChange({
-                ...cron,
-                retryConfig: event.target.checked
-                  ? createCronRetryConfig()
-                  : undefined,
-              })
-            }
-          />
-          Retry failed jobs
-        </label>
-        {cron.retryConfig && (
-          <>
-            <label>Max retry attempts</label>
-            <input data-testid="workflow-trigger-settings-max-retry-attempts"
-              type="number"
-              min={0}
-              value={cron.retryConfig.maxRetryAttempts}
-              onChange={(event) =>
-                onChange({
-                  ...cron,
-                  retryConfig: {
-                    ...cron.retryConfig!,
-                    maxRetryAttempts: Math.max(
-                      0,
-                      Number(event.target.value) || 0,
-                    ),
-                  },
-                })
-              }
-            />
-            <label>Max retry duration (0s = unlimited)</label>
-            <input data-testid="workflow-trigger-settings-max-retry-duration"
-              value={cron.retryConfig.maxRetryDuration}
-              onChange={(event) =>
-                onChange({
-                  ...cron,
-                  retryConfig: {
-                    ...cron.retryConfig!,
-                    maxRetryDuration: event.target.value,
-                  },
-                })
-              }
-            />
-            <label>Min backoff duration</label>
-            <input data-testid="workflow-trigger-settings-min-backoff-duration"
-              value={cron.retryConfig.minBackoffDuration}
-              onChange={(event) =>
-                onChange({
-                  ...cron,
-                  retryConfig: {
-                    ...cron.retryConfig!,
-                    minBackoffDuration: event.target.value,
-                  },
-                })
-              }
-            />
-            <label>Max backoff duration</label>
-            <input data-testid="workflow-trigger-settings-max-backoff-duration"
-              value={cron.retryConfig.maxBackoffDuration}
-              onChange={(event) =>
-                onChange({
-                  ...cron,
-                  retryConfig: {
-                    ...cron.retryConfig!,
-                    maxBackoffDuration: event.target.value,
-                  },
-                })
-              }
-            />
-            <label>Max doublings</label>
-            <input data-testid="workflow-trigger-settings-max-doublings"
-              type="number"
-              min={0}
-              value={cron.retryConfig.maxDoublings}
-              onChange={(event) =>
-                onChange({
-                  ...cron,
-                  retryConfig: {
-                    ...cron.retryConfig!,
-                    maxDoublings: Math.max(0, Number(event.target.value) || 0),
-                  },
-                })
-              }
-            />
-          </>
-        )}
 
         <label>Next runs · {cron.timezone}</label>
         {nextRuns === undefined ? (
@@ -335,15 +210,188 @@ export function TriggerInlineSettings({
             ))}
           </div>
         )}
+
+        <details
+          data-testid="workflow-trigger-advanced-options"
+          className="inspector-advanced-options"
+          open={advancedOpen}
+          onToggle={(event) =>
+            setAdvancedOpen((event.currentTarget as HTMLDetailsElement).open)
+          }
+        >
+          <summary>Advanced schedule options</summary>
+          <div className="inspector-advanced-body">
+            <label>Execution type</label>
+            <select data-testid="workflow-trigger-settings-execution-type"
+              value={cron.executionType}
+              onChange={(event) => {
+                const executionType = event.target
+                  .value as typeof cron.executionType;
+                onChange(withExecutionType(cron, executionType, EMPTY_HTTP_REQUEST));
+              }}
+            >
+              {(
+                Object.keys(CRON_EXECUTION_TYPES) as Array<
+                  keyof typeof CRON_EXECUTION_TYPES
+                >
+              ).map((value) => (
+                <option key={value} value={value}>
+                  {CRON_EXECUTION_TYPES[value].label}
+                </option>
+              ))}
+            </select>
+            <div className="hint">
+              {CRON_EXECUTION_TYPES[cron.executionType].description}
+            </div>
+            {cron.executionType === 'http' && (
+              <>
+                <label>Outgoing HTTP Request</label>
+                <div className="hint">
+                  Outgoing call made when the schedule fires. (To start this workflow from outside, use a Webhook Trigger.)
+                </div>
+                <HttpRequestEditor
+                  key={trigger.id}
+                  compact
+                  value={toHttpRequestValue(cron.http ?? EMPTY_HTTP_REQUEST)}
+                  credentials={credentials}
+                  onChange={(http) => onChange({ ...cron, http })}
+                />
+              </>
+            )}
+            {cron.executionType === 'sql' && (
+              <CronSqlEditor
+                key={trigger.id}
+                editorHeight="140px"
+                value={cron.sql ?? createCronSql()}
+                onChange={(sql) => onChange({ ...cron, sql })}
+                {...(currentWorkflowId
+                  ? {
+                      sqlEditorContext: {
+                        workflowId: currentWorkflowId,
+                        workflowName,
+                        triggerId: trigger.id,
+                        label: `Schedule (${trigger.id})`,
+                      },
+                    }
+                  : {})}
+              />
+            )}
+
+            <label>Catch-up behavior</label>
+            <select data-testid="workflow-trigger-settings-catch-up"
+              value={cron.catchUp}
+              onChange={(event) =>
+                onChange({
+                  ...cron,
+                  catchUp: event.target.value as typeof cron.catchUp,
+                })
+              }
+            >
+              <option value="none">No catch-up</option>
+              <option value="one">One missed run</option>
+              <option value="all">All missed runs</option>
+            </select>
+
+            <label className="checkbox-row">
+              <input data-testid="workflow-trigger-settings-retry"
+                type="checkbox"
+                checked={cron.retryConfig != null}
+                onChange={(event) =>
+                  onChange({
+                    ...cron,
+                    retryConfig: event.target.checked
+                      ? createCronRetryConfig()
+                      : undefined,
+                  })
+                }
+              />
+              Retry failed jobs
+            </label>
+            {cron.retryConfig && (
+              <>
+                <label>Max retry attempts</label>
+                <input data-testid="workflow-trigger-settings-max-retry-attempts"
+                  type="number"
+                  min={0}
+                  value={cron.retryConfig.maxRetryAttempts}
+                  onChange={(event) =>
+                    onChange({
+                      ...cron,
+                      retryConfig: {
+                        ...cron.retryConfig!,
+                        maxRetryAttempts: Math.max(
+                          0,
+                          Number(event.target.value) || 0,
+                        ),
+                      },
+                    })
+                  }
+                />
+                <label>Max retry duration (0s = unlimited)</label>
+                <input data-testid="workflow-trigger-settings-max-retry-duration"
+                  value={cron.retryConfig.maxRetryDuration}
+                  onChange={(event) =>
+                    onChange({
+                      ...cron,
+                      retryConfig: {
+                        ...cron.retryConfig!,
+                        maxRetryDuration: event.target.value,
+                      },
+                    })
+                  }
+                />
+                <label>Min backoff duration</label>
+                <input data-testid="workflow-trigger-settings-min-backoff-duration"
+                  value={cron.retryConfig.minBackoffDuration}
+                  onChange={(event) =>
+                    onChange({
+                      ...cron,
+                      retryConfig: {
+                        ...cron.retryConfig!,
+                        minBackoffDuration: event.target.value,
+                      },
+                    })
+                  }
+                />
+                <label>Max backoff duration</label>
+                <input data-testid="workflow-trigger-settings-max-backoff-duration"
+                  value={cron.retryConfig.maxBackoffDuration}
+                  onChange={(event) =>
+                    onChange({
+                      ...cron,
+                      retryConfig: {
+                        ...cron.retryConfig!,
+                        maxBackoffDuration: event.target.value,
+                      },
+                    })
+                  }
+                />
+                <label>Max doublings</label>
+                <input data-testid="workflow-trigger-settings-max-doublings"
+                  type="number"
+                  min={0}
+                  value={cron.retryConfig.maxDoublings}
+                  onChange={(event) =>
+                    onChange({
+                      ...cron,
+                      retryConfig: {
+                        ...cron.retryConfig!,
+                        maxDoublings: Math.max(0, Number(event.target.value) || 0),
+                      },
+                    })
+                  }
+                />
+              </>
+            )}
+          </div>
+        </details>
       </>
     );
-  }
-
-  if (parent) {
+  } else if (parent) {
     const candidates = workflows.filter(
       (workflow) => workflow.id !== currentWorkflowId,
     );
-    return (
+    body = (
       <>
         <label>Allowed parent workflows</label>
         <div className="hint">
@@ -372,10 +420,8 @@ export function TriggerInlineSettings({
         )}
       </>
     );
-  }
-
-  if (webhook) {
-    return (
+  } else if (webhook) {
+    body = (
       <>
         <label>Credential</label>
         <select data-testid="workflow-trigger-settings-webhook-credential"
@@ -411,5 +457,12 @@ export function TriggerInlineSettings({
     );
   }
 
-  return null;
+  if (!body) return null;
+
+  return (
+    <>
+      {enabledToggle}
+      {body}
+    </>
+  );
 }

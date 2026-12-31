@@ -295,7 +295,15 @@ describe('first-run setup over HTTP', () => {
     }
   });
 
-  it('keeps self-registration closed', async () => {
+  it('enables self-registration by default and allows an admin to close it', async () => {
+    expect((await call('GET', '/auth/setup')).json.selfRegistration).toBe(true);
+    const disable = await call(
+      'PUT',
+      '/admin/sign-in/self-registration',
+      { enabled: false },
+      { cookie: adminCookie }
+    );
+    expect(disable.status).toBe(200);
     expect((await call('GET', '/auth/setup')).json.selfRegistration).toBe(false);
     const res = await call('POST', '/auth/register', { email: 'walk-in@example.com', password: 'walk-in-pass' });
     expect(res.status).toBe(403);
@@ -355,11 +363,35 @@ describe('first-run setup over HTTP', () => {
     });
     expect(dup.status).toBe(409);
 
-    // Disabling self-registration closes /auth/register again.
+    // Admin can configure defaultRole for new sign-ups (e.g. admin) and rejects invalid roles.
+    const badRole = await call(
+      'PUT',
+      '/admin/sign-in/self-registration',
+      { defaultRole: 'demo' },
+      { cookie: adminCookie }
+    );
+    expect(badRole.status).toBe(400);
+
+    const setAdminRole = await call(
+      'PUT',
+      '/admin/sign-in/self-registration',
+      { defaultRole: 'admin' },
+      { cookie: adminCookie }
+    );
+    expect(setAdminRole.status).toBe(200);
+
+    const adminSignup = await call('POST', '/auth/register', {
+      email: 'signup-admin@example.com',
+      password: 'amber-forest-88',
+    });
+    expect(adminSignup.status).toBe(200);
+    expect(adminSignup.json.user.role).toBe('admin');
+
+    // Reset default role back to viewer and disable self-registration.
     const disable = await call(
       'PUT',
       '/admin/sign-in/self-registration',
-      { enabled: false },
+      { enabled: false, defaultRole: 'viewer' },
       { cookie: adminCookie }
     );
     expect(disable.status).toBe(200);

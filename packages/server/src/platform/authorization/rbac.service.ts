@@ -15,6 +15,7 @@ import {
   type AppRole,
   type Permission,
   isAppRole,
+  isDemoForbiddenPermission,
   uniquePermissions,
 } from '@foxschema/shared';
 
@@ -41,8 +42,13 @@ export class RbacModule {
     );
     // No rows → not customized yet (or pre-seed) → built-in defaults.
     // Any row (including the empty-set sentinel) → honor the stored grant list.
-    if (rows.length === 0) return [...DEFAULT_ROLE_PERMISSIONS[role]];
-    return uniquePermissions(rows.map((r) => r.permission));
+    const granted =
+      rows.length === 0
+        ? [...DEFAULT_ROLE_PERMISSIONS[role]]
+        : uniquePermissions(rows.map((r) => r.permission));
+    // Defense in depth: Demo may never hold credential-write, account-self, or
+    // migration-execution grants, even if legacy rows exist in role_permissions.
+    return role === 'demo' ? granted.filter((p) => !isDemoForbiddenPermission(p)) : granted;
   }
 
   async setUserRole(userId: string, role: AppRole): Promise<void> {
@@ -112,7 +118,8 @@ export class RbacModule {
     if (role === 'admin') {
       throw new Error('Admin always has all permissions — nothing to configure.');
     }
-    const next = uniquePermissions(permissions);
+    const raw = uniquePermissions(permissions);
+    const next = role === 'demo' ? raw.filter((p) => !isDemoForbiddenPermission(p)) : raw;
     const store = await getStore();
     await store.run('DELETE FROM role_permissions WHERE role = ?', [role]);
     if (next.length === 0) {

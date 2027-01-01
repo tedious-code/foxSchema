@@ -289,14 +289,21 @@ describe('a demo account', () => {
     );
     expect(privConn.status, privConn.text).toBe(200);
 
-    // Discover lists only the public workspace, with no user IDs or emails.
+    // First request auto-joins demo into the public workspace (not private) and lands there by default.
+    const mine = await call('GET', '/workspaces', demo);
+    expect(mine.status).toBe(200);
+    expect(mine.json.currentId).toBe(pubWs.id);
+    expect(mine.json.workspaces.map((w: { id: string }) => w.id)).toContain(pubWs.id);
+    expect(mine.json.workspaces.map((w: { id: string }) => w.id)).not.toContain(privWs.id);
+    expect(mine.text).not.toContain('demo-admin@example.com');
+
+    // Discover never exposes private workspaces or admin emails (pubWs is already joined).
     const discovered = await call('GET', '/workspaces/discover', demo);
     expect(discovered.status).toBe(200);
-    expect(discovered.json.workspaces.map((w: { id: string }) => w.id)).toContain(pubWs.id);
     expect(discovered.json.workspaces.map((w: { id: string }) => w.id)).not.toContain(privWs.id);
     expect(discovered.text).not.toContain('demo-admin@example.com');
 
-    // Demo joins the public workspace: capped to viewer, never editor.
+    // Explicit join on the public workspace remains idempotent and capped to viewer, never editor.
     const joined = await call('POST', `/workspaces/${pubWs.id}/join`, demo, {});
     expect(joined.status, joined.text).toBe(200);
     expect(joined.json.role).toBe('viewer');

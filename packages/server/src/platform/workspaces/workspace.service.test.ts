@@ -22,6 +22,7 @@ import type { WorkspaceScope } from '../http/scope';
 import {
   WORKSPACE_OWNED_TABLES,
   backfillWorkspaces,
+  ensurePersonalWorkspace,
   personalWorkspaceName,
   resolveWorkspace,
 } from './workspace.service';
@@ -342,6 +343,88 @@ describe('a workspace sees only its own rows', () => {
         new Date().toISOString(),
       ])
     ).rejects.toThrow();
+  });
+});
+
+describe('demo auto-join public workspaces', () => {
+  it('auto-joins a demo user into public shared workspaces as viewer and lands there by default', async () => {
+    const meta = createMetadataStore({ engine: 'sqlite', path: ':memory:' });
+    await meta.init();
+    await runMigrations(meta);
+    const now = new Date().toISOString();
+
+    await meta.run('INSERT INTO users (id, email, password_hash, created_at, app_role) VALUES (?, ?, ?, ?, ?)', [
+      'admin-1',
+      'admin@example.com',
+      'x',
+      now,
+      'admin',
+    ]);
+    await meta.run('INSERT INTO users (id, email, password_hash, created_at, app_role) VALUES (?, ?, ?, ?, ?)', [
+      'demo-1',
+      'demo@example.com',
+      'x',
+      now,
+      'demo',
+    ]);
+    await meta.run('INSERT INTO users (id, email, password_hash, created_at, app_role) VALUES (?, ?, ?, ?, ?)', [
+      'viewer-1',
+      'viewer@example.com',
+      'x',
+      now,
+      'viewer',
+    ]);
+
+    // Public shared workspace (even with join_role='editor', demo must stay capped at 'viewer').
+    await meta.run(
+      'INSERT INTO workspaces (id, name, visibility, join_role, personal_owner_id, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      ['ws-demo', 'Demo Workspace', 'public', 'editor', null, 'admin-1', now]
+    );
+    // Private shared workspace — demo must NOT be auto-joined.
+    await meta.run(
+      'INSERT INTO workspaces (id, name, visibility, join_role, personal_owner_id, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      ['ws-private', 'Private Team', 'private', 'viewer', null, 'admin-1', now]
+    );
+    // Archived public workspace — demo must NOT be auto-joined.
+    await meta.run(
+      'INSERT INTO workspaces (id, name, visibility, join_role, personal_owner_id, archived_at, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+      ['ws-archived', 'Old Demo', 'public', 'viewer', null, now, 'admin-1', now]
+    );
+
+    const personalDemoId = await ensurePersonalWorkspace(meta, 'demo-1', 'demo@example.com', 'demo');
+
+    // First default resolve lands demo directly in Demo Workspace as viewer.
+    const resolved = await resolveWorkspace(meta, { id: 'demo-1', email: 'demo@example.com', role: 'demo' }, undefined);
+    expect(resolved.id).toBe('ws-demo');
+    expect(resolved.name).toBe('Demo Workspace');
+    expect(resolved.personal).toBe(false);
+    expect(resolved.role).toBe('viewer');
+
+    // Demo is NOT joined to private or archived workspaces.
+    const memberships = await meta.all<{ workspace_id: string }>(
+      'SELECT workspace_id FROM workspace_members WHERE user_id = ?',
+      ['demo-1']
+    );
+    expect(memberships.map((m) => m.workspace_id).sort()).toEqual([personalDemoId, 'ws-demo'].sort());
+
+    // Explicit X-Fox-Workspace header still switches demo to its personal workspace.
+    const explicitPersonal = await resolveWorkspace(
+      meta,
+      { id: 'demo-1', email: 'demo@example.com', role: 'demo' },
+      personalDemoId
+    );
+    expect(explicitPersonal.id).toBe(personalDemoId);
+    expect(explicitPersonal.personal).toBe(true);
+
+    // Non-demo users still default to their personal workspace (not auto-joined).
+    const viewerResolved = await resolveWorkspace(
+      meta,
+      { id: 'viewer-1', email: 'viewer@example.com', role: 'viewer' },
+      undefined
+    );
+    expect(viewerResolved.personal).toBe(true);
+
+    await meta.close();
   });
 });
 

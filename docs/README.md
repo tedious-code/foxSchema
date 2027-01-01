@@ -2,7 +2,7 @@
 
 One file per topic, in one folder per kind of document. If two pages used to say the same thing, this list names the one to read.
 
-Living documents (guides, architecture, conventions, testing, security) describe the tree as it is. Specs, plans and release notes are history: they record what was proposed and why, and their paths can be stale. A plan whose design was later replaced says so in a banner at its top.
+Living documents (guides, architecture, conventions, testing, security) describe the tree as it is. Specs, plans and release notes are history: they record what was proposed and why, and their paths can be stale. A plan whose design was later replaced says so in a banner at its top. A plan that is finished and that nothing links to may be deleted; git keeps it.
 
 The desktop app has its own repository, [foxschema-desktop](https://github.com/tedious-code/foxschema-desktop), and is documented there. It has no installers yet.
 

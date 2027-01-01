@@ -390,8 +390,8 @@ const SELF_REG_ROLE_NAME: Record<SelfRegistrationRole, string> = {
 };
 
 /**
- * Admin-toggleable email & password self-registration: off by default
- * (invite-only). When enabled, anyone who can reach this install may create an
+ * Admin-toggleable email & password self-registration: on by default.
+ * Off means invite-only. When on, anyone who can reach this install may create an
  * account with the configured default role (Viewer by default).
  */
 const SelfRegistrationSection: React.FC<{

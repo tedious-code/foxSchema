@@ -238,7 +238,7 @@ export interface IssuedCode {
 }
 
 /**
- * Admin adds an account (there is no self-registration). Without a password
+ * Admin adds an account. Without a password
  * this invites them: they get a code and choose their own password.
  */
 export async function apiAdminCreateUser(

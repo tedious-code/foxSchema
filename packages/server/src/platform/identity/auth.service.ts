@@ -276,8 +276,8 @@ export class AuthModule {
   }
 
   /**
-   * An admin adds an account. Once the first admin exists, people get in only
-   * when an admin adds them or when an admin explicitly enables self-registration.
+   * An admin adds an account. Once the first admin exists, people get in when
+   * an admin adds them or, unless an admin turned it off, by signing up.
    */
   async createUser(email: string, password: string, role: AppRole): Promise<AuthUser> {
     const normalized = (email ?? '').trim().toLowerCase();
@@ -286,9 +286,9 @@ export class AuthModule {
   }
 
   /**
-   * Self-registration (opt-in, admin-toggleable): ALWAYS creates a least-privilege
-   * non-admin (`viewer`) account with its own personal workspace and returns a
-   * session token. Never accepts a caller-supplied role.
+   * Self-registration (on by default, admin-toggleable): creates an account with
+   * the role the admin configured (`viewer` by default) and its own personal
+   * workspace, and returns a session token. Never pass a role the caller sent.
    */
   async registerUser(
     email: string,

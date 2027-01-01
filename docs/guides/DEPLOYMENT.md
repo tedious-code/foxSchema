@@ -646,41 +646,59 @@ deployment — Fox Schema handles database credentials.
 
 ## Publishing a demo
 
-A public demo is one install with one shared login that anyone may use. Two
-settings make that safe:
+A public demo can run either with **self-registration into the `demo` role**
+(each visitor creates their own isolated `demo` account and auto-joins a public
+**Demo Workspace**) or with **one shared `demo` login**. Three guardrails make
+both safe:
 
-- **The Demo role.** Give the shared account the `demo` role (Access control →
-  Users). It browses and compares schemas, reads history and access reports,
-  and runs SELECTs. It cannot save or change anything — connections, secrets,
-  workspaces, variables, its own profile — and cannot run server-side code
-  cells, workflows or Git. The server enforces this on every request, whatever
-  workspace the account is in and whatever role a workspace gave it. A visitor
-  also cannot reset the shared password (forgot-password sends nothing for a
-  demo account) or sign the other visitors out. Its permissions are edited like
-  any role's; adding `editor.dml` there turns the demo into a sandbox, since
-  the SQL it may run follows those permissions.
+- **The Demo role (`demo`).** Browses and compares schemas, reads history and
+  access reports, and runs `SELECT` queries. Four permissions are **hard-locked
+  off** for `demo` (`DEMO_FORBIDDEN_PERMISSIONS` — cannot be granted even in
+  Access control → Roles): **Save and change** (`app.write`), **Manage own
+  account** (`account.self`), **Execute migrations** (`schema.migrate`), and
+  **Force-migrate** (`schema.migrate.force`). The server enforces this on every
+  request regardless of workspace membership or role. Inline connection details
+  are refused (demo accounts may only use saved connections in a workspace they
+  belong to). Forgot-password works for `demo` accounts without disclosing
+  whether an email exists, so self-registered demo visitors can recover access.
+  Read-only utilities (`utility.access`) can optionally be enabled for `demo`
+  and `viewer` in **Access control → Roles** while keeping destructive controls
+  (`utility.index.drop`, `utility.dba.control`, `utility.trace`) off.
 
-  Read-only is a permission, not the role's name: the Demo role is simply the
-  one without **Save and change** (`app.write`) and **Manage own account**
-  (`account.self`). Remove `app.write` from any role and its accounts read only
-  too; give it to Demo and the demo can save. Without it, an account may call a
-  route only if it is a GET or declares that it reads (running a SELECT,
-  comparing, loading a schema, its own preferences, switching workspace).
+  **Privacy & host-hiding for `demo`:**
+  - `GET /api/connections` exposes **only Credential Name and Dialect** (no
+    host, port, username, database, schema, TLS details, or file paths).
+  - `GET /api/workspaces/:id/members` returns **only the caller's own row** (no
+    admin or other visitors' emails or user IDs).
+  - `GET /api/files/browse` is refused (`403`, requires `app.write`).
+  - `GET /api/activity` blanks `target` and strips server IPs/hosts/paths from
+    `label`, and error responses strip server IPs, internal URLs, hosts, and
+    filesystem paths (`redactServerDetails`).
+- **Public Demo Workspace + auto-join.** Create a shared workspace (for example
+  `Demo Workspace`), set its visibility to **Public** with join role **Viewer**,
+  and save your read-only demo connections inside it. Any `demo` account that
+  loads the app without a selected workspace automatically joins non-archived
+  public shared workspaces (capped at `viewer`) and lands directly in the first
+  public workspace — no manual workspace switching required.
 - **Demo mode** (Access control → Sign-in → Demo mode). Shows a demo banner on
-  every page and your sign-in hint — typically the shared login — on the
-  sign-in page. Anyone can read the hint.
+  every page and an optional sign-in hint on the sign-in page.
 
-To set one up:
+To set up a self-registration public demo (recommended):
 
-1. Create the account with the `demo` role and a password you are happy to
-   publish.
-2. Give it the demo databases. It cannot add connections itself: as an admin,
-   join its workspace (Access control → Workspaces → Join), open it, add the
-   connections, then leave.
-3. Point those connections at **read-only database accounts** with a statement
-   timeout. The Demo role refuses writes and Fox stops a visitor's slow query
-   (below); the database account is the second lock on both.
-4. Turn on demo mode and enter the hint.
+1. In **Access control → Sign-in**, turn on **Allow people to sign up** and set
+   **Default role for new sign-ups** to **`demo`**.
+2. Create a **Public** shared workspace (`Demo Workspace`, join role `viewer`)
+   and add your demo connections inside it.
+3. Point every demo connection at a **read-only database account** with a
+   statement timeout (for example Postgres `default_transaction_read_only = on`
+   and `statement_timeout = '5s'`, or TiDB/MySQL `SELECT, SHOW VIEW` on the demo
+   schemas only). Fox's `demo` role is the first lock; the database account is
+   the second.
+4. Optionally turn on **Demo mode** for the top banner and sign-in hint.
+
+*(If you prefer a single shared login instead of self-registration, leave
+self-registration off, create one `demo` user, add connections to its workspace
+or a public Demo Workspace, and publish the login in the Demo mode hint.)*
 
 Visitors of a shared login are kept out of each other's way. Request limits count
 each visitor's address, with ten visitors' worth for the login as a whole. A

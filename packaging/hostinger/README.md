@@ -12,9 +12,20 @@ Hostinger part.
 | `env.example` | The environment variables to set in hPanel. |
 | `sample-data/` | Two MariaDB databases to compare, with rows. |
 
-> **Before going public**, pin `foxschema` to a release that has the shared-login limits
-> (`FOX_SHARED_LOGIN_QUERY_SECONDS`). 0.3.132 does not: there, one visitor can use up everyone's
-> allowance and hold every database connection.
+> Pin `foxschema` in `package.json` to `0.3.147` or newer so you get the full
+> demo hardening (hard-locked `demo` role, Name+Dialect-only connections,
+> member isolation, `/api/files/browse` block, `/api/activity` redaction, and
+> zero-click auto-join into public workspaces).
+
+### Optional drivers on Hostinger
+
+Hostinger's runtime container does not expose `npm` on `PATH`, so clicking
+**Install** in **Home → Drivers** fails at runtime (`spawn npm ENOENT`).
+Instead, add pure-JS optional drivers (such as `"mongodb"` and `"redis"`) to
+`package.json` so Hostinger installs them during deployment, and set
+`FOXSCHEMA_MANAGED_DRIVERS=true` in `server.js` defaults (or hPanel env vars).
+Native C++ drivers without a Node 24 Linux prebuild (`ibm_db`) require Docker
+or a VPS with a C++ build toolchain.
 
 ## 1. Databases
 
@@ -49,10 +60,14 @@ Do this straight after the first deploy.
 1. Open the site and create the administrator. Then confirm the server under **Preferences →
    Security**: enter [the setup code](../../docs/guides/DEPLOYMENT.md#the-setup-code), or paste
    `APP_ENCRYPTION_KEY`. Fox before 0.3.135 asks for it on the first screen instead.
-2. Follow [Publishing a demo](../../docs/guides/DEPLOYMENT.md#publishing-a-demo): the `demo`
-   account, its two connections, demo mode and the hint. The published password may not contain
-   the account's email name.
-3. Leave self-registration off.
+2. Follow [Publishing a demo](../../docs/guides/DEPLOYMENT.md#publishing-a-demo):
+   either enable **Allow people to sign up** with **Default role = `demo`** and
+   create a **Public** `Demo Workspace` (recommended — new `demo` sign-ups
+   auto-join and land there automatically), or create a single shared `demo`
+   account with Demo mode enabled.
+3. Point all demo connections at read-only database accounts with a statement
+   timeout (for example Neon PostgreSQL `fox_demo_ro` or TiDB Cloud
+   `SELECT, SHOW VIEW`-only user).
 
 ## 4. Check before linking to it
 

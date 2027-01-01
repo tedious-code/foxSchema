@@ -1616,11 +1616,14 @@ workspaces** and **Workspace owners can invite new people** sit on the same
 panel. **Workspaces** (the tab) lists every workspace; an admin opens one only
 by joining.
 
-The **Demo** role is the published-demo login: it browses, compares and runs
-SELECTs, and cannot save connections, secrets, scripts or its own profile.
-Read-only is the missing **Save and change** permission, not the role's name —
-strip `app.write` from any role and those accounts read only too. How to
-publish a shared demo is in [DEPLOYMENT.md](DEPLOYMENT.md#publishing-a-demo).
+The **Demo** role is the published-demo role: it browses, compares and runs
+`SELECT` queries, and cannot save connections, secrets, scripts, run migrations
+or modify its own profile (`app.write`, `account.self`, `schema.migrate` and
+`schema.migrate.force` are hard-blocked for `demo` even in **App users & roles**).
+Demo accounts automatically join public shared workspaces (capped at `viewer`),
+see **only Credential Name and Dialect** on saved connections, and cannot list
+other workspace members or browse server directories. How to publish a demo is
+in [DEPLOYMENT.md](DEPLOYMENT.md#publishing-a-demo).
 
 ### What a Fox role stops, and what it cannot
 

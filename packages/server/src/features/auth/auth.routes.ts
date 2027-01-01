@@ -50,8 +50,7 @@ export function createAuthRoutes(
   // Asking for a reset sends email, and a code is guessed at here: fewer.
   const resetLimiter = rateLimit({ name: 'password-reset', windowMs: 15 * 60 * 1000, max: 10 });
 
-  // Opt-in self-registration: closed by default (invite-only) unless an admin
-  // explicitly enables it. Assigns the admin-configured default role (viewer by default).
+  // Self-registration: open by default; an admin can close it (invite-only). Assigns the admin-configured default role (viewer by default).
   router.post('/register', signInLimiter, async (req: AppRequest, res: FastifyReply) => {
     const selfReg = await settings.selfRegistration();
     if (!selfReg.enabled) {

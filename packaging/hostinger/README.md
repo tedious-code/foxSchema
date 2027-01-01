@@ -12,9 +12,20 @@ Hostinger part.
 | `env.example` | The environment variables to set in hPanel. |
 | `sample-data/` | Two MariaDB databases to compare, with rows. |
 
-> **Before going public**, pin `foxschema` to a release that has the shared-login limits
-> (`FOX_SHARED_LOGIN_QUERY_SECONDS`). 0.3.132 does not: there, one visitor can use up everyone's
-> allowance and hold every database connection.
+> `package.json` pins `foxschema` to 0.3.149. Do not go lower: that is the first
+> version on npm with the full demo hardening (hard-locked `demo` role, Name+Dialect-only connections,
+> member isolation, `/api/files/browse` block, `/api/activity` redaction, and
+> zero-click auto-join into public workspaces).
+
+### Optional drivers on Hostinger
+
+Hostinger's runtime container does not expose `npm` on `PATH`, so clicking
+**Install** in **Home → Drivers** fails at runtime (`spawn npm ENOENT`).
+Instead, add pure-JS optional drivers (such as `"mongodb"` and `"redis"`) to
+`package.json` so Hostinger installs them during deployment, and set
+`FOXSCHEMA_MANAGED_DRIVERS=true` in `server.js` defaults (or hPanel env vars).
+Native C++ drivers without a Node 24 Linux prebuild (`ibm_db`) require Docker
+or a VPS with a C++ build toolchain.
 
 ## 1. Databases
 
@@ -49,10 +60,12 @@ Do this straight after the first deploy.
 1. Open the site and create the administrator. Then confirm the server under **Preferences →
    Security**: enter [the setup code](../../docs/guides/DEPLOYMENT.md#the-setup-code), or paste
    `APP_ENCRYPTION_KEY`. Fox before 0.3.135 asks for it on the first screen instead.
-2. Follow [Publishing a demo](../../docs/guides/DEPLOYMENT.md#publishing-a-demo): the `demo`
-   account, its two connections, demo mode and the hint. The published password may not contain
-   the account's email name.
-3. Leave self-registration off.
+2. Follow [Publishing a demo](../../docs/guides/DEPLOYMENT.md#publishing-a-demo) and pick one of
+   its two ways to let visitors in. Sign-up is on by default since Fox 0.3.149: for one shared
+   login, turn it off. Do this before you link to the site.
+3. For sign-up, decide how people reset a password. `server.js` turns Fox's mail service off, so
+   reset codes go only to the server log until you set the `SMTP_*` variables in hPanel
+   ([Email for invites and resets](../../docs/guides/DEPLOYMENT.md#email-for-invites-and-resets)).
 
 ## 4. Check before linking to it
 

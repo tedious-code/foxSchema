@@ -2,7 +2,7 @@
 
 One file per topic, in one folder per kind of document. If two pages used to say the same thing, this list names the one to read.
 
-Living documents (guides, architecture, conventions, testing, security) describe the tree as it is. Specs, plans and release notes are history: they record what was proposed and why, and their paths can be stale. A plan whose design was later replaced says so in a banner at its top.
+Living documents (guides, architecture, conventions, testing, security) describe the tree as it is. Specs, plans and release notes are history: they record what was proposed and why, and their paths can be stale. A plan whose design was later replaced says so in a banner at its top. A plan that is finished and that nothing links to may be deleted; git keeps it.
 
 The desktop app has its own repository, [foxschema-desktop](https://github.com/tedious-code/foxschema-desktop), and is documented there. It has no installers yet.
 
@@ -41,6 +41,7 @@ Images and video for the README live in `demo/` and `images/`.
 | Install channels (npm, Homebrew, Windows, Docker) | [install.md](guides/install.md) |
 | Using the app, screen by screen | [user-guide.md](guides/user-guide.md) |
 | Server deploy, env, encryption, SSO, email | [DEPLOYMENT.md](guides/DEPLOYMENT.md) |
+| Public demo on Hostinger Node.js hosting | [packaging/hostinger/README.md](../packaging/hostinger/README.md) |
 | Sending email through Gmail (Nodemailer, and Fox) | [gmail-smtp.md](guides/gmail-smtp.md) |
 | AI tools (MCP) and checking migrations in CI | [ai-and-ci.md](guides/ai-and-ci.md) |
 | Workflow engine | [workflow.md](guides/workflow.md) |
@@ -89,22 +90,16 @@ Finished or in-progress implementation plans. Each starts with its status. Do no
 | Topic | Document |
 | --- | --- |
 | Feature-module schedule | [2026-10-10-feature-architecture.md](plans/2026-10-10-feature-architecture.md) |
-| Package split (the old core package → `@foxschema/sql` + `@foxschema/db`; superseded) | [package-split.md](plans/package-split.md) |
 | Splitting `@foxschema/sql` into sql + features + the Db2 add-on, and the submodules (#626–#628) | [2026-11-21-sql-package-split-review.md](plans/2026-11-21-sql-package-split-review.md) |
 | Signed Cloudflare CDN UI bundle updates (#636) | [2026-11-22-signed-ui-bundles.md](plans/2026-11-22-signed-ui-bundles.md) |
 | Backend moved out of the web app; Express removed | [backend-extraction.md](plans/backend-extraction.md) |
 | API layout and the decisions still open | [api-restructure.md](plans/api-restructure.md) |
-| Frontend moved to `app/` + `features/` + `shared/` | [frontend-refactor.md](plans/frontend-refactor.md) |
 | Workspaces and admin policy | [2026-10-09-workspaces-and-admin-policy.md](plans/2026-10-09-workspaces-and-admin-policy.md) |
-| SQL editor | [sql-editor.md](plans/sql-editor.md) |
-| Data Compare at 2,000 rows, SQL Tracer, Redis keys as tables | [2026-10-17-data-compare-and-sql-tracer.md](plans/2026-10-17-data-compare-and-sql-tracer.md) |
 | Test ids | [2026-10-03-test-ids.md](plans/2026-10-03-test-ids.md) |
 | Migrations in Git | [2026-10-02-migrations-in-git.md](plans/2026-10-02-migrations-in-git.md) |
 | Diff colors and safety gates | [2026-06-30-diff-colors-and-safety-gates.md](plans/2026-06-30-diff-colors-and-safety-gates.md) |
 | Service status on Home (status shipped; start/stop later) | [2026-11-01-service-status.md](plans/2026-11-01-service-status.md) |
 | Safe column change: planner, Utils screen, in-place default, all 14 SQL engines | [2026-11-01-safe-column-change.md](plans/2026-11-01-safe-column-change.md) |
-| Schema versioning, revert and history graph (built as Lokee Weave / Snapshots) | [schema-versioning-and-revert.md](plans/schema-versioning-and-revert.md) |
-| Server Beam: move data between databases with JS + SQL (built, v1) | [server-beam.md](plans/server-beam.md) |
 
 ## Testing
 

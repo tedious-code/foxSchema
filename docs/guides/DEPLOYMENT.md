@@ -34,12 +34,15 @@ Every install requires sign-in with an email and password — Docker and the CLI
   it controls at 127.0.0.1 (DNS rebinding), so a connection from this machine
   alone does not prove that someone at it asked. Behind a reverse proxy every
   visitor counts as remote.
-- **No self-registration** by default. Admins invite people under **Profile →
-  App users & roles → App users**: an invite sends a one-time code, and the person chooses
-  their own password. (A starting password to hand over still works.) To let people
-  create their own account, turn on **Allow people to sign up** under **Access control →
-  Sign-in**, or set `FOX_SELF_REGISTRATION=on`, which overrides that switch. A new account
-  is always a **Viewer**. Anyone who can open the address can sign up.
+- **Anyone who can open the address can sign up**, since 0.3.149, with an email and
+  password or with SSO. This includes an updated install where no admin had set the
+  switch. A new account is a **Viewer**, or the role an admin picks. To let in only the
+  people you invite, turn off **Allow people to sign up** under **Access control →
+  Sign-in**, or set `FOX_SELF_REGISTRATION=off`, which overrides that switch. Sign-up
+  stays closed until [the setup code](#the-setup-code) is entered, where one is needed.
+- **Admins invite people** under **Profile → App users & roles → App users**: an invite
+  sends a one-time code, and the person chooses their own password. (A starting password
+  to hand over still works.)
 - **Forgot password** on the sign-in page sends a one-time reset code (30
   minutes, works once, ends every other session). Admins can also send one from
   the user's row. See [Email for invites and resets](#email-for-invites-and-resets).
@@ -70,7 +73,7 @@ Db2) that serves both the UI and the API on one configurable port (default **321
 
 - [Install (all channels)](install.md)
 - [CLI / Homebrew](install.md#homebrew-macos)
-- [Quick start (Docker)](#quick-start)
+- [Quick start (Docker)](#quick-start-pull-and-run)
 - [Configuration (environment variables)](#configuration-environment-variables)
 - [The encryption key](#the-encryption-key)
 - [Choosing a port](#choosing-a-port)
@@ -399,8 +402,10 @@ automatic accounts are on:
 |---|---|---|
 | `EDITION` | `community` | `enterprise`: the **Sign-in** tab also offers sign-in apps of your own (Enterprise SSO). It changes only what the tab shows: `SSO_*` works in every edition. |
 | `SSO_CLERK_SIGN_IN_PAGE` | none | `off`: no button for Fox's own Clerk app. `on`: opening Fox goes straight to Clerk's sign-in page (also the first switch on the **Sign-in** tab). Without `SSO_CLERK_*` it uses Fox's own Clerk app, which works only at `https://web.foxschema.com`, `https://demo.foxschema.com`, `http://localhost:3210` and `http://localhost:5173`. Fox passwords still work at `/?password=1`. |
+| `FOX_SELF_REGISTRATION` | on | `off`: only invited people get an account. Overrides **Allow people to sign up** on the **Sign-in** tab. |
+| `FOX_SELF_REGISTRATION_ROLE` | `viewer` | The role a new sign-up gets: `demo`, `viewer`, `editor`, `owner` or `admin`. Any other value means `viewer`. |
 | `SSO_AUTO_PROVISION` | off | `on`: a verified SSO sign-in without an account gets a **Viewer** account and a personal workspace. |
-| `SSO_ALLOWED_DOMAINS` | none | The email domains that may get one, such as `acme.com, acme.io`. Without it `SSO_AUTO_PROVISION` stays off. `*` allows any verified email: only when the provider limits who can sign in. |
+| `SSO_ALLOWED_DOMAINS` | none | The email domains that may get one, such as `acme.com, acme.io`. Without it `SSO_AUTO_PROVISION` stays off. It limits SSO only: to keep others out, also set `FOX_SELF_REGISTRATION=off`. `*` allows any verified email: only when the provider limits who can sign in. |
 | `FOX_ALLOW_LOCAL_ISSUER` | off | `1`: accept a Clerk issuer on `localhost` / `127.0.0.1` with `NODE_ENV=production`. For testing. |
 
 Fox reaches the Clerk issuer only at public addresses, and connects to the address
@@ -646,41 +651,79 @@ deployment — Fox Schema handles database credentials.
 
 ## Publishing a demo
 
-A public demo is one install with one shared login that anyone may use. Two
-settings make that safe:
+A public demo can run either with **self-registration into the `demo` role**
+(each visitor creates their own isolated `demo` account and auto-joins a public
+**Demo Workspace**) or with **one shared `demo` login**. Both use the same
+guardrails. They differ in how much one visitor can use up:
 
-- **The Demo role.** Give the shared account the `demo` role (Access control →
-  Users). It browses and compares schemas, reads history and access reports,
-  and runs SELECTs. It cannot save or change anything — connections, secrets,
-  workspaces, variables, its own profile — and cannot run server-side code
-  cells, workflows or Git. The server enforces this on every request, whatever
-  workspace the account is in and whatever role a workspace gave it. A visitor
-  also cannot reset the shared password (forgot-password sends nothing for a
-  demo account) or sign the other visitors out. Its permissions are edited like
-  any role's; adding `editor.dml` there turns the demo into a sandbox, since
-  the SQL it may run follows those permissions.
+| | Sign-up into `demo` | One shared login |
+| --- | --- | --- |
+| Each visitor has | their own account and settings | the same account as everyone |
+| Query limits below count | each **account**: someone who signs up twice gets twice as much, and no limit covers all accounts together | all visitors **together** |
+| Email addresses | visitors give you theirs | none |
 
-  Read-only is a permission, not the role's name: the Demo role is simply the
-  one without **Save and change** (`app.write`) and **Manage own account**
-  (`account.self`). Remove `app.write` from any role and its accounts read only
-  too; give it to Demo and the demo can save. Without it, an account may call a
-  route only if it is a GET or declares that it reads (running a SELECT,
-  comparing, loading a schema, its own preferences, switching workspace).
+With sign-up, one person can therefore keep more database connections busy. Only
+the rate limit on sign-ups (20 tries per address in 15 minutes) slows that down.
+If the demo must stay up for everyone, choose the shared login.
+
+- **The Demo role (`demo`).** Browses and compares schemas, reads history and
+  access reports, and runs `SELECT` queries. Four permissions are **hard-locked
+  off** for `demo` (`DEMO_FORBIDDEN_PERMISSIONS` — cannot be granted even in
+  Access control → Roles): **Save and change** (`app.write`), **Manage own
+  account** (`account.self`), **Execute migrations** (`schema.migrate`), and
+  **Force-migrate** (`schema.migrate.force`). The server enforces this on every
+  request regardless of workspace membership or role. Inline connection details
+  are refused (demo accounts may only use saved connections in a workspace they
+  belong to). Forgot-password works for `demo` accounts without disclosing
+  whether an email exists. The code arrives only if this install [can send
+  email](#email-for-invites-and-resets); otherwise it is in the server log.
+  Read-only utilities (`utility.access`) can optionally be enabled for `demo`
+  and `viewer` in **Access control → Roles** while keeping destructive controls
+  (`utility.index.drop`, `utility.dba.control`, `utility.trace`) off.
+
+  **Privacy & host-hiding for `demo`:**
+  - `GET /api/connections` exposes **only Credential Name and Dialect** (no
+    host, port, username, database, schema, TLS details, or file paths).
+  - `GET /api/workspaces/:id/members` returns **only the caller's own row** (no
+    admin or other visitors' emails or user IDs).
+  - `GET /api/files/browse` is refused (`403`, requires `app.write`).
+  - `GET /api/activity` blanks `target` and strips server IPs/hosts/paths from
+    `label`, and error responses strip server IPs, internal URLs, hosts, and
+    filesystem paths (`redactServerDetails`).
+- **Public Demo Workspace + auto-join.** Create a shared workspace (for example
+  `Demo Workspace`), set its visibility to **Public** with join role **Viewer**,
+  and save your read-only demo connections inside it. Any `demo` account that
+  loads the app without a selected workspace automatically joins non-archived
+  public shared workspaces (capped at `viewer`) and lands directly in the first
+  public workspace — no manual workspace switching required.
 - **Demo mode** (Access control → Sign-in → Demo mode). Shows a demo banner on
-  every page and your sign-in hint — typically the shared login — on the
-  sign-in page. Anyone can read the hint.
+  every page and an optional sign-in hint on the sign-in page.
 
-To set one up:
+To set it up:
 
-1. Create the account with the `demo` role and a password you are happy to
-   publish.
-2. Give it the demo databases. It cannot add connections itself: as an admin,
-   join its workspace (Access control → Workspaces → Join), open it, add the
-   connections, then leave.
-3. Point those connections at **read-only database accounts** with a statement
-   timeout. The Demo role refuses writes and Fox stops a visitor's slow query
-   (below); the database account is the second lock on both.
-4. Turn on demo mode and enter the hint.
+1. In **Access control → Sign-in**, choose how visitors get in:
+   - **Sign-up:** keep **Allow people to sign up** on and set **Default role for
+     new sign-ups** to **Demo**. It is Viewer until you do.
+   - **Shared login:** turn **Allow people to sign up** off; it is on by default.
+     Then create one account with the `demo` role and a password you are happy to
+     publish.
+2. Create a **Public** shared workspace (`Demo Workspace`, join role `viewer`)
+   and add your demo connections inside it. The shared login lands there too. To
+   give it connections of its own instead, as an admin join its workspace (Access
+   control → Workspaces → Join), open it, add them, then leave.
+3. Point every demo connection at a **read-only database account** with a
+   statement timeout. Fox's `demo` role is the first lock; the database account
+   is the second. For example:
+   - **PostgreSQL:** `default_transaction_read_only = on` and
+     `statement_timeout = '5s'`.
+   - **MySQL and MariaDB:** `SELECT`, `SHOW VIEW`, `TRIGGER` and `EXECUTE` on the
+     demo schemas only. Without `TRIGGER`, triggers are missing from Compare.
+     Routine bodies also need `SHOW_ROUTINE` (MySQL 8.0.20 or later) or `SHOW
+     CREATE ROUTINE` (MariaDB 11.3 or later), unless this account created them.
+   - **TiDB:** `SELECT` and `SHOW VIEW` are enough; it has no triggers or
+     routines.
+4. Turn on **Demo mode** for the banner. For a shared login, put the login in its
+   hint.
 
 Visitors of a shared login are kept out of each other's way. Request limits count
 each visitor's address, with ten visitors' worth for the login as a whole. A

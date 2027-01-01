@@ -148,8 +148,8 @@ export function createAdminRoutes(
   );
 
   /**
-   * Add an account. The only way a second person gets in: self-registration
-   * is closed, and SSO signs in existing accounts only.
+   * Add an account. While self-registration is off, this is the only way a
+   * second person gets in.
    *
    * Without a password this is an invite: the person gets a one-time code and
    * chooses their own password, so nobody else ever knows it. With one, the

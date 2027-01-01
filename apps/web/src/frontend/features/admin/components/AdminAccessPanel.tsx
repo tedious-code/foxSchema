@@ -348,7 +348,7 @@ export const AdminAccessPanel: React.FC<{ open: boolean; onClose: () => void }> 
   };
 
   /**
-   * No self-registration: this is how anyone besides the first admin gets in.
+   * Invite someone: with self-registration off, the only way in after the first admin.
    * Without a password it is an invite, and they choose their own.
    */
   const addUser = async (e: React.FormEvent) => {

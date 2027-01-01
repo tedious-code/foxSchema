@@ -81,13 +81,14 @@ install encryption key and printed in the server log (`docker logs <container>`
 on Docker), or you can paste your `APP_ENCRYPTION_KEY` directly. On the
 machine itself, the code is skipped only when the browser opened Fox as
 `localhost`, `127.0.0.1` or `[::1]`; any other name for it asks for the code.
-After that, only an administrator can add people by default. An admin can turn on
-**Allow people to sign up** in **App users & roles → Sign-in**; new accounts are **Viewer**.
+After that, anyone who can open Fox's address can create an account, as a **Viewer** unless
+an admin picks another role. To let in only people you invite, an admin turns off
+**Allow people to sign up** in **App users & roles → Sign-in**.
 
 **Sign in with Google, GitHub or Microsoft:** the sign-in page shows email and
 password, and a button for these below it. There are no keys to enter. The button
 opens the Clerk sign-in page, and signs in people who already have an account in
-Fox. It works at `https://web.foxschema.com`, `https://demo.foxschema.com` and
+Fox, or creates one while sign-up is on. It works at `https://web.foxschema.com`, `https://demo.foxschema.com` and
 `http://localhost:3210`. At any other address it is greyed out, and you need a sign-in
 app of your own (below), whose button then takes its place.
 
@@ -1191,7 +1192,7 @@ the rest.
 3. Under **Permissions**, tick the connections it may use, in each workspace. New connections stay off.
 4. Only if you want it, turn on **Let the AI ask to read rows**.
 5. Only if you want it, turn on **Let workflows send records to the AI**, for the
-   [Ask AI step](workflow.md#ask-ai). No one is asked while a workflow runs.
+   [Ask AI step](workflow.md). No one is asked while a workflow runs.
 
 **Providers** shows each AI with the state of its key and its models.
 **Test** checks that the AI answers, takes the key and lists your models. It asks no
@@ -1616,11 +1617,12 @@ workspaces** and **Workspace owners can invite new people** sit on the same
 panel. **Workspaces** (the tab) lists every workspace; an admin opens one only
 by joining.
 
-The **Demo** role is the published-demo login: it browses, compares and runs
-SELECTs, and cannot save connections, secrets, scripts or its own profile.
-Read-only is the missing **Save and change** permission, not the role's name —
-strip `app.write` from any role and those accounts read only too. How to
-publish a shared demo is in [DEPLOYMENT.md](DEPLOYMENT.md#publishing-a-demo).
+The **Demo** role is the published-demo role: it browses, compares and runs
+`SELECT` queries, and cannot save connections, secrets, scripts, run migrations
+or modify its own profile (`app.write`, `account.self`, `schema.migrate` and
+`schema.migrate.force` are hard-blocked for `demo` even in **App users & roles**).
+Demo accounts automatically join public shared workspaces as viewers. What else
+they cannot see, and how to publish a demo, is in [DEPLOYMENT.md](DEPLOYMENT.md#publishing-a-demo).
 
 ### What a Fox role stops, and what it cannot
 

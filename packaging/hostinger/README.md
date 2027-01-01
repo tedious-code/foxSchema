@@ -29,10 +29,15 @@ Hostinger part.
 
 1. Create `demo.foxschema.com` as **its own website** (not a folder of foxschema.com), as a
    Node.js app.
-2. Upload this folder as a `.zip`. Framework **Other**, Node **24.x**, entry file `server.js`, no
+2. Upload this folder as a `.zip`. Framework **Other**, Node **24.x**, package manager **npm** (hPanel may preselect bun), entry file `server.js`, no
    build command.
-3. Set the variables from `env.example`. Keep a copy of `APP_ENCRYPTION_KEY` somewhere safe:
-   without it the saved database passwords cannot be read.
+3. Deploy, then open the site. Without a key it shows a new one with a **Copy key** button: save it
+   in a password manager and set it as `APP_ENCRYPTION_KEY`, with the other variables from
+   `env.example`. The browser makes the key; the server never sees it until you set it. Without this
+   key the saved database passwords cannot be read, so keep it.
+
+The page asks for the old key instead when Fox has already run there: a new one could not read what
+is saved.
 
 Fox writes to `~/fox-demo-data` (`FOX_DATA_DIR` changes it). It must not be inside the app's
 folder, which each deploy replaces.
@@ -41,8 +46,9 @@ folder, which each deploy replaces.
 
 Do this straight after the first deploy.
 
-1. Open the site. Create the administrator with the setup code from the app's log, or with the
-   value of `APP_ENCRYPTION_KEY`.
+1. Open the site and create the administrator. Then confirm the server under **Preferences →
+   Security**: enter [the setup code](../../docs/guides/DEPLOYMENT.md#the-setup-code), or paste
+   `APP_ENCRYPTION_KEY`. Fox before 0.3.135 asks for it on the first screen instead.
 2. Follow [Publishing a demo](../../docs/guides/DEPLOYMENT.md#publishing-a-demo): the `demo`
    account, its two connections, demo mode and the hint. The published password may not contain
    the account's email name.

@@ -10,6 +10,7 @@
  */
 import { ConnectionFactory, type ConnectionOptions } from '@foxschema/db';
 import { redactSqlText, TRACE_MAX_TEXT_CHARS } from '@foxschema/features';
+import { quoteSqlIdentifier } from '@foxschema/sql';
 import { redactCredentials } from '../../platform/http/redact';
 
 export const TOP_SQL_SORT_OPTIONS = ['totalTime', 'meanTime', 'calls', 'rows'] as const;
@@ -137,11 +138,27 @@ const CLICKHOUSE_ORDER: Record<TopSqlSortBy, string> = {
   rows: 'rows_processed',
 };
 
-/** Build a strictly read-only, bounded Top-SQL query for the given dialect. */
+/** The schema pg_stat_statements was created in. No row: not in this database. */
+const PG_STAT_STATEMENTS_SCHEMA_SQL = `SELECT n.nspname AS schema_name
+FROM pg_catalog.pg_extension e
+JOIN pg_catalog.pg_namespace n ON n.oid = e.extnamespace
+WHERE e.extname = 'pg_stat_statements'`;
+
+const PG_STAT_STATEMENTS_HINT =
+  "Enable the pg_stat_statements extension (shared_preload_libraries = 'pg_stat_statements' and CREATE EXTENSION pg_stat_statements) to view historical query digests.";
+
+/**
+ * Build a strictly read-only, bounded Top-SQL query for the given dialect.
+ *
+ * `pgStatSchema` is where pg_stat_statements lives. The view is always
+ * qualified: a pooled connection keeps the search_path the SQL editor or a
+ * migration last set on it, so the bare name may not resolve.
+ */
 export function buildTopSqlQuery(
   dialect: string,
   sortBy: TopSqlSortBy,
   rawLimit: number,
+  pgStatSchema = 'public',
 ): TopSqlQueryPlan {
   const limit = clampTopSqlLimit(rawLimit);
   const d = (dialect || '').trim().toLowerCase();
@@ -153,6 +170,7 @@ export function buildTopSqlQuery(
     case 'yugabytedb': {
       const modernOrder = PG_ORDER_MODERN[sortBy];
       const legacyOrder = PG_ORDER_LEGACY[sortBy];
+      const view = `${quoteSqlIdentifier(pgStatSchema, d)}.pg_stat_statements`;
       return {
         supported: true,
         family: 'postgres',
@@ -164,7 +182,7 @@ export function buildTopSqlQuery(
   rows AS rows_processed,
   shared_blks_read,
   temp_blks_written
-FROM pg_stat_statements
+FROM ${view}
 WHERE query IS NOT NULL
 ORDER BY ${modernOrder} DESC
 LIMIT ${limit}`,
@@ -176,7 +194,7 @@ LIMIT ${limit}`,
   rows AS rows_processed,
   shared_blks_read,
   temp_blks_written
-FROM pg_stat_statements
+FROM ${view}
 WHERE query IS NOT NULL
 ORDER BY ${legacyOrder} DESC
 LIMIT ${limit}`,
@@ -435,7 +453,7 @@ function unavailableHintForError(
       /pg_stat_statements/i.test(rawMessage) &&
       (/does not exist|shared_preload_libraries|must be loaded|42P01|55000/i.test(rawMessage))
     ) {
-      return "Enable the pg_stat_statements extension (shared_preload_libraries = 'pg_stat_statements' and CREATE EXTENSION pg_stat_statements) to view historical query digests.";
+      return PG_STAT_STATEMENTS_HINT;
     }
     if (/permission denied|42501/i.test(rawMessage)) {
       return 'Grant pg_read_all_stats (GRANT pg_read_all_stats TO <user>;) to view pg_stat_statements query digests.';
@@ -547,24 +565,51 @@ export async function probeTopSql(opts: {
   }
 
   try {
+    let query: { sql: string; fallbackSql?: string } = plan;
+    if (plan.family === 'postgres') {
+      const [extension] = await ConnectionFactory.executeQuery<Record<string, unknown>>(
+        opts.dialect,
+        opts.option,
+        PG_STAT_STATEMENTS_SCHEMA_SQL,
+        [],
+      );
+      const schema = extension && getColumn(extension, 'schema_name');
+      if (!schema) {
+        return {
+          ok: true,
+          value: {
+            dialect: opts.dialect,
+            supported: true,
+            available: false,
+            hint: PG_STAT_STATEMENTS_HINT,
+            sortBy,
+            limit,
+            rows: [],
+          },
+        };
+      }
+      const located = buildTopSqlQuery(opts.dialect, sortBy, limit, String(schema));
+      if (located.supported) query = located;
+    }
+
     let raw: Record<string, unknown>[];
     try {
       raw = await ConnectionFactory.executeQuery<Record<string, unknown>>(
         opts.dialect,
         opts.option,
-        plan.sql,
+        query.sql,
         [],
       );
     } catch (firstError: unknown) {
       const firstMsg = firstError instanceof Error ? firstError.message : String(firstError);
       if (
-        plan.fallbackSql &&
+        query.fallbackSql &&
         /column\s+["']?(?:total|mean)_exec_time["']?\s+does not exist/i.test(firstMsg)
       ) {
         raw = await ConnectionFactory.executeQuery<Record<string, unknown>>(
           opts.dialect,
           opts.option,
-          plan.fallbackSql,
+          query.fallbackSql,
           [],
         );
       } else {

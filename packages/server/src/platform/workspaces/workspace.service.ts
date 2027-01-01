@@ -261,13 +261,56 @@ async function memberWorkspace(
 }
 
 /**
+ * Auto-join a `demo` account into all non-archived public shared workspaces
+ * (capped at the demo role's viewer ceiling) and return the first public
+ * workspace id so demo visitors land directly inside the shared Demo Workspace
+ * instead of an empty personal workspace. Never writes `user_preferences`,
+ * keeping shared demo accounts isolated per browser tab.
+ */
+export async function autoJoinPublicWorkspacesForDemo(
+  store: MetadataStore,
+  userId: string,
+  accountRole: AppRole | string | null | undefined
+): Promise<string | null> {
+  if (!isDemoRole(accountRole)) return null;
+  const publics = await store.all<{ id: string; join_role: string }>(
+    `SELECT id, join_role FROM workspaces
+      WHERE visibility = 'public' AND archived_at IS NULL AND personal_owner_id IS NULL
+      ORDER BY created_at ASC`
+  );
+  if (publics.length === 0) return null;
+  const now = new Date().toISOString();
+  const ceiling = memberRoleCeiling(accountRole);
+  for (const ws of publics) {
+    const existing = await store.get('SELECT 1 FROM workspace_members WHERE workspace_id = ? AND user_id = ?', [
+      ws.id,
+      userId,
+    ]);
+    if (!existing) {
+      const joinRole: WorkspaceRole = isWorkspaceRole(ws.join_role) ? ws.join_role : 'viewer';
+      const role = lowerWorkspaceRole(joinRole, ceiling);
+      try {
+        await store.run(
+          'INSERT INTO workspace_members (workspace_id, user_id, role, added_by, created_at) VALUES (?, ?, ?, ?, ?)',
+          [ws.id, userId, role, null, now]
+        );
+      } catch {
+        // A concurrent first-load request inserted the membership first; verify below.
+      }
+    }
+  }
+  return publics[0]!.id;
+}
+
+/**
  * The workspace a request acts in.
  *
  * Asked for by id (the `X-Fox-Workspace` header): it must be a workspace the
  * account is a member of, else 404 — never 403, which would confirm that a
- * private workspace's id exists. Not asked for: the last one used, else the
- * personal workspace (created if an older code path made the account
- * without one).
+ * private workspace's id exists. Not asked for: for `demo` accounts, auto-join
+ * public shared workspaces and land in the first one; otherwise the last one
+ * used, else the personal workspace (created if an older code path made the
+ * account without one).
  */
 export async function resolveWorkspace(
   store: MetadataStore,
@@ -278,6 +321,13 @@ export async function resolveWorkspace(
     const found = await memberWorkspace(store, user.id, requestedId);
     if (!found) throw new ServiceError('not_found', 'Workspace not found');
     return found;
+  }
+  if (isDemoRole(user.role)) {
+    const publicId = await autoJoinPublicWorkspacesForDemo(store, user.id, user.role);
+    if (publicId) {
+      const pub = await memberWorkspace(store, user.id, publicId);
+      if (pub) return pub;
+    }
   }
   const pref = await store.get<{ last_workspace_id: string | null }>(
     'SELECT last_workspace_id FROM user_preferences WHERE user_id = ?',

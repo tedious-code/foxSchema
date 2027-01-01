@@ -132,6 +132,30 @@ describe('createFoxSchemaBridge', () => {
     expect(result.statements?.length).toBeGreaterThan(0);
   });
 
+  it('tells the workflow which routines it could not read, instead of only "no drift"', async () => {
+    const unread = { name: 'fn_a', objectType: 'FUNCTION', columns: [], indices: [], foreignKeys: [] };
+    const bridge = createFoxSchemaBridge({
+      grants: {
+        resolveForEngineWithScope: vi.fn(async () => ({
+          scope: { userId: 'u1', workspaceId: 'ws-1' },
+          sqlCategories: ['read' as const],
+          dialect: 'mariadb',
+          schema: 'demo',
+          option: {},
+        })),
+      },
+      resolver: { loadScopedTables: vi.fn(async () => ({ tables: [unread], warnings: [] })) },
+      captureLiveSchema: vi.fn(),
+      lokee: { updateVersionMeta: vi.fn() },
+      assistant: { askForWorkflow: vi.fn() },
+    } as never);
+
+    const result = await bridge.compareSchemas({ sourceConnectionId: 'a', targetConnectionId: 'b' });
+    expect(result.hasDrift).toBe(false);
+    expect(result.warnings).toHaveLength(2);
+    expect(result.warnings![0]).toMatch(/Routines could not be read for mariadb.*fn_a/);
+  });
+
   it('passes both dialects to the generator: a PostgreSQL table lands on Oracle unquoted, with translated types', async () => {
     const loadScopedTables = vi
       .fn()

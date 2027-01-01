@@ -306,6 +306,7 @@ export function createMcpServer(connections: readonly McpConnection[], opts: Mcp
           : '';
         return {
           summary: result.summary,
+          ...(result.warnings ? { warnings: result.warnings } : {}),
           changed: changed.slice(0, MAX_OBJECTS).map((t) => ({ name: (t.sourceTable ?? t.targetTable)?.name ?? t.tableName, type: t.objectType, status: t.status })),
           migration_sql: clip(sql, MAX_ANSWER / 2),
         };

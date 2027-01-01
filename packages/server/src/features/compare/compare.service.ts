@@ -63,6 +63,7 @@ export function makeCompareService(deps: {
       const warnings = [
         ...srcLoad.warnings.map((w) => `Source — ${w}`),
         ...tgtLoad.warnings.map((w) => `Target — ${w}`),
+        ...(result.warnings ?? []),
       ];
       return warnings.length ? { ...result, warnings } : result;
     },

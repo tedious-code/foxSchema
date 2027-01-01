@@ -296,6 +296,26 @@ describe('CLI: compare command', () => {
     );
   });
 
+  it.each([{}, { json: true }, { ddl: true }])('says on stderr what could not be read, and does not call that identical: %j', async (flags) => {
+    const ref = { dialect: 'mariadb', schema: 'demo', option: {} } as any;
+    vi.spyOn(connectionRef, 'resolveRef').mockResolvedValueOnce(ref).mockResolvedValueOnce(ref);
+    vi.spyOn(engine, 'loadScopedTables').mockResolvedValueOnce([]).mockResolvedValueOnce([]);
+    vi.spyOn(engine.compareModule, 'compare').mockResolvedValueOnce({
+      summary: { added: 0, removed: 0, modified: 0, unchanged: 1 },
+      tables: [],
+      warnings: ['Source — Routines could not be read for mariadb: fn_a.'],
+    });
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    await runCompare({ source: 'a', target: 'b', ...flags });
+
+    expect(error).toHaveBeenCalledWith(expect.stringContaining('fn_a'));
+    expect(log.mock.calls.flat().join('\n')).not.toMatch(/identical/);
+    log.mockRestore();
+    error.mockRestore();
+  });
+
   it('should parse scope filter correctly', async () => {
     vi.spyOn(connectionRef, 'resolveRef')
       .mockResolvedValueOnce({ dialect: 'postgres', schema: 'a', option: {} } as any)

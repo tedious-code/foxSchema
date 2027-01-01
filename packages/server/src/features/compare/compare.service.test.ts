@@ -82,6 +82,23 @@ describe('CompareService', () => {
     expect(result.warnings).toEqual(['Source — roles unreadable']);
   });
 
+  it('keeps what the comparison itself could not tell next to the load warnings', async () => {
+    const unread = { name: 'fn_a', objectType: 'FUNCTION', columns: [], indices: [], foreignKeys: [] };
+    const resolver = fakeResolver({
+      loadScopedTables: vi
+        .fn()
+        .mockResolvedValueOnce({ tables: [unread], warnings: ['roles unreadable'] })
+        .mockResolvedValueOnce({ tables: [unread], warnings: [] }),
+    });
+
+    const result = await makeCompareService({ resolver }).compare(input, signedIn(['schema.compare']));
+    expect(result.warnings).toEqual([
+      'Source — roles unreadable',
+      expect.stringMatching(/^Source — Routines could not be read.*fn_a/),
+      expect.stringMatching(/^Target — Routines could not be read.*fn_a/),
+    ]);
+  });
+
   it('omits the warnings key entirely when both sides are clean', async () => {
     const service = makeCompareService({ resolver: fakeResolver() });
     const result = await service.compare(input, signedIn(['schema.compare']));

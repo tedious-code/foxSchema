@@ -218,6 +218,7 @@ export function createFoxSchemaBridge(deps: FoxSchemaBridgeDeps): FoxSchemaBridg
         const warnings = [
           ...srcLoad.warnings.map((w) => `Source — ${w}`),
           ...tgtLoad.warnings.map((w) => `Target — ${w}`),
+          ...(compared.warnings ?? []),
         ];
 
         return {

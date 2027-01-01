@@ -113,6 +113,17 @@ describe('MCP server', () => {
     expect((await call('describe_object', { connection: 'prod', name: 'Users' }))[0].columns).toHaveLength(2);
   });
 
+  it('passes on what the comparison could not read', async () => {
+    const spy = vi.spyOn(engine.compareModule, 'compare').mockResolvedValueOnce({
+      summary: { added: 0, removed: 0, modified: 0, unchanged: 1 },
+      tables: [],
+      warnings: ['Source — Routines could not be read for mariadb: fn_a.'],
+    });
+    const diff = await call('compare_schemas', { source: 'dev', target: 'prod' });
+    expect(diff.warnings).toEqual(['Source — Routines could not be read for mariadb: fn_a.']);
+    spy.mockRestore();
+  });
+
   it('checks a migration for a dialect or a connection', async () => {
     expect((await call('check_migration', { dialect: 'postgres', sql: 'DROP TABLE a' })).findings[0].rule).toBe('drop-table');
     expect((await call('check_migration', { connection: 'dev', sql: 'SELECT 1' })).findings).toEqual([]);
